@@ -6,3 +6,7 @@ DerivedData/
 server/node_modules/
 server/.env
 
+
+# XcodeGen output — regenerate with `xcodegen generate`
+ChurchLiveTranslate.xcodeproj/
+xcuserdata/
