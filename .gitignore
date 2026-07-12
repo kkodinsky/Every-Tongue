@@ -1,0 +1,8 @@
+.DS_Store
+.build/
+.swiftpm/
+.xcode/
+DerivedData/
+server/node_modules/
+server/.env
+
