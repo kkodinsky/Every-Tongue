@@ -46,10 +46,11 @@ describe("POST /api/client-secret", () => {
     await POST(request("Bearer test-app-token"));
     const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("https://api.openai.com/v1/realtime/client_secrets");
+    expect(url).toBe("https://api.openai.com/v1/realtime/translations/client_secrets");
     expect(init.headers.Authorization).toBe("Bearer sk-test-secret");
     const body = JSON.parse(init.body);
     expect(body.session.model).toBe("gpt-realtime-translate");
+    expect(body.session.audio.output.language).toBe("en");
   });
 
   it("maps upstream failure to 502 with a non-sensitive body", async () => {
