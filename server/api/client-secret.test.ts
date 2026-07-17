@@ -68,4 +68,24 @@ describe("POST /api/client-secret", () => {
       expect(text).not.toContain("sk-test-secret");
     }
   });
+
+  it("returns 502 when upstream returns 200 with non-JSON body", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("not json", { status: 200 })),
+    );
+    const res = await POST(request("Bearer test-app-token"));
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: "upstream_error" });
+  });
+
+  it("returns 502 when upstream returns 200 with missing value or expires_at", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({}), { status: 200 })),
+    );
+    const res = await POST(request("Bearer test-app-token"));
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: "upstream_error" });
+  });
 });

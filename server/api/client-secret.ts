@@ -34,6 +34,22 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({ error: "upstream_error" }, { status: 502 });
   }
 
-  const body = (await upstream.json()) as { value: string; expires_at: number };
-  return Response.json({ clientSecret: body.value, expiresAt: body.expires_at });
+  let body: unknown;
+  try {
+    body = await upstream.json();
+  } catch {
+    return Response.json({ error: "upstream_error" }, { status: 502 });
+  }
+
+  if (
+    typeof body !== "object" ||
+    body === null ||
+    typeof (body as Record<string, unknown>).value !== "string" ||
+    typeof (body as Record<string, unknown>).expires_at !== "number"
+  ) {
+    return Response.json({ error: "upstream_error" }, { status: 502 });
+  }
+
+  const typedBody = body as { value: string; expires_at: number };
+  return Response.json({ clientSecret: typedBody.value, expiresAt: typedBody.expires_at });
 }
