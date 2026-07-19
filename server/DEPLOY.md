@@ -4,5 +4,7 @@
 - The CLI must be logged into the personal account to deploy (`vercel logout && vercel login`); the work account (`your-account`) is the usual login, so switch before redeploying and back after. The deployed function runs regardless of CLI login.
 - Production endpoint: `https://church-translate-token-nine.vercel.app/api/client-secret`
 - Env vars (Production): `OPENAI_API_KEY` (set by Kyler only, never in chat/repo), `APP_BEARER_TOKEN` (value in gitignored `server/.env.local`, mirrored in the app's `Sources/Translation/AppConfig.swift`).
+- Abuse containment: Vercel Firewall limits `POST /api/client-secret` to 12 requests per five minutes per IP. Keep that rule enabled when changing the endpoint.
+- The bearer token is only an interim app credential: anyone who can extract a production build can recover it. Replace it with App Attest-backed server verification before wider distribution.
 - Redeploy: `cd server && vercel deploy --prod --scope your-team`
 - Rotate the app token: generate a new value (`openssl rand -hex 32`), `vercel env rm APP_BEARER_TOKEN production` + `vercel env add`, update `AppConfig.swift`, redeploy.
