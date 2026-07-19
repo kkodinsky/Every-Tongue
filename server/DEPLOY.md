@@ -4,6 +4,7 @@
 - The CLI must be logged into the personal account to deploy (`vercel logout && vercel login`); the work account (`your-account`) is the usual login, so switch before redeploying and back after. The deployed function runs regardless of CLI login.
 - Production endpoint: `https://church-translate-token-nine.vercel.app/api/client-secret`
 - Env vars (Production): `OPENAI_API_KEY` (set by Kyler only, never in chat/repo), `APP_BEARER_TOKEN` (value in gitignored `server/.env.local`, mirrored in the app's `Sources/Translation/AppConfig.swift`).
+- Request body (optional JSON): `{ "targetLanguage": "<code>" }` — the language the listener hears; one of the 13 gpt-realtime-translate outputs (en, es, pt, fr, de, it, ru, zh, ja, ko, hi, id, vi). Unknown → 400 `bad_target_language`; absent → English. The speaker's language is auto-detected and CANNOT be set: both `audio.input.language` and `audio.input.transcription.language` return `unknown_parameter` from OpenAI (verified 2026-07-19), so any `sourceLanguage` field is ignored.
 - Abuse containment: Vercel Firewall limits `POST /api/client-secret` to 12 requests per five minutes per IP. Keep that rule enabled when changing the endpoint.
 - The bearer token is only an interim app credential: anyone who can extract a production build can recover it. Replace it with App Attest-backed server verification before wider distribution.
 - Redeploy: `cd server && vercel deploy --prod --scope your-team`

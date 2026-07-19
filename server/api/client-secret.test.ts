@@ -7,11 +7,20 @@ const okUpstream = () =>
     { status: 200 },
   );
 
-const request = (auth?: string) =>
+const request = (auth?: string, body?: unknown) =>
   new Request("https://example.com/api/client-secret", {
     method: "POST",
-    headers: auth ? { authorization: auth } : {},
+    headers: {
+      ...(auth ? { authorization: auth } : {}),
+      "content-type": "application/json",
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
+
+const sentBody = () => {
+  const fetchMock = fetch as unknown as ReturnType<typeof vi.fn>;
+  return JSON.parse(fetchMock.mock.calls[0][1].body);
+};
 
 beforeEach(() => {
   process.env.APP_BEARER_TOKEN = "test-app-token";
@@ -51,6 +60,32 @@ describe("POST /api/client-secret", () => {
     const body = JSON.parse(init.body);
     expect(body.session.model).toBe("gpt-realtime-translate");
     expect(body.session.audio.output.language).toBe("en");
+  });
+
+  it("defaults to English output when body is empty", async () => {
+    await POST(request("Bearer test-app-token"));
+    const body = sentBody();
+    expect(body.session.audio.output.language).toBe("en");
+    expect(body.session.audio.input.transcription.model).toBe("gpt-realtime-whisper");
+  });
+
+  it("uses the selected target language", async () => {
+    await POST(request("Bearer test-app-token", { targetLanguage: "ru" }));
+    expect(sentBody().session.audio.output.language).toBe("ru");
+  });
+
+  it("never sends a source/input language (OpenAI rejects it)", async () => {
+    await POST(request("Bearer test-app-token", { sourceLanguage: "et", targetLanguage: "en" }));
+    const audio = sentBody().session.audio;
+    expect(audio.input.language).toBeUndefined();
+    expect(audio.input.transcription.language).toBeUndefined();
+  });
+
+  it("rejects an unknown target language with 400 and does not call upstream", async () => {
+    const res = await POST(request("Bearer test-app-token", { targetLanguage: "xx" }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "bad_target_language" });
+    expect((fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.length).toBe(0);
   });
 
   it("maps upstream failure to 502 with a non-sensitive body", async () => {
