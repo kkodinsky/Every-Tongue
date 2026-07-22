@@ -14,7 +14,12 @@ const KEYS = {
   targetLanguage: "targetLanguageCode",
   inputDevice: "inputDeviceId",
   outputDevice: "outputDeviceId",
+  defaultVolume: "defaultVolume",
+  captionLineCount: "captionLineCount",
 } as const;
+
+const clampVolume = (value: number) => Math.max(0, Math.min(value, 1));
+const clampLineCount = (value: number) => Math.max(1, Math.min(Math.round(value), 20));
 
 export class Settings {
   constructor(private readonly storage: KeyValueStorage) {}
@@ -48,5 +53,27 @@ export class Settings {
   set outputDeviceId(id: string | null) {
     if (id === null) this.storage.removeItem(KEYS.outputDevice);
     else this.storage.setItem(KEYS.outputDevice, id);
+  }
+
+  /// Output volume the console opens at each service (0…1). Default full.
+  get defaultVolume(): number {
+    const raw = this.storage.getItem(KEYS.defaultVolume);
+    if (raw === null) return 1;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? clampVolume(parsed) : 1;
+  }
+  set defaultVolume(value: number) {
+    this.storage.setItem(KEYS.defaultVolume, String(clampVolume(value)));
+  }
+
+  /// How many caption lines to keep on screen (feeds CaptionBuffer). Default 6.
+  get captionLineCount(): number {
+    const raw = this.storage.getItem(KEYS.captionLineCount);
+    if (raw === null) return 6;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? clampLineCount(parsed) : 6;
+  }
+  set captionLineCount(value: number) {
+    this.storage.setItem(KEYS.captionLineCount, String(clampLineCount(value)));
   }
 }

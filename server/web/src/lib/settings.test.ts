@@ -46,4 +46,26 @@ describe("Settings", () => {
     expect(reloaded.inputDeviceId).toBe("usb-in");
     expect(reloaded.outputDeviceId).toBe("usb-out");
   });
+
+  it("defaults volume to full and clamps to 0…1", () => {
+    const storage = fakeStorage();
+    expect(new Settings(storage).defaultVolume).toBe(1);
+    const settings = new Settings(storage);
+    settings.defaultVolume = 1.7;
+    expect(new Settings(storage).defaultVolume).toBe(1);
+    settings.defaultVolume = 0.4;
+    expect(new Settings(storage).defaultVolume).toBe(0.4);
+  });
+
+  it("defaults caption line count to 6 and clamps to a sane range", () => {
+    const storage = fakeStorage();
+    expect(new Settings(storage).captionLineCount).toBe(6);
+    const settings = new Settings(storage);
+    settings.captionLineCount = 0;
+    expect(new Settings(storage).captionLineCount).toBe(1);
+    settings.captionLineCount = 99;
+    expect(new Settings(storage).captionLineCount).toBe(20);
+    settings.captionLineCount = 8;
+    expect(new Settings(storage).captionLineCount).toBe(8);
+  });
 });
