@@ -24,6 +24,7 @@ const sentBody = () => {
 
 beforeEach(() => {
   process.env.APP_BEARER_TOKEN = "test-app-token";
+  process.env.CONSOLE_PASSWORD = "test-console-pass";
   process.env.OPENAI_API_KEY = "sk-test-secret";
   vi.stubGlobal("fetch", vi.fn(async () => okUpstream()));
 });
@@ -37,9 +38,25 @@ describe("POST /api/client-secret", () => {
     expect((await POST(request("Bearer nope"))).status).toBe(401);
   });
 
-  it("rejects everything when APP_BEARER_TOKEN is unset", async () => {
+  it("rejects everything when no credentials are configured", async () => {
     delete process.env.APP_BEARER_TOKEN;
+    delete process.env.CONSOLE_PASSWORD;
     expect((await POST(request("Bearer undefined"))).status).toBe(401);
+    expect((await POST(request("Bearer "))).status).toBe(401);
+  });
+
+  it("accepts the iOS app bearer token", async () => {
+    expect((await POST(request("Bearer test-app-token"))).status).toBe(200);
+  });
+
+  it("accepts the web-console passphrase", async () => {
+    expect((await POST(request("Bearer test-console-pass"))).status).toBe(200);
+  });
+
+  it("still accepts the app token when only it is configured", async () => {
+    delete process.env.CONSOLE_PASSWORD;
+    expect((await POST(request("Bearer test-app-token"))).status).toBe(200);
+    expect((await POST(request("Bearer test-console-pass"))).status).toBe(401);
   });
 
   it("returns the ephemeral secret on success", async () => {

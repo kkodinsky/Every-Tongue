@@ -26,9 +26,17 @@ function buildSessionConfig(targetLanguage: string) {
 }
 
 export async function POST(request: Request): Promise<Response> {
-  const expected = process.env.APP_BEARER_TOKEN;
+  // Two accepted credentials, both interim shared secrets: APP_BEARER_TOKEN is
+  // the random token baked into the iOS app; CONSOLE_PASSWORD is the memorable
+  // passphrase a human types into the web operator console. Either is valid, so
+  // adding the console passphrase never breaks the shipped iOS app. Empty
+  // env values are ignored so an unset var can't authorize "Bearer ".
+  const accepted = [process.env.APP_BEARER_TOKEN, process.env.CONSOLE_PASSWORD].filter(
+    (value): value is string => typeof value === "string" && value.length > 0,
+  );
   const auth = request.headers.get("authorization");
-  if (!expected || auth !== `Bearer ${expected}`) {
+  const presented = auth?.startsWith("Bearer ") ? auth.slice("Bearer ".length) : null;
+  if (presented === null || !accepted.includes(presented)) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
   }
 
