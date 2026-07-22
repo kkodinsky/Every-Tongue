@@ -1,14 +1,16 @@
-/// Input level meter: RMS of the capture stream drawn into whatever canvas
-/// currently has id "vu-canvas" (the UI re-renders DOM freely; the meter
-/// re-finds its canvas every frame).
+/// Input level meter: RMS of the capture stream drawn into a specific canvas.
+/// The canvas is passed in (not looked up by id) so it works no matter which
+/// screen owns the meter.
 export class VuMeter {
   private context: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
+  private canvas: HTMLCanvasElement | null = null;
   private rafHandle = 0;
 
-  attach(stream: MediaStream): void {
+  attach(stream: MediaStream, canvas: HTMLCanvasElement): void {
     this.detachSource();
+    this.canvas = canvas;
     this.context ??= new AudioContext();
     void this.context.resume().catch(() => {});
     this.analyser ??= this.context.createAnalyser();
@@ -20,6 +22,7 @@ export class VuMeter {
 
   detach(): void {
     this.detachSource();
+    this.canvas = null;
     if (this.rafHandle !== 0) cancelAnimationFrame(this.rafHandle);
     this.rafHandle = 0;
   }
@@ -31,7 +34,7 @@ export class VuMeter {
 
   private loop = (): void => {
     this.rafHandle = requestAnimationFrame(this.loop);
-    const canvas = document.getElementById("vu-canvas") as HTMLCanvasElement | null;
+    const canvas = this.canvas;
     if (!canvas || !this.analyser) return;
 
     const samples = new Uint8Array(this.analyser.fftSize);

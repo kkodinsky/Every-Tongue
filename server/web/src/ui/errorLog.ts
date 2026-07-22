@@ -6,6 +6,9 @@
 export type ErrorKind = "state" | "error" | "device";
 
 export interface LogEntry {
+  /// Monotonic id (never reused, survives eviction) so a renderer can append
+  /// only genuinely-new rows even after the cap has wrapped.
+  seq: number;
   atMs: number;
   kind: ErrorKind;
   message: string;
@@ -15,13 +18,14 @@ const MAX_ENTRIES = 50;
 
 export class ErrorLog {
   private log: LogEntry[] = [];
+  private nextSeq = 0;
 
   get entries(): LogEntry[] {
     return this.log.slice();
   }
 
   record(atMs: number, kind: ErrorKind, message: string): void {
-    this.log.push({ atMs, kind, message });
+    this.log.push({ seq: this.nextSeq++, atMs, kind, message });
     if (this.log.length > MAX_ENTRIES) {
       this.log.splice(0, this.log.length - MAX_ENTRIES);
     }

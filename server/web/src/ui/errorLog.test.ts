@@ -19,6 +19,15 @@ describe("ErrorLog", () => {
     expect(log.entries[49]?.message).toBe("m54");
   });
 
+  it("assigns monotonic, non-reused seq ids that survive eviction", () => {
+    const log = new ErrorLog();
+    for (let i = 0; i < 52; i++) log.record(i, "state", `m${i}`);
+    const seqs = log.entries.map((e) => e.seq);
+    expect(seqs[0]).toBe(2); // first two evicted, ids not reused
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+    expect(new Set(seqs).size).toBe(seqs.length);
+  });
+
   it("clears", () => {
     const log = new ErrorLog();
     log.record(1, "error", "x");
@@ -29,7 +38,7 @@ describe("ErrorLog", () => {
   it("returns a copy so callers can't mutate internal state", () => {
     const log = new ErrorLog();
     log.record(1, "error", "x");
-    log.entries.push({ atMs: 2, kind: "error", message: "sneaky" });
+    log.entries.push({ seq: 99, atMs: 2, kind: "error", message: "sneaky" });
     expect(log.entries).toHaveLength(1);
   });
 });
