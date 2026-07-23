@@ -1,0 +1,179 @@
+import { CaptionBuffer } from "../lib/captionBuffer";
+import type { TranslationState } from "../lib/stateMachine";
+import type { ChannelHandle } from "../ui/store";
+
+/// The Azure engine, browser side. Uses Azure's real-time speech translation
+/// (continuous recognition) with a fixed neural voice, so it can output
+/// Ukrainian / Nordic languages OpenAI can't. Implements ChannelHandle so the
+/// store/UI switch engines transparently. The Azure SDK is dynamically
+/// imported so it never bloats the OpenAI-only bundle.
+///
+/// The SDK owns mic capture, so there's no input-level meter in this mode.
+/// Translated audio arrives as `synthesizing` chunks; we flush one WAV per
+/// finished utterance to the audio element (sunk to the chosen output device).
+export interface AzureDeps {
+  targetLanguage: string;
+  sourceLanguage: string;
+  voice: string;
+  token: string; // operator token for /api/speech-token
+  tokenUrl?: string;
+  inputDeviceId: string | null;
+  outputDeviceId: string | null;
+  audioElement: HTMLAudioElement;
+}
+
+export class AzureChannel implements ChannelHandle {
+  captions = new CaptionBuffer();
+  captionGapS: number | null = null;
+  lastError: string | null = null;
+  readonly isRotating = false;
+  targetLanguage: string;
+  onChange: (() => void) | null = null;
+
+  private _state: TranslationState = { kind: "idle" };
+  private startedAtMs = 0;
+  private volume = 1;
+  private recognizer: { stopContinuousRecognitionAsync: (cb?: () => void, err?: (e: unknown) => void) => void; close: () => void } | null = null;
+  private readonly playQueue: Blob[] = [];
+  private playing = false;
+  private currentUrl: string | null = null;
+
+  constructor(private readonly deps: AzureDeps) {
+    this.targetLanguage = deps.targetLanguage;
+  }
+
+  get state(): TranslationState {
+    return this._state;
+  }
+  get isActive(): boolean {
+    return this._state.kind !== "idle" && this._state.kind !== "failed";
+  }
+  get sessionAgeS(): number | null {
+    return this.isActive && this.startedAtMs > 0 ? (Date.now() - this.startedAtMs) / 1000 : null;
+  }
+
+  async start(): Promise<void> {
+    this.setState({ kind: "connecting" });
+    this.lastError = null;
+    this.captions.reset();
+    try {
+      const res = await fetch(this.deps.tokenUrl ?? "/api/speech-token", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${this.deps.token}` },
+      });
+      if (!res.ok) throw new Error(`token ${res.status}`);
+      const { token, region } = (await res.json()) as { token: string; region: string };
+
+      const sdk = await import("microsoft-cognitiveservices-speech-sdk");
+      const config = sdk.SpeechTranslationConfig.fromAuthorizationToken(token, region);
+      config.speechRecognitionLanguage = this.deps.sourceLanguage;
+      config.addTargetLanguage(this.deps.targetLanguage);
+      config.voiceName = this.deps.voice;
+
+      const audioConfig = this.deps.inputDeviceId
+        ? sdk.AudioConfig.fromMicrophoneInput(this.deps.inputDeviceId)
+        : sdk.AudioConfig.fromDefaultMicrophoneInput();
+      const recognizer = new sdk.TranslationRecognizer(config, audioConfig);
+      this.recognizer = recognizer;
+
+      let utterance: BlobPart[] = [];
+      recognizer.synthesizing = (_s, e) => {
+        const audio = e.result.audio;
+        if (audio && audio.byteLength) utterance.push(new Uint8Array(audio));
+      };
+      recognizer.recognized = (_s, e) => {
+        if (this._state.kind !== "live") {
+          utterance = [];
+          return; // held — drop this utterance
+        }
+        if (e.result.reason === sdk.ResultReason.TranslatedSpeech) {
+          const text = e.result.translations.get(this.deps.targetLanguage);
+          if (text) this.captions.applyDelta(`${text} `);
+          if (utterance.length) {
+            this.enqueue(new Blob(utterance, { type: "audio/wav" }));
+            utterance = [];
+          }
+          this.notify();
+        }
+      };
+      recognizer.canceled = (_s, e) => {
+        this.lastError = `Azure: ${e.errorDetails || e.reason}`;
+        this.notify();
+      };
+
+      await new Promise<void>((resolve, reject) =>
+        recognizer.startContinuousRecognitionAsync(() => resolve(), (err) => reject(err)),
+      );
+
+      const el = this.deps.audioElement;
+      if (this.deps.outputDeviceId && "setSinkId" in el) {
+        void el.setSinkId(this.deps.outputDeviceId).catch(() => {});
+      }
+      this.startedAtMs = Date.now();
+      this.setState({ kind: "live" });
+    } catch (e) {
+      this.lastError = e instanceof Error ? e.message : "Azure start failed";
+      this.setState({ kind: "failed", message: this.lastError });
+    }
+  }
+
+  stop(): void {
+    const rec = this.recognizer;
+    this.recognizer = null;
+    if (rec) rec.stopContinuousRecognitionAsync(() => rec.close(), () => rec.close());
+    this.playQueue.length = 0;
+    this.playing = false;
+    const el = this.deps.audioElement;
+    el.pause();
+    el.removeAttribute("src");
+    el.load();
+    if (this.currentUrl) URL.revokeObjectURL(this.currentUrl);
+    this.currentUrl = null;
+    this.setState({ kind: "idle" });
+  }
+
+  toggleHold(): void {
+    if (this._state.kind === "live") this.setState({ kind: "holding" });
+    else if (this._state.kind === "holding") this.setState({ kind: "live" });
+  }
+
+  setVolume(volume: number): void {
+    this.volume = Math.max(0, Math.min(volume, 1));
+    this.deps.audioElement.volume = this.volume;
+  }
+
+  private enqueue(blob: Blob): void {
+    this.playQueue.push(blob);
+    this.playNext();
+  }
+
+  private playNext(): void {
+    if (this.playing) return;
+    const next = this.playQueue.shift();
+    if (!next) return;
+    this.playing = true;
+    const url = URL.createObjectURL(next);
+    this.currentUrl = url;
+    const el = this.deps.audioElement;
+    el.src = url;
+    el.volume = this.volume;
+    el.onended = () => {
+      URL.revokeObjectURL(url);
+      if (this.currentUrl === url) this.currentUrl = null;
+      this.playing = false;
+      this.playNext();
+    };
+    void el.play().catch(() => {
+      this.playing = false;
+    });
+  }
+
+  private setState(state: TranslationState): void {
+    this._state = state;
+    this.notify();
+  }
+
+  private notify(): void {
+    this.onChange?.();
+  }
+}

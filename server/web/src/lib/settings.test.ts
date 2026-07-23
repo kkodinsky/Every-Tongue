@@ -57,6 +57,22 @@ describe("Settings", () => {
     expect(new Settings(storage).defaultVolume).toBe(0.4);
   });
 
+  it("defaults engine to openai and round-trips azure", () => {
+    const storage = fakeStorage();
+    expect(new Settings(storage).engine).toBe("openai");
+    const settings = new Settings(storage);
+    settings.engine = "azure";
+    expect(new Settings(storage).engine).toBe("azure");
+  });
+
+  it("defaults azure source to Estonian and round-trips", () => {
+    const storage = fakeStorage();
+    expect(new Settings(storage).azureSource).toBe("et-EE");
+    const settings = new Settings(storage);
+    settings.azureSource = "ru-RU";
+    expect(new Settings(storage).azureSource).toBe("ru-RU");
+  });
+
   it("defaults input channel to null and round-trips a 0-based index", () => {
     const storage = fakeStorage();
     expect(new Settings(storage).inputChannel).toBeNull();

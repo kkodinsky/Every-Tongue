@@ -17,7 +17,15 @@ const KEYS = {
   outputDevice: "outputDeviceId",
   defaultVolume: "defaultVolume",
   captionLineCount: "captionLineCount",
+  engine: "translationEngine",
+  azureSource: "azureSourceLanguage",
 } as const;
+
+/// Translation engine. "openai" = realtime speech-to-speech, adaptive voice,
+/// sounds like the speaker but can gender-flip, 13 outputs. "azure" = real-time
+/// speech translation with a fixed neural voice; the only way to output
+/// Ukrainian / Nordic languages.
+export type Engine = "openai" | "azure";
 
 const clampVolume = (value: number) => Math.max(0, Math.min(value, 1));
 const clampLineCount = (value: number) => Math.max(1, Math.min(Math.round(value), 20));
@@ -89,5 +97,21 @@ export class Settings {
   }
   set captionLineCount(value: number) {
     this.storage.setItem(KEYS.captionLineCount, String(clampLineCount(value)));
+  }
+
+  /// Translation engine. Defaults to the original OpenAI realtime path.
+  get engine(): Engine {
+    return this.storage.getItem(KEYS.engine) === "azure" ? "azure" : "openai";
+  }
+  set engine(value: Engine) {
+    this.storage.setItem(KEYS.engine, value);
+  }
+
+  /// Source locale for the Azure engine (Azure needs it; default Estonian).
+  get azureSource(): string {
+    return this.storage.getItem(KEYS.azureSource) ?? "et-EE";
+  }
+  set azureSource(code: string) {
+    this.storage.setItem(KEYS.azureSource, code);
   }
 }

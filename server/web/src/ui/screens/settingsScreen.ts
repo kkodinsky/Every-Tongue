@@ -1,4 +1,5 @@
 import { channelOptions, resolveDevice, type AudioDeviceInfo } from "../../channel/audioDevices";
+import { AZURE_SOURCES, AZURE_TARGETS } from "../../lib/azureLanguages";
 import { OUTPUT_LANGUAGES } from "../../lib/languages";
 import { el } from "../dom";
 import type { AppStore } from "../store";
@@ -23,6 +24,10 @@ export class SettingsScreen implements Screen {
   private liveNote!: HTMLElement;
   private canvas!: HTMLCanvasElement;
   private languageSelect!: HTMLSelectElement;
+  private engineSelect!: HTMLSelectElement;
+  private engineHint!: HTMLElement;
+  private sourceField!: HTMLElement;
+  private sourceSelect!: HTMLSelectElement;
   private tokenValue!: HTMLElement;
   private volumeInput!: HTMLInputElement;
   private lineCountInput!: HTMLInputElement;
@@ -82,15 +87,39 @@ export class SettingsScreen implements Screen {
       ]),
     ]);
 
-    this.languageSelect = el(
+    // Options are rebuilt in update() because the target set depends on engine
+    // (OpenAI's 13 vs Azure's set, which adds Ukrainian/Nordic).
+    this.languageSelect = el("select", {
+      onchange: (e) => {
+        s.targetLanguage = (e.target as HTMLSelectElement).value;
+        this.store.emit();
+      },
+    });
+
+    this.engineSelect = el(
       "select",
-      { onchange: (e) => (s.targetLanguage = (e.target as HTMLSelectElement).value) },
-      OUTPUT_LANGUAGES.map((l) =>
-        el("option", { value: l.code, ...(l.code === s.targetLanguage ? { selected: true } : {}) }, [
-          l.name,
-        ]),
-      ),
+      {
+        onchange: (e) => {
+          s.engine = (e.target as HTMLSelectElement).value === "azure" ? "azure" : "openai";
+          this.store.emit();
+        },
+      },
+      [
+        el("option", { value: "openai" }, ["OpenAI Realtime (sounds like speaker)"]),
+        el("option", { value: "azure" }, ["Azure (fixed voice · Ukrainian/Nordic)"]),
+      ],
     );
+    this.engineHint = el("label", { class: "hint" }, []);
+
+    this.sourceSelect = el(
+      "select",
+      { onchange: (e) => (s.azureSource = (e.target as HTMLSelectElement).value) },
+      AZURE_SOURCES.map((l) => el("option", { value: l.code }, [l.name])),
+    );
+    this.sourceField = el("div", { class: "field" }, [
+      el("label", {}, ["Speaker's language (Azure)"]),
+      this.sourceSelect,
+    ]);
 
     this.tokenValue = el("span", {}, []);
     const tokenInput = el("input", {
@@ -161,11 +190,9 @@ export class SettingsScreen implements Screen {
     root.append(
       el("div", { class: "card" }, [
         el("h2", {}, ["Translation"]),
-        el("div", { class: "field" }, [
-          el("label", {}, ["Listeners hear"]),
-          this.languageSelect,
-          el("label", { class: "hint" }, ["Speaker's language is detected automatically."]),
-        ]),
+        el("div", { class: "field" }, [el("label", {}, ["Engine"]), this.engineSelect, this.engineHint]),
+        el("div", { class: "field" }, [el("label", {}, ["Listeners hear"]), this.languageSelect]),
+        this.sourceField,
       ]),
       this.audioCard,
       prefsCard,
@@ -178,6 +205,33 @@ export class SettingsScreen implements Screen {
     const s = this.store.settings;
     const active = this.store.channel?.isActive ?? false;
     this.tokenValue.textContent = s.token ? "set ✓" : "not set";
+
+    // Engine, and the engine-dependent target list + Azure source picker.
+    this.engineSelect.value = s.engine;
+    this.engineSelect.disabled = active;
+    this.engineHint.textContent =
+      s.engine === "azure"
+        ? "Fixed voice (won't sound like the speaker), but real-time and can output Ukrainian/Nordic."
+        : "Sounds like the speaker and lowest latency, but the voice can shift/gender-flip.";
+
+    const targets = s.engine === "azure" ? AZURE_TARGETS : OUTPUT_LANGUAGES;
+    const wantCodes = targets.map((t) => t.code).join("|");
+    if (this.languageSelect.dataset.codes !== wantCodes) {
+      this.languageSelect.dataset.codes = wantCodes;
+      this.languageSelect.replaceChildren(
+        ...targets.map((t) => el("option", { value: t.code }, [t.name])),
+      );
+      // Keep a valid selection when the list changes under the engine switch.
+      if (!targets.some((t) => t.code === s.targetLanguage)) {
+        s.targetLanguage = targets[0]!.code;
+      }
+    }
+    this.languageSelect.value = s.targetLanguage;
+    this.languageSelect.disabled = active;
+
+    this.sourceField.style.display = s.engine === "azure" ? "" : "none";
+    this.sourceSelect.value = s.azureSource;
+    this.sourceSelect.disabled = active;
 
     // The Audio card is always visible so the operator can always retry; the
     // device error and the pickers swap depending on whether access succeeded.

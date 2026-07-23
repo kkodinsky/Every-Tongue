@@ -5,9 +5,11 @@ import {
   resolveDevice,
   type AudioDeviceList,
 } from "../channel/audioDevices";
+import { AzureChannel } from "../channel/azureChannel";
 import { extractInputChannel, type ExtractedInput } from "../channel/channelExtract";
 import { ClientSecretError, fetchClientSecret } from "../channel/clientSecretClient";
 import { TranslationChannel } from "../channel/translationChannel";
+import { azureVoiceFor } from "../lib/azureLanguages";
 import { makeWebRTCCoreFactory } from "../channel/webrtcCore";
 import type { CaptionBuffer } from "../lib/captionBuffer";
 import { Settings } from "../lib/settings";
@@ -82,6 +84,20 @@ export class AppStore {
     this.createChannel =
       deps.createChannel ??
       ((targetLanguage, onChange) => {
+        if (this.settings.engine === "azure") {
+          const channel = new AzureChannel({
+            targetLanguage,
+            sourceLanguage: this.settings.azureSource,
+            voice: azureVoiceFor(targetLanguage),
+            token: this.settings.token ?? "",
+            inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []).deviceId,
+            outputDeviceId: resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? [])
+              .deviceId,
+            audioElement: this.audioElement!,
+          });
+          channel.onChange = onChange;
+          return channel;
+        }
         const channel = new TranslationChannel({
           fetchSecret: (target) => this.fetchSecret(target),
           createCore: makeWebRTCCoreFactory({
