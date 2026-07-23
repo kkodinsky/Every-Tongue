@@ -5,7 +5,6 @@ import {
   resolveDevice,
   type AudioDeviceList,
 } from "../channel/audioDevices";
-import { CascadeChannel } from "../channel/cascadeChannel";
 import { extractInputChannel, type ExtractedInput } from "../channel/channelExtract";
 import { ClientSecretError, fetchClientSecret } from "../channel/clientSecretClient";
 import { TranslationChannel } from "../channel/translationChannel";
@@ -54,8 +53,6 @@ export class AppStore {
   deviceError: string | null = null;
   /// Channels the selected input device exposes; drives the channel picker.
   inputChannelCount = 1;
-  /// ElevenLabs voices for the cascade engine's voice picker.
-  voices: { id: string; name: string }[] = [];
   screen: ScreenId;
   volume = 1;
   tokenRejected = false;
@@ -85,25 +82,6 @@ export class AppStore {
     this.createChannel =
       deps.createChannel ??
       ((targetLanguage, onChange) => {
-        if (this.settings.engine === "cascade") {
-          const channel = new CascadeChannel({
-            targetLanguage,
-            token: this.settings.token ?? "",
-            voiceId: this.settings.voiceId,
-            inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []).deviceId,
-            inputChannel: this.settings.inputChannel,
-            inputChannelCount: this.inputChannelCount,
-            outputDeviceId: resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? [])
-              .deviceId,
-            audioElement: this.audioElement!,
-            onLocalStream: (stream) => {
-              this.inputStream = stream;
-              this.emit();
-            },
-          });
-          channel.onChange = onChange;
-          return channel;
-        }
         const channel = new TranslationChannel({
           fetchSecret: (target) => this.fetchSecret(target),
           createCore: makeWebRTCCoreFactory({
@@ -178,22 +156,6 @@ export class AppStore {
   private async refreshChannelCount(): Promise<void> {
     const input = resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []);
     this.inputChannelCount = await probeChannelCount(input.deviceId);
-  }
-
-  /// Loads the ElevenLabs voice list for the cascade engine's voice picker.
-  async loadVoices(): Promise<void> {
-    if (!this.settings.token) return;
-    try {
-      const res = await fetch("/api/voices", {
-        headers: { Authorization: `Bearer ${this.settings.token}` },
-      });
-      if (!res.ok) return;
-      const body = (await res.json()) as { voices?: { id: string; name: string }[] };
-      this.voices = body.voices ?? [];
-      this.emit();
-    } catch {
-      /* voice list is best-effort; cascade falls back to the server default */
-    }
   }
 
   async startPreview(): Promise<void> {

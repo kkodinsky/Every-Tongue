@@ -65,10 +65,7 @@ class App {
 
     this.store.subscribe(() => this.render());
     this.render();
-    if (this.store.settings.token) {
-      void this.store.loadDevices();
-      if (this.store.settings.engine === "cascade") void this.store.loadVoices();
-    }
+    if (this.store.settings.token) void this.store.loadDevices();
 
     // Elapsed time / session age tick while a service is running.
     setInterval(() => {
