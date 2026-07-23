@@ -1,4 +1,14 @@
-import { authorize } from "./_lib/auth";
+// Accepts either the iOS app's baked token or the web console passphrase.
+// Inlined per-file: every file under api/ is built as its own function, so a
+// shared helper with no handler breaks the whole bundle.
+function authorize(request: Request): boolean {
+  const accepted = [process.env.APP_BEARER_TOKEN, process.env.CONSOLE_PASSWORD].filter(
+    (v): v is string => typeof v === "string" && v.length > 0,
+  );
+  const auth = request.headers.get("authorization");
+  const presented = auth?.startsWith("Bearer ") ? auth.slice("Bearer ".length) : null;
+  return presented !== null && accepted.includes(presented);
+}
 
 // Cascade translation for one audio chunk: OpenAI Whisper (transcribe source)
 // → OpenAI (translate to target) → ElevenLabs TTS (speak in one fixed voice).

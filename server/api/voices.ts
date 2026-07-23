@@ -1,7 +1,13 @@
-import { authorize } from "./_lib/auth";
-
 // Lists the ElevenLabs voices on the account so the console can offer a voice
 // picker for the cascade engine. Key stays server-side.
+function authorize(request: Request): boolean {
+  const accepted = [process.env.APP_BEARER_TOKEN, process.env.CONSOLE_PASSWORD].filter(
+    (v): v is string => typeof v === "string" && v.length > 0,
+  );
+  const auth = request.headers.get("authorization");
+  const presented = auth?.startsWith("Bearer ") ? auth.slice("Bearer ".length) : null;
+  return presented !== null && accepted.includes(presented);
+}
 export async function GET(request: Request): Promise<Response> {
   if (!authorize(request)) return Response.json({ error: "unauthorized" }, { status: 401 });
 
