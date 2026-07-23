@@ -120,7 +120,11 @@ export class CascadeChannel implements ChannelHandle {
 
   private handleSegment(blob: Blob): void {
     // Drop phrases while held or not live.
-    if (this._state.kind !== "live") return;
+    if (this._state.kind !== "live") {
+      console.debug("[cascade] segment dropped, state=", this._state.kind);
+      return;
+    }
+    console.debug("[cascade] segment", blob.size, "bytes, posting…");
     const t0 = Date.now();
     const form = new FormData();
     form.append("audio", blob, "chunk.webm");
@@ -134,11 +138,18 @@ export class CascadeChannel implements ChannelHandle {
     })
       .then(async (res) => {
         if (!res.ok) {
+          const detail = await res.text().catch(() => "");
+          console.warn("[cascade] POST failed", res.status, detail);
           this.lastError = `Cascade error (${res.status})`;
           this.notify();
           return;
         }
-        const body = (await res.json()) as { translatedText?: string; audioBase64?: string | null };
+        const body = (await res.json()) as {
+          sourceText?: string;
+          translatedText?: string;
+          audioBase64?: string | null;
+        };
+        console.debug("[cascade] result src=", body.sourceText, "→", body.translatedText, "audio=", !!body.audioBase64);
         if (body.translatedText) this.captions.applyDelta(`${body.translatedText} `);
         this.captionGapS = (Date.now() - t0) / 1000;
         if (body.audioBase64) this.enqueue(body.audioBase64);

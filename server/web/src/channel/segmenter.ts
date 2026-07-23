@@ -117,6 +117,7 @@ export class Segmenter {
     // Capture the phrase's speech duration at stop time via a closure ref.
     const phrase = { durationMs: 0 };
     rec.onstop = () => {
+      console.debug("[seg] phrase ended, dur=", phrase.durationMs, "ms, chunks=", chunks.length);
       if (phrase.durationMs >= this.minSpeechMs && chunks.length > 0) {
         this.opts.onSegment(new Blob(chunks, { type: chunks[0]!.type || "audio/webm" }));
       }
