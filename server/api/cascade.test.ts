@@ -92,6 +92,6 @@ describe("POST /api/cascade", () => {
     expect(res.status).toBe(502);
     const body = await res.json();
     expect(body.error).toBe("cascade_failed");
-    expect(body.stage).toBe("tts_500");
+    expect(body.stage).toContain("tts_500");
   });
 });

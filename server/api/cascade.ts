@@ -25,9 +25,19 @@ const LANG_NAMES: Record<string, string> = {
   es: "Spanish", fr: "French", pt: "Portuguese", it: "Italian", pl: "Polish",
 };
 
+async function upstreamError(prefix: string, res: Response): Promise<Error> {
+  // OpenAI/ElevenLabs error bodies describe the problem and never contain our
+  // keys, so surfacing a snippet is safe and makes 4xx/5xx debuggable.
+  const detail = (await res.text().catch(() => "")).slice(0, 300);
+  return new Error(`${prefix}_${res.status}: ${detail}`);
+}
+
 async function transcribe(audio: Blob, openaiKey: string): Promise<string> {
   const form = new FormData();
-  form.append("file", audio, "chunk.webm");
+  // Preserve the real filename so Whisper reads the right container/codec —
+  // hardcoding "chunk.webm" over an m4a/wav upload makes it reject with 400.
+  const name = (audio as File).name || "chunk.webm";
+  form.append("file", audio, name);
   form.append("model", "whisper-1");
   form.append("response_format", "json");
   const res = await fetch("https://api.openai.com/v1/audio/transcriptions", {
@@ -35,7 +45,7 @@ async function transcribe(audio: Blob, openaiKey: string): Promise<string> {
     headers: { Authorization: `Bearer ${openaiKey}` },
     body: form,
   });
-  if (!res.ok) throw new Error(`stt_${res.status}`);
+  if (!res.ok) throw await upstreamError("stt", res);
   const body = (await res.json()) as { text?: string };
   return (body.text ?? "").trim();
 }
@@ -57,14 +67,14 @@ async function translate(text: string, targetLanguage: string, openaiKey: string
       ],
     }),
   });
-  if (!res.ok) throw new Error(`mt_${res.status}`);
+  if (!res.ok) throw await upstreamError("mt", res);
   const body = (await res.json()) as { choices?: { message?: { content?: string } }[] };
   return (body.choices?.[0]?.message?.content ?? "").trim();
 }
 
 async function firstVoiceId(elevenKey: string): Promise<string> {
   const res = await fetch("https://api.elevenlabs.io/v1/voices", { headers: { "xi-api-key": elevenKey } });
-  if (!res.ok) throw new Error(`voices_${res.status}`);
+  if (!res.ok) throw await upstreamError("voices", res);
   const body = (await res.json()) as { voices?: { voice_id: string }[] };
   const id = body.voices?.[0]?.voice_id;
   if (!id) throw new Error("no_voices");
@@ -80,7 +90,7 @@ async function speak(text: string, voiceId: string, elevenKey: string): Promise<
       body: JSON.stringify({ text, model_id: TTS_MODEL }),
     },
   );
-  if (!res.ok) throw new Error(`tts_${res.status}`);
+  if (!res.ok) throw await upstreamError("tts", res);
   return Buffer.from(await res.arrayBuffer()).toString("base64");
 }
 
