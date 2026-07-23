@@ -23,6 +23,10 @@ export class SettingsScreen implements Screen {
   private liveNote!: HTMLElement;
   private canvas!: HTMLCanvasElement;
   private languageSelect!: HTMLSelectElement;
+  private engineSelect!: HTMLSelectElement;
+  private engineHint!: HTMLElement;
+  private voiceField!: HTMLElement;
+  private voiceSelect!: HTMLSelectElement;
   private tokenValue!: HTMLElement;
   private volumeInput!: HTMLInputElement;
   private lineCountInput!: HTMLInputElement;
@@ -91,6 +95,29 @@ export class SettingsScreen implements Screen {
         ]),
       ),
     );
+
+    this.engineSelect = el(
+      "select",
+      {
+        onchange: (e) => {
+          s.engine = (e.target as HTMLSelectElement).value === "cascade" ? "cascade" : "openai";
+          if (s.engine === "cascade") void this.store.loadVoices();
+          this.store.emit();
+        },
+      },
+      [
+        el("option", { value: "openai" }, ["OpenAI Realtime (adaptive voice)"]),
+        el("option", { value: "cascade" }, ["OpenAI + ElevenLabs (fixed voice)"]),
+      ],
+    );
+    this.engineHint = el("label", { class: "hint" }, []);
+    this.voiceSelect = el("select", {
+      onchange: (e) => {
+        const v = (e.target as HTMLSelectElement).value;
+        s.voiceId = v || null;
+      },
+    });
+    this.voiceField = el("div", { class: "field" }, [el("label", {}, ["Voice"]), this.voiceSelect]);
 
     this.tokenValue = el("span", {}, []);
     const tokenInput = el("input", {
@@ -166,6 +193,8 @@ export class SettingsScreen implements Screen {
           this.languageSelect,
           el("label", { class: "hint" }, ["Speaker's language is detected automatically."]),
         ]),
+        el("div", { class: "field" }, [el("label", {}, ["Engine"]), this.engineSelect, this.engineHint]),
+        this.voiceField,
       ]),
       this.audioCard,
       prefsCard,
@@ -178,6 +207,29 @@ export class SettingsScreen implements Screen {
     const s = this.store.settings;
     const active = this.store.channel?.isActive ?? false;
     this.tokenValue.textContent = s.token ? "set ✓" : "not set";
+
+    // Engine + voice.
+    this.engineSelect.value = s.engine;
+    this.engineSelect.disabled = active;
+    this.engineHint.textContent =
+      s.engine === "cascade"
+        ? "One fixed voice, no gender flipping. Chunked (~2–4s behind)."
+        : "Lowest latency, but the voice mimics the speaker and can shift.";
+    this.voiceField.style.display = s.engine === "cascade" ? "" : "none";
+    if (s.engine === "cascade") {
+      const desired = [
+        { value: "", label: "Default voice" },
+        ...this.store.voices.map((v) => ({ value: v.id, label: v.name })),
+      ];
+      const current = Array.from(this.voiceSelect.options).map((o) => o.value).join("|");
+      if (current !== desired.map((d) => d.value).join("|")) {
+        this.voiceSelect.replaceChildren(
+          ...desired.map((d) => el("option", { value: d.value }, [d.label])),
+        );
+      }
+      this.voiceSelect.value = s.voiceId ?? "";
+      this.voiceSelect.disabled = active;
+    }
 
     // The Audio card is always visible so the operator can always retry; the
     // device error and the pickers swap depending on whether access succeeded.

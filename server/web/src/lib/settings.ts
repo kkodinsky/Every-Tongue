@@ -17,7 +17,14 @@ const KEYS = {
   outputDevice: "outputDeviceId",
   defaultVolume: "defaultVolume",
   captionLineCount: "captionLineCount",
+  engine: "translationEngine",
+  voiceId: "elevenVoiceId",
 } as const;
+
+/// Which translation engine to run. "openai" = the direct realtime speech-to-
+/// speech (adaptive voice, may gender-flip); "cascade" = OpenAI transcribe +
+/// translate → ElevenLabs one fixed voice (chunked, no flipping).
+export type Engine = "openai" | "cascade";
 
 const clampVolume = (value: number) => Math.max(0, Math.min(value, 1));
 const clampLineCount = (value: number) => Math.max(1, Math.min(Math.round(value), 20));
@@ -89,5 +96,22 @@ export class Settings {
   }
   set captionLineCount(value: number) {
     this.storage.setItem(KEYS.captionLineCount, String(clampLineCount(value)));
+  }
+
+  /// Translation engine. Defaults to the original OpenAI realtime path.
+  get engine(): Engine {
+    return this.storage.getItem(KEYS.engine) === "cascade" ? "cascade" : "openai";
+  }
+  set engine(value: Engine) {
+    this.storage.setItem(KEYS.engine, value);
+  }
+
+  /// Chosen ElevenLabs voice id for the cascade engine (null = server default).
+  get voiceId(): string | null {
+    return this.storage.getItem(KEYS.voiceId);
+  }
+  set voiceId(id: string | null) {
+    if (id === null) this.storage.removeItem(KEYS.voiceId);
+    else this.storage.setItem(KEYS.voiceId, id);
   }
 }

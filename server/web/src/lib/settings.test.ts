@@ -57,6 +57,24 @@ describe("Settings", () => {
     expect(new Settings(storage).defaultVolume).toBe(0.4);
   });
 
+  it("defaults engine to openai and round-trips cascade", () => {
+    const storage = fakeStorage();
+    expect(new Settings(storage).engine).toBe("openai");
+    const settings = new Settings(storage);
+    settings.engine = "cascade";
+    expect(new Settings(storage).engine).toBe("cascade");
+  });
+
+  it("round-trips the voice id and clears it", () => {
+    const storage = fakeStorage();
+    expect(new Settings(storage).voiceId).toBeNull();
+    const settings = new Settings(storage);
+    settings.voiceId = "voice-123";
+    expect(new Settings(storage).voiceId).toBe("voice-123");
+    settings.voiceId = null;
+    expect(new Settings(storage).voiceId).toBeNull();
+  });
+
   it("defaults input channel to null and round-trips a 0-based index", () => {
     const storage = fakeStorage();
     expect(new Settings(storage).inputChannel).toBeNull();
