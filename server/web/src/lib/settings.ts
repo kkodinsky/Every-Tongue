@@ -13,6 +13,7 @@ const KEYS = {
   token: "operatorToken",
   targetLanguage: "targetLanguageCode",
   inputDevice: "inputDeviceId",
+  inputChannel: "inputChannel",
   outputDevice: "outputDeviceId",
   defaultVolume: "defaultVolume",
   captionLineCount: "captionLineCount",
@@ -45,6 +46,19 @@ export class Settings {
   set inputDeviceId(id: string | null) {
     if (id === null) this.storage.removeItem(KEYS.inputDevice);
     else this.storage.setItem(KEYS.inputDevice, id);
+  }
+
+  /// Which input channel of the interface carries the feed. null = use the
+  /// device's default down-mix; 0-based index selects a single mono channel.
+  get inputChannel(): number | null {
+    const raw = this.storage.getItem(KEYS.inputChannel);
+    if (raw === null) return null;
+    const parsed = Number(raw);
+    return Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
+  }
+  set inputChannel(index: number | null) {
+    if (index === null) this.storage.removeItem(KEYS.inputChannel);
+    else this.storage.setItem(KEYS.inputChannel, String(index));
   }
 
   get outputDeviceId(): string | null {

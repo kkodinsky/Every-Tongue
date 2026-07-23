@@ -1,5 +1,6 @@
 import { parseRealtimeEvent } from "../lib/realtimeEvent";
 import { captureConstraints } from "./audioDevices";
+import { extractInputChannel, type ExtractedInput } from "./channelExtract";
 import type { Core, CoreCallbacks, CoreFactory } from "./core";
 import { exchangeSDP } from "./transport";
 
@@ -9,6 +10,10 @@ import { exchangeSDP } from "./transport";
 /// with behavior lives in TranslationChannel and is unit-tested there.
 export interface WebRTCCoreOptions {
   inputDeviceId: string | null;
+  /** 0-based channel to isolate, or null for the device's default down-mix. */
+  inputChannel: number | null;
+  /** The device's channel count, so capture can request all channels first. */
+  inputChannelCount: number;
   outputDeviceId: string | null;
   audioElement: HTMLAudioElement;
   /** Surfaced so the UI can hang a VU meter analyser off the live capture. */
@@ -22,6 +27,7 @@ export function makeWebRTCCoreFactory(options: WebRTCCoreOptions): CoreFactory {
 class WebRTCCore implements Core {
   private peer: RTCPeerConnection | null = null;
   private localStream: MediaStream | null = null;
+  private extracted: ExtractedInput | null = null;
   /// Set at the start of shutDown() so the self-inflicted "closed" state
   /// change from our own peer.close() doesn't re-enter the channel's
   /// reconnect logic (same cascade guard as the Swift core).
@@ -33,10 +39,14 @@ class WebRTCCore implements Core {
   ) {}
 
   async connect(clientSecret: string): Promise<void> {
-    const stream = await navigator.mediaDevices.getUserMedia(
-      captureConstraints(this.options.inputDeviceId),
+    const rawStream = await navigator.mediaDevices.getUserMedia(
+      captureConstraints(this.options.inputDeviceId, this.options.inputChannelCount),
     );
-    this.localStream = stream;
+    this.localStream = rawStream;
+    // Isolate the chosen input channel to mono (pass-through when none set).
+    this.extracted = extractInputChannel(rawStream, this.options.inputChannel);
+    const stream = this.extracted.stream;
+    // The meter should show what's actually being sent (the isolated channel).
     this.options.onLocalStream?.(stream);
 
     const peer = new RTCPeerConnection();
@@ -103,8 +113,11 @@ class WebRTCCore implements Core {
     this.isShutDown = true;
     this.peer?.close();
     this.peer = null;
-    // Stop capture explicitly — a dangling track keeps the mic indicator on
-    // (and on iOS kept billing running; same courtesy here).
+    // Tear down the channel-extraction graph, then stop capture explicitly —
+    // a dangling track keeps the mic indicator on (and on iOS kept billing
+    // running; same courtesy here).
+    this.extracted?.close();
+    this.extracted = null;
     for (const track of this.localStream?.getTracks() ?? []) track.stop();
     this.localStream = null;
     this.options.audioElement.srcObject = null;

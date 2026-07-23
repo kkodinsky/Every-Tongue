@@ -1,9 +1,11 @@
 import {
   captureConstraints,
   primeAndEnumerate,
+  probeChannelCount,
   resolveDevice,
   type AudioDeviceList,
 } from "../channel/audioDevices";
+import { extractInputChannel, type ExtractedInput } from "../channel/channelExtract";
 import { ClientSecretError, fetchClientSecret } from "../channel/clientSecretClient";
 import { TranslationChannel } from "../channel/translationChannel";
 import { makeWebRTCCoreFactory } from "../channel/webrtcCore";
@@ -49,6 +51,8 @@ export class AppStore {
   channel: ChannelHandle | null = null;
   devices: AudioDeviceList | null = null;
   deviceError: string | null = null;
+  /// Channels the selected input device exposes; drives the channel picker.
+  inputChannelCount = 1;
   screen: ScreenId;
   volume = 1;
   tokenRejected = false;
@@ -63,6 +67,11 @@ export class AppStore {
   private readonly subscribers = new Set<() => void>();
   private lastLoggedStateKind: string | null = null;
   private lastLoggedError: string | null = null;
+  /// Preview capture (idle) kept separate from the live channel's capture so
+  /// the raw device stream can be stopped even when the meter shows an
+  /// isolated channel.
+  private previewRaw: MediaStream | null = null;
+  private previewExtract: ExtractedInput | null = null;
 
   constructor(deps: StoreDeps) {
     this.settings = deps.settings;
@@ -78,6 +87,8 @@ export class AppStore {
           createCore: makeWebRTCCoreFactory({
             inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? [])
               .deviceId,
+            inputChannel: this.settings.inputChannel,
+            inputChannelCount: this.inputChannelCount,
             outputDeviceId: resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? [])
               .deviceId,
             audioElement: this.audioElement!,
@@ -119,7 +130,32 @@ export class AppStore {
       this.errorLog.record(this.now(), "device", "device access denied");
     }
     this.emit();
-    if (this.devices) void this.startPreview();
+    if (this.devices) {
+      await this.refreshChannelCount();
+      void this.startPreview();
+    }
+  }
+
+  /// Called from Settings when the operator picks a different input device.
+  /// The channel choice resets (channels are device-specific) and the count
+  /// is re-probed so the picker reflects the new device.
+  async setInputDevice(deviceId: string | null): Promise<void> {
+    this.settings.inputDeviceId = deviceId;
+    this.settings.inputChannel = null;
+    await this.refreshChannelCount();
+    await this.startPreview();
+    this.emit();
+  }
+
+  setInputChannel(index: number | null): void {
+    this.settings.inputChannel = index;
+    void this.startPreview();
+    this.emit();
+  }
+
+  private async refreshChannelCount(): Promise<void> {
+    const input = resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []);
+    this.inputChannelCount = await probeChannelCount(input.deviceId);
   }
 
   async startPreview(): Promise<void> {
@@ -127,7 +163,12 @@ export class AppStore {
     this.stopPreview();
     const input = resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []);
     try {
-      this.inputStream = await navigator.mediaDevices.getUserMedia(captureConstraints(input.deviceId));
+      const raw = await navigator.mediaDevices.getUserMedia(
+        captureConstraints(input.deviceId, this.inputChannelCount),
+      );
+      this.previewRaw = raw;
+      this.previewExtract = extractInputChannel(raw, this.settings.inputChannel);
+      this.inputStream = this.previewExtract.stream;
       this.emit();
     } catch {
       /* preview is best-effort; Go Live surfaces real capture failures */
@@ -136,7 +177,10 @@ export class AppStore {
 
   stopPreview(): void {
     if (this.channel) return;
-    for (const track of this.inputStream?.getTracks() ?? []) track.stop();
+    this.previewExtract?.close();
+    this.previewExtract = null;
+    for (const track of this.previewRaw?.getTracks() ?? []) track.stop();
+    this.previewRaw = null;
     this.inputStream = null;
   }
 

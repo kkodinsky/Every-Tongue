@@ -21,7 +21,7 @@ export class DiagnosticsScreen implements Screen {
 
   mount(root: HTMLElement): void {
     this.root = root;
-    this.canvas = el("canvas", { class: "vu", width: 600, height: 14 });
+    this.canvas = el("canvas", { class: "vu", width: 600, height: 44 });
 
     const rows: [string, string][] = [
       ["route-in", "Input device"],

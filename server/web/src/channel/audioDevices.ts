@@ -42,14 +42,50 @@ export async function primeAndEnumerate(): Promise<AudioDeviceList> {
 
 /// Line-level board feed, not a mic: Chrome's voice processing (echo
 /// cancellation, noise suppression, AGC) must all be off or it will chew up
-/// the signal before it ever reaches the model.
-export function captureConstraints(inputDeviceId: string | null): MediaStreamConstraints {
+/// the signal before it ever reaches the model. When a specific input channel
+/// is going to be extracted, ask the device for all its channels so the
+/// splitter has them to choose from.
+export function captureConstraints(
+  inputDeviceId: string | null,
+  channelCount?: number,
+): MediaStreamConstraints {
   return {
     audio: {
       ...(inputDeviceId ? { deviceId: { exact: inputDeviceId } } : {}),
+      ...(channelCount && channelCount > 1 ? { channelCount: { ideal: channelCount } } : {}),
       echoCancellation: false,
       noiseSuppression: false,
       autoGainControl: false,
     },
   };
+}
+
+/// Options for the input-channel picker. Channel 0 in the code is "Channel 1"
+/// to the operator. `null`/"" means "use the device as-is" (its default
+/// down-mix), which is the right default for a plain mono aux send.
+export function channelOptions(channelCount: number): { value: string; label: string }[] {
+  const options = [{ value: "", label: "All channels (default)" }];
+  for (let i = 0; i < channelCount; i++) {
+    options.push({ value: String(i), label: `Channel ${i + 1}` });
+  }
+  return options;
+}
+
+/// How many input channels the chosen device exposes. Probed by opening it
+/// briefly and reading the track capabilities/settings; falls back to 1 (the
+/// safe assumption) when the browser won't say. The probe stream is released
+/// immediately.
+export async function probeChannelCount(inputDeviceId: string | null): Promise<number> {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia(
+      captureConstraints(inputDeviceId, 32),
+    );
+    const track = stream.getAudioTracks()[0];
+    const fromCapabilities = track?.getCapabilities?.().channelCount?.max;
+    const fromSettings = track?.getSettings().channelCount;
+    stream.getTracks().forEach((t) => t.stop());
+    return Math.max(1, fromCapabilities ?? fromSettings ?? 1);
+  } catch {
+    return 1;
+  }
 }

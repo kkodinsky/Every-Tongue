@@ -37,7 +37,7 @@ export class LiveScreen implements Screen {
     this.statusText = el("span", {}, ["Ready"]);
     this.elapsed = el("div", { class: "elapsed" }, ["00:00"]);
     this.sub = el("div", { class: "sub" }, [""]);
-    this.canvas = el("canvas", { class: "vu", width: 600, height: 14 });
+    this.canvas = el("canvas", { class: "vu", width: 600, height: 44 });
     this.captions = el("div", { class: "captions" });
 
     this.goLiveButton = el("button", { class: "primary", onclick: () => this.store.goLive() }, [

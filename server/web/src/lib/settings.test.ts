@@ -57,6 +57,16 @@ describe("Settings", () => {
     expect(new Settings(storage).defaultVolume).toBe(0.4);
   });
 
+  it("defaults input channel to null and round-trips a 0-based index", () => {
+    const storage = fakeStorage();
+    expect(new Settings(storage).inputChannel).toBeNull();
+    const settings = new Settings(storage);
+    settings.inputChannel = 2;
+    expect(new Settings(storage).inputChannel).toBe(2);
+    settings.inputChannel = null;
+    expect(new Settings(storage).inputChannel).toBeNull();
+  });
+
   it("defaults caption line count to 6 and clamps to a sane range", () => {
     const storage = fakeStorage();
     expect(new Settings(storage).captionLineCount).toBe(6);
