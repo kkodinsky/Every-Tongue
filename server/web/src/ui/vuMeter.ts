@@ -61,8 +61,26 @@ export class VuMeter {
   private draw(canvas: HTMLCanvasElement, dbfs: number, peak: number): void {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    const { width, height } = canvas;
+
+    // Draw at the canvas's real on-screen size × devicePixelRatio, so the bar
+    // is crisp at any window width (the bitmap used to be a fixed 600×44
+    // stretched by CSS, which is what made it look low-res). Skip while hidden.
+    const cssWidth = canvas.clientWidth;
+    const cssHeight = canvas.clientHeight;
+    if (cssWidth === 0 || cssHeight === 0) return;
+    const dpr = window.devicePixelRatio || 1;
+    const needW = Math.round(cssWidth * dpr);
+    const needH = Math.round(cssHeight * dpr);
+    if (canvas.width !== needW || canvas.height !== needH) {
+      canvas.width = needW;
+      canvas.height = needH;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const width = cssWidth;
+    const height = cssHeight;
     const barHeight = Math.min(16, height);
+    const hasText = height >= barHeight + 12;
     ctx.clearRect(0, 0, width, height);
 
     // Track.
@@ -79,25 +97,26 @@ export class VuMeter {
     ctx.fillStyle = "#e8edf2";
     ctx.fillRect(peakX, 0, 2, barHeight);
 
-    // Gridlines + labels (only if the canvas is tall enough for text).
-    ctx.fillStyle = "#8b98a5";
-    ctx.font = "10px -apple-system, sans-serif";
+    // Gridline ticks for every mark; labels only for the left ones so the
+    // right side stays clear for the numeric readout.
+    ctx.font = "11px -apple-system, system-ui, sans-serif";
     for (const db of GRID_DB) {
       const x = width * dbfsToFraction(db);
-      ctx.fillRect(x, 0, 1, barHeight);
-      if (height >= barHeight + 12) {
-        const label = `${db}`;
-        const tx = Math.min(width - 12, Math.max(0, x - 6));
-        ctx.fillText(label, tx, barHeight + 11);
+      ctx.fillStyle = "#3a4552";
+      ctx.fillRect(Math.min(x, width - 1), 0, 1, barHeight);
+      if (hasText && db <= -20) {
+        ctx.fillStyle = "#8b98a5";
+        ctx.textAlign = "center";
+        ctx.fillText(`${db}`, Math.max(10, x), height - 1);
       }
     }
 
     // Numeric readout, right-aligned under the bar.
-    if (height >= barHeight + 12) {
-      ctx.fillStyle = "#e8edf2";
+    if (hasText) {
+      ctx.fillStyle = dbfs >= -6 ? "#f5b942" : "#e8edf2";
       ctx.textAlign = "right";
       const readout = dbfs <= DBFS_FLOOR ? "—" : `${dbfs.toFixed(1)} dBFS`;
-      ctx.fillText(readout, width, barHeight + 11);
+      ctx.fillText(readout, width, height - 1);
       ctx.textAlign = "left";
     }
   }
