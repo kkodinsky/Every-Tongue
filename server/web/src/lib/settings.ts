@@ -19,6 +19,7 @@ const KEYS = {
   captionLineCount: "captionLineCount",
   engine: "translationEngine",
   azureSource: "azureSourceLanguage",
+  azureVoice: "azureVoiceId",
 } as const;
 
 /// Translation engine. "openai" = realtime speech-to-speech, adaptive voice,
@@ -113,5 +114,14 @@ export class Settings {
   }
   set azureSource(code: string) {
     this.storage.setItem(KEYS.azureSource, code);
+  }
+
+  /// Chosen Azure neural voice id (null = the target language's default voice).
+  get azureVoice(): string | null {
+    return this.storage.getItem(KEYS.azureVoice);
+  }
+  set azureVoice(id: string | null) {
+    if (id === null) this.storage.removeItem(KEYS.azureVoice);
+    else this.storage.setItem(KEYS.azureVoice, id);
   }
 }

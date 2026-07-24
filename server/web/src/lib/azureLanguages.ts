@@ -1,21 +1,83 @@
-/// Azure Speech translation targets (with a fixed neural voice each) and the
-/// source languages the church actually speaks. Azure's real value here is the
-/// outputs OpenAI can't do — Ukrainian and the Nordic languages.
+/// Azure Speech translation targets, each with its selectable neural voices
+/// (male + female). Azure's value here is a FIXED voice the operator picks — so
+/// it never changes mid-service the way the adaptive models do. These are the
+/// outputs OpenAI can't produce (Ukrainian, Nordic).
+export interface AzureVoice {
+  id: string; // full neural voice name, e.g. "uk-UA-PolinaNeural"
+  label: string; // e.g. "Polina (Female)"
+}
+
 export interface AzureTarget {
   code: string;
   name: string;
-  voice: string;
+  voices: readonly AzureVoice[];
 }
 
 export const AZURE_TARGETS: readonly AzureTarget[] = [
-  { code: "en", name: "English", voice: "en-US-JennyNeural" },
-  { code: "uk", name: "Ukrainian", voice: "uk-UA-PolinaNeural" },
-  { code: "sv", name: "Swedish", voice: "sv-SE-SofieNeural" },
-  { code: "nb", name: "Norwegian", voice: "nb-NO-PernilleNeural" },
-  { code: "da", name: "Danish", voice: "da-DK-ChristelNeural" },
-  { code: "fi", name: "Finnish", voice: "fi-FI-SelmaNeural" },
-  { code: "ru", name: "Russian", voice: "ru-RU-SvetlanaNeural" },
-  { code: "de", name: "German", voice: "de-DE-KatjaNeural" },
+  {
+    code: "en",
+    name: "English",
+    voices: [
+      { id: "en-US-JennyNeural", label: "Jenny (Female)" },
+      { id: "en-US-GuyNeural", label: "Guy (Male)" },
+    ],
+  },
+  {
+    code: "uk",
+    name: "Ukrainian",
+    voices: [
+      { id: "uk-UA-PolinaNeural", label: "Polina (Female)" },
+      { id: "uk-UA-OstapNeural", label: "Ostap (Male)" },
+    ],
+  },
+  {
+    code: "sv",
+    name: "Swedish",
+    voices: [
+      { id: "sv-SE-SofieNeural", label: "Sofie (Female)" },
+      { id: "sv-SE-MattiasNeural", label: "Mattias (Male)" },
+    ],
+  },
+  {
+    code: "nb",
+    name: "Norwegian",
+    voices: [
+      { id: "nb-NO-PernilleNeural", label: "Pernille (Female)" },
+      { id: "nb-NO-FinnNeural", label: "Finn (Male)" },
+    ],
+  },
+  {
+    code: "da",
+    name: "Danish",
+    voices: [
+      { id: "da-DK-ChristelNeural", label: "Christel (Female)" },
+      { id: "da-DK-JeppeNeural", label: "Jeppe (Male)" },
+    ],
+  },
+  {
+    code: "fi",
+    name: "Finnish",
+    voices: [
+      { id: "fi-FI-SelmaNeural", label: "Selma (Female)" },
+      { id: "fi-FI-HarriNeural", label: "Harri (Male)" },
+    ],
+  },
+  {
+    code: "ru",
+    name: "Russian",
+    voices: [
+      { id: "ru-RU-SvetlanaNeural", label: "Svetlana (Female)" },
+      { id: "ru-RU-DmitryNeural", label: "Dmitry (Male)" },
+    ],
+  },
+  {
+    code: "de",
+    name: "German",
+    voices: [
+      { id: "de-DE-KatjaNeural", label: "Katja (Female)" },
+      { id: "de-DE-ConradNeural", label: "Conrad (Male)" },
+    ],
+  },
 ];
 
 /// Source languages (Azure needs the source locale for speech translation).
@@ -26,8 +88,16 @@ export const AZURE_SOURCES: readonly { code: string; name: string }[] = [
   { code: "en-US", name: "English" },
 ];
 
-export function azureVoiceFor(targetCode: string): string {
-  return AZURE_TARGETS.find((t) => t.code === targetCode)?.voice ?? "en-US-JennyNeural";
+export function azureVoicesFor(targetCode: string): readonly AzureVoice[] {
+  return AZURE_TARGETS.find((t) => t.code === targetCode)?.voices ?? [];
+}
+
+/// The voice to actually use: the operator's saved pick if it's valid for the
+/// current target language, otherwise that language's default (first) voice.
+export function resolveAzureVoice(targetCode: string, savedVoiceId: string | null): string {
+  const voices = azureVoicesFor(targetCode);
+  if (savedVoiceId && voices.some((v) => v.id === savedVoiceId)) return savedVoiceId;
+  return voices[0]?.id ?? "en-US-JennyNeural";
 }
 
 export function azureTargetName(code: string): string {

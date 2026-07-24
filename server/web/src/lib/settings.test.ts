@@ -73,6 +73,16 @@ describe("Settings", () => {
     expect(new Settings(storage).azureSource).toBe("ru-RU");
   });
 
+  it("round-trips the azure voice and clears it", () => {
+    const storage = fakeStorage();
+    expect(new Settings(storage).azureVoice).toBeNull();
+    const settings = new Settings(storage);
+    settings.azureVoice = "uk-UA-OstapNeural";
+    expect(new Settings(storage).azureVoice).toBe("uk-UA-OstapNeural");
+    settings.azureVoice = null;
+    expect(new Settings(storage).azureVoice).toBeNull();
+  });
+
   it("defaults input channel to null and round-trips a 0-based index", () => {
     const storage = fakeStorage();
     expect(new Settings(storage).inputChannel).toBeNull();

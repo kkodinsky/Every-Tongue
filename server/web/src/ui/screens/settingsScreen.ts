@@ -1,5 +1,5 @@
 import { channelOptions, resolveDevice, type AudioDeviceInfo } from "../../channel/audioDevices";
-import { AZURE_SOURCES, AZURE_TARGETS } from "../../lib/azureLanguages";
+import { AZURE_SOURCES, AZURE_TARGETS, azureVoicesFor, resolveAzureVoice } from "../../lib/azureLanguages";
 import { OUTPUT_LANGUAGES } from "../../lib/languages";
 import { el } from "../dom";
 import type { AppStore } from "../store";
@@ -28,6 +28,8 @@ export class SettingsScreen implements Screen {
   private engineHint!: HTMLElement;
   private sourceField!: HTMLElement;
   private sourceSelect!: HTMLSelectElement;
+  private voiceField!: HTMLElement;
+  private voiceSelect!: HTMLSelectElement;
   private tokenValue!: HTMLElement;
   private volumeInput!: HTMLInputElement;
   private lineCountInput!: HTMLInputElement;
@@ -121,6 +123,19 @@ export class SettingsScreen implements Screen {
       this.sourceSelect,
     ]);
 
+    // Voice options are rebuilt in update() from the selected target language.
+    this.voiceSelect = el("select", {
+      onchange: (e) => {
+        s.azureVoice = (e.target as HTMLSelectElement).value || null;
+        this.store.emit();
+      },
+    });
+    this.voiceField = el("div", { class: "field" }, [
+      el("label", {}, ["Voice (Azure)"]),
+      this.voiceSelect,
+      el("label", { class: "hint" }, ["Fixed — pick one, it never changes mid-service."]),
+    ]);
+
     this.tokenValue = el("span", {}, []);
     const tokenInput = el("input", {
       type: "password",
@@ -193,6 +208,7 @@ export class SettingsScreen implements Screen {
         el("div", { class: "field" }, [el("label", {}, ["Engine"]), this.engineSelect, this.engineHint]),
         el("div", { class: "field" }, [el("label", {}, ["Listeners hear"]), this.languageSelect]),
         this.sourceField,
+        this.voiceField,
       ]),
       this.audioCard,
       prefsCard,
@@ -232,6 +248,22 @@ export class SettingsScreen implements Screen {
     this.sourceField.style.display = s.engine === "azure" ? "" : "none";
     this.sourceSelect.value = s.azureSource;
     this.sourceSelect.disabled = active;
+
+    // Voice picker: only for Azure, options scoped to the chosen target language.
+    this.voiceField.style.display = s.engine === "azure" ? "" : "none";
+    if (s.engine === "azure") {
+      const voices = azureVoicesFor(s.targetLanguage);
+      const wantVoiceCodes = voices.map((v) => v.id).join("|");
+      if (this.voiceSelect.dataset.codes !== wantVoiceCodes) {
+        this.voiceSelect.dataset.codes = wantVoiceCodes;
+        this.voiceSelect.replaceChildren(
+          ...voices.map((v) => el("option", { value: v.id }, [v.label])),
+        );
+      }
+      // Reflect the effective voice (saved pick if valid, else the default).
+      this.voiceSelect.value = resolveAzureVoice(s.targetLanguage, s.azureVoice);
+      this.voiceSelect.disabled = active;
+    }
 
     // The Audio card is always visible so the operator can always retry; the
     // device error and the pickers swap depending on whether access succeeded.
