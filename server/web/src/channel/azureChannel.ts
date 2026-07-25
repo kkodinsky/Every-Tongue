@@ -1,6 +1,7 @@
 import { CaptionBuffer } from "../lib/captionBuffer";
 import type { OutputSpec } from "../lib/outputChannels";
 import type { TranslationState } from "../lib/stateMachine";
+import { UtteranceAssembler } from "../lib/utteranceAssembler";
 import type { ChannelHandle } from "../ui/store";
 import type { OutputRouter } from "./outputRouter";
 
@@ -40,6 +41,7 @@ export class AzureChannel implements ChannelHandle {
   onChange: (() => void) | null = null;
 
   private _state: TranslationState = { kind: "idle" };
+  private readonly assembler = new UtteranceAssembler();
   private startedAtMs = 0;
   private volume = 1;
   private recognizer: { stopContinuousRecognitionAsync: (cb?: () => void, err?: (e: unknown) => void) => void; close: () => void } | null = null;
@@ -85,23 +87,28 @@ export class AzureChannel implements ChannelHandle {
       const recognizer = new sdk.TranslationRecognizer(config, audioConfig);
       this.recognizer = recognizer;
 
-      let utterance: Uint8Array[] = [];
+      // Audio is flushed on synthesis-completed, NOT on `recognized`: Azure
+      // emits the final text before it streams that utterance's audio, so
+      // flushing in `recognized` would speak the previous line (captions on
+      // time, speech one utterance behind).
+      const assembler = this.assembler;
       recognizer.synthesizing = (_s, e) => {
         const audio = e.result.audio;
-        if (audio && audio.byteLength) utterance.push(new Uint8Array(audio));
+        if (audio && audio.byteLength) assembler.push(new Uint8Array(audio));
+        if (e.result.reason === sdk.ResultReason.SynthesizingAudioCompleted) {
+          if (this._state.kind !== "live") {
+            assembler.discard(); // held — don't speak what was captured
+            return;
+          }
+          const utterance = assembler.complete();
+          if (utterance) this.emitUtterance(utterance);
+        }
       };
       recognizer.recognized = (_s, e) => {
-        if (this._state.kind !== "live") {
-          utterance = [];
-          return; // held — drop this utterance
-        }
+        if (this._state.kind !== "live") return;
         if (e.result.reason === sdk.ResultReason.TranslatedSpeech) {
           const text = e.result.translations.get(this.deps.targetLanguage);
           if (text) this.captions.applyDelta(`${text} `);
-          if (utterance.length) {
-            this.emitUtterance(utterance);
-            utterance = [];
-          }
           this.notify();
         }
       };
@@ -130,6 +137,7 @@ export class AzureChannel implements ChannelHandle {
     const rec = this.recognizer;
     this.recognizer = null;
     if (rec) rec.stopContinuousRecognitionAsync(() => rec.close(), () => rec.close());
+    this.assembler.discard();
     this.playQueue.length = 0;
     this.playing = false;
     // Only touch the shared <audio> element when this feed actually owns it —
@@ -158,20 +166,13 @@ export class AzureChannel implements ChannelHandle {
 
   /// One finished utterance's WAV bytes: either routed to this feed's output
   /// channel (multi-language) or played on the <audio> element (single).
-  private emitUtterance(chunks: Uint8Array[]): void {
+  private emitUtterance(bytes: ArrayBuffer): void {
     const { router, output } = this.deps;
     if (router && output) {
-      const total = chunks.reduce((n, c) => n + c.byteLength, 0);
-      const joined = new Uint8Array(total);
-      let offset = 0;
-      for (const chunk of chunks) {
-        joined.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-      router.enqueue(joined.buffer, output);
+      router.enqueue(bytes, output);
       return;
     }
-    this.enqueue(new Blob(chunks as BlobPart[], { type: "audio/wav" }));
+    this.enqueue(new Blob([bytes], { type: "audio/wav" }));
   }
 
   private enqueue(blob: Blob): void {
