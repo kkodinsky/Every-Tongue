@@ -29,6 +29,13 @@ export class VuMeter {
 
   detach(): void {
     this.detachSource();
+    // Wipe the canvas: leaving the last frame up made a stopped meter look
+    // like a live reading frozen mid-service.
+    const canvas = this.canvas;
+    if (canvas) {
+      const ctx = canvas.getContext("2d");
+      ctx?.clearRect(0, 0, canvas.width, canvas.height);
+    }
     this.canvas = null;
     if (this.rafHandle !== 0) cancelAnimationFrame(this.rafHandle);
     this.rafHandle = 0;

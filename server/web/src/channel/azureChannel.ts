@@ -217,11 +217,25 @@ export class AzureChannel implements ChannelHandle {
     el.srcObject = null;
     el.src = url;
     el.volume = this.volume;
-    el.onended = () => {
+    // Advance on ended OR error OR a duration-based watchdog. Chaining purely
+    // on `onended` deadlocks the queue if that event never arrives (blocked
+    // playback, a device switch), which surfaces as silence and then a burst.
+    let advanced = false;
+    const advance = () => {
+      if (advanced) return;
+      advanced = true;
+      clearTimeout(watchdog);
       URL.revokeObjectURL(url);
       if (this.currentUrl === url) this.currentUrl = null;
       this.playing = false;
       this.playNext();
+    };
+    const watchdog = setTimeout(advance, 15000);
+    el.onended = advance;
+    el.onerror = () => {
+      this.lastError = "audio element failed to play an utterance";
+      this.notify();
+      advance();
     };
     void el.play().catch((e) => {
       // Reported, not swallowed: this used to present as silence with no clue.

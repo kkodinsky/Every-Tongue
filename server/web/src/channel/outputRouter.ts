@@ -20,6 +20,10 @@ export class OutputRouter {
   private volume = 1;
   private readonly gains = new Map<string, GainNode>();
   private readonly queues = new Map<string, Promise<void>>();
+  /// Per-channel playback cursor on the AudioContext clock, so consecutive
+  /// utterances play back-to-back without depending on `onended`.
+  private readonly nextStart = new Map<string, number>();
+  private resumeOnGesture: (() => void) | null = null;
   /// Resolves once the context/merger exist. Utterances may be enqueued before
   /// then (a session starts synchronously), so playback awaits this rather than
   /// dropping early audio.
@@ -60,6 +64,14 @@ export class OutputRouter {
     this.merger = context.createChannelMerger(this.channelCount);
     this.merger.connect(context.destination);
 
+    // Chrome can still park the context (autoplay policy, or the tab going to
+    // the background). Any later interaction is a valid moment to recover, so
+    // resume on the next one rather than leaving the service mute.
+    this.resumeOnGesture = () => void context.resume().catch(() => {});
+    for (const evt of ["pointerdown", "keydown"]) {
+      document.addEventListener(evt, this.resumeOnGesture);
+    }
+
     // Only the sink selection is async.
     this.ready = (async () => {
       if (deviceId && "setSinkId" in context) {
@@ -91,18 +103,25 @@ export class OutputRouter {
   }
 
   /// Queue one utterance (WAV bytes from Azure) on the given output channel.
+  ///
+  /// Only the DECODE is serialized per channel; playback is scheduled on the
+  /// AudioContext clock. An earlier version awaited each source's `onended`
+  /// before starting the next, which DEADLOCKS whenever the context is
+  /// suspended: its clock stops, so `onended` never fires, the queue stalls,
+  /// and every backed-up utterance floods out at once when it finally resumes
+  /// (observed as ~30 s of silence then a burst).
   enqueue(bytes: ArrayBuffer, spec: OutputSpec): void {
     const key = specKey(spec);
     const previous = this.queues.get(key) ?? Promise.resolve();
     const next = previous
-      .then(() => this.playOne(bytes, spec))
+      .then(() => this.schedule(bytes, spec, key))
       // Report rather than swallow: a decode/routing failure used to present
       // as silence with nothing logged anywhere.
       .catch((e) => this.report(`playback failed on ${key}: ${String(e)}`));
     this.queues.set(key, next);
   }
 
-  private async playOne(bytes: ArrayBuffer, spec: OutputSpec): Promise<void> {
+  private async schedule(bytes: ArrayBuffer, spec: OutputSpec, key: string): Promise<void> {
     await this.ready.catch(() => {});
     const context = this.context;
     if (!context) {
@@ -110,13 +129,11 @@ export class OutputRouter {
       return;
     }
     if (context.state !== "running") {
-      // Suspended contexts play nothing; try once more before giving up so a
-      // late gesture (or a device switch) can still recover the service.
       await context.resume().catch(() => {});
       // Re-read after the await; TS narrowed it away in the branch above.
       const state: string = context.state;
       if (state !== "running") {
-        this.report(`audio context is ${state} — utterance dropped`);
+        this.report(`audio context ${state} — output blocked until the page is clicked`);
       }
     }
     // decodeAudioData detaches the buffer, so hand it a copy — the caller's
@@ -125,11 +142,18 @@ export class OutputRouter {
     const source = context.createBufferSource();
     source.buffer = buffer;
     source.connect(this.gainFor(spec));
-    await new Promise<void>((resolve) => {
-      source.onended = () => resolve();
-      source.start();
-    });
-    source.disconnect();
+
+    // Back-to-back with whatever is already scheduled on this channel, but
+    // never in the past: after any gap the cursor is pulled up to "now", so a
+    // hiccup can't build a backlog that plays minutes late.
+    const now = context.currentTime;
+    const startAt = Math.max(now + 0.02, this.nextStart.get(key) ?? 0);
+    source.start(startAt);
+    this.nextStart.set(key, startAt + buffer.duration);
+    source.onended = () => source.disconnect();
+    console.debug(
+      `[outputRouter] ${key} +${(startAt - now).toFixed(2)}s dur=${buffer.duration.toFixed(2)}s ${context.state}`,
+    );
   }
 
   private gainFor(spec: OutputSpec): GainNode {
@@ -155,9 +179,16 @@ export class OutputRouter {
   }
 
   close(): void {
+    if (this.resumeOnGesture) {
+      for (const evt of ["pointerdown", "keydown"]) {
+        document.removeEventListener(evt, this.resumeOnGesture);
+      }
+      this.resumeOnGesture = null;
+    }
     for (const gain of this.gains.values()) gain.disconnect();
     this.gains.clear();
     this.queues.clear();
+    this.nextStart.clear();
     this.merger?.disconnect();
     this.merger = null;
     void this.context?.close().catch(() => {});
