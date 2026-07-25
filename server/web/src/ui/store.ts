@@ -16,6 +16,7 @@ import {
   probeOutputChannelCount,
   WHOLE_DEVICE,
 } from "../lib/outputChannels";
+import { makeToneWav } from "../lib/testTone";
 import { makeWebRTCCoreFactory } from "../channel/webrtcCore";
 import type { CaptionBuffer } from "../lib/captionBuffer";
 import { Settings, type ChannelSlot } from "../lib/settings";
@@ -99,6 +100,65 @@ export class AppStore {
   /// actually play, "—" when routing isn't in use (whole-device playback).
   get outputState(): string {
     return this.router ? this.router.state : "—";
+  }
+
+  /// Result of the last "Test audio output" run, shown in Settings.
+  audioTestResult: string | null = null;
+
+  /// Pushes a known-good beep through the REAL output path (channel router or
+  /// <audio> element, whichever the current config uses) and reports what
+  /// happened on screen. Isolates "is audio reaching the interface at all?"
+  /// from translation, the mic, and Azure — the fastest way to tell whether a
+  /// silent service is an output problem or an upstream one.
+  async testAudioOutput(): Promise<void> {
+    const slot = this.settings.channelSlots.find((s) => s.enabled) ?? null;
+    const useRouter = this.settings.engine === "azure" && slot !== null && slot.output !== WHOLE_DEVICE;
+    const deviceId = resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? []).deviceId;
+    const deviceLabel =
+      this.devices?.outputs.find((d) => d.deviceId === deviceId)?.label ?? "system default";
+    const tone = makeToneWav();
+
+    this.audioTestResult = "testing…";
+    this.emit();
+
+    if (useRouter) {
+      const router = new OutputRouter();
+      const problems: string[] = [];
+      router.onError = (message) => problems.push(message);
+      await router.init(deviceId, this.outputChannelCount);
+      router.enqueue(tone, parseOutputSpec(slot!.output));
+      // Long enough for the 0.6s beep plus decode.
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const state = router.state;
+      router.close();
+      this.audioTestResult =
+        problems.length > 0
+          ? `✗ ${problems.join("; ")}`
+          : state === "running"
+            ? `✓ Beep sent to ${deviceLabel}, ${slot!.output}. If you heard nothing, the channel or wiring is wrong — try "Whole device".`
+            : `✗ audio context is ${state} — the browser blocked audio output.`;
+    } else {
+      const el = this.audioElement;
+      if (!el) {
+        this.audioTestResult = "✗ no audio element";
+        this.emit();
+        return;
+      }
+      try {
+        if (deviceId && "setSinkId" in el) {
+          await (el as HTMLAudioElement & { setSinkId(id: string): Promise<void> }).setSinkId(deviceId);
+        }
+        el.srcObject = null;
+        el.src = URL.createObjectURL(new Blob([tone], { type: "audio/wav" }));
+        el.volume = this.volume;
+        await el.play();
+        this.audioTestResult = `✓ Beep sent to ${deviceLabel} (whole device). If you heard nothing, check the device choice and its physical output.`;
+      } catch (e) {
+        this.audioTestResult = `✗ playback blocked: ${String(e)}`;
+      }
+    }
+    this.errorLog.record(this.now(), "device", `audio test: ${this.audioTestResult}`);
+    this.emit();
   }
 
   constructor(deps: StoreDeps) {

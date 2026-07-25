@@ -188,6 +188,10 @@ export class AzureChannel implements ChannelHandle {
     const url = URL.createObjectURL(next);
     this.currentUrl = url;
     const el = this.deps.audioElement;
+    // srcObject takes precedence over src per spec — if the OpenAI engine ever
+    // ran in this tab it left a MediaStream here, which would silently swallow
+    // every src we set. Clear it before assigning.
+    el.srcObject = null;
     el.src = url;
     el.volume = this.volume;
     el.onended = () => {
@@ -196,8 +200,12 @@ export class AzureChannel implements ChannelHandle {
       this.playing = false;
       this.playNext();
     };
-    void el.play().catch(() => {
+    void el.play().catch((e) => {
+      // Reported, not swallowed: this used to present as silence with no clue.
+      this.lastError = `audio playback blocked: ${String(e)}`;
+      console.warn("[azure] audio element play() rejected", e);
       this.playing = false;
+      this.notify();
     });
   }
 

@@ -36,6 +36,7 @@ export class SettingsScreen implements Screen {
   private missingBanner!: HTMLElement;
   private deviceErrorBanner!: HTMLElement;
   private deviceFields!: HTMLElement;
+  private audioTestResult!: HTMLElement;
   private liveNote!: HTMLElement;
   private canvas!: HTMLCanvasElement;
   private engineSelect!: HTMLSelectElement;
@@ -78,6 +79,7 @@ export class SettingsScreen implements Screen {
     });
     this.missingBanner = el("div", { class: "banner warn" });
     this.deviceErrorBanner = el("div", { class: "banner danger" });
+    this.audioTestResult = el("div", { class: "test-result" });
     this.liveNote = el("div", { class: "banner warn" }, [
       "A session is live — device changes apply after you Stop and go live again.",
     ]);
@@ -99,9 +101,15 @@ export class SettingsScreen implements Screen {
       this.missingBanner,
       this.liveNote,
       this.deviceFields,
-      el("button", { class: "subtle", onclick: () => void this.store.loadDevices() }, [
-        "↻ Refresh devices",
+      el("div", { class: "row" }, [
+        el("button", { class: "subtle", onclick: () => void this.store.loadDevices() }, [
+          "↻ Refresh devices",
+        ]),
+        el("button", { class: "subtle", onclick: () => void this.store.testAudioOutput() }, [
+          "♪ Test audio output",
+        ]),
       ]),
+      this.audioTestResult,
     ]);
 
     // MARK: Translation
@@ -350,6 +358,11 @@ export class SettingsScreen implements Screen {
 
     // The Audio card is always visible so the operator can always retry; the
     // device error and the pickers swap depending on whether access succeeded.
+    const testResult = this.store.audioTestResult;
+    this.audioTestResult.style.display = testResult ? "" : "none";
+    this.audioTestResult.textContent = testResult ?? "";
+    this.audioTestResult.className = `test-result ${testResult?.startsWith("✗") ? "bad" : "good"}`;
+
     const hasDevices = this.store.devices !== null;
     this.deviceErrorBanner.style.display = this.store.deviceError ? "" : "none";
     this.deviceErrorBanner.textContent = this.store.deviceError ?? "";
