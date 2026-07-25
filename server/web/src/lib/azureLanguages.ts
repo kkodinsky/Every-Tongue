@@ -18,8 +18,20 @@ export const AZURE_TARGETS: readonly AzureTarget[] = [
     code: "en",
     name: "English",
     voices: [
+      // Dragon HD are Azure's newest/most natural voices (verified available
+      // on this resource 2026-07-23); the classic pair is kept as a fallback.
+      { id: "en-US-Ava:DragonHDLatestNeural", label: "Ava HD (Female)" },
+      { id: "en-US-Andrew:DragonHDLatestNeural", label: "Andrew HD (Male)" },
       { id: "en-US-JennyNeural", label: "Jenny (Female)" },
       { id: "en-US-GuyNeural", label: "Guy (Male)" },
+    ],
+  },
+  {
+    code: "et",
+    name: "Estonian",
+    voices: [
+      { id: "et-EE-AnuNeural", label: "Anu (Female)" },
+      { id: "et-EE-KertNeural", label: "Kert (Male)" },
     ],
   },
   {
@@ -28,6 +40,22 @@ export const AZURE_TARGETS: readonly AzureTarget[] = [
     voices: [
       { id: "uk-UA-PolinaNeural", label: "Polina (Female)" },
       { id: "uk-UA-OstapNeural", label: "Ostap (Male)" },
+    ],
+  },
+  {
+    code: "lv",
+    name: "Latvian",
+    voices: [
+      { id: "lv-LV-EveritaNeural", label: "Everita (Female)" },
+      { id: "lv-LV-NilsNeural", label: "Nils (Male)" },
+    ],
+  },
+  {
+    code: "lt",
+    name: "Lithuanian",
+    voices: [
+      { id: "lt-LT-OnaNeural", label: "Ona (Female)" },
+      { id: "lt-LT-LeonasNeural", label: "Leonas (Male)" },
     ],
   },
   {
@@ -68,6 +96,7 @@ export const AZURE_TARGETS: readonly AzureTarget[] = [
     voices: [
       { id: "ru-RU-SvetlanaNeural", label: "Svetlana (Female)" },
       { id: "ru-RU-DmitryNeural", label: "Dmitry (Male)" },
+      { id: "ru-RU-DariyaNeural", label: "Dariya (Female)" },
     ],
   },
   {
@@ -86,6 +115,8 @@ export const AZURE_SOURCES: readonly { code: string; name: string }[] = [
   { code: "ru-RU", name: "Russian" },
   { code: "uk-UA", name: "Ukrainian" },
   { code: "en-US", name: "English" },
+  { code: "lv-LV", name: "Latvian" },
+  { code: "lt-LT", name: "Lithuanian" },
 ];
 
 export function azureVoicesFor(targetCode: string): readonly AzureVoice[] {
