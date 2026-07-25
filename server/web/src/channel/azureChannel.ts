@@ -1,6 +1,8 @@
 import { CaptionBuffer } from "../lib/captionBuffer";
+import type { OutputSpec } from "../lib/outputChannels";
 import type { TranslationState } from "../lib/stateMachine";
 import type { ChannelHandle } from "../ui/store";
+import type { OutputRouter } from "./outputRouter";
 
 /// The Azure engine, browser side. Uses Azure's real-time speech translation
 /// (continuous recognition) with a fixed neural voice, so it can output
@@ -20,6 +22,13 @@ export interface AzureDeps {
   inputDeviceId: string | null;
   outputDeviceId: string | null;
   audioElement: HTMLAudioElement;
+  /// When present, translated audio is routed through the shared router to a
+  /// specific output channel (required for two languages at once). Without it,
+  /// playback falls back to the <audio> element on the whole device.
+  router?: OutputRouter;
+  output?: OutputSpec;
+  /// Shown in the UI so the operator can tell the feeds apart.
+  label?: string;
 }
 
 export class AzureChannel implements ChannelHandle {
@@ -76,7 +85,7 @@ export class AzureChannel implements ChannelHandle {
       const recognizer = new sdk.TranslationRecognizer(config, audioConfig);
       this.recognizer = recognizer;
 
-      let utterance: BlobPart[] = [];
+      let utterance: Uint8Array[] = [];
       recognizer.synthesizing = (_s, e) => {
         const audio = e.result.audio;
         if (audio && audio.byteLength) utterance.push(new Uint8Array(audio));
@@ -90,7 +99,7 @@ export class AzureChannel implements ChannelHandle {
           const text = e.result.translations.get(this.deps.targetLanguage);
           if (text) this.captions.applyDelta(`${text} `);
           if (utterance.length) {
-            this.enqueue(new Blob(utterance, { type: "audio/wav" }));
+            this.emitUtterance(utterance);
             utterance = [];
           }
           this.notify();
@@ -123,10 +132,14 @@ export class AzureChannel implements ChannelHandle {
     if (rec) rec.stopContinuousRecognitionAsync(() => rec.close(), () => rec.close());
     this.playQueue.length = 0;
     this.playing = false;
-    const el = this.deps.audioElement;
-    el.pause();
-    el.removeAttribute("src");
-    el.load();
+    // Only touch the shared <audio> element when this feed actually owns it —
+    // with a router in play it belongs to nobody and may be shared.
+    if (!this.deps.router) {
+      const el = this.deps.audioElement;
+      el.pause();
+      el.removeAttribute("src");
+      el.load();
+    }
     if (this.currentUrl) URL.revokeObjectURL(this.currentUrl);
     this.currentUrl = null;
     this.setState({ kind: "idle" });
@@ -139,7 +152,26 @@ export class AzureChannel implements ChannelHandle {
 
   setVolume(volume: number): void {
     this.volume = Math.max(0, Math.min(volume, 1));
-    this.deps.audioElement.volume = this.volume;
+    if (this.deps.router) this.deps.router.setVolume(this.volume);
+    else this.deps.audioElement.volume = this.volume;
+  }
+
+  /// One finished utterance's WAV bytes: either routed to this feed's output
+  /// channel (multi-language) or played on the <audio> element (single).
+  private emitUtterance(chunks: Uint8Array[]): void {
+    const { router, output } = this.deps;
+    if (router && output) {
+      const total = chunks.reduce((n, c) => n + c.byteLength, 0);
+      const joined = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) {
+        joined.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      router.enqueue(joined.buffer, output);
+      return;
+    }
+    this.enqueue(new Blob(chunks as BlobPart[], { type: "audio/wav" }));
   }
 
   private enqueue(blob: Blob): void {

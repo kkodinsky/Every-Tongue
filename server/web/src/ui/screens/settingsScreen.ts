@@ -1,6 +1,8 @@
 import { channelOptions, resolveDevice, type AudioDeviceInfo } from "../../channel/audioDevices";
 import { AZURE_SOURCES, AZURE_TARGETS, azureVoicesFor, resolveAzureVoice } from "../../lib/azureLanguages";
 import { OUTPUT_LANGUAGES } from "../../lib/languages";
+import { outputChannelOptions } from "../../lib/outputChannels";
+import { SLOT_COUNT, type ChannelSlot } from "../../lib/settings";
 import { el } from "../dom";
 import type { AppStore } from "../store";
 import { VuMeter } from "../vuMeter";
@@ -9,7 +11,20 @@ import type { Screen } from "./screen";
 /// Pre-service setup, and the first-run landing (a saved token is required
 /// before Live/Diagnostics are reachable). Device changes are disabled while a
 /// session is live because swapping the device mid-session would force a
-/// reconnect; a language change simply applies on the next Go Live.
+/// reconnect; language/voice changes apply on the next Go Live.
+///
+/// On Azure the card becomes per-feed: the church runs two simultaneous
+/// translations (e.g. English on Dante channel 1, Russian on channel 2), so
+/// each feed gets its own language, fixed voice, and output channel.
+interface SlotControls {
+  block: HTMLElement;
+  fields: HTMLElement;
+  enable: HTMLInputElement | null;
+  language: HTMLSelectElement;
+  voice: HTMLSelectElement;
+  output: HTMLSelectElement;
+}
+
 export class SettingsScreen implements Screen {
   private readonly meter = new VuMeter();
   private root!: HTMLElement;
@@ -23,13 +38,14 @@ export class SettingsScreen implements Screen {
   private deviceFields!: HTMLElement;
   private liveNote!: HTMLElement;
   private canvas!: HTMLCanvasElement;
-  private languageSelect!: HTMLSelectElement;
   private engineSelect!: HTMLSelectElement;
   private engineHint!: HTMLElement;
   private sourceField!: HTMLElement;
   private sourceSelect!: HTMLSelectElement;
-  private voiceField!: HTMLElement;
-  private voiceSelect!: HTMLSelectElement;
+  private openaiLangField!: HTMLElement;
+  private openaiLangSelect!: HTMLSelectElement;
+  private feedsSection!: HTMLElement;
+  private slots: SlotControls[] = [];
   private tokenValue!: HTMLElement;
   private volumeInput!: HTMLInputElement;
   private lineCountInput!: HTMLInputElement;
@@ -40,10 +56,10 @@ export class SettingsScreen implements Screen {
     this.root = root;
     const s = this.store.settings;
 
+    // MARK: Audio devices
+
     this.inputSelect = el("select", {
-      onchange: (e) => {
-        void this.store.setInputDevice((e.target as HTMLSelectElement).value || null);
-      },
+      onchange: (e) => void this.store.setInputDevice((e.target as HTMLSelectElement).value || null),
     });
     this.channelSelect = el("select", {
       onchange: (e) => {
@@ -57,9 +73,8 @@ export class SettingsScreen implements Screen {
       el("label", { class: "hint" }, ["Pick the channel the board's aux send lands on."]),
     ]);
     this.outputSelect = el("select", {
-      onchange: (e) => {
-        s.outputDeviceId = (e.target as HTMLSelectElement).value || null;
-      },
+      // Re-probes the device's channel count so the per-feed output pickers match.
+      onchange: (e) => void this.store.setOutputDevice((e.target as HTMLSelectElement).value || null),
     });
     this.missingBanner = el("div", { class: "banner warn" });
     this.deviceErrorBanner = el("div", { class: "banner danger" });
@@ -89,14 +104,7 @@ export class SettingsScreen implements Screen {
       ]),
     ]);
 
-    // Options are rebuilt in update() because the target set depends on engine
-    // (OpenAI's 13 vs Azure's set, which adds Ukrainian/Nordic).
-    this.languageSelect = el("select", {
-      onchange: (e) => {
-        s.targetLanguage = (e.target as HTMLSelectElement).value;
-        this.store.emit();
-      },
-    });
+    // MARK: Translation
 
     this.engineSelect = el(
       "select",
@@ -108,7 +116,7 @@ export class SettingsScreen implements Screen {
       },
       [
         el("option", { value: "openai" }, ["OpenAI Realtime (sounds like speaker)"]),
-        el("option", { value: "azure" }, ["Azure (fixed voice · Ukrainian/Nordic)"]),
+        el("option", { value: "azure" }, ["Azure (fixed voice · more languages)"]),
       ],
     );
     this.engineHint = el("label", { class: "hint" }, []);
@@ -119,22 +127,31 @@ export class SettingsScreen implements Screen {
       AZURE_SOURCES.map((l) => el("option", { value: l.code }, [l.name])),
     );
     this.sourceField = el("div", { class: "field" }, [
-      el("label", {}, ["Speaker's language (Azure)"]),
+      el("label", {}, ["Speaker's language"]),
       this.sourceSelect,
     ]);
 
-    // Voice options are rebuilt in update() from the selected target language.
-    this.voiceSelect = el("select", {
-      onchange: (e) => {
-        s.azureVoice = (e.target as HTMLSelectElement).value || null;
-        this.store.emit();
+    // OpenAI keeps a single target (it can't run simultaneous feeds).
+    this.openaiLangSelect = el(
+      "select",
+      {
+        onchange: (e) => {
+          s.targetLanguage = (e.target as HTMLSelectElement).value;
+          this.store.emit();
+        },
       },
-    });
-    this.voiceField = el("div", { class: "field" }, [
-      el("label", {}, ["Voice (Azure)"]),
-      this.voiceSelect,
-      el("label", { class: "hint" }, ["Fixed — pick one, it never changes mid-service."]),
+      OUTPUT_LANGUAGES.map((l) => el("option", { value: l.code }, [l.name])),
+    );
+    this.openaiLangField = el("div", { class: "field" }, [
+      el("label", {}, ["Listeners hear"]),
+      this.openaiLangSelect,
+      el("label", { class: "hint" }, ["Speaker's language is detected automatically."]),
     ]);
+
+    this.slots = Array.from({ length: SLOT_COUNT }, (_, i) => this.buildSlot(i));
+    this.feedsSection = el("div", {}, this.slots.map((c) => c.block));
+
+    // MARK: Token + preferences
 
     this.tokenValue = el("span", {}, []);
     const tokenInput = el("input", {
@@ -196,19 +213,16 @@ export class SettingsScreen implements Screen {
     const prefsCard = el("div", { class: "card" }, [
       el("h2", {}, ["Preferences"]),
       el("div", { class: "field" }, [el("label", {}, ["Default output volume"]), this.volumeInput]),
-      el("div", { class: "field" }, [
-        el("label", {}, ["Caption lines on screen"]),
-        this.lineCountInput,
-      ]),
+      el("div", { class: "field" }, [el("label", {}, ["Caption lines on screen"]), this.lineCountInput]),
     ]);
 
     root.append(
       el("div", { class: "card" }, [
         el("h2", {}, ["Translation"]),
         el("div", { class: "field" }, [el("label", {}, ["Engine"]), this.engineSelect, this.engineHint]),
-        el("div", { class: "field" }, [el("label", {}, ["Listeners hear"]), this.languageSelect]),
         this.sourceField,
-        this.voiceField,
+        this.openaiLangField,
+        this.feedsSection,
       ]),
       this.audioCard,
       prefsCard,
@@ -217,52 +231,121 @@ export class SettingsScreen implements Screen {
     this.update();
   }
 
+  /// One simultaneous feed's controls. Feed 1 is always on; feed 2 has an
+  /// enable checkbox so the single-language setup stays a single dropdown.
+  private buildSlot(index: number): SlotControls {
+    const language = el("select", {
+      onchange: (e) => {
+        // Changing the language invalidates the voice, so reset it to that
+        // language's default rather than leaving a mismatched voice id.
+        this.patchSlot(index, {
+          targetLanguage: (e.target as HTMLSelectElement).value,
+          voiceId: null,
+        });
+      },
+    });
+    const voice = el("select", {
+      onchange: (e) => this.patchSlot(index, { voiceId: (e.target as HTMLSelectElement).value || null }),
+    });
+    const output = el("select", {
+      onchange: (e) => this.patchSlot(index, { output: (e.target as HTMLSelectElement).value }),
+    });
+
+    const enable =
+      index === 0
+        ? null
+        : el("input", {
+            type: "checkbox",
+            onchange: (e) => this.patchSlot(index, { enabled: (e.target as HTMLInputElement).checked }),
+          });
+
+    const fields = el("div", {}, [
+      el("div", { class: "field" }, [el("label", {}, ["Listeners hear"]), language]),
+      el("div", { class: "field" }, [
+        el("label", {}, ["Voice"]),
+        voice,
+        el("label", { class: "hint" }, ["Fixed — it never changes mid-service."]),
+      ]),
+      el("div", { class: "field" }, [
+        el("label", {}, ["Output"]),
+        output,
+        el("label", { class: "hint" }, ["Which channel of the interface this feed goes to."]),
+      ]),
+    ]);
+
+    const heading = enable
+      ? el("label", { class: "feed-toggle" }, [enable, ` Second language (feed ${index + 1})`])
+      : el("h3", { class: "feed-title" }, [`Feed ${index + 1}`]);
+
+    return {
+      block: el("div", { class: "feed" }, [heading, fields]),
+      fields,
+      enable,
+      language,
+      voice,
+      output,
+    };
+  }
+
+  private patchSlot(index: number, patch: Partial<ChannelSlot>): void {
+    const slots = this.store.settings.channelSlots;
+    slots[index] = { ...slots[index]!, ...patch };
+    this.store.settings.channelSlots = slots;
+    this.store.emit();
+  }
+
   update(): void {
     const s = this.store.settings;
     const active = this.store.channel?.isActive ?? false;
     this.tokenValue.textContent = s.token ? "set ✓" : "not set";
 
-    // Engine, and the engine-dependent target list + Azure source picker.
+    const azure = s.engine === "azure";
     this.engineSelect.value = s.engine;
     this.engineSelect.disabled = active;
-    this.engineHint.textContent =
-      s.engine === "azure"
-        ? "Fixed voice (won't sound like the speaker), but real-time and can output Ukrainian/Nordic."
-        : "Sounds like the speaker and lowest latency, but the voice can shift/gender-flip.";
+    this.engineHint.textContent = azure
+      ? "Fixed voice you choose (never flips), real-time, and the only way to output Estonian/Ukrainian/Latvian. Can run two languages at once."
+      : "Sounds like the speaker and lowest latency, but the voice can shift/gender-flip. One language at a time.";
 
-    const targets = s.engine === "azure" ? AZURE_TARGETS : OUTPUT_LANGUAGES;
-    const wantCodes = targets.map((t) => t.code).join("|");
-    if (this.languageSelect.dataset.codes !== wantCodes) {
-      this.languageSelect.dataset.codes = wantCodes;
-      this.languageSelect.replaceChildren(
-        ...targets.map((t) => el("option", { value: t.code }, [t.name])),
-      );
-      // Keep a valid selection when the list changes under the engine switch.
-      if (!targets.some((t) => t.code === s.targetLanguage)) {
-        s.targetLanguage = targets[0]!.code;
-      }
-    }
-    this.languageSelect.value = s.targetLanguage;
-    this.languageSelect.disabled = active;
-
-    this.sourceField.style.display = s.engine === "azure" ? "" : "none";
+    // OpenAI: single target picker. Azure: per-feed blocks.
+    this.openaiLangField.style.display = azure ? "none" : "";
+    this.sourceField.style.display = azure ? "" : "none";
+    this.feedsSection.style.display = azure ? "" : "none";
+    this.openaiLangSelect.value = OUTPUT_LANGUAGES.some((l) => l.code === s.targetLanguage)
+      ? s.targetLanguage
+      : "en";
+    this.openaiLangSelect.disabled = active;
     this.sourceSelect.value = s.azureSource;
     this.sourceSelect.disabled = active;
 
-    // Voice picker: only for Azure, options scoped to the chosen target language.
-    this.voiceField.style.display = s.engine === "azure" ? "" : "none";
-    if (s.engine === "azure") {
-      const voices = azureVoicesFor(s.targetLanguage);
-      const wantVoiceCodes = voices.map((v) => v.id).join("|");
-      if (this.voiceSelect.dataset.codes !== wantVoiceCodes) {
-        this.voiceSelect.dataset.codes = wantVoiceCodes;
-        this.voiceSelect.replaceChildren(
-          ...voices.map((v) => el("option", { value: v.id }, [v.label])),
+    if (azure) {
+      const slots = s.channelSlots;
+      const outputOptions = outputChannelOptions(this.store.outputChannelCount);
+      this.slots.forEach((controls, i) => {
+        const slot = slots[i]!;
+        if (controls.enable) {
+          controls.enable.checked = slot.enabled;
+          controls.enable.disabled = active;
+        }
+        controls.fields.style.display = slot.enabled ? "" : "none";
+
+        this.fillOptions(
+          controls.language,
+          AZURE_TARGETS.map((t) => ({ value: t.code, label: t.name })),
         );
-      }
-      // Reflect the effective voice (saved pick if valid, else the default).
-      this.voiceSelect.value = resolveAzureVoice(s.targetLanguage, s.azureVoice);
-      this.voiceSelect.disabled = active;
+        controls.language.value = slot.targetLanguage;
+        controls.language.disabled = active;
+
+        this.fillOptions(
+          controls.voice,
+          azureVoicesFor(slot.targetLanguage).map((v) => ({ value: v.id, label: v.label })),
+        );
+        controls.voice.value = resolveAzureVoice(slot.targetLanguage, slot.voiceId);
+        controls.voice.disabled = active;
+
+        this.fillOptions(controls.output, outputOptions);
+        controls.output.value = slot.output;
+        controls.output.disabled = active;
+      });
     }
 
     // The Audio card is always visible so the operator can always retry; the
@@ -290,13 +373,7 @@ export class SettingsScreen implements Screen {
       // The channel picker only earns its place on a multi-channel interface.
       const count = this.store.inputChannelCount;
       this.channelField.style.display = count > 1 ? "" : "none";
-      const options = channelOptions(count);
-      const current = Array.from(this.channelSelect.options).map((o) => o.value).join("|");
-      if (current !== options.map((o) => o.value).join("|")) {
-        this.channelSelect.replaceChildren(
-          ...options.map((o) => el("option", { value: o.value }, [o.label])),
-        );
-      }
+      this.fillOptions(this.channelSelect, channelOptions(count));
       this.channelSelect.value = s.inputChannel === null ? "" : String(s.inputChannel);
       this.channelSelect.disabled = active;
     }
@@ -305,22 +382,24 @@ export class SettingsScreen implements Screen {
     else this.meter.detach();
   }
 
+  /// Rebuild a select's options only when the set actually changed, so an open
+  /// dropdown or focus is never yanked away by an unrelated update.
+  private fillOptions(select: HTMLSelectElement, options: { value: string; label: string }[]): void {
+    const want = options.map((o) => `${o.value} ${o.label}`).join("|");
+    if (select.dataset.options === want) return;
+    select.dataset.options = want;
+    select.replaceChildren(...options.map((o) => el("option", { value: o.value }, [o.label])));
+  }
+
   private fillDevices(
     select: HTMLSelectElement,
     devices: AudioDeviceInfo[],
     selected: string | null,
   ): void {
-    const desired = [
+    this.fillOptions(select, [
       { value: "", label: "System default" },
       ...devices.map((d) => ({ value: d.deviceId, label: d.label })),
-    ];
-    const current = Array.from(select.options).map((o) => `${o.value} ${o.text}`).join("|");
-    const next = desired.map((d) => `${d.value} ${d.label}`).join("|");
-    if (current !== next) {
-      select.replaceChildren(
-        ...desired.map((d) => el("option", { value: d.value }, [d.label])),
-      );
-    }
+    ]);
     select.value = selected ?? "";
   }
 

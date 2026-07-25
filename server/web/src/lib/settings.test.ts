@@ -73,6 +73,60 @@ describe("Settings", () => {
     expect(new Settings(storage).azureSource).toBe("ru-RU");
   });
 
+  it("defaults to two slots with only the first enabled", () => {
+    const slots = new Settings(fakeStorage()).channelSlots;
+    expect(slots).toHaveLength(2);
+    expect(slots[0]).toEqual({ enabled: true, targetLanguage: "en", voiceId: null, output: "device" });
+    expect(slots[1]?.enabled).toBe(false);
+  });
+
+  it("round-trips both slots", () => {
+    const storage = fakeStorage();
+    const settings = new Settings(storage);
+    settings.channelSlots = [
+      { enabled: true, targetLanguage: "en", voiceId: "en-US-GuyNeural", output: "m0" },
+      { enabled: true, targetLanguage: "ru", voiceId: "ru-RU-DmitryNeural", output: "m1" },
+    ];
+    const reloaded = new Settings(storage).channelSlots;
+    expect(reloaded[0]?.output).toBe("m0");
+    expect(reloaded[1]).toEqual({
+      enabled: true,
+      targetLanguage: "ru",
+      voiceId: "ru-RU-DmitryNeural",
+      output: "m1",
+    });
+  });
+
+  it("always keeps slot 0 enabled even if stored as disabled", () => {
+    const storage = fakeStorage();
+    storage.setItem(
+      "channelSlots",
+      JSON.stringify([{ enabled: false, targetLanguage: "en", voiceId: null, output: "device" }]),
+    );
+    expect(new Settings(storage).channelSlots[0]?.enabled).toBe(true);
+  });
+
+  it("falls back to defaults on corrupt slot data", () => {
+    const storage = fakeStorage();
+    storage.setItem("channelSlots", "{not json");
+    const slots = new Settings(storage).channelSlots;
+    expect(slots).toHaveLength(2);
+    expect(slots[0]?.targetLanguage).toBe("en");
+  });
+
+  it("ignores extra slots beyond the supported count", () => {
+    const storage = fakeStorage();
+    storage.setItem(
+      "channelSlots",
+      JSON.stringify([
+        { enabled: true, targetLanguage: "en", voiceId: null, output: "m0" },
+        { enabled: true, targetLanguage: "ru", voiceId: null, output: "m1" },
+        { enabled: true, targetLanguage: "uk", voiceId: null, output: "m2" },
+      ]),
+    );
+    expect(new Settings(storage).channelSlots).toHaveLength(2);
+  });
+
   it("round-trips the azure voice and clears it", () => {
     const storage = fakeStorage();
     expect(new Settings(storage).azureVoice).toBeNull();

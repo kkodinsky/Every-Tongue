@@ -1,4 +1,5 @@
 import { resolveDevice } from "../../channel/audioDevices";
+import { azureTargetName } from "../../lib/azureLanguages";
 import { outputName } from "../../lib/languages";
 import { clockTime, el, formatElapsed } from "../dom";
 import type { AppStore } from "../store";
@@ -26,6 +27,7 @@ export class DiagnosticsScreen implements Screen {
     const rows: [string, string][] = [
       ["route-in", "Input device"],
       ["route-out", "Output device"],
+      ["feeds", "Feeds"],
       ["language", "Target language"],
       ["state", "Connection"],
       ["gap", "Caption gap"],
@@ -82,7 +84,26 @@ export class DiagnosticsScreen implements Screen {
     const output = resolveDevice(settings.outputDeviceId, devices?.outputs ?? []);
     set("route-in", this.deviceLabel(input.deviceId, devices?.inputs));
     set("route-out", this.deviceLabel(output.deviceId, devices?.outputs));
-    set("language", outputName(settings.targetLanguage));
+    // Each running feed with its language and output channel assignment, so a
+// two-language service is legible at the soundboard.
+    const feeds = this.store.channels;
+    set(
+      "feeds",
+      feeds.length === 0
+        ? "—"
+        : feeds
+            .map((c) => `${azureTargetName(c.targetLanguage)} (${c.state.kind})`)
+            .join(", "),
+    );
+    set(
+      "language",
+      settings.engine === "azure"
+        ? settings.channelSlots
+            .filter((slot) => slot.enabled)
+            .map((slot) => `${azureTargetName(slot.targetLanguage)} → ${slot.output}`)
+            .join(", ")
+        : outputName(settings.targetLanguage),
+    );
 
     const state = channel?.state;
     set(

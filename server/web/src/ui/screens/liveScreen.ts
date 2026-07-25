@@ -1,3 +1,4 @@
+import { azureTargetName } from "../../lib/azureLanguages";
 import { outputName } from "../../lib/languages";
 import type { TranslationState } from "../../lib/stateMachine";
 import { el, formatElapsed } from "../dom";
@@ -26,7 +27,11 @@ export class LiveScreen implements Screen {
   private stopButton!: HTMLButtonElement;
   private idleControls!: HTMLElement;
   private liveControls!: HTMLElement;
+  private feedList!: HTMLElement;
   private readonly lineNodes = new Map<number, HTMLElement>();
+  /// Per-feed status rows, keyed by index, so a second simultaneous language is
+  /// visible at a glance without rebuilding the list every tick.
+  private readonly feedRows: { row: HTMLElement; name: HTMLElement; state: HTMLElement }[] = [];
 
   constructor(private readonly store: AppStore) {}
 
@@ -62,6 +67,8 @@ export class LiveScreen implements Screen {
       el("div", { class: "row" }, [this.holdButton, this.stopButton]),
     ]);
 
+    this.feedList = el("div", { class: "feed-list" });
+
     this.configuredView = el("div", {}, [
       el("div", { class: "card" }, [
         this.elapsed,
@@ -70,6 +77,7 @@ export class LiveScreen implements Screen {
         this.idleControls,
         this.liveControls,
       ]),
+      this.feedList,
       el("div", { class: "card" }, [el("h2", {}, ["Captions"]), this.captions]),
     ]);
 
@@ -102,9 +110,10 @@ export class LiveScreen implements Screen {
     this.elapsed.textContent = formatElapsed(
       this.store.liveSinceMs ? Date.now() - this.store.liveSinceMs : 0,
     );
+    const languages = this.describeTargets();
     this.sub.textContent = active
-      ? `Translating to ${outputName(settings.targetLanguage)}`
-      : `Ready · listeners will hear ${outputName(settings.targetLanguage)}`;
+      ? `Translating to ${languages}`
+      : `Ready · listeners will hear ${languages}`;
 
     this.holdButton.textContent = channel?.state.kind === "holding" ? "Resume" : "Hold";
 
@@ -112,6 +121,7 @@ export class LiveScreen implements Screen {
     if (this.store.inputStream) this.meter.attach(this.store.inputStream, this.canvas);
     else this.meter.detach();
 
+    this.reconcileFeeds();
     this.reconcileCaptions();
   }
 
@@ -129,6 +139,44 @@ export class LiveScreen implements Screen {
     const [cls, label] = map[state.kind] ?? ["", "Ready"];
     this.pill.className = `pill ${cls}`.trim();
     this.statusText.textContent = label;
+  }
+
+  /// What the listeners get: the single OpenAI target, or every enabled Azure
+  /// feed ("English + Russian").
+  private describeTargets(): string {
+    const s = this.store.settings;
+    if (s.engine !== "azure") return outputName(s.targetLanguage);
+    const names = s.channelSlots.filter((slot) => slot.enabled).map((slot) => azureTargetName(slot.targetLanguage));
+    return names.join(" + ") || azureTargetName(s.targetLanguage);
+  }
+
+  /// Show one row per running feed, but only when there's more than one — a
+  /// single feed is already described by the status pill above.
+  private reconcileFeeds(): void {
+    const channels = this.store.channels;
+    const show = channels.length > 1;
+    this.feedList.style.display = show ? "" : "none";
+    if (!show) return;
+
+    while (this.feedRows.length < channels.length) {
+      const name = el("span", { class: "feed-name" }, [""]);
+      const state = el("span", { class: "feed-state" }, [""]);
+      const row = el("div", { class: "feed-row" }, [name, state]);
+      this.feedRows.push({ row, name, state });
+      this.feedList.append(row);
+    }
+    while (this.feedRows.length > channels.length) {
+      this.feedRows.pop()?.row.remove();
+    }
+
+    channels.forEach((channel, i) => {
+      const refs = this.feedRows[i]!;
+      const label = azureTargetName(channel.targetLanguage);
+      if (refs.name.textContent !== label) refs.name.textContent = label;
+      const text = channel.state.kind === "live" ? "live" : channel.state.kind;
+      if (refs.state.textContent !== text) refs.state.textContent = text;
+      refs.row.className = `feed-row ${channel.state.kind === "live" ? "ok" : "warn"}`;
+    });
   }
 
   private reconcileCaptions(): void {

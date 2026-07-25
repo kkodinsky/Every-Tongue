@@ -20,7 +20,29 @@ const KEYS = {
   engine: "translationEngine",
   azureSource: "azureSourceLanguage",
   azureVoice: "azureVoiceId",
+  channelSlots: "channelSlots",
 } as const;
+
+/// One simultaneous translation feed: a target language spoken by a fixed voice
+/// onto a chosen output channel. The church runs two of these today (e.g.
+/// English on Dante channel 1, Russian on channel 2). Slot 0 is always on;
+/// slot 1 is opt-in, so the single-language setup keeps working unchanged.
+export interface ChannelSlot {
+  enabled: boolean;
+  targetLanguage: string;
+  voiceId: string | null;
+  /// Encoded output channel: "device" | "m<n>" | "s<n>" (see outputChannels.ts).
+  output: string;
+}
+
+export const SLOT_COUNT = 2;
+
+function defaultSlots(): ChannelSlot[] {
+  return [
+    { enabled: true, targetLanguage: "en", voiceId: null, output: "device" },
+    { enabled: false, targetLanguage: "ru", voiceId: null, output: "device" },
+  ];
+}
 
 /// Translation engine. "openai" = realtime speech-to-speech, adaptive voice,
 /// sounds like the speaker but can gender-flip, 13 outputs. "azure" = real-time
@@ -123,5 +145,40 @@ export class Settings {
   set azureVoice(id: string | null) {
     if (id === null) this.storage.removeItem(KEYS.azureVoice);
     else this.storage.setItem(KEYS.azureVoice, id);
+  }
+
+  /// The simultaneous translation feeds. Always returns exactly SLOT_COUNT
+  /// slots with slot 0 forced enabled, so malformed/partial stored data can
+  /// never leave the console with nothing to run.
+  get channelSlots(): ChannelSlot[] {
+    const raw = this.storage.getItem(KEYS.channelSlots);
+    const slots = defaultSlots();
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed)) {
+          parsed.slice(0, SLOT_COUNT).forEach((entry, i) => {
+            if (typeof entry !== "object" || entry === null) return;
+            const e = entry as Partial<ChannelSlot>;
+            const slot = slots[i]!;
+            if (typeof e.enabled === "boolean") slot.enabled = e.enabled;
+            if (typeof e.targetLanguage === "string" && e.targetLanguage) {
+              slot.targetLanguage = e.targetLanguage;
+            }
+            if (typeof e.voiceId === "string" || e.voiceId === null) slot.voiceId = e.voiceId;
+            if (typeof e.output === "string" && e.output) slot.output = e.output;
+          });
+        }
+      } catch {
+        // Corrupt JSON → defaults.
+      }
+    }
+    slots[0]!.enabled = true;
+    return slots;
+  }
+  set channelSlots(slots: ChannelSlot[]) {
+    const normalized = slots.slice(0, SLOT_COUNT);
+    if (normalized[0]) normalized[0].enabled = true;
+    this.storage.setItem(KEYS.channelSlots, JSON.stringify(normalized));
   }
 }

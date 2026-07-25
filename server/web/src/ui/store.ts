@@ -8,11 +8,17 @@ import {
 import { AzureChannel } from "../channel/azureChannel";
 import { extractInputChannel, type ExtractedInput } from "../channel/channelExtract";
 import { ClientSecretError, fetchClientSecret } from "../channel/clientSecretClient";
+import { OutputRouter } from "../channel/outputRouter";
 import { TranslationChannel } from "../channel/translationChannel";
-import { resolveAzureVoice } from "../lib/azureLanguages";
+import { azureTargetName, resolveAzureVoice } from "../lib/azureLanguages";
+import {
+  parseOutputSpec,
+  probeOutputChannelCount,
+  WHOLE_DEVICE,
+} from "../lib/outputChannels";
 import { makeWebRTCCoreFactory } from "../channel/webrtcCore";
 import type { CaptionBuffer } from "../lib/captionBuffer";
-import { Settings } from "../lib/settings";
+import { Settings, type ChannelSlot } from "../lib/settings";
 import type { TranslationState } from "../lib/stateMachine";
 import { ErrorLog } from "./errorLog";
 import { initialScreen, resolveScreen, type ScreenId } from "./router";
@@ -50,11 +56,17 @@ export interface StoreDeps {
 export class AppStore {
   readonly settings: Settings;
   readonly errorLog = new ErrorLog();
-  channel: ChannelHandle | null = null;
+  /// Every running translation feed. One for OpenAI (or a single Azure slot);
+  /// two when the church runs simultaneous languages on separate Dante
+  /// channels. Empty when idle.
+  channels: ChannelHandle[] = [];
   devices: AudioDeviceList | null = null;
   deviceError: string | null = null;
   /// Channels the selected input device exposes; drives the channel picker.
   inputChannelCount = 1;
+  /// Output channels the selected output device exposes; drives the per-feed
+  /// output picker (mono channel vs stereo pair).
+  outputChannelCount = 2;
   screen: ScreenId;
   volume = 1;
   tokenRejected = false;
@@ -74,6 +86,14 @@ export class AppStore {
   /// isolated channel.
   private previewRaw: MediaStream | null = null;
   private previewExtract: ExtractedInput | null = null;
+  /// Shared across simultaneous feeds — one AudioContext per output device.
+  private router: OutputRouter | null = null;
+
+  /// The primary feed. Most UI (status pill, elapsed clock) reflects this one;
+  /// kept as a getter so single-channel screens work unchanged.
+  get channel(): ChannelHandle | null {
+    return this.channels[0] ?? null;
+  }
 
   constructor(deps: StoreDeps) {
     this.settings = deps.settings;
@@ -169,9 +189,20 @@ export class AppStore {
     this.emit();
   }
 
+  /// Called from Settings when the operator picks a different output device —
+  /// re-probes how many channels it exposes so the per-feed output picker
+  /// (mono channel vs stereo pair) matches the new device.
+  async setOutputDevice(deviceId: string | null): Promise<void> {
+    this.settings.outputDeviceId = deviceId;
+    await this.refreshChannelCount();
+    this.emit();
+  }
+
   private async refreshChannelCount(): Promise<void> {
     const input = resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []);
     this.inputChannelCount = await probeChannelCount(input.deviceId);
+    const output = resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? []);
+    this.outputChannelCount = await probeOutputChannelCount(output.deviceId);
   }
 
   async startPreview(): Promise<void> {
@@ -203,18 +234,54 @@ export class AppStore {
   // MARK: - Session lifecycle
 
   goLive(): void {
-    if (!this.settings.token || this.channel) return;
+    if (!this.settings.token || this.channels.length > 0) return;
     this.stopPreview();
     this.tokenRejected = false;
     this.lastLoggedStateKind = null;
     this.lastLoggedError = null;
 
-    const channel = this.createChannel(this.settings.targetLanguage, () => this.onChannelChange());
-    channel.setVolume(this.volume);
-    this.channel = channel;
+    // Azure can run several feeds at once, each on its own output channel;
+    // OpenAI stays single-feed on the whole device.
+    const slots =
+      this.settings.engine === "azure"
+        ? this.settings.channelSlots.filter((s) => s.enabled)
+        : [];
+    const needsRouter = slots.length > 1 || slots.some((s) => s.output !== WHOLE_DEVICE);
+    if (needsRouter) {
+      this.router = new OutputRouter();
+      // Not awaited: the router queues utterances until its context is open,
+      // so a session can start immediately.
+      void this.router.init(
+        resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? []).deviceId,
+        this.outputChannelCount,
+      );
+    }
+
+    this.channels =
+      slots.length > 0
+        ? slots.map((slot) => this.buildAzureChannel(slot))
+        : [this.createChannel(this.settings.targetLanguage, () => this.onChannelChange())];
+
+    for (const channel of this.channels) channel.setVolume(this.volume);
     this.liveSinceMs = this.now();
-    channel.start();
+    for (const channel of this.channels) channel.start();
     this.emit();
+  }
+
+  private buildAzureChannel(slot: ChannelSlot): ChannelHandle {
+    const channel = new AzureChannel({
+      targetLanguage: slot.targetLanguage,
+      sourceLanguage: this.settings.azureSource,
+      voice: resolveAzureVoice(slot.targetLanguage, slot.voiceId),
+      token: this.settings.token ?? "",
+      inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []).deviceId,
+      outputDeviceId: resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? []).deviceId,
+      audioElement: this.audioElement!,
+      ...(this.router ? { router: this.router, output: parseOutputSpec(slot.output) } : {}),
+      label: azureTargetName(slot.targetLanguage),
+    });
+    channel.onChange = () => this.onChannelChange();
+    return channel;
   }
 
   stopLive(): void {
@@ -225,8 +292,10 @@ export class AppStore {
       this.audioElement.pause();
       this.audioElement.srcObject = null;
     }
-    this.channel?.stop();
-    this.channel = null;
+    for (const channel of this.channels) channel.stop();
+    this.channels = [];
+    this.router?.close();
+    this.router = null;
     this.liveSinceMs = null;
     this.inputStream = null;
     this.emit();
@@ -234,13 +303,14 @@ export class AppStore {
   }
 
   toggleHold(): void {
-    this.channel?.toggleHold();
+    // Hold applies to every running feed — the operator is muting the room.
+    for (const channel of this.channels) channel.toggleHold();
   }
 
   setVolume(volume: number): void {
     this.volume = Math.max(0, Math.min(volume, 1));
     this.settings.defaultVolume = this.volume;
-    this.channel?.setVolume(this.volume);
+    for (const channel of this.channels) channel.setVolume(this.volume);
   }
 
   private onChannelChange(): void {
