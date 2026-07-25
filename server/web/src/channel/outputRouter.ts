@@ -25,24 +25,28 @@ export class OutputRouter {
   /// dropping early audio.
   private ready: Promise<void> = Promise.resolve();
 
+  /// Surfaced so playback failures land in the console + Diagnostics event log
+  /// instead of vanishing — silent audio with no error is undebuggable.
+  onError: ((message: string) => void) | null = null;
+
   /// `channelCount` comes from probeOutputChannelCount(); pass 0/1 to keep the
   /// plain stereo path (no merger). Safe to call without awaiting.
+  ///
+  /// The context and graph are built SYNCHRONOUSLY: this runs inside the
+  /// operator's Go Live click, and Chrome only honours resume() while that
+  /// gesture is live. Awaiting first (e.g. on setSinkId) consumes the gesture
+  /// and leaves the context suspended — audible as total silence.
   init(deviceId: string | null, channelCount: number): Promise<void> {
-    this.ready = this.open(deviceId, channelCount);
-    return this.ready;
-  }
-
-  private async open(deviceId: string | null, channelCount: number): Promise<void> {
-    const context = new AudioContext();
-    this.context = context;
-    if (deviceId && "setSinkId" in context) {
-      try {
-        await (context as AudioContext & { setSinkId(id: string): Promise<void> }).setSinkId(deviceId);
-      } catch {
-        // Fall through to the default output rather than failing the service.
-      }
+    let context: AudioContext;
+    try {
+      context = new AudioContext();
+    } catch (e) {
+      this.report(`audio output unavailable: ${String(e)}`);
+      this.ready = Promise.resolve();
+      return this.ready;
     }
-    await context.resume().catch(() => {});
+    this.context = context;
+    void context.resume().catch(() => {});
 
     const max = context.destination.maxChannelCount;
     this.channelCount = Math.max(1, Math.min(channelCount || max, max));
@@ -55,6 +59,30 @@ export class OutputRouter {
     }
     this.merger = context.createChannelMerger(this.channelCount);
     this.merger.connect(context.destination);
+
+    // Only the sink selection is async.
+    this.ready = (async () => {
+      if (deviceId && "setSinkId" in context) {
+        try {
+          await (context as AudioContext & { setSinkId(id: string): Promise<void> }).setSinkId(deviceId);
+        } catch (e) {
+          // Keep playing on the default output rather than failing the service.
+          this.report(`could not select output device, using default: ${String(e)}`);
+        }
+      }
+      await context.resume().catch(() => {});
+    })();
+    return this.ready;
+  }
+
+  private report(message: string): void {
+    console.warn(`[outputRouter] ${message}`);
+    this.onError?.(message);
+  }
+
+  /// "running" once audio can actually flow; surfaced in Diagnostics.
+  get state(): string {
+    return this.context?.state ?? "closed";
   }
 
   setVolume(volume: number): void {
@@ -66,14 +94,31 @@ export class OutputRouter {
   enqueue(bytes: ArrayBuffer, spec: OutputSpec): void {
     const key = specKey(spec);
     const previous = this.queues.get(key) ?? Promise.resolve();
-    const next = previous.then(() => this.playOne(bytes, spec)).catch(() => {});
+    const next = previous
+      .then(() => this.playOne(bytes, spec))
+      // Report rather than swallow: a decode/routing failure used to present
+      // as silence with nothing logged anywhere.
+      .catch((e) => this.report(`playback failed on ${key}: ${String(e)}`));
     this.queues.set(key, next);
   }
 
   private async playOne(bytes: ArrayBuffer, spec: OutputSpec): Promise<void> {
     await this.ready.catch(() => {});
     const context = this.context;
-    if (!context) return;
+    if (!context) {
+      this.report("no audio context — utterance dropped");
+      return;
+    }
+    if (context.state !== "running") {
+      // Suspended contexts play nothing; try once more before giving up so a
+      // late gesture (or a device switch) can still recover the service.
+      await context.resume().catch(() => {});
+      // Re-read after the await; TS narrowed it away in the branch above.
+      const state: string = context.state;
+      if (state !== "running") {
+        this.report(`audio context is ${state} — utterance dropped`);
+      }
+    }
     // decodeAudioData detaches the buffer, so hand it a copy — the caller's
     // bytes may be reused by the queue.
     const buffer = await context.decodeAudioData(bytes.slice(0));

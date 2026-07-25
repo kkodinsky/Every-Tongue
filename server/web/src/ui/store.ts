@@ -95,6 +95,12 @@ export class AppStore {
     return this.channels[0] ?? null;
   }
 
+  /// Audio-output state for Diagnostics: "running" when channel routing can
+  /// actually play, "—" when routing isn't in use (whole-device playback).
+  get outputState(): string {
+    return this.router ? this.router.state : "—";
+  }
+
   constructor(deps: StoreDeps) {
     this.settings = deps.settings;
     this.audioElement = deps.audioElement;
@@ -248,10 +254,17 @@ export class AppStore {
         : [];
     const needsRouter = slots.length > 1 || slots.some((s) => s.output !== WHOLE_DEVICE);
     if (needsRouter) {
-      this.router = new OutputRouter();
-      // Not awaited: the router queues utterances until its context is open,
-      // so a session can start immediately.
-      void this.router.init(
+      const router = new OutputRouter();
+      // Playback problems land in the Diagnostics event log instead of being
+      // silence with no explanation.
+      router.onError = (message) => {
+        this.errorLog.record(this.now(), "error", `output: ${message}`);
+        this.emit();
+      };
+      this.router = router;
+      // Not awaited: the graph is built synchronously inside the click, and
+      // utterances queue until the sink selection settles.
+      void router.init(
         resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? []).deviceId,
         this.outputChannelCount,
       );

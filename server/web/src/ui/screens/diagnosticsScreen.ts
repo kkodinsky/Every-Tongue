@@ -27,6 +27,7 @@ export class DiagnosticsScreen implements Screen {
     const rows: [string, string][] = [
       ["route-in", "Input device"],
       ["route-out", "Output device"],
+      ["output-state", "Audio output"],
       ["feeds", "Feeds"],
       ["language", "Target language"],
       ["state", "Connection"],
@@ -84,8 +85,10 @@ export class DiagnosticsScreen implements Screen {
     const output = resolveDevice(settings.outputDeviceId, devices?.outputs ?? []);
     set("route-in", this.deviceLabel(input.deviceId, devices?.inputs));
     set("route-out", this.deviceLabel(output.deviceId, devices?.outputs));
+    set("output-state", this.store.outputState);
+
     // Each running feed with its language and output channel assignment, so a
-// two-language service is legible at the soundboard.
+    // two-language service is legible at the soundboard.
     const feeds = this.store.channels;
     set(
       "feeds",

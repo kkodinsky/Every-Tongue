@@ -28,6 +28,7 @@ export class LiveScreen implements Screen {
   private idleControls!: HTMLElement;
   private liveControls!: HTMLElement;
   private feedList!: HTMLElement;
+  private meterNote!: HTMLElement;
   private readonly lineNodes = new Map<number, HTMLElement>();
   /// Per-feed status rows, keyed by index, so a second simultaneous language is
   /// visible at a glance without rebuilding the list every tick.
@@ -43,6 +44,7 @@ export class LiveScreen implements Screen {
     this.elapsed = el("div", { class: "elapsed" }, ["00:00"]);
     this.sub = el("div", { class: "sub" }, [""]);
     this.canvas = el("canvas", { class: "vu", width: 600, height: 44 });
+    this.meterNote = el("label", { class: "hint" }, []);
     this.captions = el("div", { class: "captions" });
 
     this.goLiveButton = el("button", { class: "primary", onclick: () => this.store.goLive() }, [
@@ -73,7 +75,7 @@ export class LiveScreen implements Screen {
       el("div", { class: "card" }, [
         this.elapsed,
         this.sub,
-        el("div", { class: "field" }, [el("label", {}, ["Input level"]), this.canvas]),
+        el("div", { class: "field" }, [el("label", {}, ["Input level"]), this.canvas, this.meterNote]),
         this.idleControls,
         this.liveControls,
       ]),
@@ -117,9 +119,15 @@ export class LiveScreen implements Screen {
 
     this.holdButton.textContent = channel?.state.kind === "holding" ? "Resume" : "Hold";
 
-    // Meter: attach to the current input stream (preview or live).
+    // Meter: attach to the current input stream (preview or live). Azure's SDK
+    // opens the mic itself, so there's no stream to meter once it's live —
+    // say so, otherwise a flat bar reads as a broken input.
     if (this.store.inputStream) this.meter.attach(this.store.inputStream, this.canvas);
     else this.meter.detach();
+    const azureLive = active && settings.engine === "azure" && !this.store.inputStream;
+    this.meterNote.textContent = azureLive
+      ? "Azure holds the microphone while live — the level meter only works before Go Live."
+      : "";
 
     this.reconcileFeeds();
     this.reconcileCaptions();
