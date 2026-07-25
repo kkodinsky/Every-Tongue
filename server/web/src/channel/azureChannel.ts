@@ -14,6 +14,15 @@ import type { OutputRouter } from "./outputRouter";
 /// The SDK owns mic capture, so there's no input-level meter in this mode.
 /// Translated audio arrives as `synthesizing` chunks; we flush one WAV per
 /// finished utterance to the audio element (sunk to the chosen output device).
+/// ResultReason values are pinned numerically on purpose. The Speech SDK ships
+/// as CommonJS, and depending on the bundler's ESM interop `sdk.ResultReason`
+/// can be undefined even when the classes resolve fine — reading a property off
+/// it then throws *inside* the SDK's event handler, which silently killed audio
+/// playback while captions kept working. Verified against live sessions in both
+/// Node and the browser: 6 = TranslatedSpeech, 8 = SynthesizingAudioCompleted.
+const REASON_TRANSLATED_SPEECH = 6;
+const REASON_SYNTHESIS_COMPLETED = 8;
+
 export interface AzureDeps {
   targetLanguage: string;
   sourceLanguage: string;
@@ -75,7 +84,12 @@ export class AzureChannel implements ChannelHandle {
       if (!res.ok) throw new Error(`token ${res.status}`);
       const { token, region } = (await res.json()) as { token: string; region: string };
 
-      const sdk = await import("microsoft-cognitiveservices-speech-sdk");
+      // The SDK is CommonJS: some bundler/interop combinations expose it on
+      // `.default` instead of as namespace members, so normalize before use.
+      const mod = await import("microsoft-cognitiveservices-speech-sdk");
+      type SpeechSdk = typeof mod;
+      const sdk = (mod as unknown as { default?: SpeechSdk }).default ?? mod;
+      if (!sdk?.SpeechTranslationConfig) throw new Error("Speech SDK failed to load");
       const config = sdk.SpeechTranslationConfig.fromAuthorizationToken(token, region);
       config.speechRecognitionLanguage = this.deps.sourceLanguage;
       config.addTargetLanguage(this.deps.targetLanguage);
@@ -93,20 +107,29 @@ export class AzureChannel implements ChannelHandle {
       // time, speech one utterance behind).
       const assembler = this.assembler;
       recognizer.synthesizing = (_s, e) => {
-        const audio = e.result.audio;
-        if (audio && audio.byteLength) assembler.push(new Uint8Array(audio));
-        if (e.result.reason === sdk.ResultReason.SynthesizingAudioCompleted) {
-          if (this._state.kind !== "live") {
-            assembler.discard(); // held — don't speak what was captured
-            return;
+        // Wrapped because an exception thrown in here is swallowed by the SDK:
+        // that is how a single bad property access turned into "captions work,
+        // audio never plays, nothing logged anywhere".
+        try {
+          const audio = e.result.audio;
+          if (audio && audio.byteLength) assembler.push(new Uint8Array(audio));
+          if (e.result.reason === REASON_SYNTHESIS_COMPLETED) {
+            if (this._state.kind !== "live") {
+              assembler.discard(); // held — don't speak what was captured
+              return;
+            }
+            const utterance = assembler.complete();
+            if (utterance) this.emitUtterance(utterance);
           }
-          const utterance = assembler.complete();
-          if (utterance) this.emitUtterance(utterance);
+        } catch (err) {
+          this.lastError = `audio handler failed: ${String(err)}`;
+          console.error("[azure] synthesizing handler threw", err);
+          this.notify();
         }
       };
       recognizer.recognized = (_s, e) => {
         if (this._state.kind !== "live") return;
-        if (e.result.reason === sdk.ResultReason.TranslatedSpeech) {
+        if (e.result.reason === REASON_TRANSLATED_SPEECH) {
           const text = e.result.translations.get(this.deps.targetLanguage);
           if (text) this.captions.applyDelta(`${text} `);
           this.notify();
