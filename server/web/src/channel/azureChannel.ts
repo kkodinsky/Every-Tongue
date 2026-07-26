@@ -127,7 +127,9 @@ export class AzureChannel implements ChannelHandle {
             return;
           }
           const audio = e.result.audio;
-          if (audio && audio.byteLength) this.flush(assembler.push(new Uint8Array(audio)));
+          if (audio && audio.byteLength) {
+            for (const utterance of assembler.push(new Uint8Array(audio))) this.flush(utterance);
+          }
           // End of turn: whatever is still buffered is the last utterance.
           if (e.result.reason === REASON_SYNTHESIS_COMPLETED) this.flush(assembler.complete());
         } catch (err) {
