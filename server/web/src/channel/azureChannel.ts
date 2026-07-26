@@ -109,32 +109,27 @@ export class AzureChannel implements ChannelHandle {
       const recognizer = new sdk.TranslationRecognizer(config, audioConfig);
       this.recognizer = recognizer;
 
-      // Audio is flushed on synthesis-completed, NOT on `recognized`: Azure
-      // emits the final text before it streams that utterance's audio, so
-      // flushing in `recognized` would speak the previous line (captions on
-      // time, speech one utterance behind).
+      // An utterance is flushed when the NEXT one's WAV header arrives — not
+      // on `recognized` and not on synthesis-completed. Azure emits the final
+      // text before that utterance's audio (flushing there speaks the previous
+      // line), and it fires SynthesizingAudioCompleted once per TURN rather
+      // than per utterance — so waiting for it glues several WAVs into one
+      // blob that decodes to at most its first sentence, and only once the
+      // turn finally ends. See UtteranceAssembler for the captured evidence.
       const assembler = this.assembler;
       recognizer.synthesizing = (_s, e) => {
         // Wrapped because an exception thrown in here is swallowed by the SDK:
         // that is how a single bad property access turned into "captions work,
         // audio never plays, nothing logged anywhere".
         try {
-          const audio = e.result.audio;
-          if (audio && audio.byteLength) assembler.push(new Uint8Array(audio));
-          if (e.result.reason === REASON_SYNTHESIS_COMPLETED) {
-            if (this._state.kind !== "live") {
-              this.diag(`synthesis complete but state=${this._state.kind} — discarded`);
-              assembler.discard(); // held — don't speak what was captured
-              return;
-            }
-            const utterance = assembler.complete();
-            if (!utterance) {
-              this.diag("synthesis complete but no audio bytes buffered");
-              return;
-            }
-            this.diag(`utterance ${utterance.byteLength}B → ${this.deps.router ? "router" : "element"}`);
-            this.emitUtterance(utterance);
+          if (this._state.kind !== "live") {
+            assembler.discard(); // held — don't speak what was captured
+            return;
           }
+          const audio = e.result.audio;
+          if (audio && audio.byteLength) this.flush(assembler.push(new Uint8Array(audio)));
+          // End of turn: whatever is still buffered is the last utterance.
+          if (e.result.reason === REASON_SYNTHESIS_COMPLETED) this.flush(assembler.complete());
         } catch (err) {
           this.lastError = `audio handler failed: ${String(err)}`;
           console.error("[azure] synthesizing handler threw", err);
@@ -204,6 +199,13 @@ export class AzureChannel implements ChannelHandle {
     this.volume = Math.max(0, Math.min(volume, 1));
     if (this.deps.router) this.deps.router.setVolume(this.volume);
     else this.deps.audioElement.volume = this.volume;
+  }
+
+  /// Speak a finished utterance, if there is one.
+  private flush(utterance: ArrayBuffer | null): void {
+    if (!utterance) return;
+    this.diag(`utterance ${utterance.byteLength}B → ${this.deps.router ? "router" : "element"}`);
+    this.emitUtterance(utterance);
   }
 
   /// One finished utterance's WAV bytes: either routed to this feed's output
