@@ -1,4 +1,6 @@
 import { CaptionBuffer } from "../lib/captionBuffer";
+import { captureConstraints } from "./audioDevices";
+import { extractInputChannel, type ExtractedInput } from "./channelExtract";
 import type { OutputSpec } from "../lib/outputChannels";
 import type { TranslationState } from "../lib/stateMachine";
 import { UtteranceAssembler } from "../lib/utteranceAssembler";
@@ -11,7 +13,15 @@ import type { OutputRouter } from "./outputRouter";
 /// store/UI switch engines transparently. The Azure SDK is dynamically
 /// imported so it never bloats the OpenAI-only bundle.
 ///
-/// The SDK owns mic capture, so there's no input-level meter in this mode.
+/// Capture is ours, not the SDK's: `fromMicrophoneInput` takes a whole device,
+/// which on a multi-channel interface means every channel mixed together. The
+/// church runs a human interpreter on stage whose voice bleeds into the
+/// speaker's mic, so the operator must be able to point the recognizer at one
+/// isolated channel — the same per-channel selection the OpenAI engine has
+/// always honoured, and which this engine used to ignore while the Settings
+/// picker still offered it. Capturing ourselves also keeps the input meter
+/// alive during an Azure session.
+///
 /// Translated audio arrives as `synthesizing` chunks; we flush one WAV per
 /// finished utterance to the audio element (sunk to the chosen output device).
 /// ResultReason values are pinned numerically on purpose. The Speech SDK ships
@@ -30,8 +40,14 @@ export interface AzureDeps {
   token: string; // operator token for /api/speech-token
   tokenUrl?: string;
   inputDeviceId: string | null;
+  /// 0-based channel to isolate, or null for the device's default down-mix.
+  inputChannel: number | null;
+  /// The device's channel count, so capture can request all channels first.
+  inputChannelCount: number;
   outputDeviceId: string | null;
   audioElement: HTMLAudioElement;
+  /// Surfaced so the UI can hang the VU meter off the live capture.
+  onLocalStream?: (stream: MediaStream) => void;
   /// When present, translated audio is routed through the shared router to a
   /// specific output channel (required for two languages at once). Without it,
   /// playback falls back to the <audio> element on the whole device.
@@ -62,6 +78,8 @@ export class AzureChannel implements ChannelHandle {
   private startedAtMs = 0;
   private volume = 1;
   private recognizer: { stopContinuousRecognitionAsync: (cb?: () => void, err?: (e: unknown) => void) => void; close: () => void } | null = null;
+  private rawStream: MediaStream | null = null;
+  private extracted: ExtractedInput | null = null;
   private readonly playQueue: Blob[] = [];
   private playing = false;
   private currentUrl: string | null = null;
@@ -103,9 +121,18 @@ export class AzureChannel implements ChannelHandle {
       config.addTargetLanguage(this.deps.targetLanguage);
       config.voiceName = this.deps.voice;
 
-      const audioConfig = this.deps.inputDeviceId
-        ? sdk.AudioConfig.fromMicrophoneInput(this.deps.inputDeviceId)
-        : sdk.AudioConfig.fromDefaultMicrophoneInput();
+      // Capture the device at full width, then isolate the operator's chosen
+      // channel down to mono before the SDK ever sees it (pass-through when no
+      // channel is selected). fromStreamInput takes a MediaStream directly, so
+      // this is the same path the OpenAI engine uses.
+      const rawStream = await navigator.mediaDevices.getUserMedia(
+        captureConstraints(this.deps.inputDeviceId, this.deps.inputChannelCount),
+      );
+      this.rawStream = rawStream;
+      this.extracted = extractInputChannel(rawStream, this.deps.inputChannel);
+      // The meter should show what is actually being sent (the isolated channel).
+      this.deps.onLocalStream?.(this.extracted.stream);
+      const audioConfig = sdk.AudioConfig.fromStreamInput(this.extracted.stream);
       const recognizer = new sdk.TranslationRecognizer(config, audioConfig);
       this.recognizer = recognizer;
 
@@ -167,15 +194,27 @@ export class AzureChannel implements ChannelHandle {
         true,
       );
     } catch (e) {
+      // Don't leave the device held open by a half-started session.
+      this.releaseCapture();
       this.lastError = e instanceof Error ? e.message : "Azure start failed";
       this.setState({ kind: "failed", message: this.lastError });
     }
+  }
+
+  /// Release the device: the extraction graph first, then the raw tracks we
+  /// own. Leaving these open holds the mic and blocks the idle preview.
+  private releaseCapture(): void {
+    this.extracted?.close();
+    this.extracted = null;
+    for (const track of this.rawStream?.getTracks() ?? []) track.stop();
+    this.rawStream = null;
   }
 
   stop(): void {
     const rec = this.recognizer;
     this.recognizer = null;
     if (rec) rec.stopContinuousRecognitionAsync(() => rec.close(), () => rec.close());
+    this.releaseCapture();
     this.assembler.discard();
     this.playQueue.length = 0;
     this.playing = false;

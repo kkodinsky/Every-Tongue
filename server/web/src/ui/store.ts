@@ -177,9 +177,15 @@ export class AppStore {
             voice: resolveAzureVoice(targetLanguage, this.settings.azureVoice),
             token: this.settings.token ?? "",
             inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []).deviceId,
+            inputChannel: this.settings.inputChannel,
+            inputChannelCount: this.inputChannelCount,
             outputDeviceId: resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? [])
               .deviceId,
             audioElement: this.audioElement!,
+            onLocalStream: (stream) => {
+              this.inputStream = stream;
+              this.emit();
+            },
           });
           channel.onChange = onChange;
           return channel;
@@ -348,8 +354,14 @@ export class AppStore {
       voice: resolveAzureVoice(slot.targetLanguage, slot.voiceId),
       token: this.settings.token ?? "",
       inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []).deviceId,
+      inputChannel: this.settings.inputChannel,
+      inputChannelCount: this.inputChannelCount,
       outputDeviceId: resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? []).deviceId,
       audioElement: this.audioElement!,
+      onLocalStream: (stream) => {
+        this.inputStream = stream;
+        this.emit();
+      },
       ...(this.router ? { router: this.router, output: parseOutputSpec(slot.output) } : {}),
       label: azureTargetName(slot.targetLanguage),
       onDiag: (message) => {
