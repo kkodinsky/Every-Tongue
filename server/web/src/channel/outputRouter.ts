@@ -1,3 +1,4 @@
+import { createContextForDevice, type SinkAwareContext } from "../lib/outputChannels";
 import type { OutputSpec } from "../lib/outputChannels";
 
 /// Routes each translation channel's audio to specific output channels of one
@@ -12,6 +13,7 @@ import type { OutputSpec } from "../lib/outputChannels";
 /// Deliberately thin: this is the one piece that can only be verified on real
 /// multi-channel hardware, so there's no cleverness to go wrong in it.
 const specKey = (spec: OutputSpec) => `${spec.mode}:${spec.base}`;
+
 
 export class OutputRouter {
   private context: AudioContext | null = null;
@@ -37,14 +39,18 @@ export class OutputRouter {
   /// `channelCount` comes from probeOutputChannelCount(); pass 0/1 to keep the
   /// plain stereo path (no merger). Safe to call without awaiting.
   ///
-  /// The context and graph are built SYNCHRONOUSLY: this runs inside the
+  /// The context is created and resumed SYNCHRONOUSLY: this runs inside the
   /// operator's Go Live click, and Chrome only honours resume() while that
-  /// gesture is live. Awaiting first (e.g. on setSinkId) consumes the gesture
-  /// and leaves the context suspended — audible as total silence.
+  /// gesture is live. Awaiting first consumes the gesture and leaves the
+  /// context suspended — audible as total silence.
+  ///
+  /// The channel graph is sized afterwards, once the sink is settled, because
+  /// the destination's channel count can only be trusted then. Nothing can
+  /// reach the merger before that: schedule() awaits `ready` first.
   init(deviceId: string | null, channelCount: number): Promise<void> {
-    let context: AudioContext;
+    let context: SinkAwareContext;
     try {
-      context = new AudioContext();
+      context = createContextForDevice(deviceId);
     } catch (e) {
       this.report(`audio output unavailable: ${String(e)}`);
       this.ready = Promise.resolve();
@@ -53,17 +59,11 @@ export class OutputRouter {
     this.context = context;
     void context.resume().catch(() => {});
 
-    const max = context.destination.maxChannelCount;
-    this.channelCount = Math.max(1, Math.min(channelCount || max, max));
-    if (this.channelCount > 2) {
-      // Open every channel the device offers, otherwise the extra merger
-      // inputs are silently discarded by the default stereo destination.
-      context.destination.channelCount = this.channelCount;
-      context.destination.channelCountMode = "explicit";
-      context.destination.channelInterpretation = "discrete";
-    }
-    this.merger = context.createChannelMerger(this.channelCount);
-    this.merger.connect(context.destination);
+    // A sink that fails after construction parks the context. Surface it —
+    // silence with nothing logged is what made this class of bug so costly.
+    context.addEventListener("error", () =>
+      this.report("the audio output device failed — check it is still connected"),
+    );
 
     // Chrome can still park the context (autoplay policy, or the tab going to
     // the background). Any later interaction is a valid moment to recover, so
@@ -73,19 +73,35 @@ export class OutputRouter {
       document.addEventListener(evt, this.resumeOnGesture);
     }
 
-    // Only the sink selection is async.
     this.ready = (async () => {
-      if (deviceId && "setSinkId" in context) {
+      // Fallback for browsers that ignored the sinkId constructor option.
+      if (deviceId && context.sinkId !== deviceId && context.setSinkId) {
         try {
-          await (context as AudioContext & { setSinkId(id: string): Promise<void> }).setSinkId(deviceId);
+          await context.setSinkId(deviceId);
         } catch (e) {
           // Keep playing on the default output rather than failing the service.
           this.report(`could not select output device, using default: ${String(e)}`);
         }
       }
+      if (this.context !== context) return; // closed while we were settling
+      this.buildGraph(context, channelCount);
       await context.resume().catch(() => {});
     })();
     return this.ready;
+  }
+
+  private buildGraph(context: AudioContext, requested: number): void {
+    const max = context.destination.maxChannelCount;
+    this.channelCount = Math.max(1, Math.min(requested || max, max));
+    if (this.channelCount > 2) {
+      // Open every channel the device offers, otherwise the extra merger
+      // inputs are silently discarded by the default stereo destination.
+      context.destination.channelCount = this.channelCount;
+      context.destination.channelCountMode = "explicit";
+      context.destination.channelInterpretation = "discrete";
+    }
+    this.merger = context.createChannelMerger(this.channelCount);
+    this.merger.connect(context.destination);
   }
 
   private report(message: string): void {

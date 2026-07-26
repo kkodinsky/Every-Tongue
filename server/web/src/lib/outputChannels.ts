@@ -41,15 +41,41 @@ export function parseOutputSpec(value: string): OutputSpec {
   return { mode: match[1] === "m" ? "mono" : "stereo", base };
 }
 
-/// How many output channels the chosen device exposes. Read from the
-/// AudioContext destination after pointing it at the device; falls back to 2
-/// when the browser won't say (or setSinkId isn't supported).
+/// `sinkId` (both the constructor option and the method) ships in Chrome but
+/// isn't in the DOM typings yet.
+export type SinkAwareContext = AudioContext & {
+  sinkId?: string;
+  setSinkId?(id: string): Promise<void>;
+};
+
+/// An AudioContext already pointed at the chosen device where the browser
+/// supports it.
+///
+/// This matters for more than tidiness: `destination.maxChannelCount` describes
+/// the device the context was CREATED for. A context created on the default
+/// output and re-pointed afterwards can still report the DEFAULT device's
+/// count — so on a Mac whose default output is the 2-channel built-in speakers,
+/// a 16-channel Dante interface looked like 2 channels, and every per-channel
+/// assignment above channel 2 was silently clamped onto channel 2.
+///
+/// An unknown id leaves the context permanently suspended, so callers must pass
+/// an id that is currently enumerated (resolveDevice already nulls anything
+/// stale). Browsers that don't know the option ignore it — callers fall back to
+/// setSinkId.
+export function createContextForDevice(deviceId: string | null): SinkAwareContext {
+  if (!deviceId) return new AudioContext();
+  return new AudioContext({ sinkId: deviceId } as AudioContextOptions) as SinkAwareContext;
+}
+
+/// How many output channels the chosen device exposes. Falls back to 2 when the
+/// browser won't say (or the device can't be selected).
 export async function probeOutputChannelCount(deviceId: string | null): Promise<number> {
-  let context: AudioContext | null = null;
+  let context: SinkAwareContext | null = null;
   try {
-    context = new AudioContext();
-    if (deviceId && "setSinkId" in context) {
-      await (context as AudioContext & { setSinkId(id: string): Promise<void> }).setSinkId(deviceId);
+    context = createContextForDevice(deviceId);
+    // Fallback for browsers that ignored the sinkId constructor option.
+    if (deviceId && context.sinkId !== deviceId && context.setSinkId) {
+      await context.setSinkId(deviceId);
     }
     const max = context.destination.maxChannelCount;
     return Number.isFinite(max) && max >= 1 ? max : 2;
