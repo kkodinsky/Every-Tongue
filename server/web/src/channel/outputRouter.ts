@@ -24,6 +24,7 @@ export class OutputRouter {
   /// utterances play back-to-back without depending on `onended`.
   private readonly nextStart = new Map<string, number>();
   private resumeOnGesture: (() => void) | null = null;
+  private diagBudget = 4;
   /// Resolves once the context/merger exist. Utterances may be enqueued before
   /// then (a session starts synchronously), so playback awaits this rather than
   /// dropping early audio.
@@ -151,9 +152,14 @@ export class OutputRouter {
     source.start(startAt);
     this.nextStart.set(key, startAt + buffer.duration);
     source.onended = () => source.disconnect();
-    console.debug(
-      `[outputRouter] ${key} +${(startAt - now).toFixed(2)}s dur=${buffer.duration.toFixed(2)}s ${context.state}`,
-    );
+    const detail = `${key} +${(startAt - now).toFixed(2)}s dur=${buffer.duration.toFixed(2)}s ${context.state} ch=${this.channelCount}`;
+    console.debug(`[outputRouter] ${detail}`);
+    // First few land in Diagnostics so a silent service can be traced without
+    // devtools; after that console only, to keep the log readable.
+    if (this.diagBudget > 0) {
+      this.diagBudget -= 1;
+      this.onError?.(`scheduled ${detail}`);
+    }
   }
 
   private gainFor(spec: OutputSpec): GainNode {

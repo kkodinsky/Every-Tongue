@@ -352,6 +352,10 @@ export class AppStore {
       audioElement: this.audioElement!,
       ...(this.router ? { router: this.router, output: parseOutputSpec(slot.output) } : {}),
       label: azureTargetName(slot.targetLanguage),
+      onDiag: (message) => {
+        this.errorLog.record(this.now(), "state", message);
+        this.emit();
+      },
     });
     channel.onChange = () => this.onChannelChange();
     return channel;

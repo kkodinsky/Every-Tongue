@@ -39,6 +39,11 @@ export interface AzureDeps {
   output?: OutputSpec;
   /// Shown in the UI so the operator can tell the feeds apart.
   label?: string;
+  /// Stage-by-stage trace into the Diagnostics event log. The Azure audio chain
+  /// has several layers that can each fail silently (SDK interop, synthesis,
+  /// assembly, routing, autoplay), and they can't be observed from a dev
+  /// machine — so the app reports where it got to.
+  onDiag?: (message: string) => void;
 }
 
 export class AzureChannel implements ChannelHandle {
@@ -51,6 +56,9 @@ export class AzureChannel implements ChannelHandle {
 
   private _state: TranslationState = { kind: "idle" };
   private readonly assembler = new UtteranceAssembler();
+  /// Trace budget: enough to see the first utterances through every stage
+  /// without flooding a 90-minute service.
+  private diagBudget = 8;
   private startedAtMs = 0;
   private volume = 1;
   private recognizer: { stopContinuousRecognitionAsync: (cb?: () => void, err?: (e: unknown) => void) => void; close: () => void } | null = null;
@@ -115,11 +123,17 @@ export class AzureChannel implements ChannelHandle {
           if (audio && audio.byteLength) assembler.push(new Uint8Array(audio));
           if (e.result.reason === REASON_SYNTHESIS_COMPLETED) {
             if (this._state.kind !== "live") {
+              this.diag(`synthesis complete but state=${this._state.kind} — discarded`);
               assembler.discard(); // held — don't speak what was captured
               return;
             }
             const utterance = assembler.complete();
-            if (utterance) this.emitUtterance(utterance);
+            if (!utterance) {
+              this.diag("synthesis complete but no audio bytes buffered");
+              return;
+            }
+            this.diag(`utterance ${utterance.byteLength}B → ${this.deps.router ? "router" : "element"}`);
+            this.emitUtterance(utterance);
           }
         } catch (err) {
           this.lastError = `audio handler failed: ${String(err)}`;
@@ -150,6 +164,11 @@ export class AzureChannel implements ChannelHandle {
       }
       this.startedAtMs = Date.now();
       this.setState({ kind: "live" });
+      this.diag(
+        `live: ${this.deps.sourceLanguage}→${this.deps.targetLanguage} voice=${this.deps.voice} ` +
+          `path=${this.deps.router ? `router(${this.deps.output?.mode}:${this.deps.output?.base})` : "audio-element"}`,
+        true,
+      );
     } catch (e) {
       this.lastError = e instanceof Error ? e.message : "Azure start failed";
       this.setState({ kind: "failed", message: this.lastError });
@@ -237,13 +256,25 @@ export class AzureChannel implements ChannelHandle {
       this.notify();
       advance();
     };
-    void el.play().catch((e) => {
-      // Reported, not swallowed: this used to present as silence with no clue.
-      this.lastError = `audio playback blocked: ${String(e)}`;
-      console.warn("[azure] audio element play() rejected", e);
-      this.playing = false;
-      this.notify();
-    });
+    void el
+      .play()
+      .then(() => this.diag(`element playing (sink=${(el as HTMLAudioElement & { sinkId?: string }).sinkId || "default"}, vol=${el.volume})`))
+      .catch((e) => {
+        // Reported, not swallowed: this used to present as silence with no clue.
+        this.lastError = `audio playback blocked: ${String(e)}`;
+        this.diag(`element play() REJECTED: ${String(e)}`, true);
+        this.playing = false;
+        this.notify();
+      });
+  }
+
+  /// Console always; Diagnostics event log for the first few, so the operator
+  /// can report where the audio chain stopped without opening devtools.
+  private diag(message: string, always = false): void {
+    console.debug(`[azure:${this.deps.targetLanguage}] ${message}`);
+    if (!always && this.diagBudget <= 0) return;
+    if (!always) this.diagBudget -= 1;
+    this.deps.onDiag?.(message);
   }
 
   private setState(state: TranslationState): void {
