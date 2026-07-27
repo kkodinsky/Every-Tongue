@@ -66,6 +66,11 @@ export class AzureChannel implements ChannelHandle {
   captions = new CaptionBuffer();
   captionGapS: number | null = null;
   lastError: string | null = null;
+  /// Output telemetry for the Live screen. Captions prove the recognizer is
+  /// working; only these prove translated audio is actually being spoken —
+  /// the distinction that made a silent service so expensive to diagnose.
+  utterancesSpoken = 0;
+  lastUtteranceAtMs: number | null = null;
   readonly isRotating = false;
   targetLanguage: string;
   onChange: (() => void) | null = null;
@@ -216,6 +221,8 @@ export class AzureChannel implements ChannelHandle {
     if (rec) rec.stopContinuousRecognitionAsync(() => rec.close(), () => rec.close());
     this.releaseCapture();
     this.assembler.discard();
+    this.utterancesSpoken = 0;
+    this.lastUtteranceAtMs = null;
     this.playQueue.length = 0;
     this.playing = false;
     // Only touch the shared <audio> element when this feed actually owns it —
@@ -245,6 +252,8 @@ export class AzureChannel implements ChannelHandle {
   /// Speak a finished utterance, if there is one.
   private flush(utterance: ArrayBuffer | null): void {
     if (!utterance) return;
+    this.utterancesSpoken += 1;
+    this.lastUtteranceAtMs = Date.now();
     this.diag(`utterance ${utterance.byteLength}B → ${this.deps.router ? "router" : "element"}`);
     this.emitUtterance(utterance);
   }

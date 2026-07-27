@@ -34,6 +34,12 @@ export interface ChannelHandle {
   readonly isRotating: boolean;
   readonly isActive: boolean;
   readonly sessionAgeS: number | null;
+  /// Output telemetry, optional because it is engine-specific: Azure speaks in
+  /// discrete utterances that can be counted, while the OpenAI engine streams
+  /// continuous speech-to-speech with no boundaries to count. Undefined means
+  /// "this engine has no utterance data" — the UI must render a dash, not 0.
+  readonly utterancesSpoken?: number;
+  readonly lastUtteranceAtMs?: number | null;
   targetLanguage: string;
   onChange: (() => void) | null;
   start(): void;
