@@ -103,10 +103,10 @@ describe("AppStore", () => {
 
   it("navigate is guarded by the token (settings-only without one)", () => {
     store.settings.token = null;
-    store.navigate("diagnostics");
+    store.navigate("live");
     expect(store.screen).toBe("settings");
     store.settings.token = "pass";
-    store.navigate("diagnostics");
-    expect(store.screen).toBe("diagnostics");
+    store.navigate("live");
+    expect(store.screen).toBe("live");
   });
 });

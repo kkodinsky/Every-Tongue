@@ -2,7 +2,6 @@ import { Settings } from "../lib/settings";
 import { el } from "./dom";
 import type { ScreenId } from "./router";
 import type { Screen } from "./screens/screen";
-import { DiagnosticsScreen } from "./screens/diagnosticsScreen";
 import { LiveScreen } from "./screens/liveScreen";
 import { SettingsScreen } from "./screens/settingsScreen";
 import { AppStore } from "./store";
@@ -18,7 +17,6 @@ export function mountApp(root: HTMLElement): void {
 const NAV: { id: ScreenId; label: string }[] = [
   { id: "live", label: "Live" },
   { id: "settings", label: "Settings" },
-  { id: "diagnostics", label: "Diagnostics" },
 ];
 
 class App {
@@ -35,7 +33,6 @@ class App {
     this.screens = {
       live: new LiveScreen(this.store),
       settings: new SettingsScreen(this.store),
-      diagnostics: new DiagnosticsScreen(this.store),
     };
   }
 

@@ -2,7 +2,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { Settings, type KeyValueStorage } from "../../lib/settings";
 import { AppStore, type ChannelHandle } from "../store";
-import { DiagnosticsScreen } from "./diagnosticsScreen";
 import { LiveScreen } from "./liveScreen";
 
 const fakeStorage = (): KeyValueStorage => {
@@ -81,7 +80,11 @@ describe("LiveScreen render stability", () => {
   });
 });
 
-describe("DiagnosticsScreen log stability (the drawer-collapse regression)", () => {
+// The log moved into the Live screen's rail when Diagnostics stopped being a
+// separate screen. The reconciliation logic moved verbatim and so did this
+// test: appending only new rows by seq is what keeps the log from rebuilding
+// itself on every store update, and that regression has already bitten once.
+describe("Live rail log stability (the drawer-collapse regression)", () => {
   let host: HTMLElement;
   beforeEach(() => {
     host = document.createElement("div");
@@ -91,7 +94,7 @@ describe("DiagnosticsScreen log stability (the drawer-collapse regression)", () 
   it("keeps existing log rows across store updates and appends only new ones", () => {
     const { store } = makeStore();
     store.errorLog.record(1000, "state", "connecting");
-    const screen = new DiagnosticsScreen(store);
+    const screen = new LiveScreen(store);
     screen.mount(host);
 
     const firstRow = host.querySelector(".log")!.children[0]!;

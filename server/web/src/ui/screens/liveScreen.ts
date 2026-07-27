@@ -1,8 +1,9 @@
+import { resolveDevice } from "../../channel/audioDevices";
 import { azureTargetName } from "../../lib/azureLanguages";
 import { outputName } from "../../lib/languages";
 import { formatOutputSpec } from "../../lib/outputChannels";
 import type { TranslationState } from "../../lib/stateMachine";
-import { el, formatElapsed } from "../dom";
+import { clockTime, el, formatElapsed } from "../dom";
 import type { AppStore } from "../store";
 import { VuMeter } from "../vuMeter";
 import type { Screen } from "./screen";
@@ -53,6 +54,10 @@ export class LiveScreen implements Screen {
   private outState!: HTMLElement;
   private outStateText!: HTMLElement;
   private outDetail!: HTMLElement;
+  private routeTable!: HTMLElement;
+  private logList!: HTMLElement;
+  private emptyRow: HTMLElement | null = null;
+  private lastRenderedSeq = -1;
   private readonly lineNodes = new Map<number, HTMLElement>();
   private readonly feedRows: {
     row: HTMLElement;
@@ -137,10 +142,38 @@ export class LiveScreen implements Screen {
       el("div", { class: "card" }, [el("h2", {}, ["Captions"]), this.captions]),
     ]);
 
+    // The rail is where Diagnostics used to be a separate screen. During a
+    // service you need the routing and the event log WHILE watching the
+    // meters — having to navigate away to find out why audio stopped is what
+    // made a silent service so slow to diagnose. Read-only on purpose: the
+    // editable controls stay in Settings so a live mis-click can't reroute.
+    this.routeTable = el("table", { class: "routetable" });
+    this.logList = el("div", { class: "log" });
+    const rail = el("div", { class: "rail" }, [
+      el("div", { class: "card" }, [el("h2", {}, ["Route"]), this.routeTable]),
+      el("div", { class: "card" }, [
+        el("div", { class: "row" }, [
+          el("h2", {}, ["Event log"]),
+          el(
+            "button",
+            {
+              class: "subtle",
+              onclick: () => {
+                this.store.errorLog.clear();
+                this.store.emit();
+              },
+            },
+            ["Clear"],
+          ),
+        ]),
+        this.logList,
+      ]),
+    ]);
+
     this.configuredView = el("div", {}, [
       this.band,
       signalRow,
-      el("div", { class: "livebody" }, [main]),
+      el("div", { class: "livebody" }, [main, rail]),
     ]);
 
     this.unconfiguredView = el("div", { class: "card" }, [
@@ -190,7 +223,87 @@ export class LiveScreen implements Screen {
 
     this.applyOutputTelemetry();
     this.reconcileFeeds();
+    this.reconcileRoute();
     this.reconcileCaptions();
+    this.reconcileLog();
+  }
+
+  /// Read-only routing, so the operator can confirm where audio is going
+  /// without leaving the live surface and without any way to change it.
+  private reconcileRoute(): void {
+    const { devices, settings } = this.store;
+    const input = resolveDevice(settings.inputDeviceId, devices?.inputs ?? []);
+    const output = resolveDevice(settings.outputDeviceId, devices?.outputs ?? []);
+    const channel =
+      settings.inputChannel === null ? "all channels" : `ch ${settings.inputChannel + 1}`;
+
+    const rows: [string, string][] = [
+      ["In", this.deviceLabel(input.deviceId, devices?.inputs)],
+      ["In ch", channel],
+      ["Out", this.deviceLabel(output.deviceId, devices?.outputs)],
+      ["Audio", this.store.outputState],
+      ...this.describeFeeds().map(
+        (feed): [string, string] => [feed.name, feed.channel],
+      ),
+    ];
+
+    this.routeTable.replaceChildren(
+      ...rows.map(([label, value]) =>
+        el("tr", {}, [el("td", {}, [label]), el("td", {}, [value])]),
+      ),
+    );
+  }
+
+  private deviceLabel(id: string | null, devices?: { deviceId: string; label: string }[]): string {
+    if (id === null) return "System default";
+    return devices?.find((d) => d.deviceId === id)?.label ?? id;
+  }
+
+  /// Moved verbatim from the old Diagnostics screen. Appends only genuinely-new
+  /// rows by seq, which is what stops the log rebuilding itself on every store
+  /// update — the drawer-collapse regression. Don't "simplify" this.
+  private reconcileLog(): void {
+    const entries = this.store.errorLog.entries;
+
+    // A cleared log resets the append cursor.
+    if (entries.length === 0) {
+      if (!this.emptyRow) {
+        this.logList.replaceChildren();
+        this.emptyRow = el("div", { class: "log-empty" }, ["No events yet."]);
+        this.logList.append(this.emptyRow);
+      }
+      this.lastRenderedSeq = -1;
+      return;
+    }
+    if (this.emptyRow) {
+      this.logList.replaceChildren();
+      this.emptyRow = null;
+    }
+    // If the log was cleared then refilled, seq restarts below our cursor.
+    if (this.lastRenderedSeq >= 0 && (entries[entries.length - 1]?.seq ?? -1) < this.lastRenderedSeq) {
+      this.logList.replaceChildren();
+      this.lastRenderedSeq = -1;
+    }
+
+    // Append only entries newer than what's already rendered (by seq), so
+    // existing rows and the scroll position are untouched.
+    let appended = false;
+    for (const e of entries) {
+      if (e.seq <= this.lastRenderedSeq) continue;
+      this.logList.append(
+        el("div", { class: `log-row ${e.kind}` }, [
+          el("span", { class: "log-time" }, [clockTime(e.atMs)]),
+          el("span", {}, [e.message]),
+        ]),
+      );
+      this.lastRenderedSeq = e.seq;
+      appended = true;
+    }
+    // Keep the DOM bounded to the retained window (evicted rows drop off top).
+    while (this.logList.childElementCount > entries.length) {
+      this.logList.firstElementChild?.remove();
+    }
+    if (appended) this.logList.scrollTop = this.logList.scrollHeight;
   }
 
   private applyStatus(state: TranslationState, rotating: boolean): void {

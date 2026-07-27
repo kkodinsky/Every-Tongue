@@ -1,6 +1,6 @@
-/// The three console screens and the tiny rules for moving between them.
+/// The two console screens and the tiny rules for moving between them.
 /// Pure so the first-run guard is unit-tested rather than discovered live.
-export type ScreenId = "live" | "settings" | "diagnostics";
+export type ScreenId = "live" | "settings";
 
 /// Where the app opens: Settings on first run (no operator token yet), so the
 /// operator is guided straight to the one thing they must do before anything
@@ -10,7 +10,7 @@ export function initialScreen(hasToken: boolean): ScreenId {
 }
 
 /// Guard applied to every navigation: without a token, all roads lead to
-/// Settings (Live and Diagnostics are useless until the token is entered).
+/// Settings (Live is useless until the token is entered).
 export function resolveScreen(requested: ScreenId, hasToken: boolean): ScreenId {
   return hasToken ? requested : "settings";
 }
