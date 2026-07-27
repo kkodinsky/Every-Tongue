@@ -41,6 +41,15 @@ export function parseOutputSpec(value: string): OutputSpec {
   return { mode: match[1] === "m" ? "mono" : "stereo", base };
 }
 
+/// Compact label for a feed's output assignment, for the Live screen's feed
+/// tiles. Lower case here; the tile's CSS does the uppercasing.
+export function formatOutputSpec(value: string): string {
+  const spec = parseOutputSpec(value);
+  if (spec.mode === "device") return "whole device";
+  if (spec.mode === "mono") return `ch ${spec.base + 1} mono`;
+  return `ch ${spec.base + 1}-${spec.base + 2} st`;
+}
+
 /// `sinkId` (both the constructor option and the method) ships in Chrome but
 /// isn't in the DOM typings yet.
 export type SinkAwareContext = AudioContext & {

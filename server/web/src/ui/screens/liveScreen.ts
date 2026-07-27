@@ -1,24 +1,45 @@
 import { azureTargetName } from "../../lib/azureLanguages";
 import { outputName } from "../../lib/languages";
+import { formatOutputSpec } from "../../lib/outputChannels";
 import type { TranslationState } from "../../lib/stateMachine";
 import { el, formatElapsed } from "../dom";
 import type { AppStore } from "../store";
 import { VuMeter } from "../vuMeter";
 import type { Screen } from "./screen";
 
-/// The service screen. Built once; `update` patches the status pill, caption
-/// list, meters, and controls. The caption list is reconciled by line id so it
-/// never gets rebuilt out from under a scroll.
+/// The operating surface. Built once; `update` patches state in place. The
+/// caption list is reconciled by line id so it never gets rebuilt out from
+/// under a scroll.
+///
+/// Laid out as an instrument rather than a dashboard: a status band that must
+/// read from across a dim booth, a signal row that answers "is audio moving?",
+/// per-feed tiles, and captions. Nothing below the band is allowed to compete
+/// with it visually.
+///
+/// A feed is "flowing" if it has spoken within this many seconds. Long enough
+/// to survive a natural pause between sentences, short enough that a genuinely
+/// dead output is obvious before anyone in the congregation notices.
+const FLOWING_WINDOW_S = 30;
+
+interface FeedView {
+  name: string;
+  channel: string;
+  stateWord: string;
+  cls: string;
+  count: string;
+}
+
 export class LiveScreen implements Screen {
   private readonly meter = new VuMeter();
   private root!: HTMLElement;
+  private band!: HTMLElement;
   private pill!: HTMLElement;
   private configuredView!: HTMLElement;
   private unconfiguredView!: HTMLElement;
   private dot!: HTMLElement;
   private statusText!: HTMLElement;
   private elapsed!: HTMLElement;
-  private sub!: HTMLElement;
+  private routeSummary!: HTMLElement;
   private canvas!: HTMLCanvasElement;
   private captions!: HTMLElement;
   private holdButton!: HTMLButtonElement;
@@ -27,12 +48,19 @@ export class LiveScreen implements Screen {
   private stopButton!: HTMLButtonElement;
   private idleControls!: HTMLElement;
   private liveControls!: HTMLElement;
+  private bandControls!: HTMLElement;
   private feedList!: HTMLElement;
-  private meterNote!: HTMLElement;
+  private outState!: HTMLElement;
+  private outStateText!: HTMLElement;
+  private outDetail!: HTMLElement;
   private readonly lineNodes = new Map<number, HTMLElement>();
-  /// Per-feed status rows, keyed by index, so a second simultaneous language is
-  /// visible at a glance without rebuilding the list every tick.
-  private readonly feedRows: { row: HTMLElement; name: HTMLElement; state: HTMLElement }[] = [];
+  private readonly feedRows: {
+    row: HTMLElement;
+    name: HTMLElement;
+    channel: HTMLElement;
+    state: HTMLElement;
+    count: HTMLElement;
+  }[] = [];
 
   constructor(private readonly store: AppStore) {}
 
@@ -40,22 +68,53 @@ export class LiveScreen implements Screen {
     this.root = root;
 
     this.dot = el("span", { class: "dot" });
-    this.statusText = el("span", {}, ["Ready"]);
+    this.statusText = el("span", {}, ["Standby"]);
+    this.pill = el("div", { class: "pill" }, [this.dot, this.statusText]);
     this.elapsed = el("div", { class: "elapsed" }, ["00:00"]);
-    this.sub = el("div", { class: "sub" }, [""]);
-    this.canvas = el("canvas", { class: "vu", width: 600, height: 44 });
-    this.meterNote = el("label", { class: "hint" }, []);
-    this.captions = el("div", { class: "captions" });
-
-    this.goLiveButton = el("button", { class: "primary", onclick: () => this.store.goLive() }, [
-      "Go Live",
-    ]);
-    this.idleControls = el("div", {}, [this.goLiveButton]);
+    this.routeSummary = el("div", { class: "route-summary" }, []);
 
     this.holdButton = el("button", { onclick: () => this.store.toggleHold() }, ["Hold"]);
     this.stopButton = el("button", { class: "danger", onclick: () => this.store.stopLive() }, [
       "Stop",
     ]);
+    this.bandControls = el("div", { class: "band-controls" }, [this.holdButton, this.stopButton]);
+
+    this.band = el("div", { class: "statusband" }, [
+      this.pill,
+      this.elapsed,
+      this.routeSummary,
+      this.bandControls,
+    ]);
+
+    this.canvas = el("canvas", { class: "vu", width: 600, height: 30 });
+    this.outStateText = el("span", {}, ["—"]);
+    this.outState = el("div", { class: "outstate" }, [
+      el("span", { class: "dot" }),
+      this.outStateText,
+    ]);
+    this.outDetail = el("div", { class: "outdetail" }, [""]);
+
+    const signalRow = el("div", { class: "signalrow" }, [
+      el("div", {}, [
+        el("div", { class: "signal-head" }, [
+          el("span", { class: "microlabel" }, ["Input"]),
+        ]),
+        this.canvas,
+      ]),
+      el("div", {}, [
+        el("div", { class: "signal-head" }, [
+          el("span", { class: "microlabel" }, ["Output"]),
+        ]),
+        this.outState,
+        this.outDetail,
+      ]),
+    ]);
+
+    this.goLiveButton = el("button", { class: "primary", onclick: () => this.store.goLive() }, [
+      "Go Live",
+    ]);
+    this.idleControls = el("div", { class: "card" }, [this.goLiveButton]);
+
     this.volume = el("input", {
       type: "range",
       min: 0,
@@ -64,23 +123,24 @@ export class LiveScreen implements Screen {
       value: this.store.volume,
       oninput: (e) => this.store.setVolume(Number((e.target as HTMLInputElement).value)),
     });
-    this.liveControls = el("div", {}, [
+    this.liveControls = el("div", { class: "card" }, [
       el("div", { class: "field" }, [el("label", {}, ["Output volume"]), this.volume]),
-      el("div", { class: "row" }, [this.holdButton, this.stopButton]),
     ]);
 
     this.feedList = el("div", { class: "feed-list" });
+    this.captions = el("div", { class: "captions" });
+
+    const main = el("div", {}, [
+      this.feedList,
+      this.idleControls,
+      this.liveControls,
+      el("div", { class: "card" }, [el("h2", {}, ["Captions"]), this.captions]),
+    ]);
 
     this.configuredView = el("div", {}, [
-      el("div", { class: "card" }, [
-        this.elapsed,
-        this.sub,
-        el("div", { class: "field" }, [el("label", {}, ["Input level"]), this.canvas, this.meterNote]),
-        this.idleControls,
-        this.liveControls,
-      ]),
-      this.feedList,
-      el("div", { class: "card" }, [el("h2", {}, ["Captions"]), this.captions]),
+      this.band,
+      signalRow,
+      el("div", { class: "livebody" }, [main]),
     ]);
 
     this.unconfiguredView = el("div", { class: "card" }, [
@@ -91,8 +151,7 @@ export class LiveScreen implements Screen {
       ]),
     ]);
 
-    this.pill = el("div", { class: "pill" }, [this.dot, this.statusText]);
-    root.append(this.pill, this.configuredView, this.unconfiguredView);
+    root.append(this.configuredView, this.unconfiguredView);
     this.update();
   }
 
@@ -106,29 +165,30 @@ export class LiveScreen implements Screen {
     const active = channel?.isActive ?? false;
     this.idleControls.style.display = active ? "none" : "";
     this.liveControls.style.display = active ? "" : "none";
+    this.bandControls.style.display = active ? "" : "none";
 
     this.applyStatus(channel?.state ?? { kind: "idle" }, channel?.isRotating ?? false);
 
     this.elapsed.textContent = formatElapsed(
       this.store.liveSinceMs ? Date.now() - this.store.liveSinceMs : 0,
     );
-    const languages = this.describeTargets();
-    this.sub.textContent = active
-      ? `Translating to ${languages}`
-      : `Ready · listeners will hear ${languages}`;
+    this.band.className = `statusband${active ? "" : " state-idle"}`;
+
+    this.routeSummary.replaceChildren(
+      el("span", {}, [`source `, el("b", {}, [this.sourceLabel()])]),
+      el("br", {}),
+      el("span", {}, [`targets `, el("b", {}, [this.describeTargets()])]),
+    );
 
     this.holdButton.textContent = channel?.state.kind === "holding" ? "Resume" : "Hold";
 
-    // Meter: attach to the current input stream (preview or live). Azure's SDK
-    // opens the mic itself, so there's no stream to meter once it's live —
-    // say so, otherwise a flat bar reads as a broken input.
+    // The meter follows whichever stream is current — the idle preview or the
+    // live capture. Both engines now hand us a stream, so it never goes blank
+    // mid-service the way it did while Azure owned the microphone.
     if (this.store.inputStream) this.meter.attach(this.store.inputStream, this.canvas);
     else this.meter.detach();
-    const azureLive = active && settings.engine === "azure" && !this.store.inputStream;
-    this.meterNote.textContent = azureLive
-      ? "Azure holds the microphone while live — the level meter only works before Go Live."
-      : "";
 
+    this.applyOutputTelemetry();
     this.reconcileFeeds();
     this.reconcileCaptions();
   }
@@ -136,17 +196,60 @@ export class LiveScreen implements Screen {
   private applyStatus(state: TranslationState, rotating: boolean): void {
     const rot = rotating ? " · refreshing" : "";
     const map: Record<string, [string, string]> = {
-      idle: ["", "Ready"],
-      fetchingSecret: ["warn", "Connecting…"],
-      connecting: ["warn", "Connecting…"],
-      live: ["live", `Live${rot}`],
+      idle: ["", "Standby"],
+      fetchingSecret: ["warn", "Connecting"],
+      connecting: ["warn", "Connecting"],
+      live: ["live", `On air${rot}`],
       holding: ["warn", `On hold${rot}`],
-      reconnecting: ["warn", `Reconnecting (attempt ${(state as { attempt?: number }).attempt})…`],
+      reconnecting: ["warn", `Reconnecting ${(state as { attempt?: number }).attempt}`],
       failed: ["danger", "Stopped"],
     };
-    const [cls, label] = map[state.kind] ?? ["", "Ready"];
+    const [cls, label] = map[state.kind] ?? ["", "Standby"];
     this.pill.className = `pill ${cls}`.trim();
     this.statusText.textContent = label;
+  }
+
+  /// Is translated audio actually being spoken? Captions can look perfectly
+  /// healthy while the room hears nothing, which is exactly how a silent
+  /// service went undiagnosed — so this is measured separately and shown
+  /// whether or not anything is wrong.
+  private applyOutputTelemetry(): void {
+    const channels = this.store.channels;
+    const supported = channels.some((c) => c.utterancesSpoken !== undefined);
+
+    if (channels.length === 0) {
+      this.outState.className = "outstate";
+      this.outStateText.textContent = "—";
+      this.outDetail.textContent = "nothing running";
+      return;
+    }
+    if (!supported) {
+      // The OpenAI engine streams continuously; there are no utterances to
+      // count. An honest dash beats an invented zero.
+      this.outState.className = "outstate";
+      this.outStateText.textContent = "streaming";
+      this.outDetail.textContent = "no utterance data on this engine";
+      return;
+    }
+
+    const spoken = channels.reduce((n, c) => n + (c.utterancesSpoken ?? 0), 0);
+    const stamps = channels
+      .map((c) => c.lastUtteranceAtMs)
+      .filter((t): t is number => typeof t === "number");
+    const last = stamps.length > 0 ? Math.max(...stamps) : null;
+    const ageS = last === null ? null : (Date.now() - last) / 1000;
+    const flowing = ageS !== null && ageS < FLOWING_WINDOW_S;
+
+    this.outState.className = `outstate ${flowing ? "ok" : "warn"}`;
+    this.outStateText.textContent = flowing ? "Flowing" : "Silent";
+    this.outDetail.textContent = `${spoken} spoken · ${
+      ageS === null ? "none yet" : `last ${Math.round(ageS)}s ago`
+    }`;
+  }
+
+  private sourceLabel(): string {
+    const s = this.store.settings;
+    return s.engine === "azure" ? s.azureSource : "auto-detected";
   }
 
   /// What the listeners get: the single OpenAI target, or every enabled Azure
@@ -154,36 +257,84 @@ export class LiveScreen implements Screen {
   private describeTargets(): string {
     const s = this.store.settings;
     if (s.engine !== "azure") return outputName(s.targetLanguage);
-    const names = s.channelSlots.filter((slot) => slot.enabled).map((slot) => azureTargetName(slot.targetLanguage));
+    const names = s.channelSlots
+      .filter((slot) => slot.enabled)
+      .map((slot) => azureTargetName(slot.targetLanguage));
     return names.join(" + ") || azureTargetName(s.targetLanguage);
   }
 
-  /// Show one row per running feed, but only when there's more than one — a
-  /// single feed is already described by the status pill above.
-  private reconcileFeeds(): void {
+  /// One tile per feed, shown even for a single feed: the tile carries the
+  /// output channel and per-feed telemetry that the status band doesn't. While
+  /// idle it describes the *configured* feeds, so routing can be confirmed
+  /// before going live rather than discovered during the service.
+  private describeFeeds(): FeedView[] {
+    const s = this.store.settings;
     const channels = this.store.channels;
-    const show = channels.length > 1;
-    this.feedList.style.display = show ? "" : "none";
-    if (!show) return;
 
-    while (this.feedRows.length < channels.length) {
+    if (channels.length > 0) {
+      const slots = s.engine === "azure" ? s.channelSlots.filter((slot) => slot.enabled) : [];
+      return channels.map((channel, i) => {
+        const spoken = channel.utterancesSpoken;
+        const live = channel.state.kind === "live";
+        return {
+          name: azureTargetName(channel.targetLanguage),
+          channel: formatOutputSpec(slots[i]?.output ?? "device"),
+          stateWord: live ? "live" : channel.state.kind,
+          cls: live ? "ok" : "warn",
+          count: spoken === undefined ? "—" : `${spoken} utt`,
+        };
+      });
+    }
+
+    const slots = s.engine === "azure" ? s.channelSlots.filter((slot) => slot.enabled) : [];
+    if (slots.length === 0) {
+      return [
+        {
+          name: outputName(s.targetLanguage),
+          channel: formatOutputSpec("device"),
+          stateWord: "standby",
+          cls: "",
+          count: "—",
+        },
+      ];
+    }
+    return slots.map((slot) => ({
+      name: azureTargetName(slot.targetLanguage),
+      channel: formatOutputSpec(slot.output),
+      stateWord: "standby",
+      cls: "",
+      count: "—",
+    }));
+  }
+
+  private reconcileFeeds(): void {
+    const feeds = this.describeFeeds();
+
+    while (this.feedRows.length < feeds.length) {
       const name = el("span", { class: "feed-name" }, [""]);
-      const state = el("span", { class: "feed-state" }, [""]);
-      const row = el("div", { class: "feed-row" }, [name, state]);
-      this.feedRows.push({ row, name, state });
+      const channel = el("span", { class: "feed-chan" }, [""]);
+      const state = el("span", { class: "feed-state" }, [el("span", { class: "dot" }), ""]);
+      const count = el("span", { class: "feed-count" }, [""]);
+      const row = el("div", { class: "feed-row" }, [
+        el("div", { class: "feed-head" }, [name, channel]),
+        el("div", { class: "feed-foot" }, [state, count]),
+      ]);
+      this.feedRows.push({ row, name, channel, state, count });
       this.feedList.append(row);
     }
-    while (this.feedRows.length > channels.length) {
+    while (this.feedRows.length > feeds.length) {
       this.feedRows.pop()?.row.remove();
     }
 
-    channels.forEach((channel, i) => {
+    feeds.forEach((feed, i) => {
       const refs = this.feedRows[i]!;
-      const label = azureTargetName(channel.targetLanguage);
-      if (refs.name.textContent !== label) refs.name.textContent = label;
-      const text = channel.state.kind === "live" ? "live" : channel.state.kind;
-      if (refs.state.textContent !== text) refs.state.textContent = text;
-      refs.row.className = `feed-row ${channel.state.kind === "live" ? "ok" : "warn"}`;
+      if (refs.name.textContent !== feed.name) refs.name.textContent = feed.name;
+      if (refs.channel.textContent !== feed.channel) refs.channel.textContent = feed.channel;
+      // The dot is the first child; only the trailing text node changes.
+      const label = refs.state.lastChild;
+      if (label && label.textContent !== feed.stateWord) label.textContent = feed.stateWord;
+      if (refs.count.textContent !== feed.count) refs.count.textContent = feed.count;
+      refs.row.className = `feed-row ${feed.cls}`.trim();
     });
   }
 

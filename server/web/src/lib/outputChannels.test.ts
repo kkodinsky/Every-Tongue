@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { outputChannelOptions, parseOutputSpec } from "./outputChannels";
+import { formatOutputSpec, outputChannelOptions, parseOutputSpec } from "./outputChannels";
 
 // the operator's spec: offer stereo pairs AND their individual mono channels —
 // "1-2" plus sub-options "1", "2"; then "3-4" plus "3", "4".
@@ -62,5 +62,25 @@ describe("parseOutputSpec", () => {
     expect(parseOutputSpec("")).toEqual({ mode: "device", base: 0 });
     expect(parseOutputSpec("nonsense")).toEqual({ mode: "device", base: 0 });
     expect(parseOutputSpec("m-1")).toEqual({ mode: "device", base: 0 });
+  });
+});
+
+describe("formatOutputSpec", () => {
+  it("names the whole-device case", () => {
+    expect(formatOutputSpec("device")).toBe("whole device");
+  });
+
+  it("names a mono channel 1-based for the operator", () => {
+    expect(formatOutputSpec("m0")).toBe("ch 1 mono");
+    expect(formatOutputSpec("m4")).toBe("ch 5 mono");
+  });
+
+  it("names a stereo pair by both its channels", () => {
+    expect(formatOutputSpec("s0")).toBe("ch 1-2 st");
+    expect(formatOutputSpec("s2")).toBe("ch 3-4 st");
+  });
+
+  it("falls back to whole device for junk", () => {
+    expect(formatOutputSpec("nonsense")).toBe("whole device");
   });
 });
