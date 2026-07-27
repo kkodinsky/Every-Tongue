@@ -157,7 +157,9 @@ export class SettingsScreen implements Screen {
     ]);
 
     this.slots = Array.from({ length: SLOT_COUNT }, (_, i) => this.buildSlot(i));
-    this.feedsSection = el("div", {}, this.slots.map((c) => c.block));
+    // Feeds sit side by side rather than stacked: they're peers, and a
+    // two-language service should be comparable at a glance.
+    this.feedsSection = el("div", { class: "feed-grid" }, this.slots.map((c) => c.block));
 
     // MARK: Token + preferences
 
@@ -225,16 +227,22 @@ export class SettingsScreen implements Screen {
     ]);
 
     root.append(
-      el("div", { class: "card" }, [
-        el("h2", {}, ["Translation"]),
-        el("div", { class: "field" }, [el("label", {}, ["Engine"]), this.engineSelect, this.engineHint]),
-        this.sourceField,
-        this.openaiLangField,
-        this.feedsSection,
+      el("div", { class: "settings-grid" }, [
+        el("div", { class: "card span-all" }, [
+          el("h2", {}, ["Translation"]),
+          el("div", { class: "field" }, [
+            el("label", {}, ["Engine"]),
+            this.engineSelect,
+            this.engineHint,
+          ]),
+          this.sourceField,
+          this.openaiLangField,
+          this.feedsSection,
+        ]),
+        this.audioCard,
+        prefsCard,
+        tokenCard,
       ]),
-      this.audioCard,
-      prefsCard,
-      tokenCard,
     );
     this.update();
   }

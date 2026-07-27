@@ -80,6 +80,37 @@ describe("LiveScreen render stability", () => {
   });
 });
 
+describe("LiveScreen remount", () => {
+  let host: HTMLElement;
+  beforeEach(() => {
+    host = document.createElement("div");
+    document.body.replaceChildren(host);
+  });
+
+  // Navigating Live → Settings → Live unmounts and remounts the same screen
+  // instance. unmount() wipes the DOM, so every cached node reference is
+  // detached; if the caches survive, the reconcilers believe their rows already
+  // exist and render nothing. Symptom: feed tiles and the event log come back
+  // empty for the rest of the session.
+  it("rebuilds feed tiles and the log after unmount", () => {
+    const { store } = makeStore();
+    store.errorLog.record(1000, "state", "connecting");
+    const screen = new LiveScreen(store);
+
+    screen.mount(host);
+    const feedsBefore = host.querySelectorAll(".feed-row").length;
+    const logBefore = host.querySelectorAll(".log-row").length;
+    expect(feedsBefore).toBeGreaterThan(0);
+    expect(logBefore).toBe(1);
+
+    screen.unmount();
+    screen.mount(host);
+
+    expect(host.querySelectorAll(".feed-row")).toHaveLength(feedsBefore);
+    expect(host.querySelectorAll(".log-row")).toHaveLength(logBefore);
+  });
+});
+
 // The log moved into the Live screen's rail when Diagnostics stopped being a
 // separate screen. The reconciliation logic moved verbatim and so did this
 // test: appending only new rows by seq is what keeps the log from rebuilding

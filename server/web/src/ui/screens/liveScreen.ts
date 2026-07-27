@@ -121,7 +121,10 @@ export class LiveScreen implements Screen {
     this.goLiveButton = el("button", { class: "primary", onclick: () => this.store.goLive() }, [
       "Go Live",
     ]);
-    this.idleControls = el("div", { class: "card" }, [this.goLiveButton]);
+    // Not wrapped in a card: a card around one button is a box for the sake of
+    // a box, and it made the primary action look like a section rather than an
+    // action.
+    this.idleControls = el("div", { class: "golive" }, [this.goLiveButton]);
 
     this.volume = el("input", {
       type: "range",
@@ -502,7 +505,14 @@ export class LiveScreen implements Screen {
 
   unmount(): void {
     this.meter.detach();
-    this.lineNodes.clear();
     this.root.replaceChildren();
+    // Every cached node reference is now detached, and mount() builds fresh
+    // ones. Leaving these populated means the reconcilers think their rows
+    // already exist and skip rebuilding them — the feed tiles and the event
+    // log come back empty after a trip to Settings and back.
+    this.lineNodes.clear();
+    this.feedRows.length = 0;
+    this.emptyRow = null;
+    this.lastRenderedSeq = -1;
   }
 }
