@@ -41,6 +41,7 @@ export class LiveScreen implements Screen {
   private statusText!: HTMLElement;
   private elapsed!: HTMLElement;
   private routeSummary!: HTMLElement;
+  private bandError!: HTMLElement;
   private canvas!: HTMLCanvasElement;
   private captions!: HTMLElement;
   private holdButton!: HTMLButtonElement;
@@ -84,11 +85,13 @@ export class LiveScreen implements Screen {
     ]);
     this.bandControls = el("div", { class: "band-controls" }, [this.holdButton, this.stopButton]);
 
+    this.bandError = el("div", { class: "band-error" }, [""]);
     this.band = el("div", { class: "statusband" }, [
       this.pill,
       this.elapsed,
       this.routeSummary,
       this.bandControls,
+      this.bandError,
     ]);
 
     this.canvas = el("canvas", { class: "vu", width: 600, height: 30 });
@@ -152,7 +155,7 @@ export class LiveScreen implements Screen {
     const rail = el("div", { class: "rail" }, [
       el("div", { class: "card" }, [el("h2", {}, ["Route"]), this.routeTable]),
       el("div", { class: "card" }, [
-        el("div", { class: "row" }, [
+        el("div", { class: "card-head" }, [
           el("h2", {}, ["Event log"]),
           el(
             "button",
@@ -215,11 +218,17 @@ export class LiveScreen implements Screen {
 
     this.holdButton.textContent = channel?.state.kind === "holding" ? "Resume" : "Hold";
 
+    // Why it stopped, next to the fact that it stopped. The event log carries
+    // it too, but on a narrow screen the rail is a long scroll away.
+    const error = channel?.state.kind === "failed" ? channel.lastError : null;
+    this.bandError.textContent = error ?? "";
+    this.bandError.style.display = error ? "" : "none";
+
     // The meter follows whichever stream is current — the idle preview or the
     // live capture. Both engines now hand us a stream, so it never goes blank
     // mid-service the way it did while Azure owned the microphone.
     if (this.store.inputStream) this.meter.attach(this.store.inputStream, this.canvas);
-    else this.meter.detach();
+    else this.meter.idle(this.canvas);
 
     this.applyOutputTelemetry();
     this.reconcileFeeds();
@@ -388,12 +397,13 @@ export class LiveScreen implements Screen {
       const slots = s.engine === "azure" ? s.channelSlots.filter((slot) => slot.enabled) : [];
       return channels.map((channel, i) => {
         const spoken = channel.utterancesSpoken;
-        const live = channel.state.kind === "live";
+        const kind = channel.state.kind;
         return {
           name: azureTargetName(channel.targetLanguage),
           channel: formatOutputSpec(slots[i]?.output ?? "device"),
-          stateWord: live ? "live" : channel.state.kind,
-          cls: live ? "ok" : "warn",
+          stateWord: kind === "live" ? "live" : kind,
+          // A dead feed must not read as merely cautious.
+          cls: kind === "live" ? "ok" : kind === "failed" ? "bad" : "warn",
           count: spoken === undefined ? "—" : `${spoken} utt`,
         };
       });

@@ -273,10 +273,17 @@ button.subtle:hover {
   flex: 1;
 }
 
+/* Hints are prose, not labels. They live inside `.field` and would otherwise
+   inherit its uppercase micro-label treatment, which turns a helpful sentence
+   into shouting. */
 label.hint,
 .hint {
   display: block;
+  font-family: var(--font-sans);
   font-size: 11px;
+  line-height: 1.5;
+  letter-spacing: normal;
+  text-transform: none;
   color: var(--dim);
   margin-top: 6px;
 }
@@ -529,6 +536,20 @@ label.hint,
 .feed-row.warn .feed-state .dot {
   background: var(--warn);
 }
+.feed-row.bad .feed-state {
+  color: var(--danger);
+}
+.feed-row.bad .feed-state .dot {
+  background: var(--danger);
+}
+
+/* The failure reason, on the band where the eye already is. */
+.band-error {
+  flex-basis: 100%;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--danger);
+}
 
 .feed-count {
   font-family: var(--font-mono);
@@ -629,18 +650,19 @@ label.hint,
   white-space: nowrap;
 }
 
-/* The log header row: title left, Clear right, neither stretched. */
-.card > .row > h2 {
-  margin-bottom: 0;
-}
-
-.card > .row {
+/* Card header with an action on the right. Deliberately its own class rather
+   than an override on `.card > .row` — that would also catch the token row,
+   whose text input must be free to stretch. */
+.card-head {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
+  gap: 8px;
   margin-bottom: 10px;
 }
 
-.card > .row > * {
-  flex: 0 0 auto;
+.card-head h2 {
+  margin-bottom: 0;
 }
 
 /* MARK: - Event log */

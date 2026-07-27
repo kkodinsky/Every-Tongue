@@ -31,15 +31,32 @@ export class VuMeter {
     if (this.rafHandle === 0) this.loop();
   }
 
+  /// No stream to meter — render the empty scale on this canvas.
+  ///
+  /// Takes the canvas explicitly rather than reusing the attached one: when a
+  /// screen mounts with no input yet there has never been an attach, so there
+  /// is no stored reference and nothing would be drawn. A blank rectangle
+  /// reads as "this widget is broken"; an unlit meter reads as "no signal",
+  /// which is the actual state.
+  idle(canvas: HTMLCanvasElement): void {
+    this.stopLoop();
+    this.drawIdle(canvas);
+  }
+
   detach(): void {
-    this.detachSource();
-    // Wipe the canvas: leaving the last frame up made a stopped meter look
-    // like a live reading frozen mid-service.
+    this.stopLoop();
+    // Leaving the last frame up made a stopped meter look like a live reading
+    // frozen mid-service.
     const canvas = this.canvas;
     if (canvas) {
       const ctx = canvas.getContext("2d");
       ctx?.clearRect(0, 0, canvas.width, canvas.height);
     }
+    this.canvas = null;
+  }
+
+  private stopLoop(): void {
+    this.detachSource();
     this.canvas = null;
     if (this.rafHandle !== 0) cancelAnimationFrame(this.rafHandle);
     this.rafHandle = 0;
@@ -69,30 +86,53 @@ export class VuMeter {
     this.draw(canvas, dbfs, this.peakDbfs);
   };
 
-  private draw(canvas: HTMLCanvasElement, dbfs: number, peak: number): void {
+  /// Size the backing bitmap to the canvas's real on-screen size ×
+  /// devicePixelRatio, so the meter is crisp at any window width (it used to be
+  /// a fixed 600×44 bitmap stretched by CSS, which is what made it look
+  /// low-res). Returns null while the canvas is hidden or has no layout.
+  private prepare(canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    // Draw at the canvas's real on-screen size × devicePixelRatio, so the bar
-    // is crisp at any window width (the bitmap used to be a fixed 600×44
-    // stretched by CSS, which is what made it look low-res). Skip while hidden.
-    const cssWidth = canvas.clientWidth;
-    const cssHeight = canvas.clientHeight;
-    if (cssWidth === 0 || cssHeight === 0) return;
+    if (!ctx) return null;
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    if (width === 0 || height === 0) return null;
     const dpr = window.devicePixelRatio || 1;
-    const needW = Math.round(cssWidth * dpr);
-    const needH = Math.round(cssHeight * dpr);
+    const needW = Math.round(width * dpr);
+    const needH = Math.round(height * dpr);
     if (canvas.width !== needW || canvas.height !== needH) {
       canvas.width = needW;
       canvas.height = needH;
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    const width = cssWidth;
-    const height = cssHeight;
-    const barHeight = Math.min(12, height);
-    const hasText = height >= barHeight + 12;
     ctx.clearRect(0, 0, width, height);
+    return { ctx, width, height, barHeight: Math.min(12, height) };
+  }
+
+  /// The empty scale: every segment unlit, no peak, an em dash for the level.
+  private drawIdle(canvas: HTMLCanvasElement): void {
+    const p = this.prepare(canvas);
+    if (!p) return;
+    const { ctx, width, height, barHeight } = p;
+    const gap = 2;
+    const segWidth = (width - gap * (SEGMENTS - 1)) / SEGMENTS;
+    for (let i = 0; i < SEGMENTS; i += 1) {
+      ctx.fillStyle = segmentUnlit(i);
+      ctx.fillRect(i * (segWidth + gap), 0, segWidth, barHeight);
+    }
+    if (height >= barHeight + 12) {
+      ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.fillStyle = "#5a636b";
+      ctx.textAlign = "right";
+      ctx.fillText("no signal", width, height - 1);
+      ctx.textAlign = "left";
+    }
+  }
+
+  private draw(canvas: HTMLCanvasElement, dbfs: number, peak: number): void {
+    const p = this.prepare(canvas);
+    if (!p) return;
+    const { ctx, width, height, barHeight } = p;
+    const hasText = height >= barHeight + 12;
 
     // Segmented, not a smooth bar: discrete blocks are quicker to read at a
     // glance, which is what a sound engineer actually does with this. Unlit
