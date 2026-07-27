@@ -1,5 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { DBFS_FLOOR, dbfsToFraction, rmsToDbfs } from "./audioMath";
+import { DBFS_FLOOR, dbfsToFraction, litSegments, rmsToDbfs } from "./audioMath";
+
+describe("litSegments", () => {
+  it("lights nothing at the floor", () => {
+    expect(litSegments(DBFS_FLOOR, 10)).toBe(0);
+  });
+
+  it("lights every segment at full scale", () => {
+    expect(litSegments(0, 10)).toBe(10);
+  });
+
+  it("lights proportionally in between", () => {
+    const lit = litSegments(-40, 10);
+    expect(lit).toBeGreaterThan(0);
+    expect(lit).toBeLessThan(10);
+  });
+
+  it("clamps a level above full scale", () => {
+    expect(litSegments(20, 10)).toBe(10);
+  });
+
+  it("clamps a level below the floor", () => {
+    expect(litSegments(-200, 10)).toBe(0);
+  });
+});
 
 describe("rmsToDbfs", () => {
   it("maps full-scale RMS to 0 dBFS", () => {

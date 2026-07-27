@@ -1,10 +1,14 @@
-import { DBFS_FLOOR, dbfsToFraction, rmsToDbfs } from "../lib/audioMath";
+import { DBFS_FLOOR, dbfsToFraction, litSegments, rmsToDbfs } from "../lib/audioMath";
 
 /// Input level meter calibrated in dBFS (−80…0), the way a sound engineer
-/// reads levels, with gridlines, a decaying peak-hold, and a numeric readout.
+/// reads levels: ten segments, a decaying peak-hold, and a numeric readout.
 /// The canvas is passed in (not looked up by id) so it works on any screen.
-const GRID_DB = [-60, -40, -20, -6, 0];
 const PEAK_DECAY_DB_PER_FRAME = 0.4;
+const SEGMENTS = 10;
+/// The top of the scale is where clipping lives, so the last four segments
+/// warn before they bite: six green, two amber, two red.
+const segmentColor = (i: number) => (i >= 8 ? "#e5484d" : i >= 6 ? "#f0b429" : "#35d07f");
+const segmentUnlit = (i: number) => (i >= 8 ? "#2e1a17" : i >= 6 ? "#2e2a17" : "#1a2b21");
 
 export class VuMeter {
   private context: AudioContext | null = null;
@@ -86,41 +90,34 @@ export class VuMeter {
 
     const width = cssWidth;
     const height = cssHeight;
-    const barHeight = Math.min(16, height);
+    const barHeight = Math.min(12, height);
     const hasText = height >= barHeight + 12;
     ctx.clearRect(0, 0, width, height);
 
-    // Track.
-    ctx.fillStyle = "#222a33";
-    ctx.fillRect(0, 0, width, barHeight);
-
-    // Level fill: green up to -6, amber to -1, red at the very top.
-    const level = dbfsToFraction(dbfs);
-    ctx.fillStyle = dbfs >= -1 ? "#e74c3c" : dbfs >= -6 ? "#f5b942" : "#2ecc71";
-    ctx.fillRect(0, 0, width * level, barHeight);
-
-    // Peak-hold line.
-    const peakX = Math.min(width - 2, width * dbfsToFraction(peak));
-    ctx.fillStyle = "#e8edf2";
-    ctx.fillRect(peakX, 0, 2, barHeight);
-
-    // Gridline ticks for every mark; labels only for the left ones so the
-    // right side stays clear for the numeric readout.
-    ctx.font = "11px -apple-system, system-ui, sans-serif";
-    for (const db of GRID_DB) {
-      const x = width * dbfsToFraction(db);
-      ctx.fillStyle = "#3a4552";
-      ctx.fillRect(Math.min(x, width - 1), 0, 1, barHeight);
-      if (hasText && db <= -20) {
-        ctx.fillStyle = "#8b98a5";
-        ctx.textAlign = "center";
-        ctx.fillText(`${db}`, Math.max(10, x), height - 1);
-      }
+    // Segmented, not a smooth bar: discrete blocks are quicker to read at a
+    // glance, which is what a sound engineer actually does with this. Unlit
+    // segments stay visible (dim, not absent) so the peak position is legible
+    // against the full scale rather than floating in a void.
+    const lit = litSegments(dbfs, SEGMENTS);
+    const gap = 2;
+    const segWidth = (width - gap * (SEGMENTS - 1)) / SEGMENTS;
+    for (let i = 0; i < SEGMENTS; i += 1) {
+      const x = i * (segWidth + gap);
+      ctx.fillStyle = i < lit ? segmentColor(i) : segmentUnlit(i);
+      ctx.fillRect(x, 0, segWidth, barHeight);
     }
 
-    // Numeric readout, right-aligned under the bar.
+    // Peak-hold line, drawn over the segments.
+    const peakX = Math.min(width - 2, width * dbfsToFraction(peak));
+    ctx.fillStyle = "#e6ebf0";
+    ctx.fillRect(peakX, 0, 2, barHeight);
+
+    // Numeric readout, right-aligned under the bar. Gridline labels are gone:
+    // the segments themselves are the scale now, and the labels only added
+    // noise at this height.
     if (hasText) {
-      ctx.fillStyle = dbfs >= -6 ? "#f5b942" : "#e8edf2";
+      ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.fillStyle = dbfs >= -6 ? "#f0b429" : "#7d8790";
       ctx.textAlign = "right";
       const readout = dbfs <= DBFS_FLOOR ? "—" : `${dbfs.toFixed(1)} dBFS`;
       ctx.fillText(readout, width, height - 1);

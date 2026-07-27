@@ -17,3 +17,11 @@ export function dbfsToFraction(dbfs: number, floor: number = DBFS_FLOOR): number
   const fraction = (dbfs - floor) / (0 - floor);
   return Math.max(0, Math.min(1, fraction));
 }
+
+/// How many meter segments are lit at this level. The meter is segmented
+/// rather than a smooth bar because discrete blocks are quicker to read at a
+/// glance across a dim booth — which is the whole job of an input meter.
+export function litSegments(dbfs: number, segments: number): number {
+  const lit = Math.round(dbfsToFraction(dbfs) * segments);
+  return Math.max(0, Math.min(lit, segments));
+}
