@@ -601,6 +601,48 @@ label.hint,
   font-style: italic;
 }
 
+/* MARK: - Route table */
+
+.routetable {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.routetable td {
+  padding: 4px 0;
+  border-top: 1px solid var(--hairline);
+  color: var(--dim);
+}
+
+.routetable tr:first-child td {
+  border-top: none;
+}
+
+.routetable td:last-child {
+  text-align: right;
+  color: var(--muted);
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The log header row: title left, Clear right, neither stretched. */
+.card > .row > h2 {
+  margin-bottom: 0;
+}
+
+.card > .row {
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.card > .row > * {
+  flex: 0 0 auto;
+}
+
 /* MARK: - Event log */
 
 .log {

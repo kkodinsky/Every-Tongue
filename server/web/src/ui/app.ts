@@ -90,6 +90,9 @@ class App {
 
   private render(): void {
     const target = this.store.screen;
+    // Live spreads across the laptop; Settings is capped, because long rows of
+    // selects are miserable to read at full width.
+    this.root.classList.toggle("narrow", target === "settings");
     if (this.mounted?.id !== target) {
       this.mounted?.screen.unmount();
       const screen = this.screens[target];

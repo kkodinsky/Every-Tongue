@@ -286,7 +286,9 @@ export class SettingsScreen implements Screen {
       : el("h3", { class: "feed-title" }, [`Feed ${index + 1}`]);
 
     return {
-      block: el("div", { class: "feed" }, [heading, fields]),
+      // Same tile treatment as the Live screen's feed tiles, so a feed looks
+      // like the same object whether you're configuring it or watching it run.
+      block: el("div", { class: "feed tile" }, [heading, fields]),
       fields,
       enable,
       language,
