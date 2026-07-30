@@ -1,6 +1,7 @@
 import { CaptionBuffer } from "../lib/captionBuffer";
 import { captureConstraints } from "./audioDevices";
 import { extractInputChannel, type ExtractedInput } from "./channelExtract";
+import { createNoiseGate, type NoiseGate } from "../lib/noiseGate";
 import type { OutputSpec } from "../lib/outputChannels";
 import type { TranslationState } from "../lib/stateMachine";
 import { UtteranceAssembler } from "../lib/utteranceAssembler";
@@ -48,6 +49,15 @@ export interface AzureDeps {
   audioElement: HTMLAudioElement;
   /// Surfaced so the UI can hang the VU meter off the live capture.
   onLocalStream?: (stream: MediaStream) => void;
+  /// Reads the CURRENT input gate floor in dBFS (null = off). A getter, not a
+  /// value: a snapshot taken at goLive resurrects a stale floor on any later
+  /// (re)start while the UI shows the current setting — a silent divergence.
+  /// The gate graph is built even when off so the floor can be engaged
+  /// mid-service.
+  getNoiseFloorDb?: () => number | null;
+  /// Surfaces the live gate handle so the store can move the floor while the
+  /// session runs.
+  onGate?: (gate: NoiseGate) => void;
   /// When present, translated audio is routed through the shared router to a
   /// specific output channel (required for two languages at once). Without it,
   /// playback falls back to the <audio> element on the whole device.
@@ -77,6 +87,12 @@ export class AzureChannel implements ChannelHandle {
 
   private _state: TranslationState = { kind: "idle" };
   private readonly assembler = new UtteranceAssembler();
+  /// Bumped by stop(); start() captures it and re-checks after every await.
+  /// Every await in start() is a window where the operator can hit Stop, and
+  /// a start() that blindly resumes leaves a live billable recognizer and an
+  /// open gate context that nothing owns. (Same job as TranslationChannel's
+  /// runId.)
+  private startEpoch = 0;
   /// Trace budget: enough to see the first utterances through every stage
   /// without flooding a 90-minute service.
   private diagBudget = 8;
@@ -85,6 +101,7 @@ export class AzureChannel implements ChannelHandle {
   private recognizer: { stopContinuousRecognitionAsync: (cb?: () => void, err?: (e: unknown) => void) => void; close: () => void } | null = null;
   private rawStream: MediaStream | null = null;
   private extracted: ExtractedInput | null = null;
+  private gate: NoiseGate | null = null;
   private readonly playQueue: Blob[] = [];
   private playing = false;
   private currentUrl: string | null = null;
@@ -104,6 +121,7 @@ export class AzureChannel implements ChannelHandle {
   }
 
   async start(): Promise<void> {
+    const epoch = ++this.startEpoch;
     this.setState({ kind: "connecting" });
     this.lastError = null;
     this.captions.reset();
@@ -121,6 +139,7 @@ export class AzureChannel implements ChannelHandle {
       type SpeechSdk = typeof mod;
       const sdk = (mod as unknown as { default?: SpeechSdk }).default ?? mod;
       if (!sdk?.SpeechTranslationConfig) throw new Error("Speech SDK failed to load");
+      if (this.cancelled(epoch)) return; // stopped while fetching/loading — nothing held yet
       const config = sdk.SpeechTranslationConfig.fromAuthorizationToken(token, region);
       config.speechRecognitionLanguage = this.deps.sourceLanguage;
       config.addTargetLanguage(this.deps.targetLanguage);
@@ -133,11 +152,42 @@ export class AzureChannel implements ChannelHandle {
       const rawStream = await navigator.mediaDevices.getUserMedia(
         captureConstraints(this.deps.inputDeviceId, this.deps.inputChannelCount),
       );
+      if (this.cancelled(epoch)) {
+        // stop() ran before these tracks existed — release them here or the
+        // mic stays held (and its indicator lit) with no owner.
+        for (const track of rawStream.getTracks()) track.stop();
+        return;
+      }
       this.rawStream = rawStream;
       this.extracted = extractInputChannel(rawStream, this.deps.inputChannel);
-      // The meter should show what is actually being sent (the isolated channel).
+      // The meter shows the isolated channel PRE-gate: the operator sets the
+      // floor by reading the level the gate reads, and a closed gate must not
+      // blank the meter — "signal present, below the floor" is the reading.
       this.deps.onLocalStream?.(this.extracted.stream);
-      const audioConfig = sdk.AudioConfig.fromStreamInput(this.extracted.stream);
+      // Gate between extraction and the SDK. If the gate can't be built the
+      // session runs ungated — a missing gate costs some noise robustness, a
+      // broken capture path costs the whole service.
+      let engineStream = this.extracted.stream;
+      try {
+        const gate = await createNoiseGate(
+          engineStream,
+          this.deps.getNoiseFloorDb?.() ?? null,
+          (message) => this.diag(message, true),
+        );
+        if (this.cancelled(epoch)) {
+          // stop() ran during gate construction; it saw gate === null, so
+          // this context is ours to close.
+          gate.close();
+          return;
+        }
+        this.gate = gate;
+        engineStream = gate.stream;
+        this.deps.onGate?.(gate);
+      } catch (e) {
+        if (this.cancelled(epoch)) return;
+        this.diag(`input gate unavailable, running ungated: ${String(e)}`, true);
+      }
+      const audioConfig = sdk.AudioConfig.fromStreamInput(engineStream);
       const recognizer = new sdk.TranslationRecognizer(config, audioConfig);
       this.recognizer = recognizer;
 
@@ -186,6 +236,9 @@ export class AzureChannel implements ChannelHandle {
       await new Promise<void>((resolve, reject) =>
         recognizer.startContinuousRecognitionAsync(() => resolve(), (err) => reject(err)),
       );
+      // stop() during the await above already issued stop+close on the
+      // recognizer (this.recognizer was assigned before it); just don't go live.
+      if (this.cancelled(epoch)) return;
 
       const el = this.deps.audioElement;
       if (this.deps.outputDeviceId && "setSinkId" in el) {
@@ -201,14 +254,25 @@ export class AzureChannel implements ChannelHandle {
     } catch (e) {
       // Don't leave the device held open by a half-started session.
       this.releaseCapture();
+      if (this.cancelled(epoch)) return; // stop() already put us in idle
       this.lastError = e instanceof Error ? e.message : "Azure start failed";
       this.setState({ kind: "failed", message: this.lastError });
     }
   }
 
-  /// Release the device: the extraction graph first, then the raw tracks we
-  /// own. Leaving these open holds the mic and blocks the idle preview.
+  /// True when stop() has run since this start() attempt began. Checked after
+  /// every await in start(); each resume point unwinds whatever that step
+  /// created before bailing.
+  private cancelled(epoch: number): boolean {
+    return epoch !== this.startEpoch;
+  }
+
+  /// Release the device: the gate, then the extraction graph, then the raw
+  /// tracks we own. Leaving these open holds the mic and blocks the idle
+  /// preview.
   private releaseCapture(): void {
+    this.gate?.close();
+    this.gate = null;
     this.extracted?.close();
     this.extracted = null;
     for (const track of this.rawStream?.getTracks() ?? []) track.stop();
@@ -216,6 +280,7 @@ export class AzureChannel implements ChannelHandle {
   }
 
   stop(): void {
+    this.startEpoch += 1; // cancel any start() still in flight
     const rec = this.recognizer;
     this.recognizer = null;
     if (rec) rec.stopContinuousRecognitionAsync(() => rec.close(), () => rec.close());

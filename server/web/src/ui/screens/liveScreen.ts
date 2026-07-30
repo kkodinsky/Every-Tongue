@@ -1,6 +1,7 @@
 import { resolveDevice } from "../../channel/audioDevices";
 import { azureTargetName } from "../../lib/azureLanguages";
 import { outputName } from "../../lib/languages";
+import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "../../lib/noiseGate";
 import { formatOutputSpec } from "../../lib/outputChannels";
 import type { TranslationState } from "../../lib/stateMachine";
 import { clockTime, el, formatElapsed } from "../dom";
@@ -46,6 +47,8 @@ export class LiveScreen implements Screen {
   private captions!: HTMLElement;
   private holdButton!: HTMLButtonElement;
   private volume!: HTMLInputElement;
+  private gateSlider!: HTMLInputElement;
+  private gateReadout!: HTMLElement;
   private goLiveButton!: HTMLButtonElement;
   private stopButton!: HTMLButtonElement;
   private idleControls!: HTMLElement;
@@ -102,12 +105,41 @@ export class LiveScreen implements Screen {
     ]);
     this.outDetail = el("div", { class: "outdetail" }, [""]);
 
+    // Gate floor: an operating control like volume, so it lives on the Live
+    // surface — the operator sets it against the meter, mid-service if the
+    // room changes. Slider bottom = Off (below the meter's own floor, nothing
+    // to gate), stored as null.
+    this.gateSlider = el("input", {
+      type: "range",
+      min: GATE_FLOOR_MIN_DB,
+      max: GATE_FLOOR_MAX_DB,
+      step: 1,
+      value: this.store.settings.inputFloorDb ?? GATE_FLOOR_MIN_DB,
+      "aria-label": "Gate floor",
+      oninput: (e) => {
+        const v = Number((e.target as HTMLInputElement).value);
+        this.store.setInputFloorDb(v <= GATE_FLOOR_MIN_DB ? null : v);
+      },
+    });
+    this.gateReadout = el("span", { class: "gate-readout" }, ["off"]);
+    const gateRow = el(
+      "div",
+      {
+        class: "gate-row",
+        title:
+          "Input below this level is not sent to the translator. " +
+          "Set it just under the speaker's level — the amber mark on the meter.",
+      },
+      [el("span", { class: "microlabel" }, ["Gate"]), this.gateSlider, this.gateReadout],
+    );
+
     const signalRow = el("div", { class: "signalrow" }, [
       el("div", {}, [
         el("div", { class: "signal-head" }, [
           el("span", { class: "microlabel" }, ["Input"]),
         ]),
         this.canvas,
+        gateRow,
       ]),
       el("div", {}, [
         el("div", { class: "signal-head" }, [
@@ -230,8 +262,18 @@ export class LiveScreen implements Screen {
     // The meter follows whichever stream is current — the idle preview or the
     // live capture. Both engines now hand us a stream, so it never goes blank
     // mid-service the way it did while Azure owned the microphone.
+    this.meter.setFloor(this.store.settings.inputFloorDb);
     if (this.store.inputStream) this.meter.attach(this.store.inputStream, this.canvas);
     else this.meter.idle(this.canvas);
+
+    // Gate control: readout always; the slider position only when the
+    // operator isn't mid-drag (re-setting value under the thumb fights them).
+    const floor = this.store.settings.inputFloorDb;
+    this.gateReadout.textContent = floor === null ? "off" : `${floor} dBFS`;
+    this.gateReadout.className = `gate-readout${floor === null ? "" : " engaged"}`;
+    if (document.activeElement !== this.gateSlider) {
+      this.gateSlider.value = String(floor ?? GATE_FLOOR_MIN_DB);
+    }
 
     this.applyOutputTelemetry();
     this.reconcileFeeds();

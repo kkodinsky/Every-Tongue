@@ -2,7 +2,18 @@
 /// synthesized utterances arrive in — so the console can push a known-good
 /// signal through the real output path and prove whether audio reaches the
 /// interface, without needing a microphone or a live translation session.
-export function makeToneWav(seconds = 0.6, frequency = 440, sampleRate = 16000): ArrayBuffer {
+
+/// Default beep length. Long enough to walk-verify: the operator clicks Test,
+/// looks up at the interface's meters (or listens on the far side of the
+/// room), and still catches the tone. The original 0.6 s was gone before
+/// anyone's attention arrived — the field report that set this length.
+export const TEST_TONE_SECONDS = 2.5;
+
+export function makeToneWav(
+  seconds = TEST_TONE_SECONDS,
+  frequency = 440,
+  sampleRate = 16000,
+): ArrayBuffer {
   const samples = Math.floor(sampleRate * seconds);
   const dataBytes = samples * 2;
   const buffer = new ArrayBuffer(44 + dataBytes);

@@ -158,4 +158,41 @@ describe("Settings", () => {
     settings.captionLineCount = 8;
     expect(new Settings(storage).captionLineCount).toBe(8);
   });
+
+  it("defaults the input gate floor to off (null) and round-trips a level", () => {
+    const storage = fakeStorage();
+    expect(new Settings(storage).inputFloorDb).toBeNull();
+    const settings = new Settings(storage);
+    settings.inputFloorDb = -45;
+    expect(new Settings(storage).inputFloorDb).toBe(-45);
+    settings.inputFloorDb = null;
+    expect(new Settings(storage).inputFloorDb).toBeNull();
+  });
+
+  it("clamps the gate floor to the slider's range", () => {
+    const storage = fakeStorage();
+    const settings = new Settings(storage);
+    // Above -30 a gate sits in normal speech level and mutes the service.
+    settings.inputFloorDb = -5;
+    expect(new Settings(storage).inputFloorDb).toBe(-30);
+  });
+
+  it("treats a floor at or below the slider's bottom as off", () => {
+    // -80 IS the slider's Off position: a stored -80 must never read back as
+    // an engaged gate that the slider renders as Off.
+    const storage = fakeStorage();
+    const settings = new Settings(storage);
+    settings.inputFloorDb = -80;
+    expect(new Settings(storage).inputFloorDb).toBeNull();
+    settings.inputFloorDb = -120;
+    expect(new Settings(storage).inputFloorDb).toBeNull();
+    storage.setItem("inputFloorDb", "-80"); // written by an older build
+    expect(new Settings(storage).inputFloorDb).toBeNull();
+  });
+
+  it("treats a corrupt stored gate floor as off", () => {
+    const storage = fakeStorage();
+    storage.setItem("inputFloorDb", "not-a-number");
+    expect(new Settings(storage).inputFloorDb).toBeNull();
+  });
 });

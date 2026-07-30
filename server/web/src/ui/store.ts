@@ -16,7 +16,8 @@ import {
   probeOutputChannelCount,
   WHOLE_DEVICE,
 } from "../lib/outputChannels";
-import { makeToneWav } from "../lib/testTone";
+import { makeToneWav, TEST_TONE_SECONDS } from "../lib/testTone";
+import type { NoiseGate } from "../lib/noiseGate";
 import { makeWebRTCCoreFactory } from "../channel/webrtcCore";
 import type { CaptionBuffer } from "../lib/captionBuffer";
 import { Settings, type ChannelSlot } from "../lib/settings";
@@ -95,6 +96,10 @@ export class AppStore {
   private previewExtract: ExtractedInput | null = null;
   /// Shared across simultaneous feeds — one AudioContext per output device.
   private router: OutputRouter | null = null;
+  /// Live noise-gate handles, one per running capture path, so the Live
+  /// screen's floor slider moves every feed's gate at once. Engine rotations
+  /// add fresh handles; closed ones are dropped on the next adjustment.
+  private readonly gates = new Set<NoiseGate>();
 
   /// The primary feed. Most UI (status pill, elapsed clock) reflects this one;
   /// kept as a getter so single-channel screens work unchanged.
@@ -110,6 +115,9 @@ export class AppStore {
 
   /// Result of the last "Test audio output" run, shown in Settings.
   audioTestResult: string | null = null;
+  /// True while a test tone is in flight; the Settings button disables off
+  /// this so a second click can't overlap tones and race the shared result.
+  audioTestRunning = false;
 
   /// Pushes a known-good beep through the REAL output path (channel router or
   /// <audio> element, whichever the current config uses) and reports what
@@ -117,6 +125,17 @@ export class AppStore {
   /// from translation, the mic, and Azure — the fastest way to tell whether a
   /// silent service is an output problem or an upstream one.
   async testAudioOutput(): Promise<void> {
+    if (this.audioTestRunning) return;
+    this.audioTestRunning = true;
+    try {
+      await this.runAudioTest();
+    } finally {
+      this.audioTestRunning = false;
+      this.emit();
+    }
+  }
+
+  private async runAudioTest(): Promise<void> {
     const slot = this.settings.channelSlots.find((s) => s.enabled) ?? null;
     const useRouter = this.settings.engine === "azure" && slot !== null && slot.output !== WHOLE_DEVICE;
     const deviceId = resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? []).deviceId;
@@ -133,8 +152,9 @@ export class AppStore {
       router.onError = (message) => problems.push(message);
       await router.init(deviceId, this.outputChannelCount);
       router.enqueue(tone, parseOutputSpec(slot!.output));
-      // Long enough for the 0.6s beep plus decode.
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+      // The full beep plus headroom for decode/scheduling, so close() can't
+      // cut the tone short.
+      await new Promise((resolve) => setTimeout(resolve, TEST_TONE_SECONDS * 1000 + 900));
       const state = router.state;
       router.close();
       this.audioTestResult =
@@ -192,6 +212,8 @@ export class AppStore {
               this.inputStream = stream;
               this.emit();
             },
+            getNoiseFloorDb: () => this.settings.inputFloorDb,
+            onGate: (gate) => this.registerGate(gate),
           });
           channel.onChange = onChange;
           return channel;
@@ -208,6 +230,12 @@ export class AppStore {
             audioElement: this.audioElement!,
             onLocalStream: (stream) => {
               this.inputStream = stream;
+              this.emit();
+            },
+            getNoiseFloorDb: () => this.settings.inputFloorDb,
+            onGate: (gate) => this.registerGate(gate),
+            onGateError: (message) => {
+              this.errorLog.record(this.now(), "error", `input: ${message}`);
               this.emit();
             },
           }),
@@ -368,6 +396,8 @@ export class AppStore {
         this.inputStream = stream;
         this.emit();
       },
+      getNoiseFloorDb: () => this.settings.inputFloorDb,
+      onGate: (gate) => this.registerGate(gate),
       ...(this.router ? { router: this.router, output: parseOutputSpec(slot.output) } : {}),
       label: azureTargetName(slot.targetLanguage),
       onDiag: (message) => {
@@ -389,6 +419,7 @@ export class AppStore {
     }
     for (const channel of this.channels) channel.stop();
     this.channels = [];
+    this.gates.clear(); // each channel closed its own gate in stop()
     this.router?.close();
     this.router = null;
     this.liveSinceMs = null;
@@ -406,6 +437,26 @@ export class AppStore {
     this.volume = Math.max(0, Math.min(volume, 1));
     this.settings.defaultVolume = this.volume;
     for (const channel of this.channels) channel.setVolume(this.volume);
+  }
+
+  /// Move the input gate floor (null = off): persisted, and applied to every
+  /// running capture path immediately — the operator adjusts this DURING a
+  /// service, watching the meter.
+  setInputFloorDb(db: number | null): void {
+    this.settings.inputFloorDb = db;
+    for (const gate of this.gates) {
+      if (gate.closed) this.gates.delete(gate);
+      else gate.setFloorDb(db);
+    }
+    this.emit();
+  }
+
+  /// A capture path built a gate (session start, engine rotation, reconnect).
+  /// Re-apply the CURRENT floor before tracking it: the gate was constructed
+  /// from a floor read moments ago, and the slider may have moved in between.
+  private registerGate(gate: NoiseGate): void {
+    gate.setFloorDb(this.settings.inputFloorDb);
+    this.gates.add(gate);
   }
 
   private onChannelChange(): void {
