@@ -17,6 +17,14 @@ export class VuMeter {
   private canvas: HTMLCanvasElement | null = null;
   private rafHandle = 0;
   private peakDbfs = DBFS_FLOOR;
+  private floorDb: number | null = null;
+
+  /// Show the gate floor on the scale (null = no marker). The meter reads the
+  /// PRE-gate signal, so the marker is what makes "signal present but gated"
+  /// legible: level left of the marker isn't reaching the engine.
+  setFloor(db: number | null): void {
+    this.floorDb = db;
+  }
 
   attach(stream: MediaStream, canvas: HTMLCanvasElement): void {
     this.detachSource();
@@ -73,13 +81,14 @@ export class VuMeter {
     const analyser = this.analyser;
     if (!canvas || !analyser) return;
 
-    const samples = new Uint8Array(analyser.fftSize);
-    analyser.getByteTimeDomainData(samples);
+    // Float samples, not getByteTimeDomainData: 8-bit quantization (steps of
+    // 1/128) makes the meter blind below about −53 dBFS, and the gate floor —
+    // calibrated against this meter — goes down to −80. The gate's envelope is
+    // float-precision; the meter must measure the same thing.
+    const samples = new Float32Array(analyser.fftSize);
+    analyser.getFloatTimeDomainData(samples);
     let sumSquares = 0;
-    for (const sample of samples) {
-      const centered = (sample - 128) / 128;
-      sumSquares += centered * centered;
-    }
+    for (const sample of samples) sumSquares += sample * sample;
     const dbfs = rmsToDbfs(Math.sqrt(sumSquares / samples.length));
     this.peakDbfs = Math.max(dbfs, this.peakDbfs - PEAK_DECAY_DB_PER_FRAME);
 
@@ -119,6 +128,7 @@ export class VuMeter {
       ctx.fillStyle = segmentUnlit(i);
       ctx.fillRect(i * (segWidth + gap), 0, segWidth, barHeight);
     }
+    this.drawFloorMarker(ctx, width, barHeight);
     if (height >= barHeight + 12) {
       ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
       ctx.fillStyle = "#5a636b";
@@ -126,6 +136,16 @@ export class VuMeter {
       ctx.fillText("no signal", width, height - 1);
       ctx.textAlign = "left";
     }
+  }
+
+  /// Gate-floor marker: an amber line over the scale (amber = threshold in
+  /// this console's palette; white stays the peak-hold). Drawn on the idle
+  /// scale too, so the floor can be set against the preview before a service.
+  private drawFloorMarker(ctx: CanvasRenderingContext2D, width: number, barHeight: number): void {
+    if (this.floorDb === null) return;
+    const x = Math.min(width - 2, width * dbfsToFraction(this.floorDb));
+    ctx.fillStyle = "#f0b429";
+    ctx.fillRect(x, 0, 2, barHeight);
   }
 
   private draw(canvas: HTMLCanvasElement, dbfs: number, peak: number): void {
@@ -146,6 +166,8 @@ export class VuMeter {
       ctx.fillStyle = i < lit ? segmentColor(i) : segmentUnlit(i);
       ctx.fillRect(x, 0, segWidth, barHeight);
     }
+
+    this.drawFloorMarker(ctx, width, barHeight);
 
     // Peak-hold line, drawn over the segments.
     const peakX = Math.min(width - 2, width * dbfsToFraction(peak));

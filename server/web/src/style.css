@@ -429,6 +429,34 @@ label.hint,
   display: block;
 }
 
+/* Gate floor: label · slider · readout on one compact line under the meter.
+   The slider is the only control in the signal row — kept visually quiet so
+   the meter stays the headline. */
+.gate-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.gate-row input[type="range"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.gate-readout {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--dim);
+  min-width: 58px;
+  text-align: right;
+}
+
+/* Engaged floor reads amber — same meaning as its mark on the meter. */
+.gate-readout.engaged {
+  color: #f0b429;
+}
+
 .outstate {
   display: flex;
   align-items: center;

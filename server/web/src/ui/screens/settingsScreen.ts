@@ -37,6 +37,7 @@ export class SettingsScreen implements Screen {
   private deviceErrorBanner!: HTMLElement;
   private deviceFields!: HTMLElement;
   private audioTestResult!: HTMLElement;
+  private audioTestButton!: HTMLButtonElement;
   private liveNote!: HTMLElement;
   private canvas!: HTMLCanvasElement;
   private engineSelect!: HTMLSelectElement;
@@ -105,9 +106,11 @@ export class SettingsScreen implements Screen {
         el("button", { class: "subtle", onclick: () => void this.store.loadDevices() }, [
           "↻ Refresh devices",
         ]),
-        el("button", { class: "subtle", onclick: () => void this.store.testAudioOutput() }, [
-          "♪ Test audio output",
-        ]),
+        (this.audioTestButton = el(
+          "button",
+          { class: "subtle", onclick: () => void this.store.testAudioOutput() },
+          ["♪ Test audio output"],
+        )),
       ]),
       this.audioTestResult,
     ]);
@@ -368,6 +371,10 @@ export class SettingsScreen implements Screen {
 
     // The Audio card is always visible so the operator can always retry; the
     // device error and the pickers swap depending on whether access succeeded.
+    // Disabled while a tone is in flight: the tone is long enough now that an
+    // operator who hasn't heard it yet WILL click again, and overlapping runs
+    // raced each other's verdict onto the shared result line.
+    this.audioTestButton.disabled = this.store.audioTestRunning;
     const testResult = this.store.audioTestResult;
     this.audioTestResult.style.display = testResult ? "" : "none";
     this.audioTestResult.textContent = testResult ?? "";

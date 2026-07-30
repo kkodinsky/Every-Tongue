@@ -1,3 +1,5 @@
+import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "./noiseGate";
+
 /// Persisted operator setup: bearer token, device choices, target language.
 /// A church runs the same configuration most weeks, so remembering the last
 /// choice saves fiddling before a service. Backed by localStorage in the app;
@@ -21,6 +23,7 @@ const KEYS = {
   azureSource: "azureSourceLanguage",
   azureVoice: "azureVoiceId",
   channelSlots: "channelSlots",
+  inputFloorDb: "inputFloorDb",
 } as const;
 
 /// One simultaneous translation feed: a target language spoken by a fixed voice
@@ -52,6 +55,8 @@ export type Engine = "openai" | "azure";
 
 const clampVolume = (value: number) => Math.max(0, Math.min(value, 1));
 const clampLineCount = (value: number) => Math.max(1, Math.min(Math.round(value), 20));
+const clampFloor = (value: number) =>
+  Math.max(GATE_FLOOR_MIN_DB, Math.min(Math.round(value), GATE_FLOOR_MAX_DB));
 
 export class Settings {
   constructor(private readonly storage: KeyValueStorage) {}
@@ -145,6 +150,31 @@ export class Settings {
   set azureVoice(id: string | null) {
     if (id === null) this.storage.removeItem(KEYS.azureVoice);
     else this.storage.setItem(KEYS.azureVoice, id);
+  }
+
+  /// Input gate floor in dBFS: capture below this level is silenced before it
+  /// reaches the translation engine. null = gate off (the default — a gate the
+  /// operator didn't ask for is a way to silently lose quiet speech).
+  ///
+  /// The slider's bottom position (GATE_FLOOR_MIN_DB) IS the Off position, so
+  /// a floor at or below it normalizes to null on both read and write — a
+  /// stored "-80" must never read back as an engaged gate the slider renders
+  /// as Off.
+  get inputFloorDb(): number | null {
+    const raw = this.storage.getItem(KEYS.inputFloorDb);
+    if (raw === null) return null;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed)) return null;
+    const clamped = clampFloor(parsed);
+    return clamped <= GATE_FLOOR_MIN_DB ? null : clamped;
+  }
+  set inputFloorDb(value: number | null) {
+    const clamped = value === null ? null : clampFloor(value);
+    if (clamped === null || clamped <= GATE_FLOOR_MIN_DB) {
+      this.storage.removeItem(KEYS.inputFloorDb);
+    } else {
+      this.storage.setItem(KEYS.inputFloorDb, String(clamped));
+    }
   }
 
   /// The simultaneous translation feeds. Always returns exactly SLOT_COUNT
