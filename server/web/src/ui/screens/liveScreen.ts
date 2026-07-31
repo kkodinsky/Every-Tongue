@@ -1,5 +1,5 @@
 import { resolveDevice } from "../../channel/audioDevices";
-import { azureTargetName } from "../../lib/azureLanguages";
+import { azureSourceName, azureTargetName } from "../../lib/azureLanguages";
 import { outputName } from "../../lib/languages";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "../../lib/noiseGate";
 import { formatOutputSpec } from "../../lib/outputChannels";
@@ -122,16 +122,16 @@ export class LiveScreen implements Screen {
       },
     });
     this.gateReadout = el("span", { class: "gate-readout" }, ["off"]);
-    const gateRow = el(
-      "div",
-      {
-        class: "gate-row",
-        title:
-          "Input below this level is not sent to the translator. " +
-          "Set it just under the speaker's level — the amber mark on the meter.",
-      },
-      [el("span", { class: "microlabel" }, ["Gate"]), this.gateSlider, this.gateReadout],
-    );
+    // The explanation is a visible line, not a hover tooltip — nobody hovers
+    // for help on a booth laptop mid-service.
+    const gateRow = el("div", { class: "gate-row" }, [
+      el("span", { class: "microlabel" }, ["Gate"]),
+      this.gateSlider,
+      this.gateReadout,
+    ]);
+    const gateHint = el("span", { class: "hint" }, [
+      "Sound below the mark isn't translated. Set it just under the speaker's quietest level.",
+    ]);
 
     const signalRow = el("div", { class: "signalrow" }, [
       el("div", {}, [
@@ -140,6 +140,7 @@ export class LiveScreen implements Screen {
         ]),
         this.canvas,
         gateRow,
+        gateHint,
       ]),
       el("div", {}, [
         el("div", { class: "signal-head" }, [
@@ -214,9 +215,25 @@ export class LiveScreen implements Screen {
       el("div", { class: "livebody" }, [main, rail]),
     ]);
 
-    this.unconfiguredView = el("div", { class: "card" }, [
+    // First run teaches the setup order instead of just pointing at Settings.
+    // The steps are numbered because the order matters: nothing works without
+    // the token, and the test tone is only meaningful once devices are picked.
+    this.unconfiguredView = el("div", { class: "card setup-card" }, [
       el("h2", {}, ["Not set up yet"]),
-      el("p", { class: "sub" }, ["Finish setup in Settings before going live."]),
+      el("ol", { class: "setup-steps" }, [
+        el("li", {}, [
+          el("b", {}, ["Save the operator token"]),
+          " — get it from whoever runs the server. Nothing connects without it.",
+        ]),
+        el("li", {}, [
+          el("b", {}, ["Choose engine and languages"]),
+          " — what the speaker speaks, what the listeners hear.",
+        ]),
+        el("li", {}, [
+          el("b", {}, ["Pick audio devices and run the test tone"]),
+          " — the soundboard feed in, the transmitter out.",
+        ]),
+      ]),
       el("button", { class: "primary", onclick: () => this.store.navigate("settings") }, [
         "Open Settings →",
       ]),
@@ -386,8 +403,8 @@ export class LiveScreen implements Screen {
 
     if (channels.length === 0) {
       this.outState.className = "outstate";
-      this.outStateText.textContent = "—";
-      this.outDetail.textContent = "nothing running";
+      this.outStateText.textContent = "Standby";
+      this.outDetail.textContent = "audio starts on Go Live";
       return;
     }
     if (!supported) {
@@ -416,7 +433,7 @@ export class LiveScreen implements Screen {
 
   private sourceLabel(): string {
     const s = this.store.settings;
-    return s.engine === "azure" ? s.azureSource : "auto-detected";
+    return s.engine === "azure" ? azureSourceName(s.azureSource) : "auto-detected";
   }
 
   /// What the listeners get: the single OpenAI target, or every enabled Azure
@@ -509,12 +526,20 @@ export class LiveScreen implements Screen {
   private reconcileCaptions(): void {
     const lines = this.store.channel?.captions.lines ?? [];
     if (lines.length === 0) {
-      if (!this.lineNodes.has(-1)) {
-        this.captions.replaceChildren();
-        const placeholder = el("div", { class: "open" }, ["Waiting for speech…"]);
-        this.lineNodes.set(-1, placeholder);
-        this.captions.append(placeholder);
+      // "Waiting for speech" is only true once a session is running; while
+      // idle it read as a stall. Say what's actually true in each state.
+      const placeholderText = this.store.channel?.isActive
+        ? "Waiting for speech…"
+        : "Captions appear here once you go live.";
+      const existing = this.lineNodes.get(-1);
+      if (existing) {
+        if (existing.textContent !== placeholderText) existing.textContent = placeholderText;
+        return;
       }
+      this.captions.replaceChildren();
+      const placeholder = el("div", { class: "open" }, [placeholderText]);
+      this.lineNodes.set(-1, placeholder);
+      this.captions.append(placeholder);
       return;
     }
     if (this.lineNodes.has(-1)) {
