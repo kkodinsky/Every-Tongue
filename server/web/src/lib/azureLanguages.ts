@@ -134,3 +134,9 @@ export function resolveAzureVoice(targetCode: string, savedVoiceId: string | nul
 export function azureTargetName(code: string): string {
   return AZURE_TARGETS.find((t) => t.code === code)?.name ?? code;
 }
+
+/// Human name for a source locale — the status band says "Estonian", never
+/// "et-EE"; locale codes are configuration, not operating language.
+export function azureSourceName(code: string): string {
+  return AZURE_SOURCES.find((s) => s.code === code)?.name ?? code;
+}
