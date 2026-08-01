@@ -9,6 +9,7 @@ import { AzureChannel } from "../channel/azureChannel";
 import { extractInputChannel, type ExtractedInput } from "../channel/channelExtract";
 import { ClientSecretError, fetchClientSecret } from "../channel/clientSecretClient";
 import { GeminiChannel } from "../channel/geminiChannel";
+import { fetchGeminiAccess } from "../channel/geminiTokenClient";
 import { OutputRouter } from "../channel/outputRouter";
 import { TranslationChannel } from "../channel/translationChannel";
 import { azureTargetName, resolveAzureVoice } from "../lib/azureLanguages";
@@ -222,7 +223,11 @@ export class AppStore {
         if (this.settings.engine === "gemini") {
           const channel = new GeminiChannel({
             targetLanguage,
-            apiKey: this.settings.geminiKey ?? "",
+            fetchAccess: () =>
+              fetchGeminiAccess({
+                operatorToken: this.settings.token ?? "",
+                localKey: this.settings.geminiKey,
+              }),
             inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []).deviceId,
             inputChannel: this.settings.inputChannel,
             inputChannelCount: this.inputChannelCount,

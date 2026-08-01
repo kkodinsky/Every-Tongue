@@ -15,6 +15,7 @@ import type { TranslationState } from "../lib/stateMachine";
 import type { ChannelHandle } from "../ui/store";
 import { captureConstraints } from "./audioDevices";
 import { extractInputChannel, type ExtractedInput } from "./channelExtract";
+import type { GeminiAccess } from "./geminiTokenClient";
 
 /// EXPERIMENTAL: the Gemini Live Translate engine, browser side. Speech in,
 /// translated speech out over one WebSocket — the Google analogue of the
@@ -29,7 +30,9 @@ import { extractInputChannel, type ExtractedInput } from "./channelExtract";
 /// nothing touches the token server.
 export interface GeminiDeps {
   targetLanguage: string;
-  apiKey: string;
+  /// Server-first credentials: an ephemeral token minted by /api/gemini-token,
+  /// falling back to an operator-pasted key (see geminiTokenClient).
+  fetchAccess: () => Promise<GeminiAccess>;
   wsUrl?: string;
   inputDeviceId: string | null;
   inputChannel: number | null;
@@ -92,7 +95,8 @@ export class GeminiChannel implements ChannelHandle {
     this.lastError = null;
     this.captions.reset();
     try {
-      if (!this.deps.apiKey) throw new Error("No Gemini API key — paste one in Settings.");
+      const access = await this.deps.fetchAccess();
+      if (this.cancelled(epoch)) return;
 
       // Capture: device at full width → isolate the chosen channel → gate —
       // the identical front half of the Azure path.
@@ -127,7 +131,12 @@ export class GeminiChannel implements ChannelHandle {
       }
 
       // Socket first, then audio: setup must be acknowledged before chunks.
-      const ws = new WebSocket(`${this.deps.wsUrl ?? GEMINI_WS_URL}?key=${this.deps.apiKey}`);
+      // Ephemeral tokens ride `access_token=`; a raw API key rides `key=`.
+      const authParam =
+        access.kind === "ephemeral"
+          ? `access_token=${encodeURIComponent(access.value)}`
+          : `key=${encodeURIComponent(access.value)}`;
+      const ws = new WebSocket(`${this.deps.wsUrl ?? GEMINI_WS_URL}?${authParam}`);
       this.ws = ws;
       ws.onclose = (e) => {
         if (this._state.kind === "idle") return; // our own stop()
@@ -151,7 +160,10 @@ export class GeminiChannel implements ChannelHandle {
 
       this.startedAtMs = Date.now();
       this.setState({ kind: "live" });
-      this.diag(`live (experimental): auto→${this.targetLanguage}, whole-device playback`, true);
+      this.diag(
+        `live (experimental): auto→${this.targetLanguage}, whole-device playback, auth=${access.kind}`,
+        true,
+      );
     } catch (e) {
       this.releaseEverything();
       if (this.cancelled(epoch)) return;

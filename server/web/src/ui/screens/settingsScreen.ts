@@ -192,10 +192,11 @@ export class SettingsScreen implements Screen {
         el("label", { class: "hint" }, ["Speaker's language is detected automatically."]),
       ]),
       el("div", { class: "field" }, [
-        el("label", {}, ["Gemini API key"]),
+        el("label", {}, ["Gemini API key (optional)"]),
         this.geminiKeyInput,
         el("label", { class: "hint" }, [
-          "Stored in this browser only, sent straight to Google. Get one at aistudio.google.com/apikey.",
+          "Normally not needed — the server mints short-lived tokens from its own key. " +
+            "A key pasted here is a fallback, stored in this browser only and sent straight to Google.",
         ]),
       ]),
       el("div", { class: "row" }, [
