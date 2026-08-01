@@ -24,6 +24,8 @@ const KEYS = {
   azureVoice: "azureVoiceId",
   channelSlots: "channelSlots",
   inputFloorDb: "inputFloorDb",
+  geminiKey: "geminiApiKey",
+  geminiTarget: "geminiTargetLanguage",
 } as const;
 
 /// One simultaneous translation feed: a target language spoken by a fixed voice
@@ -49,9 +51,11 @@ function defaultSlots(): ChannelSlot[] {
 
 /// Translation engine. "openai" = realtime speech-to-speech, adaptive voice,
 /// sounds like the speaker but can gender-flip, 13 outputs. "azure" = real-time
-/// speech translation with a fixed neural voice; the only way to output
-/// Ukrainian / Nordic languages.
-export type Engine = "openai" | "azure";
+/// speech translation with a fixed neural voice and the only multichannel
+/// engine. "gemini" = EXPERIMENTAL Gemini Live Translate preview, bring your
+/// own API key — benchmarked worse than OpenAI (2026-07-31), kept so
+/// re-testing the preview model stays a dropdown click.
+export type Engine = "openai" | "azure" | "gemini";
 
 const clampVolume = (value: number) => Math.max(0, Math.min(value, 1));
 const clampLineCount = (value: number) => Math.max(1, Math.min(Math.round(value), 20));
@@ -127,12 +131,35 @@ export class Settings {
     this.storage.setItem(KEYS.captionLineCount, String(clampLineCount(value)));
   }
 
-  /// Translation engine. Defaults to the original OpenAI realtime path.
+  /// Translation engine. Defaults to the original OpenAI realtime path;
+  /// unknown stored values (e.g. a removed experimental engine) fall back to
+  /// it too, so an old browser profile can never wedge the console.
   get engine(): Engine {
-    return this.storage.getItem(KEYS.engine) === "azure" ? "azure" : "openai";
+    const raw = this.storage.getItem(KEYS.engine);
+    return raw === "azure" || raw === "gemini" ? raw : "openai";
   }
   set engine(value: Engine) {
     this.storage.setItem(KEYS.engine, value);
+  }
+
+  /// The operator's own Gemini API key (experimental engine only). Stored in
+  /// this browser exactly like the operator token; never sent to our server.
+  get geminiKey(): string | null {
+    return this.storage.getItem(KEYS.geminiKey);
+  }
+  set geminiKey(value: string | null) {
+    if (value === null) this.storage.removeItem(KEYS.geminiKey);
+    else this.storage.setItem(KEYS.geminiKey, value);
+  }
+
+  /// Target language for the experimental Gemini engine. Its own key, not
+  /// `targetLanguage`: Gemini can output languages OpenAI can't (et, uk…),
+  /// and switching engines must not corrupt the other engine's saved choice.
+  get geminiTarget(): string {
+    return this.storage.getItem(KEYS.geminiTarget) ?? "en";
+  }
+  set geminiTarget(code: string) {
+    this.storage.setItem(KEYS.geminiTarget, code);
   }
 
   /// Source locale for the Azure engine (Azure needs it; default Estonian).

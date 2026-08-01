@@ -1,0 +1,329 @@
+import { CaptionBuffer } from "../lib/captionBuffer";
+import {
+  buildAudioChunk,
+  buildGeminiSetup,
+  CAPTURE_WORKLET_SOURCE,
+  floatToPcm16Base64,
+  GEMINI_INPUT_RATE,
+  GEMINI_OUTPUT_RATE,
+  GEMINI_WS_URL,
+  parseGeminiMessage,
+  pcm16Base64ToFloat,
+} from "../lib/geminiLive";
+import { createNoiseGate, type NoiseGate } from "../lib/noiseGate";
+import type { TranslationState } from "../lib/stateMachine";
+import type { ChannelHandle } from "../ui/store";
+import { captureConstraints } from "./audioDevices";
+import { extractInputChannel, type ExtractedInput } from "./channelExtract";
+
+/// EXPERIMENTAL: the Gemini Live Translate engine, browser side. Speech in,
+/// translated speech out over one WebSocket — the Google analogue of the
+/// OpenAI realtime path. Benchmarked 2026-07-31 and currently WORSE than
+/// OpenAI on this church's bilingual audio (see
+/// docs/asr-benchmark-2026-07-30/gemini-live-translate-notes.md); it exists
+/// so re-testing the preview model is a dropdown click, not a project.
+///
+/// Deliberate scope limits while experimental: single feed, whole-device
+/// playback (no router), no session rotation, and the API key is the
+/// operator's own, pasted in Settings and stored in that browser only —
+/// nothing touches the token server.
+export interface GeminiDeps {
+  targetLanguage: string;
+  apiKey: string;
+  wsUrl?: string;
+  inputDeviceId: string | null;
+  inputChannel: number | null;
+  inputChannelCount: number;
+  outputDeviceId: string | null;
+  onLocalStream?: (stream: MediaStream) => void;
+  getNoiseFloorDb?: () => number | null;
+  onGate?: (gate: NoiseGate) => void;
+  onDiag?: (message: string) => void;
+}
+
+/// ~250 ms of input per socket message: small enough to stay conversational,
+/// large enough that a background-tab timer throttle can't starve the stream.
+const SEND_BATCH_SAMPLES = GEMINI_INPUT_RATE / 4;
+
+export class GeminiChannel implements ChannelHandle {
+  captions = new CaptionBuffer();
+  captionGapS: number | null = null;
+  lastError: string | null = null;
+  readonly isRotating = false;
+  targetLanguage: string;
+  onChange: (() => void) | null = null;
+
+  private _state: TranslationState = { kind: "idle" };
+  /// stop() bumps this; start() re-checks after every await (Azure's pattern).
+  private startEpoch = 0;
+  private startedAtMs = 0;
+  private diagBudget = 8;
+  private ws: WebSocket | null = null;
+  private rawStream: MediaStream | null = null;
+  private extracted: ExtractedInput | null = null;
+  private gate: NoiseGate | null = null;
+  private captureContext: AudioContext | null = null;
+  private playContext: AudioContext | null = null;
+  private playGain: GainNode | null = null;
+  /// Next free slot on the playback clock; incoming chunks are scheduled
+  /// back-to-back from here so continuous speech never gaps or overlaps.
+  private playHead = 0;
+  private volume = 1;
+  private pending: Float32Array[] = [];
+  private pendingLength = 0;
+
+  constructor(private readonly deps: GeminiDeps) {
+    this.targetLanguage = deps.targetLanguage;
+  }
+
+  get state(): TranslationState {
+    return this._state;
+  }
+  get isActive(): boolean {
+    return this._state.kind !== "idle" && this._state.kind !== "failed";
+  }
+  get sessionAgeS(): number | null {
+    return this.isActive && this.startedAtMs > 0 ? (Date.now() - this.startedAtMs) / 1000 : null;
+  }
+
+  async start(): Promise<void> {
+    const epoch = ++this.startEpoch;
+    this.setState({ kind: "connecting" });
+    this.lastError = null;
+    this.captions.reset();
+    try {
+      if (!this.deps.apiKey) throw new Error("No Gemini API key — paste one in Settings.");
+
+      // Capture: device at full width → isolate the chosen channel → gate —
+      // the identical front half of the Azure path.
+      const rawStream = await navigator.mediaDevices.getUserMedia(
+        captureConstraints(this.deps.inputDeviceId, this.deps.inputChannelCount),
+      );
+      if (this.cancelled(epoch)) {
+        for (const track of rawStream.getTracks()) track.stop();
+        return;
+      }
+      this.rawStream = rawStream;
+      this.extracted = extractInputChannel(rawStream, this.deps.inputChannel);
+      this.deps.onLocalStream?.(this.extracted.stream);
+
+      let engineStream = this.extracted.stream;
+      try {
+        const gate = await createNoiseGate(
+          engineStream,
+          this.deps.getNoiseFloorDb?.() ?? null,
+          (message) => this.diag(message, true),
+        );
+        if (this.cancelled(epoch)) {
+          gate.close();
+          return;
+        }
+        this.gate = gate;
+        engineStream = gate.stream;
+        this.deps.onGate?.(gate);
+      } catch (e) {
+        if (this.cancelled(epoch)) return;
+        this.diag(`input gate unavailable, running ungated: ${String(e)}`, true);
+      }
+
+      // Socket first, then audio: setup must be acknowledged before chunks.
+      const ws = new WebSocket(`${this.deps.wsUrl ?? GEMINI_WS_URL}?key=${this.deps.apiKey}`);
+      this.ws = ws;
+      ws.onclose = (e) => {
+        if (this._state.kind === "idle") return; // our own stop()
+        this.lastError = `Gemini socket closed (${e.code}${e.reason ? ` ${e.reason}` : ""})`;
+        this.setState({ kind: "failed", message: this.lastError });
+      };
+      ws.onmessage = (e) => void this.onSocketMessage(e.data as string | Blob);
+
+      await new Promise<void>((resolve, reject) => {
+        ws.onopen = () => resolve();
+        ws.onerror = () => reject(new Error("Gemini socket failed to connect"));
+        setTimeout(() => reject(new Error("Gemini socket open timed out")), 15000);
+      });
+      if (this.cancelled(epoch)) return; // stop() closed the socket already
+      ws.send(JSON.stringify(buildGeminiSetup(this.targetLanguage)));
+
+      await this.startCapturePump(engineStream);
+      if (this.cancelled(epoch)) return;
+      await this.startPlayback();
+      if (this.cancelled(epoch)) return;
+
+      this.startedAtMs = Date.now();
+      this.setState({ kind: "live" });
+      this.diag(`live (experimental): auto→${this.targetLanguage}, whole-device playback`, true);
+    } catch (e) {
+      this.releaseEverything();
+      if (this.cancelled(epoch)) return;
+      this.lastError = e instanceof Error ? e.message : "Gemini start failed";
+      this.setState({ kind: "failed", message: this.lastError });
+    }
+  }
+
+  /// True when stop() has run since this start() attempt began — checked
+  /// after every await in start(), Azure's epoch pattern.
+  private cancelled(epoch: number): boolean {
+    return epoch !== this.startEpoch;
+  }
+
+  /// 16 kHz capture context + the tested capture worklet; batches ~250 ms of
+  /// mono samples per socket message.
+  private async startCapturePump(stream: MediaStream): Promise<void> {
+    const context = new AudioContext({ sampleRate: GEMINI_INPUT_RATE });
+    this.captureContext = context;
+    const workletUrl = URL.createObjectURL(
+      new Blob([CAPTURE_WORKLET_SOURCE], { type: "application/javascript" }),
+    );
+    try {
+      await context.audioWorklet.addModule(workletUrl);
+    } finally {
+      URL.revokeObjectURL(workletUrl);
+    }
+    const source = context.createMediaStreamSource(stream);
+    const capture = new AudioWorkletNode(context, "pcm-capture");
+    // The worklet's output is silence; the zero-gain tail keeps the graph
+    // pulled without ever being audible.
+    const mute = context.createGain();
+    mute.gain.value = 0;
+    source.connect(capture);
+    capture.connect(mute);
+    mute.connect(context.destination);
+
+    capture.port.onmessage = (e: MessageEvent<Float32Array>) => {
+      // Hold = the operator muted the room: drop input instead of pausing the
+      // socket, so resume is instant.
+      if (this._state.kind !== "live") return;
+      this.pending.push(e.data);
+      this.pendingLength += e.data.length;
+      if (this.pendingLength < SEND_BATCH_SAMPLES) return;
+      const joined = new Float32Array(this.pendingLength);
+      let offset = 0;
+      for (const block of this.pending) {
+        joined.set(block, offset);
+        offset += block.length;
+      }
+      this.pending = [];
+      this.pendingLength = 0;
+      if (this.ws?.readyState === WebSocket.OPEN) {
+        this.ws.send(JSON.stringify(buildAudioChunk(floatToPcm16Base64(joined))));
+      }
+    };
+  }
+
+  /// 24 kHz playback context pointed at the chosen output device where the
+  /// browser allows it; chunks are scheduled gaplessly from `playHead`.
+  private async startPlayback(): Promise<void> {
+    const options: AudioContextOptions = { sampleRate: GEMINI_OUTPUT_RATE };
+    if (this.deps.outputDeviceId) {
+      (options as AudioContextOptions & { sinkId?: string }).sinkId = this.deps.outputDeviceId;
+    }
+    const context = new AudioContext(options);
+    this.playContext = context;
+    const gain = context.createGain();
+    gain.gain.value = this.volume;
+    gain.connect(context.destination);
+    this.playGain = gain;
+    this.playHead = 0;
+    await context.resume().catch(() => {});
+  }
+
+  private async onSocketMessage(data: string | Blob): Promise<void> {
+    const text = typeof data === "string" ? data : await data.text();
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      return;
+    }
+    for (const event of parseGeminiMessage(parsed)) {
+      switch (event.kind) {
+        case "outputDelta":
+          if (this._state.kind === "live") {
+            this.captions.applyDelta(event.text);
+            this.notify();
+          }
+          break;
+        case "audio":
+          if (this._state.kind === "live") this.schedule(pcm16Base64ToFloat(event.base64));
+          break;
+        case "setupComplete":
+          this.diag("setup acknowledged");
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
+  private schedule(samples: Float32Array): void {
+    const context = this.playContext;
+    const gain = this.playGain;
+    if (!context || !gain || samples.length === 0) return;
+    const buffer = context.createBuffer(1, samples.length, GEMINI_OUTPUT_RATE);
+    buffer.getChannelData(0).set(samples);
+    const node = context.createBufferSource();
+    node.buffer = buffer;
+    node.connect(gain);
+    // 50 ms of slack when the queue has drained, else butt-joined to the
+    // previous chunk.
+    this.playHead = Math.max(this.playHead, context.currentTime + 0.05);
+    node.start(this.playHead);
+    this.playHead += buffer.duration;
+  }
+
+  stop(): void {
+    this.startEpoch += 1;
+    const ws = this.ws;
+    this.ws = null;
+    this.setState({ kind: "idle" }); // before close() so onclose sees idle
+    try {
+      ws?.close();
+    } catch {
+      /* already closed */
+    }
+    this.releaseEverything();
+  }
+
+  private releaseEverything(): void {
+    this.gate?.close();
+    this.gate = null;
+    this.extracted?.close();
+    this.extracted = null;
+    for (const track of this.rawStream?.getTracks() ?? []) track.stop();
+    this.rawStream = null;
+    void this.captureContext?.close().catch(() => {});
+    this.captureContext = null;
+    void this.playContext?.close().catch(() => {});
+    this.playContext = null;
+    this.playGain = null;
+    this.pending = [];
+    this.pendingLength = 0;
+    this.playHead = 0;
+  }
+
+  toggleHold(): void {
+    if (this._state.kind === "live") this.setState({ kind: "holding" });
+    else if (this._state.kind === "holding") this.setState({ kind: "live" });
+  }
+
+  setVolume(volume: number): void {
+    this.volume = Math.max(0, Math.min(volume, 1));
+    if (this.playGain) this.playGain.gain.value = this.volume;
+  }
+
+  private diag(message: string, always = false): void {
+    console.debug(`[gemini:${this.targetLanguage}] ${message}`);
+    if (!always && this.diagBudget <= 0) return;
+    if (!always) this.diagBudget -= 1;
+    this.deps.onDiag?.(message);
+  }
+
+  private setState(state: TranslationState): void {
+    this._state = state;
+    this.notify();
+  }
+
+  private notify(): void {
+    this.onChange?.();
+  }
+}
