@@ -1,0 +1,113 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildAudioChunk,
+  buildGeminiSetup,
+  floatToPcm16Base64,
+  geminiTargetName,
+  parseGeminiMessage,
+  pcm16Base64ToFloat,
+} from "./geminiLive";
+
+describe("buildGeminiSetup", () => {
+  it("puts the transcription flags at the TOP level, not in generationConfig", () => {
+    // The live socket closes 1007 when these sit inside generationConfig —
+    // verified against the preview model 2026-07-31. This test pins the shape
+    // so a well-meaning "tidy up" can't reintroduce the close.
+    const setup = buildGeminiSetup("ru") as {
+      setup: Record<string, unknown> & { generationConfig: Record<string, unknown> };
+    };
+    expect(setup.setup.inputAudioTranscription).toEqual({});
+    expect(setup.setup.outputAudioTranscription).toEqual({});
+    expect(setup.setup.generationConfig).not.toHaveProperty("inputAudioTranscription");
+    expect(setup.setup.generationConfig).not.toHaveProperty("outputAudioTranscription");
+  });
+
+  it("carries the target language and keeps echo suppression on", () => {
+    const setup = buildGeminiSetup("et") as {
+      setup: { generationConfig: { translationConfig: Record<string, unknown> } };
+    };
+    expect(setup.setup.generationConfig.translationConfig).toEqual({
+      targetLanguageCode: "et",
+      echoTargetLanguage: false,
+    });
+  });
+});
+
+describe("parseGeminiMessage", () => {
+  it("recognizes setupComplete", () => {
+    expect(parseGeminiMessage({ setupComplete: {} })).toEqual([{ kind: "setupComplete" }]);
+  });
+
+  it("extracts several events from one serverContent message", () => {
+    const events = parseGeminiMessage({
+      serverContent: {
+        outputTranscription: { text: "hello " },
+        modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data: "AAAA" } }] },
+      },
+    });
+    expect(events).toEqual([
+      { kind: "outputDelta", text: "hello " },
+      { kind: "audio", base64: "AAAA" },
+    ]);
+  });
+
+  it("extracts input transcription deltas", () => {
+    expect(
+      parseGeminiMessage({ serverContent: { inputTranscription: { text: "tere" } } }),
+    ).toEqual([{ kind: "inputDelta", text: "tere" }]);
+  });
+
+  it("ignores unknown shapes without throwing (preview protocol adds fields)", () => {
+    expect(parseGeminiMessage({ sessionResumptionUpdate: {} })).toEqual([{ kind: "ignored" }]);
+    expect(parseGeminiMessage({ serverContent: { turnComplete: true } })).toEqual([
+      { kind: "ignored" },
+    ]);
+    expect(parseGeminiMessage(null)).toEqual([{ kind: "ignored" }]);
+    expect(parseGeminiMessage("garbage")).toEqual([{ kind: "ignored" }]);
+  });
+
+  it("ignores parts without inline data and non-string transcription text", () => {
+    const events = parseGeminiMessage({
+      serverContent: {
+        inputTranscription: { text: 42 },
+        modelTurn: { parts: [{ text: "thought" }, {}] },
+      },
+    });
+    expect(events).toEqual([{ kind: "ignored" }]);
+  });
+});
+
+describe("PCM16 conversion", () => {
+  it("round-trips samples within quantization error", () => {
+    const input = new Float32Array([0, 0.5, -0.5, 1, -1, 0.25]);
+    const output = pcm16Base64ToFloat(floatToPcm16Base64(input));
+    expect(output.length).toBe(input.length);
+    for (let i = 0; i < input.length; i++) {
+      expect(Math.abs(output[i]! - input[i]!)).toBeLessThan(1 / 0x7fff + 1e-6);
+    }
+  });
+
+  it("clamps out-of-range samples instead of wrapping", () => {
+    const out = pcm16Base64ToFloat(floatToPcm16Base64(new Float32Array([2, -2])));
+    expect(out[0]).toBeCloseTo(1, 4);
+    expect(out[1]).toBeCloseTo(-1, 4);
+  });
+
+  it("audio chunk message carries the 16k PCM mime type", () => {
+    const chunk = buildAudioChunk("QUJD") as {
+      realtimeInput: { audio: { data: string; mimeType: string } };
+    };
+    expect(chunk.realtimeInput.audio.mimeType).toBe("audio/pcm;rate=16000");
+    expect(chunk.realtimeInput.audio.data).toBe("QUJD");
+  });
+});
+
+describe("geminiTargetName", () => {
+  it("names the languages no other live engine can speak", () => {
+    expect(geminiTargetName("et")).toBe("Estonian");
+    expect(geminiTargetName("uk")).toBe("Ukrainian");
+  });
+  it("falls back to the code for unknown languages", () => {
+    expect(geminiTargetName("xx")).toBe("xx");
+  });
+});

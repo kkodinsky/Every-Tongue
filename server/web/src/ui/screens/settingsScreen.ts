@@ -1,5 +1,6 @@
 import { channelOptions, resolveDevice, type AudioDeviceInfo } from "../../channel/audioDevices";
 import { AZURE_SOURCES, AZURE_TARGETS, azureVoicesFor, resolveAzureVoice } from "../../lib/azureLanguages";
+import { GEMINI_TARGETS } from "../../lib/geminiLive";
 import { OUTPUT_LANGUAGES } from "../../lib/languages";
 import { outputChannelOptions } from "../../lib/outputChannels";
 import { SLOT_COUNT, type ChannelSlot } from "../../lib/settings";
@@ -46,6 +47,10 @@ export class SettingsScreen implements Screen {
   private sourceSelect!: HTMLSelectElement;
   private openaiLangField!: HTMLElement;
   private openaiLangSelect!: HTMLSelectElement;
+  private geminiSection!: HTMLElement;
+  private geminiLangSelect!: HTMLSelectElement;
+  private geminiKeyInput!: HTMLInputElement;
+  private geminiKeyState!: HTMLElement;
   private feedsSection!: HTMLElement;
   private slots: SlotControls[] = [];
   private tokenValue!: HTMLElement;
@@ -121,13 +126,15 @@ export class SettingsScreen implements Screen {
       "select",
       {
         onchange: (e) => {
-          s.engine = (e.target as HTMLSelectElement).value === "azure" ? "azure" : "openai";
+          const value = (e.target as HTMLSelectElement).value;
+          s.engine = value === "azure" || value === "gemini" ? value : "openai";
           this.store.emit();
         },
       },
       [
         el("option", { value: "openai" }, ["OpenAI Realtime (sounds like speaker)"]),
         el("option", { value: "azure" }, ["Azure (fixed voice · more languages)"]),
+        el("option", { value: "gemini" }, ["Gemini Live Translate (experimental)"]),
       ],
     );
     this.engineHint = el("label", { class: "hint" }, []);
@@ -157,6 +164,67 @@ export class SettingsScreen implements Screen {
       el("label", {}, ["Listeners hear"]),
       this.openaiLangSelect,
       el("label", { class: "hint" }, ["Speaker's language is detected automatically."]),
+    ]);
+
+    // Gemini (experimental): its own target list (it can output Estonian /
+    // Ukrainian, which OpenAI can't) and the operator's own API key, stored in
+    // this browser exactly like the operator token.
+    this.geminiLangSelect = el(
+      "select",
+      {
+        onchange: (e) => {
+          s.geminiTarget = (e.target as HTMLSelectElement).value;
+          this.store.emit();
+        },
+      },
+      GEMINI_TARGETS.map((l) => el("option", { value: l.code }, [l.name])),
+    );
+    this.geminiKeyInput = el("input", {
+      type: "password",
+      autocomplete: "off",
+      placeholder: "Gemini API key (AIza… or 53-char key)",
+    });
+    this.geminiKeyState = el("span", {}, []);
+    this.geminiSection = el("div", {}, [
+      el("div", { class: "field" }, [
+        el("label", {}, ["Listeners hear"]),
+        this.geminiLangSelect,
+        el("label", { class: "hint" }, ["Speaker's language is detected automatically."]),
+      ]),
+      el("div", { class: "field" }, [
+        el("label", {}, ["Gemini API key"]),
+        this.geminiKeyInput,
+        el("label", { class: "hint" }, [
+          "Stored in this browser only, sent straight to Google. Get one at aistudio.google.com/apikey.",
+        ]),
+      ]),
+      el("div", { class: "row" }, [
+        el("div", {}, ["Current: ", this.geminiKeyState]),
+        el(
+          "button",
+          {
+            onclick: () => {
+              const value = this.geminiKeyInput.value.trim();
+              if (!value) return;
+              s.geminiKey = value;
+              this.geminiKeyInput.value = "";
+              this.store.emit();
+            },
+          },
+          ["Save key"],
+        ),
+        el(
+          "button",
+          {
+            class: "subtle",
+            onclick: () => {
+              s.geminiKey = null;
+              this.store.emit();
+            },
+          },
+          ["Clear"],
+        ),
+      ]),
     ]);
 
     this.slots = Array.from({ length: SLOT_COUNT }, (_, i) => this.buildSlot(i));
@@ -240,6 +308,7 @@ export class SettingsScreen implements Screen {
           ]),
           this.sourceField,
           this.openaiLangField,
+          this.geminiSection,
           this.feedsSection,
         ]),
         this.audioCard,
@@ -321,20 +390,31 @@ export class SettingsScreen implements Screen {
     this.tokenValue.textContent = s.token ? "set ✓" : "not set";
 
     const azure = s.engine === "azure";
+    const gemini = s.engine === "gemini";
     this.engineSelect.value = s.engine;
     this.engineSelect.disabled = active;
     this.engineHint.textContent = azure
-      ? "Fixed voice you choose (never flips), real-time, and the only way to output Estonian/Ukrainian/Latvian. Can run two languages at once."
-      : "Sounds like the speaker and lowest latency, but the voice can shift/gender-flip. One language at a time.";
+      ? "Fixed voice you choose (never flips), real-time, and the only engine that runs two languages at once on separate channels."
+      : gemini
+        ? "EXPERIMENTAL preview model — currently below OpenAI on this church's audio (see docs/asr-benchmark). Voice mimics the speaker; one language at a time; needs your own API key below."
+        : "Sounds like the speaker and lowest latency, but the voice can shift/gender-flip. One language at a time — two simultaneous languages with per-channel routing are on the Azure engine.";
 
-    // OpenAI: single target picker. Azure: per-feed blocks.
-    this.openaiLangField.style.display = azure ? "none" : "";
+    // OpenAI: single target picker. Azure: per-feed blocks. Gemini: its own
+    // target picker + key.
+    this.openaiLangField.style.display = azure || gemini ? "none" : "";
+    this.geminiSection.style.display = gemini ? "" : "none";
     this.sourceField.style.display = azure ? "" : "none";
     this.feedsSection.style.display = azure ? "" : "none";
     this.openaiLangSelect.value = OUTPUT_LANGUAGES.some((l) => l.code === s.targetLanguage)
       ? s.targetLanguage
       : "en";
     this.openaiLangSelect.disabled = active;
+    this.geminiLangSelect.value = GEMINI_TARGETS.some((l) => l.code === s.geminiTarget)
+      ? s.geminiTarget
+      : "en";
+    this.geminiLangSelect.disabled = active;
+    this.geminiKeyInput.disabled = active;
+    this.geminiKeyState.textContent = s.geminiKey ? "set ✓" : "not set";
     this.sourceSelect.value = s.azureSource;
     this.sourceSelect.disabled = active;
 

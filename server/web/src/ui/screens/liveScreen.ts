@@ -1,5 +1,6 @@
 import { resolveDevice } from "../../channel/audioDevices";
 import { azureSourceName, azureTargetName } from "../../lib/azureLanguages";
+import { geminiTargetName } from "../../lib/geminiLive";
 import { outputName } from "../../lib/languages";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "../../lib/noiseGate";
 import { formatOutputSpec } from "../../lib/outputChannels";
@@ -436,10 +437,11 @@ export class LiveScreen implements Screen {
     return s.engine === "azure" ? azureSourceName(s.azureSource) : "auto-detected";
   }
 
-  /// What the listeners get: the single OpenAI target, or every enabled Azure
-  /// feed ("English + Russian").
+  /// What the listeners get: the single OpenAI/Gemini target, or every
+  /// enabled Azure feed ("English + Russian").
   private describeTargets(): string {
     const s = this.store.settings;
+    if (s.engine === "gemini") return geminiTargetName(s.geminiTarget);
     if (s.engine !== "azure") return outputName(s.targetLanguage);
     const names = s.channelSlots
       .filter((slot) => slot.enabled)
@@ -455,13 +457,18 @@ export class LiveScreen implements Screen {
     const s = this.store.settings;
     const channels = this.store.channels;
 
+    // Each engine names its own languages — a Gemini/OpenAI code that Azure
+    // doesn't know must not surface as a bare code.
+    const nameFor =
+      s.engine === "gemini" ? geminiTargetName : s.engine === "azure" ? azureTargetName : outputName;
+
     if (channels.length > 0) {
       const slots = s.engine === "azure" ? s.channelSlots.filter((slot) => slot.enabled) : [];
       return channels.map((channel, i) => {
         const spoken = channel.utterancesSpoken;
         const kind = channel.state.kind;
         return {
-          name: azureTargetName(channel.targetLanguage),
+          name: nameFor(channel.targetLanguage),
           channel: formatOutputSpec(slots[i]?.output ?? "device"),
           stateWord: kind === "live" ? "live" : kind,
           // A dead feed must not read as merely cautious.
@@ -475,7 +482,8 @@ export class LiveScreen implements Screen {
     if (slots.length === 0) {
       return [
         {
-          name: outputName(s.targetLanguage),
+          name:
+            s.engine === "gemini" ? geminiTargetName(s.geminiTarget) : outputName(s.targetLanguage),
           channel: formatOutputSpec("device"),
           stateWord: "standby",
           cls: "",

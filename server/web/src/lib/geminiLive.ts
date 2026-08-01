@@ -1,0 +1,151 @@
+/// Pure pieces of the experimental Gemini Live Translate engine: the Live API
+/// setup message, server-message parsing, and PCM16 conversion. Kept free of
+/// WebSocket/AudioContext so the whole protocol surface is unit-testable —
+/// the same worklet-as-tested-string philosophy as noiseGate.
+///
+/// Protocol verified against `gemini-3.5-live-translate-preview` on
+/// 2026-07-31 (docs/asr-benchmark-2026-07-30/gemini-live-translate-notes.md):
+/// `inputAudioTranscription` / `outputAudioTranscription` are TOP-LEVEL setup
+/// fields — inside generationConfig the socket closes 1007. Audio in is
+/// PCM16 @16 kHz; audio out is PCM16 @24 kHz.
+
+import type { Language } from "./languages";
+
+export const GEMINI_LIVE_MODEL = "models/gemini-3.5-live-translate-preview";
+
+export const GEMINI_WS_URL =
+  "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+
+export const GEMINI_INPUT_RATE = 16000;
+export const GEMINI_OUTPUT_RATE = 24000;
+
+/// Curated target list for the experimental engine. The model advertises 70+;
+/// these are the ones this congregation plausibly runs, Estonian and
+/// Ukrainian included because no other live engine can speak them.
+export const GEMINI_TARGETS: readonly Language[] = [
+  { code: "en", name: "English" },
+  { code: "ru", name: "Russian" },
+  { code: "uk", name: "Ukrainian" },
+  { code: "et", name: "Estonian" },
+  { code: "lv", name: "Latvian" },
+  { code: "lt", name: "Lithuanian" },
+  { code: "de", name: "German" },
+  { code: "fi", name: "Finnish" },
+  { code: "sv", name: "Swedish" },
+  { code: "no", name: "Norwegian" },
+  { code: "da", name: "Danish" },
+  { code: "es", name: "Spanish" },
+  { code: "fr", name: "French" },
+];
+
+export function geminiTargetName(code: string): string {
+  return GEMINI_TARGETS.find((l) => l.code === code)?.name ?? code;
+}
+
+/// The session setup message. `echoTargetLanguage: false` asks the model to
+/// stay silent when the room is already speaking the target language (the
+/// in-room interpreter case). Unreliable in preview — kept on anyway because
+/// it is the behavior we want the day it works.
+export function buildGeminiSetup(targetLanguageCode: string, model = GEMINI_LIVE_MODEL): object {
+  return {
+    setup: {
+      model,
+      generationConfig: {
+        responseModalities: ["AUDIO"],
+        translationConfig: { targetLanguageCode, echoTargetLanguage: false },
+      },
+      inputAudioTranscription: {},
+      outputAudioTranscription: {},
+    },
+  };
+}
+
+/// One realtime audio chunk, ours → server.
+export function buildAudioChunk(base64Pcm: string): object {
+  return {
+    realtimeInput: {
+      audio: { data: base64Pcm, mimeType: `audio/pcm;rate=${GEMINI_INPUT_RATE}` },
+    },
+  };
+}
+
+export type GeminiEvent =
+  | { kind: "setupComplete" }
+  | { kind: "inputDelta"; text: string }
+  | { kind: "outputDelta"; text: string }
+  | { kind: "audio"; base64: string }
+  | { kind: "ignored" };
+
+/// Flatten one server message into the events the channel reacts to. A single
+/// message can carry several (transcription + audio parts), so this returns a
+/// list. Unknown shapes are ignored, never fatal — the preview protocol adds
+/// fields (usageMetadata, sessionResumptionUpdate) without notice.
+export function parseGeminiMessage(raw: unknown): GeminiEvent[] {
+  if (typeof raw !== "object" || raw === null) return [{ kind: "ignored" }];
+  const msg = raw as Record<string, unknown>;
+  if ("setupComplete" in msg) return [{ kind: "setupComplete" }];
+
+  const sc = msg.serverContent;
+  if (typeof sc !== "object" || sc === null) return [{ kind: "ignored" }];
+  const content = sc as {
+    inputTranscription?: { text?: unknown };
+    outputTranscription?: { text?: unknown };
+    modelTurn?: { parts?: unknown };
+  };
+
+  const events: GeminiEvent[] = [];
+  if (typeof content.inputTranscription?.text === "string") {
+    events.push({ kind: "inputDelta", text: content.inputTranscription.text });
+  }
+  if (typeof content.outputTranscription?.text === "string") {
+    events.push({ kind: "outputDelta", text: content.outputTranscription.text });
+  }
+  const parts = Array.isArray(content.modelTurn?.parts) ? content.modelTurn.parts : [];
+  for (const part of parts) {
+    const inline = (part as { inlineData?: { data?: unknown } }).inlineData;
+    if (typeof inline?.data === "string") events.push({ kind: "audio", base64: inline.data });
+  }
+  return events.length > 0 ? events : [{ kind: "ignored" }];
+}
+
+/// Float32 samples → base64 PCM16LE, the Live API's input encoding.
+export function floatToPcm16Base64(samples: Float32Array): string {
+  const pcm = new Int16Array(samples.length);
+  for (let i = 0; i < samples.length; i++) {
+    const v = Math.max(-1, Math.min(1, samples[i]!));
+    pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+  }
+  const bytes = new Uint8Array(pcm.buffer);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 8192) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  }
+  return btoa(binary);
+}
+
+/// Base64 PCM16LE @24 kHz → Float32 samples for AudioBuffer playback.
+export function pcm16Base64ToFloat(base64: string): Float32Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  const pcm = new Int16Array(bytes.buffer, 0, Math.floor(bytes.length / 2));
+  const out = new Float32Array(pcm.length);
+  for (let i = 0; i < pcm.length; i++) out[i] = pcm[i]! / (pcm[i]! < 0 ? 0x8000 : 0x7fff);
+  return out;
+}
+
+/// Capture worklet, as a tested string (same pattern as noiseGate): posts
+/// each 128-frame render quantum's mono samples to the main thread, which
+/// batches them into ~250 ms chunks for the socket.
+export const CAPTURE_WORKLET_SOURCE = `
+class PcmCaptureProcessor extends AudioWorkletProcessor {
+  process(inputs) {
+    const channel = inputs[0] && inputs[0][0];
+    if (channel && channel.length > 0) {
+      this.port.postMessage(channel.slice(0));
+    }
+    return true;
+  }
+}
+registerProcessor("pcm-capture", PcmCaptureProcessor);
+`;

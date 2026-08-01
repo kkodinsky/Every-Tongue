@@ -8,6 +8,7 @@ import {
 import { AzureChannel } from "../channel/azureChannel";
 import { extractInputChannel, type ExtractedInput } from "../channel/channelExtract";
 import { ClientSecretError, fetchClientSecret } from "../channel/clientSecretClient";
+import { GeminiChannel } from "../channel/geminiChannel";
 import { OutputRouter } from "../channel/outputRouter";
 import { TranslationChannel } from "../channel/translationChannel";
 import { azureTargetName, resolveAzureVoice } from "../lib/azureLanguages";
@@ -218,6 +219,29 @@ export class AppStore {
           channel.onChange = onChange;
           return channel;
         }
+        if (this.settings.engine === "gemini") {
+          const channel = new GeminiChannel({
+            targetLanguage,
+            apiKey: this.settings.geminiKey ?? "",
+            inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []).deviceId,
+            inputChannel: this.settings.inputChannel,
+            inputChannelCount: this.inputChannelCount,
+            outputDeviceId: resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? [])
+              .deviceId,
+            onLocalStream: (stream) => {
+              this.inputStream = stream;
+              this.emit();
+            },
+            getNoiseFloorDb: () => this.settings.inputFloorDb,
+            onGate: (gate) => this.registerGate(gate),
+            onDiag: (message) => {
+              this.errorLog.record(this.now(), "state", message);
+              this.emit();
+            },
+          });
+          channel.onChange = onChange;
+          return channel;
+        }
         const channel = new TranslationChannel({
           fetchSecret: (target) => this.fetchSecret(target),
           createCore: makeWebRTCCoreFactory({
@@ -370,10 +394,14 @@ export class AppStore {
       );
     }
 
+    // The single-feed engines keep separate saved targets: Gemini can output
+    // languages OpenAI can't, so they must not share one setting.
+    const singleFeedTarget =
+      this.settings.engine === "gemini" ? this.settings.geminiTarget : this.settings.targetLanguage;
     this.channels =
       slots.length > 0
         ? slots.map((slot) => this.buildAzureChannel(slot))
-        : [this.createChannel(this.settings.targetLanguage, () => this.onChannelChange())];
+        : [this.createChannel(singleFeedTarget, () => this.onChannelChange())];
 
     for (const channel of this.channels) channel.setVolume(this.volume);
     this.liveSinceMs = this.now();
