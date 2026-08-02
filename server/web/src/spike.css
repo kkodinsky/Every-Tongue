@@ -233,3 +233,24 @@ input.code-entry {
   padding: 5px 0;
   border-top: 1px solid var(--line);
 }
+
+.field-lang {
+  padding-top: 12px;
+}
+.field-lang .microlabel {
+  display: block;
+  font: 600 10px/1 var(--mono);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding-bottom: 6px;
+}
+.lang-select {
+  width: 100%;
+  font: 15px/1 system-ui, -apple-system, sans-serif;
+  background: var(--panel2);
+  color: var(--text);
+  border: 1px solid var(--line2);
+  border-radius: 3px;
+  padding: 13px 10px;
+}

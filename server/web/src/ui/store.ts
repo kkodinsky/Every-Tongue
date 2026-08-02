@@ -7,6 +7,8 @@ import {
 } from "../channel/audioDevices";
 import { AzureChannel } from "../channel/azureChannel";
 import { extractInputChannel, type ExtractedInput } from "../channel/channelExtract";
+import { ListenerBroadcast, type ListenerFeed } from "../channel/listenerBroadcast";
+import { SignalClient } from "../lib/signaling";
 import {
   ClientSecretError,
   fetchClientSecret,
@@ -102,6 +104,9 @@ export class AppStore {
   private previewExtract: ExtractedInput | null = null;
   /// Shared across simultaneous feeds — one AudioContext per output device.
   private router: OutputRouter | null = null;
+  /// Listener streaming to phones. Strictly additive: it reads a tap off the
+  /// router and can be stopped at any moment without touching the house feed.
+  private broadcast: ListenerBroadcast | null = null;
   /// Live noise-gate handles, one per running capture path, so the Live
   /// screen's floor slider moves every feed's gate at once. Engine rotations
   /// add fresh handles; closed ones are dropped on the next adjustment.
@@ -385,7 +390,12 @@ export class AppStore {
       this.settings.engine === "azure"
         ? this.settings.channelSlots.filter((s) => s.enabled)
         : [];
-    const needsRouter = slots.length > 1 || slots.some((s) => s.output !== WHOLE_DEVICE);
+    // Listener streaming taps the router, so it needs one even for a setup that
+    // would otherwise play straight out of the whole device.
+    const needsRouter =
+      slots.length > 1 ||
+      slots.some((s) => s.output !== WHOLE_DEVICE) ||
+      this.settings.listenersEnabled;
     if (needsRouter) {
       const router = new OutputRouter();
       // Playback problems land in the Diagnostics event log instead of being
@@ -415,6 +425,75 @@ export class AppStore {
     for (const channel of this.channels) channel.setVolume(this.volume);
     this.liveSinceMs = this.now();
     for (const channel of this.channels) channel.start();
+    if (this.settings.listenersEnabled) this.startListeners();
+    this.emit();
+  }
+
+  /// Room code phones join with, or null when listener streaming is off.
+  get listenerRoom(): string | null {
+    return this.broadcast?.room ?? null;
+  }
+
+  get listenerCount(): number {
+    return this.broadcast?.listenerCount ?? 0;
+  }
+
+  /// The languages currently on air, paired with a tap off each one. Resolved
+  /// per join so a feed added mid-service is picked up without a restart.
+  private async listenerFeeds(): Promise<ListenerFeed[]> {
+    const router = this.router;
+    if (!router) return [];
+    const slots = this.settings.channelSlots.filter((s) => s.enabled);
+    const specs =
+      slots.length > 0
+        ? slots.map((slot) => ({ language: slot.targetLanguage, spec: parseOutputSpec(slot.output) }))
+        : [
+            {
+              language:
+                this.settings.engine === "gemini"
+                  ? this.settings.geminiTarget
+                  : this.settings.targetLanguage,
+              spec: parseOutputSpec(WHOLE_DEVICE),
+            },
+          ];
+    const feeds: ListenerFeed[] = [];
+    for (const { language, spec } of specs) {
+      const stream = await router.listenerStream(spec);
+      if (stream) feeds.push({ language, stream });
+    }
+    return feeds;
+  }
+
+  startListeners(): void {
+    if (this.broadcast) return;
+    if (!this.router) {
+      this.errorLog.record(
+        this.now(),
+        "error",
+        "listeners: no output router — go live again with listener streaming enabled",
+      );
+      this.emit();
+      return;
+    }
+    this.broadcast = new ListenerBroadcast({
+      signal: new SignalClient(),
+      feeds: () => this.listenerFeeds(),
+      onChange: () => this.emit(),
+      onError: (message) => {
+        this.errorLog.record(this.now(), "error", `listeners: ${message}`);
+        this.emit();
+      },
+    });
+    const room = this.broadcast.start();
+    this.errorLog.record(this.now(), "state", `listeners: room ${room} open`);
+    this.emit();
+  }
+
+  stopListeners(): void {
+    if (!this.broadcast) return;
+    this.broadcast.stop();
+    this.broadcast = null;
+    this.errorLog.record(this.now(), "state", "listeners: room closed");
     this.emit();
   }
 
@@ -454,6 +533,9 @@ export class AppStore {
       this.audioElement.pause();
       this.audioElement.srcObject = null;
     }
+    // Before the router closes: the taps hang off its graph.
+    this.broadcast?.stop();
+    this.broadcast = null;
     for (const channel of this.channels) channel.stop();
     this.channels = [];
     this.gates.clear(); // each channel closed its own gate in stop()

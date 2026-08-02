@@ -16,12 +16,14 @@ import "./spike.css";
 import { rtcProgress } from "./lib/rtcProgress";
 import { silenceUrl } from "./lib/toneWav";
 import { iceGathered, normalizeRoomCode, generatePeerId, SignalClient, SignalError } from "./lib/signaling";
+import { OUTPUT_LANGUAGES } from "./lib/languages";
 
 const ICE_SERVERS: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
 const ANSWER_POLL_MS = 700;
 const ANSWER_TIMEOUT_MS = 25000;
 
 const codeEntry = document.getElementById("codeEntry") as HTMLInputElement;
+const langSelect = document.getElementById("langSelect") as HTMLSelectElement;
 const joinBtn = document.getElementById("join") as HTMLButtonElement;
 const statusEl = document.getElementById("status") as HTMLElement;
 const beginBtn = document.getElementById("beginWindow") as HTMLButtonElement;
@@ -77,10 +79,33 @@ let wallStart: number | null = null;
 /// this a run where nothing was audible still reported "survived".
 let trackAttached = false;
 
+// Languages are named, never coded — "Estonian", never "et-EE". A congregant
+// should not have to know a language tag to hear a sermon.
+langSelect.replaceChildren(
+  ...OUTPUT_LANGUAGES.map((l) => el("option", l.code, l.name)),
+);
+// The phone's own language is the best first guess at what its owner wants.
+const preferred = OUTPUT_LANGUAGES.find((l) =>
+  navigator.language.toLowerCase().startsWith(l.code.toLowerCase()),
+);
+if (preferred) langSelect.value = preferred.code;
+
 // Prefill from the join URL the console shows, so scanning or tapping the link
 // is a one-tap join.
-const fromUrl = new URLSearchParams(location.search).get("room");
+const params = new URLSearchParams(location.search);
+const fromUrl = params.get("room");
 if (fromUrl) codeEntry.value = fromUrl.toUpperCase();
+const langFromUrl = params.get("lang");
+if (langFromUrl && OUTPUT_LANGUAGES.some((l) => l.code === langFromUrl)) {
+  langSelect.value = langFromUrl;
+}
+
+function el(tag: "option", value: string, label: string): HTMLOptionElement {
+  const node = document.createElement(tag);
+  node.value = value;
+  node.textContent = label;
+  return node;
+}
 
 async function join(): Promise<void> {
   const room = normalizeRoomCode(codeEntry.value);
@@ -139,8 +164,9 @@ async function join(): Promise<void> {
   const sdp = pc.localDescription?.sdp;
   if (!sdp) throw new Error("no local description");
 
-  await signal.sendOffer(room, peer, sdp);
-  log(`offer sent to room ${room}`);
+  const language = langSelect.value;
+  await signal.sendOffer(room, peer, sdp, language);
+  log(`offer sent to room ${room} (${language})`);
 
   const deadline = Date.now() + ANSWER_TIMEOUT_MS;
   while (Date.now() < deadline) {

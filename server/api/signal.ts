@@ -29,6 +29,9 @@ const MAX_SDP_BYTES = 64 * 1024;
 
 const ROOM_PATTERN = /^[ABCDEFGHJKLMNPQRTWXY3456789]{6}$/;
 const PEER_PATTERN = /^[0-9a-f]{8,64}$/;
+/// BCP-47-ish language tag the listener wants. Kept opaque here — the console
+/// decides whether it has a feed for it; this only bounds what can be stored.
+const LANG_PATTERN = /^[A-Za-z]{2,8}(-[A-Za-z0-9]{2,8})?$/;
 
 /// The Vercel Marketplace integration injects Upstash credentials under either
 /// UPSTASH_* or the older KV_* aliases depending on how the store was created.
@@ -83,7 +86,15 @@ export async function POST(request: Request): Promise<Response> {
         if (typeof sdp !== "string" || sdp.length === 0 || sdp.length > MAX_SDP_BYTES) {
           return bad("bad_sdp");
         }
-        await redis(["RPUSH", offersKey(room), JSON.stringify({ peer, sdp })]);
+        const lang = body["lang"];
+        if (lang !== undefined && (typeof lang !== "string" || !LANG_PATTERN.test(lang))) {
+          return bad("bad_lang");
+        }
+        await redis([
+          "RPUSH",
+          offersKey(room),
+          JSON.stringify(lang === undefined ? { peer, sdp } : { peer, sdp, lang }),
+        ]);
         // Refreshed on every push so a busy room stays alive, and an abandoned
         // one disappears on its own without a sweeper.
         await redis(["EXPIRE", offersKey(room), ROOM_TTL_SECONDS]);
@@ -98,9 +109,15 @@ export async function POST(request: Request): Promise<Response> {
         const offers = entries.flatMap((entry) => {
           try {
             const parsed = JSON.parse(String(entry)) as Record<string, unknown>;
-            return typeof parsed["peer"] === "string" && typeof parsed["sdp"] === "string"
-              ? [{ peer: parsed["peer"], sdp: parsed["sdp"] }]
-              : [];
+            if (typeof parsed["peer"] !== "string" || typeof parsed["sdp"] !== "string") return [];
+            const lang = parsed["lang"];
+            return [
+              {
+                peer: parsed["peer"],
+                sdp: parsed["sdp"],
+                ...(typeof lang === "string" ? { lang } : {}),
+              },
+            ];
           } catch {
             return [];
           }

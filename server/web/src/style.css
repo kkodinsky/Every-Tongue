@@ -852,3 +852,29 @@ label.hint,
 .test-result.bad {
   color: var(--danger);
 }
+
+/* Listener streaming — reporting only; the enable control is in Settings.
+   The room code is read aloud across a room and typed on a phone, so after the
+   status band it is the largest thing on the screen. */
+.listener-card .card-head {
+  align-items: baseline;
+}
+.listener-count {
+  font: 600 22px/1 var(--mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+  color: var(--ok, #35d07f);
+}
+.listener-code {
+  font: 600 40px/1.1 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.16em;
+  color: var(--ok, #35d07f);
+  padding: 8px 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+/* Idle reads as absence, not as a live code nobody has joined. */
+.listener-code-idle {
+  color: var(--dim, #5a636b);
+}
+.listener-count-idle {
+  color: var(--dim, #5a636b);
+}

@@ -49,6 +49,9 @@ export function generatePeerId(random: () => number = Math.random): string {
 export interface PendingOffer {
   peer: string;
   sdp: string;
+  /// Which language feed the listener asked for. Absent from older clients, so
+  /// the console must fall back to its first feed rather than refusing.
+  lang?: string;
 }
 
 export class SignalError extends Error {
@@ -101,9 +104,10 @@ export class SignalClient {
     return record;
   }
 
-  /// Listener → console.
-  async sendOffer(room: string, peer: string, sdp: string): Promise<void> {
-    await this.post({ action: "offer", room, peer, sdp });
+  /// Listener → console. `lang` declares which feed the phone wants, so it
+  /// receives one track instead of every language at once.
+  async sendOffer(room: string, peer: string, sdp: string, lang?: string): Promise<void> {
+    await this.post({ action: "offer", room, peer, sdp, ...(lang ? { lang } : {}) });
   }
 
   /// Console → listeners. Returns and consumes everyone waiting since the last
@@ -114,9 +118,11 @@ export class SignalClient {
     if (!Array.isArray(offers)) return [];
     return offers.flatMap((entry) => {
       const e = entry as Record<string, unknown>;
-      return typeof e["peer"] === "string" && typeof e["sdp"] === "string"
-        ? [{ peer: e["peer"], sdp: e["sdp"] }]
-        : [];
+      if (typeof e["peer"] !== "string" || typeof e["sdp"] !== "string") return [];
+      const lang = e["lang"];
+      return [
+        { peer: e["peer"], sdp: e["sdp"], ...(typeof lang === "string" ? { lang } : {}) },
+      ];
     });
   }
 

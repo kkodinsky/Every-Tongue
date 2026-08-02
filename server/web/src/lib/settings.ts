@@ -27,6 +27,7 @@ const KEYS = {
   geminiKey: "geminiApiKey",
   geminiTarget: "geminiTargetLanguage",
   openaiKey: "openaiApiKey",
+  listenersEnabled: "listenersEnabled",
 } as const;
 
 /// One simultaneous translation feed: a target language spoken by a fixed voice
@@ -79,6 +80,18 @@ export class Settings {
   }
   set targetLanguage(code: string) {
     this.storage.setItem(KEYS.targetLanguage, code);
+  }
+
+  /// Whether going live also opens a listener room for phones. Off by default
+  /// and switched on deliberately: listener streaming is additive, but a church
+  /// that has not set it up should never have a room quietly open during a
+  /// service.
+  get listenersEnabled(): boolean {
+    return this.storage.getItem(KEYS.listenersEnabled) === "true";
+  }
+  set listenersEnabled(value: boolean) {
+    if (value) this.storage.setItem(KEYS.listenersEnabled, "true");
+    else this.storage.removeItem(KEYS.listenersEnabled);
   }
 
   get inputDeviceId(): string | null {

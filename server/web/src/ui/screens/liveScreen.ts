@@ -61,6 +61,10 @@ export class LiveScreen implements Screen {
   private outDetail!: HTMLElement;
   private routeTable!: HTMLElement;
   private logList!: HTMLElement;
+  private listenerCard!: HTMLElement;
+  private listenerCode!: HTMLElement;
+  private listenerCount!: HTMLElement;
+  private listenerHint!: HTMLElement;
   private emptyRow: HTMLElement | null = null;
   private lastRenderedSeq = -1;
   private readonly lineNodes = new Map<number, HTMLElement>();
@@ -175,10 +179,27 @@ export class LiveScreen implements Screen {
     this.feedList = el("div", { class: "feed-list" });
     this.captions = el("div", { class: "captions" });
 
+    // Listener streaming. Reporting, not configuration — enabling it lives in
+    // Settings, because a control that can cut phones off mid-service does not
+    // belong on the operating surface. The code has to carry across a room, so
+    // it gets the largest type on the screen after the status band.
+    this.listenerCode = el("div", { class: "listener-code" }, ["------"]);
+    this.listenerCount = el("div", { class: "listener-count" }, ["—"]);
+    this.listenerHint = el("div", { class: "hint" }, [""]);
+    this.listenerCard = el("div", { class: "card listener-card" }, [
+      el("div", { class: "card-head" }, [
+        el("h2", {}, ["Listeners"]),
+        this.listenerCount,
+      ]),
+      this.listenerCode,
+      this.listenerHint,
+    ]);
+
     const main = el("div", {}, [
       this.feedList,
       this.idleControls,
       this.liveControls,
+      this.listenerCard,
       el("div", { class: "card" }, [el("h2", {}, ["Captions"]), this.captions]),
     ]);
 
@@ -244,6 +265,28 @@ export class LiveScreen implements Screen {
     this.update();
   }
 
+  /// Honest gaps, per the console's own rule: when listener streaming is off,
+  /// or on but not yet live, say which — never show a dash that could be read
+  /// as "nobody is listening" when the room was never opened.
+  private updateListeners(enabled: boolean, active: boolean): void {
+    this.listenerCard.style.display = enabled ? "" : "none";
+    if (!enabled) return;
+
+    const room = this.store.listenerRoom;
+    const count = this.store.listenerCount;
+    this.listenerCode.textContent = room ?? "------";
+    this.listenerCode.className = `listener-code${room ? "" : " listener-code-idle"}`;
+    this.listenerCount.textContent = room ? String(count) : "—";
+    // Signal colour means something or isn't used: green here would read as
+    // "live" while the room is still closed.
+    this.listenerCount.className = `listener-count${room ? "" : " listener-count-idle"}`;
+    this.listenerHint.textContent = room
+      ? `${location.host}/listen.html — or scan, then enter ${room}`
+      : active
+        ? "opening…"
+        : "The room opens when you go live.";
+  }
+
   update(): void {
     const { channel, settings } = this.store;
     const configured = settings.token !== null;
@@ -270,6 +313,8 @@ export class LiveScreen implements Screen {
     );
 
     this.holdButton.textContent = channel?.state.kind === "holding" ? "Resume" : "Hold";
+
+    this.updateListeners(settings.listenersEnabled, active);
 
     // Why it stopped, next to the fact that it stopped. The event log carries
     // it too, but on a narrow screen the rail is a long scroll away.

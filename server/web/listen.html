@@ -8,8 +8,8 @@
   <body>
     <h1>Listen</h1>
     <p class="sub">
-      Phone side. Enter the code shown on the console, put earbuds in, then lock
-      the phone and see whether the audio keeps playing.
+      Enter the code shown on the console, pick your language, and put your
+      earbuds in. You can lock your phone — the audio keeps playing.
     </p>
 
     <section>
@@ -25,6 +25,10 @@
         placeholder="CODE"
         aria-label="Room code"
       />
+      <div class="field-lang">
+        <label class="microlabel" for="langSelect">Language</label>
+        <select id="langSelect" class="lang-select"></select>
+      </div>
       <div class="row" style="margin-top: 10px">
         <button id="join" class="primary" style="flex: 1">Join</button>
       </div>
