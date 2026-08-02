@@ -1,9 +1,9 @@
-/// Access for the experimental Gemini engine, server-first: mint a
-/// short-lived ephemeral token from /api/gemini-token (the Google analogue of
-/// the OpenAI client-secret flow), and only fall back to a key the operator
-/// pasted in Settings when the server says it has none (501) or predates the
-/// endpoint (404). Ephemeral connects with `access_token=`, a raw key with
-/// `key=` — the caller builds the URL from `kind`.
+/// Access for the experimental Gemini engine. An operator-pasted key WINS
+/// (bring-your-own-billing — usage lands on their account, and the console
+/// talks straight to Google); otherwise a short-lived ephemeral token is
+/// minted from /api/gemini-token (the Google analogue of the OpenAI
+/// client-secret flow). Ephemeral connects with `access_token=` on the
+/// Constrained endpoint, a raw key with `key=` — geminiWsUrl pairs them.
 export interface GeminiAccess {
   kind: "ephemeral" | "apiKey";
   value: string;
@@ -17,6 +17,9 @@ export interface GeminiAccessDeps {
 }
 
 export async function fetchGeminiAccess(deps: GeminiAccessDeps): Promise<GeminiAccess> {
+  // The operator's own key takes priority — no server round-trip at all.
+  if (deps.localKey) return { kind: "apiKey", value: deps.localKey };
+
   const fetchFn = deps.fetchFn ?? fetch;
   let response: Response | null = null;
   try {
@@ -39,7 +42,6 @@ export async function fetchGeminiAccess(deps: GeminiAccessDeps): Promise<GeminiA
   }
 
   if (response === null || response.status === 501 || response.status === 404) {
-    if (deps.localKey) return { kind: "apiKey", value: deps.localKey };
     throw new Error(
       "No Gemini key available — set GEMINI_API_KEY on the server or paste a key in Settings.",
     );
