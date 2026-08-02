@@ -72,6 +72,10 @@ function unlockPlayback(): void {
 let receiver: RTCPeerConnection | null = null;
 let mark: number | null = null;
 let wallStart: number | null = null;
+/// Set only once a live track is actually attached to the element. Receiver
+/// stats keep climbing whether or not anything is being rendered, so without
+/// this a run where nothing was audible still reported "survived".
+let trackAttached = false;
 
 // Prefill from the join URL the console shows, so scanning or tapping the link
 // is a one-tap join.
@@ -91,14 +95,19 @@ async function join(): Promise<void> {
   const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
   receiver = pc;
   pc.ontrack = (e) => {
-    const stream = e.streams[0];
-    if (!stream) return;
-    log(`track received (${stream.getAudioTracks().length} audio)`);
+    // e.streams is EMPTY when the sender called addTrack without a stream — the
+    // track still arrives and decodes, so stats look perfectly healthy while
+    // nothing is ever attached to the element. Silent audio and a green
+    // measurement: the worst possible failure, and it cost a full test run.
+    // Rebuild a stream from the bare track rather than bailing out.
+    const stream = e.streams[0] ?? new MediaStream([e.track]);
+    log(`track received (${e.streams.length} stream(s), kind=${e.track.kind})`);
     // Swap the silence placeholder for the live stream. src must go first —
     // an element holding both plays the src and ignores srcObject.
     player.loop = false;
     player.removeAttribute("src");
     player.srcObject = stream;
+    trackAttached = true;
     // A rejection here is logged rather than swallowed: silent audio with no
     // error is indistinguishable from a suspension in the results.
     player.play().then(
@@ -190,10 +199,13 @@ endBtn.addEventListener("click", () => {
     audioEl.textContent = `${audio.toFixed(1)}s`;
     ratioEl.textContent = `${(ratio * 100).toFixed(0)}%`;
 
-    // A degraded reading cannot support a verdict — the element clock advances
-    // whether or not packets arrive, which is how the first run produced a
-    // false pass.
-    const result = degraded
+    // Two ways a reading cannot support a verdict. Degraded: the element clock
+    // advances whether or not packets arrive. Unattached: receiver stats climb
+    // even when nothing was ever routed to the speaker, which is exactly how a
+    // completely silent run once reported "survived".
+    const result = !trackAttached
+      ? { text: "inconclusive — no audio was attached", cls: "v-warn" }
+      : degraded
       ? { text: "inconclusive — no sample counter", cls: "v-warn" }
       : ratio >= 0.9
         ? { text: "survived a locked screen", cls: "v-ok" }

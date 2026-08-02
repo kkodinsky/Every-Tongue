@@ -44,7 +44,7 @@ function log(message: string): void {
 const signal = new SignalClient();
 const peers = new Map<string, RTCPeerConnection>();
 let room: string | null = null;
-let track: MediaStreamTrack | null = null;
+let toneStream: MediaStream | null = null;
 let toneEl: HTMLAudioElement | null = null;
 let polling = false;
 
@@ -67,7 +67,7 @@ function renderPeers(): void {
 /// synthesised in an AudioContext. On the laptop either would work; keeping the
 /// same shape as the listener side means the sender is never the thing that
 /// suspends.
-async function startTone(): Promise<MediaStreamTrack> {
+async function startTone(): Promise<MediaStream> {
   const el = document.createElement("audio");
   el.src = blipToneUrl(TONE_SECONDS);
   el.loop = true;
@@ -85,13 +85,15 @@ async function startTone(): Promise<MediaStreamTrack> {
   if (typeof capture.captureStream !== "function") {
     throw new Error("this browser cannot capture from a media element — use Chrome on the laptop");
   }
-  const captured = capture.captureStream().getAudioTracks()[0];
-  if (!captured) throw new Error("captured stream carried no audio track");
+  const captured = capture.captureStream();
+  if (captured.getAudioTracks().length === 0) {
+    throw new Error("captured stream carried no audio track");
+  }
   return captured;
 }
 
 async function answer(peer: string, offerSdp: string): Promise<void> {
-  if (!room || !track) return;
+  if (!room || !toneStream) return;
   const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
   peers.set(peer, pc);
   pc.onconnectionstatechange = () => {
@@ -102,7 +104,12 @@ async function answer(peer: string, offerSdp: string): Promise<void> {
     }
     renderPeers();
   };
-  pc.addTrack(track);
+  // The stream argument is NOT optional in practice: addTrack(track) alone
+  // leaves the track unassociated, and the receiver then gets an ontrack event
+  // with an EMPTY streams array. That silently cost a whole test run.
+  const [audio] = toneStream.getAudioTracks();
+  if (!audio) throw new Error("tone stream lost its audio track");
+  pc.addTrack(audio, toneStream);
   await pc.setRemoteDescription({ type: "offer", sdp: offerSdp });
   await pc.setLocalDescription(await pc.createAnswer());
   // Full candidate set before publishing, so the join costs two messages and
@@ -144,8 +151,8 @@ function stop(): void {
   for (const pc of peers.values()) pc.close();
   peers.clear();
   toneEl?.pause();
-  track?.stop();
-  track = null;
+  toneStream?.getTracks().forEach((t) => t.stop());
+  toneStream = null;
   room = null;
   startBtn.disabled = false;
   stopBtn.disabled = true;
@@ -159,7 +166,7 @@ startBtn.addEventListener("click", () => {
   startBtn.disabled = true;
   void (async () => {
     try {
-      track = await startTone();
+      toneStream = await startTone();
       room = generateRoomCode();
       codeEl.textContent = room;
       const url = new URL("listen.html", location.href);
