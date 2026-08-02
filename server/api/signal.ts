@@ -30,10 +30,20 @@ const MAX_SDP_BYTES = 64 * 1024;
 const ROOM_PATTERN = /^[ABCDEFGHJKLMNPQRTWXY3456789]{6}$/;
 const PEER_PATTERN = /^[0-9a-f]{8,64}$/;
 
+/// The Vercel Marketplace integration injects Upstash credentials under either
+/// UPSTASH_* or the older KV_* aliases depending on how the store was created.
+/// Accepting both means provisioning cannot fail with a misleading
+/// "not_configured" just because the names differ.
+function redisCredentials(): { url: string; token: string } | null {
+  const url = process.env.UPSTASH_REDIS_REST_URL ?? process.env.KV_REST_API_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN ?? process.env.KV_REST_API_TOKEN;
+  return url && token ? { url, token } : null;
+}
+
 async function redis(command: unknown[]): Promise<unknown> {
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) throw new Error("not_configured");
+  const credentials = redisCredentials();
+  if (!credentials) throw new Error("not_configured");
+  const { url, token } = credentials;
   const response = await fetch(url, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },

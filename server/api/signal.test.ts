@@ -28,6 +28,8 @@ const request = (body: unknown) =>
 beforeEach(() => {
   process.env.UPSTASH_REDIS_REST_URL = "https://redis.example.com";
   process.env.UPSTASH_REDIS_REST_TOKEN = "test-token";
+  delete process.env.KV_REST_API_URL;
+  delete process.env.KV_REST_API_TOKEN;
 });
 
 describe("POST /api/signal", () => {
@@ -140,6 +142,23 @@ describe("POST /api/signal", () => {
     expect((await POST(request({ action: "drop", room: ROOM }))).status).toBe(400);
     const raw = new Request("https://example.com/api/signal", { method: "POST", body: "{" });
     expect((await POST(raw)).status).toBe(400);
+  });
+
+  // Vercel's Marketplace integration injects one naming scheme or the other
+  // depending on how the store was created; picking only one would fail
+  // provisioning with a misleading "not_configured".
+  it("accepts the KV_* aliases the Vercel integration may inject instead", async () => {
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    process.env.KV_REST_API_URL = "https://kv.example.com";
+    process.env.KV_REST_API_TOKEN = "kv-token";
+    const { fetcher } = fakeRedis([null]);
+    vi.stubGlobal("fetch", fetcher);
+
+    const res = await POST(request({ action: "pull-offers", room: ROOM }));
+
+    expect(res.status).toBe(200);
+    expect(fetcher.mock.calls[0]?.[0]).toBe("https://kv.example.com");
   });
 
   // The one failure an operator can act on: it must stay distinguishable from
