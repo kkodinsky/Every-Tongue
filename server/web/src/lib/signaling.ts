@@ -1,0 +1,154 @@
+/// Client for /api/signal — the thin coordination layer that lets a listener's
+/// phone and the console's laptop find each other. Only SDP passes through it;
+/// once the peer connection is up, audio goes direct over the LAN and never
+/// touches the server. That split is what keeps listener streaming free to run.
+///
+/// The listener OFFERS and the console ANSWERS, not the other way round: one
+/// console serves many phones, and offer-per-listener means the console never
+/// has to know who is coming before they arrive.
+///
+/// ICE is gathered fully before the SDP is posted (no trickle), so a join costs
+/// exactly two messages. On a shared LAN host candidates resolve in
+/// milliseconds; the simplicity is worth more than the last few hundred ms.
+
+/// Room codes are read aloud in a room and typed on a phone, so the alphabet
+/// drops every character pair that gets confused: I/1, O/0, S/5, Z/2, U/V.
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRTWXY3456789";
+export const ROOM_CODE_LENGTH = 6;
+
+export function generateRoomCode(random: () => number = Math.random): string {
+  let code = "";
+  for (let i = 0; i < ROOM_CODE_LENGTH; i++) {
+    const index = Math.min(CODE_ALPHABET.length - 1, Math.floor(random() * CODE_ALPHABET.length));
+    code += CODE_ALPHABET[index];
+  }
+  return code;
+}
+
+/// Accepts what an operator actually types: lowercase, padded with spaces, or
+/// hyphenated. Returns null when it could not be a code at all.
+export function normalizeRoomCode(input: string): string | null {
+  const cleaned = input.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (cleaned.length !== ROOM_CODE_LENGTH) return null;
+  for (const ch of cleaned) {
+    if (!CODE_ALPHABET.includes(ch)) return null;
+  }
+  return cleaned;
+}
+
+export function isValidRoomCode(input: string): boolean {
+  return normalizeRoomCode(input) !== null;
+}
+
+/// Distinguishes one listener from another within a room. Not a secret and not
+/// persisted — a fresh one per join.
+export function generatePeerId(random: () => number = Math.random): string {
+  return Array.from({ length: 4 }, () => Math.floor(random() * 0xffff).toString(16).padStart(4, "0")).join("");
+}
+
+export interface PendingOffer {
+  peer: string;
+  sdp: string;
+}
+
+export class SignalError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+  ) {
+    super(message);
+    this.name = "SignalError";
+  }
+}
+
+type Fetcher = typeof fetch;
+
+/// `fetch` is called as a method on the client, which detaches it from `window`
+/// and makes the browser throw "Illegal invocation". Wrapping keeps the binding.
+/// Unit tests inject a fake and so never exercise the default — this only ever
+/// shows up in a real browser.
+const boundFetch: Fetcher = (input, init) => fetch(input, init);
+
+export class SignalClient {
+  constructor(
+    private readonly endpoint = "/api/signal",
+    private readonly fetcher: Fetcher = boundFetch,
+  ) {}
+
+  private async post(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const response = await this.fetcher(this.endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    let payload: unknown = null;
+    try {
+      payload = await response.json();
+    } catch {
+      /* handled below */
+    }
+    const record = (payload ?? {}) as Record<string, unknown>;
+    if (!response.ok) {
+      const code = typeof record["error"] === "string" ? record["error"] : `http_${response.status}`;
+      // not_configured is the one an operator can actually act on, so it keeps
+      // its own message rather than being flattened into a generic failure.
+      const message =
+        code === "not_configured"
+          ? "signalling store not configured on the server"
+          : `signalling failed (${code})`;
+      throw new SignalError(message, code);
+    }
+    return record;
+  }
+
+  /// Listener → console.
+  async sendOffer(room: string, peer: string, sdp: string): Promise<void> {
+    await this.post({ action: "offer", room, peer, sdp });
+  }
+
+  /// Console → listeners. Returns and consumes everyone waiting since the last
+  /// call, so a slow poll picks up a backlog rather than dropping it.
+  async pullOffers(room: string): Promise<PendingOffer[]> {
+    const result = await this.post({ action: "pull-offers", room });
+    const offers = result["offers"];
+    if (!Array.isArray(offers)) return [];
+    return offers.flatMap((entry) => {
+      const e = entry as Record<string, unknown>;
+      return typeof e["peer"] === "string" && typeof e["sdp"] === "string"
+        ? [{ peer: e["peer"], sdp: e["sdp"] }]
+        : [];
+    });
+  }
+
+  async sendAnswer(room: string, peer: string, sdp: string): Promise<void> {
+    await this.post({ action: "answer", room, peer, sdp });
+  }
+
+  /// Null until the console has answered this particular listener.
+  async pullAnswer(room: string, peer: string): Promise<string | null> {
+    const result = await this.post({ action: "pull-answer", room, peer });
+    const sdp = result["sdp"];
+    return typeof sdp === "string" ? sdp : null;
+  }
+}
+
+/// Resolves once ICE gathering finishes, so the posted SDP already carries
+/// every candidate. Returns immediately if gathering is already complete.
+export function iceGathered(pc: RTCPeerConnection, timeoutMs = 5000): Promise<void> {
+  if (pc.iceGatheringState === "complete") return Promise.resolve();
+  return new Promise((resolve) => {
+    // A timeout rather than a rejection: a partial candidate set still connects
+    // on a LAN, and refusing to publish would be a worse outcome than a slower
+    // one. Some networks never reach "complete".
+    const timer = setTimeout(finish, timeoutMs);
+    function finish(): void {
+      clearTimeout(timer);
+      pc.removeEventListener("icegatheringstatechange", onChange);
+      resolve();
+    }
+    function onChange(): void {
+      if (pc.iceGatheringState === "complete") finish();
+    }
+    pc.addEventListener("icegatheringstatechange", onChange);
+  });
+}

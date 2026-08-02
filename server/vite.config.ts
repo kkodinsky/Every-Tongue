@@ -22,6 +22,8 @@ export default defineConfig({
         console: resolve(__dirname, "web/index.html"),
         landing: resolve(__dirname, "web/landing.html"),
         backgroundAudioTest: resolve(__dirname, "web/background-audio-test.html"),
+        broadcast: resolve(__dirname, "web/broadcast.html"),
+        listen: resolve(__dirname, "web/listen.html"),
       },
     },
   },

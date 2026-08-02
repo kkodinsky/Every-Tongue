@@ -19,11 +19,13 @@
 /// time is Date.now(); "audio time" is how far each mode's audio actually
 /// advanced. Their ratio is the answer.
 
-const SAMPLE_RATE = 8000;
+import "./spike.css";
+import { blipToneUrl, silenceUrl as makeSilenceUrl, TONE_SAMPLE_RATE } from "./lib/toneWav";
+import { progressFromStats } from "./lib/rtcProgress";
+
 /// Caps a run at five minutes. Longer than any test window, small enough that
 /// generating it on a phone is instant (~5 MB).
 const TONE_SECONDS = 300;
-const OPUS_CLOCK_RATE = 48000;
 
 type ModeId = "A" | "B" | "C";
 
@@ -38,45 +40,8 @@ interface Mode {
 
 // ---------------------------------------------------------------- WAV sources
 
-function writeAscii(view: DataView, offset: number, text: string): void {
-  for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i));
-}
-
-/// A mono 16-bit WAV built in memory, so the page stays self-contained (no
-/// asset to host, no CDN — it must run from anywhere over HTTPS).
-function makeWav(seconds: number, sample: (t: number) => number): string {
-  const frames = Math.floor(SAMPLE_RATE * seconds);
-  const buffer = new ArrayBuffer(44 + frames * 2);
-  const view = new DataView(buffer);
-  writeAscii(view, 0, "RIFF");
-  view.setUint32(4, 36 + frames * 2, true);
-  writeAscii(view, 8, "WAVE");
-  writeAscii(view, 12, "fmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true); // PCM
-  view.setUint16(22, 1, true); // mono
-  view.setUint32(24, SAMPLE_RATE, true);
-  view.setUint32(28, SAMPLE_RATE * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  writeAscii(view, 36, "data");
-  view.setUint32(40, frames * 2, true);
-  for (let i = 0; i < frames; i++) {
-    const v = Math.max(-1, Math.min(1, sample(i / SAMPLE_RATE)));
-    view.setInt16(44 + i * 2, v * 32767, true);
-  }
-  return URL.createObjectURL(new Blob([buffer], { type: "audio/wav" }));
-}
-
-/// A blip on every second so the operator can hear whether audio is alive with
-/// the screen dark, over a continuous low carrier. The carrier matters: Opus
-/// DTX stops transmitting during true silence, which would stall the WebRTC
-/// sample counter and read as a suspension that never happened.
-const toneUrl = makeWav(
-  TONE_SECONDS,
-  (t) => (t % 1 < 0.08 ? Math.sin(2 * Math.PI * 660 * t) * 0.22 : 0) + Math.sin(2 * Math.PI * 110 * t) * 0.008,
-);
-const silenceUrl = makeWav(2, () => 0);
+const toneUrl = blipToneUrl(TONE_SECONDS);
+const silenceUrl = makeSilenceUrl(2);
 
 // ------------------------------------------------------------------- plumbing
 
@@ -228,26 +193,12 @@ async function startWebrtc(): Promise<void> {
 /// whether or not packets are arriving. It is reported as degraded.
 async function webrtcProgress(): Promise<number | null> {
   if (!receiver) return null;
-  const stats = await receiver.getStats();
-  let samples: number | null = null;
-  let concealed = 0;
-  let clockRate = OPUS_CLOCK_RATE;
-  const codecs = new Map<string, number>();
-  stats.forEach((report) => {
-    const r = report as unknown as Record<string, unknown>;
-    if (r["type"] === "codec" && typeof r["clockRate"] === "number") {
-      codecs.set(String(r["id"]), r["clockRate"]);
-    }
+  const reports: Record<string, unknown>[] = [];
+  (await receiver.getStats()).forEach((report) => {
+    reports.push(report as unknown as Record<string, unknown>);
   });
-  stats.forEach((report) => {
-    const r = report as unknown as Record<string, unknown>;
-    if (r["type"] !== "inbound-rtp" || r["kind"] !== "audio") return;
-    if (typeof r["totalSamplesReceived"] === "number") samples = r["totalSamplesReceived"];
-    if (typeof r["concealedSamples"] === "number") concealed = r["concealedSamples"];
-    const codecId = r["codecId"];
-    if (typeof codecId === "string") clockRate = codecs.get(codecId) ?? clockRate;
-  });
-  if (samples !== null) return Math.max(0, samples - concealed) / clockRate;
+  const seconds = progressFromStats(reports);
+  if (seconds !== null) return seconds;
   if (!rtcDegradedMetric) {
     rtcDegradedMetric = true;
     log("B: no totalSamplesReceived — falling back to element clock (unreliable)");
@@ -445,5 +396,5 @@ for (const evt of ["visibilitychange", "pagehide", "pageshow", "freeze", "resume
 }
 
 log(`ready — ${navigator.userAgent}`);
-log(`tone generated: ${TONE_SECONDS}s @ ${SAMPLE_RATE}Hz`);
+log(`tone generated: ${TONE_SECONDS}s @ ${TONE_SAMPLE_RATE}Hz`);
 if (rtcFallbackContext) log("note: WebRTC fallback context active");

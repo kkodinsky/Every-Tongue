@@ -1,0 +1,235 @@
+/* Shared chrome for the listener-streaming diagnostic pages (background-audio
+   spike, broadcast, listen). The console's signal-desk tokens, so a page opened
+   mid-service reads as part of the same instrument rather than a stray tool. */
+:root {
+  --bg: #0b0d0f;
+  --panel: #121518;
+  --panel2: #171b1f;
+  --line: #21262b;
+  --line2: #2d343a;
+  --text: #e6ebf0;
+  --muted: #7d8790;
+  --dim: #5a636b;
+  --ok: #35d07f;
+  --warn: #f0b429;
+  --bad: #e5484d;
+  --accent: #4d9fff;
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  padding: 16px;
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 system-ui, -apple-system, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+h1 {
+  font-size: 19px;
+  margin: 0 0 4px;
+  letter-spacing: -0.01em;
+}
+h2 {
+  font: 600 10px/1 var(--mono);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 10px;
+}
+.sub {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 0 0 18px;
+}
+section {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 14px;
+  margin-bottom: 12px;
+}
+ol {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--muted);
+  font-size: 13px;
+}
+ol li {
+  margin-bottom: 5px;
+}
+ol b {
+  color: var(--text);
+  font-weight: 600;
+}
+button {
+  font: 600 12px/1 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--line2);
+  border-radius: 3px;
+  padding: 11px 14px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+button:disabled {
+  color: var(--dim);
+  border-color: var(--line);
+}
+button.primary {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: #06170e;
+}
+button.primary:disabled {
+  background: transparent;
+  color: var(--dim);
+  border-color: var(--line);
+}
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.window-btns button {
+  flex: 1;
+  min-width: 130px;
+  padding: 18px 14px;
+  font-size: 14px;
+}
+label.toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font: 12px/1.3 var(--mono);
+  color: var(--muted);
+  padding: 7px 0;
+}
+label.toggle input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--accent);
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font: 12px/1.4 var(--mono);
+}
+th {
+  text-align: left;
+  font: 600 10px/1 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+  padding: 0 8px 7px 0;
+}
+td {
+  padding: 8px 8px 8px 0;
+  border-top: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+td.mode {
+  color: var(--text);
+}
+.verdict {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.v-ok {
+  color: var(--ok);
+}
+.v-bad {
+  color: var(--bad);
+}
+.v-warn {
+  color: var(--warn);
+}
+.v-idle {
+  color: var(--dim);
+}
+#log {
+  font: 11px/1.55 var(--mono);
+  color: var(--muted);
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 10px;
+  height: 200px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.state {
+  font: 600 11px/1 var(--mono);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  padding: 4px 0 12px;
+  color: var(--muted);
+}
+.state b {
+  color: var(--warn);
+  font-weight: 600;
+}
+.state b.armed {
+  color: var(--ok);
+}
+.note {
+  font-size: 12px;
+  color: var(--dim);
+  border-left: 2px solid var(--line2);
+  padding-left: 10px;
+  margin-top: 12px;
+}
+
+/* Room code: read aloud across a room, so it has to land from a distance. */
+.code {
+  font: 600 44px/1 var(--mono);
+  letter-spacing: 0.16em;
+  color: var(--ok);
+  text-align: center;
+  padding: 10px 0 4px;
+  font-variant-numeric: tabular-nums;
+}
+.join-url {
+  font: 12px/1.5 var(--mono);
+  color: var(--muted);
+  text-align: center;
+  word-break: break-all;
+  padding-bottom: 6px;
+}
+input.code-entry {
+  width: 100%;
+  font: 600 30px/1 var(--mono);
+  letter-spacing: 0.18em;
+  text-align: center;
+  text-transform: uppercase;
+  background: var(--panel2);
+  color: var(--text);
+  border: 1px solid var(--line2);
+  border-radius: 3px;
+  padding: 14px 10px;
+}
+.big-verdict {
+  font: 600 15px/1.3 var(--mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  text-align: center;
+  padding: 14px 0 4px;
+}
+.peers {
+  font: 12px/1.6 var(--mono);
+  color: var(--muted);
+}
+.peers div {
+  padding: 5px 0;
+  border-top: 1px solid var(--line);
+}
