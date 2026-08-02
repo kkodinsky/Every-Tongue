@@ -6,7 +6,7 @@ import {
   floatToPcm16Base64,
   GEMINI_INPUT_RATE,
   GEMINI_OUTPUT_RATE,
-  GEMINI_WS_URL,
+  geminiWsUrl,
   parseGeminiMessage,
   pcm16Base64ToFloat,
 } from "../lib/geminiLive";
@@ -131,12 +131,11 @@ export class GeminiChannel implements ChannelHandle {
       }
 
       // Socket first, then audio: setup must be acknowledged before chunks.
-      // Ephemeral tokens ride `access_token=`; a raw API key rides `key=`.
-      const authParam =
-        access.kind === "ephemeral"
-          ? `access_token=${encodeURIComponent(access.value)}`
-          : `key=${encodeURIComponent(access.value)}`;
-      const ws = new WebSocket(`${this.deps.wsUrl ?? GEMINI_WS_URL}?${authParam}`);
+      // geminiWsUrl pairs the credential with its endpoint — ephemeral tokens
+      // are only honoured on the Constrained variant.
+      const ws = new WebSocket(
+        this.deps.wsUrl ? `${this.deps.wsUrl}?key=${encodeURIComponent(access.value)}` : geminiWsUrl(access),
+      );
       this.ws = ws;
       ws.onclose = (e) => {
         if (this._state.kind === "idle") return; // our own stop()

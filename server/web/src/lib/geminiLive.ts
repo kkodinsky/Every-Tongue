@@ -16,6 +16,22 @@ export const GEMINI_LIVE_MODEL = "models/gemini-3.5-live-translate-preview";
 export const GEMINI_WS_URL =
   "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 
+/// Ephemeral tokens are only honoured on the Constrained variant — the
+/// regular endpoint closes 1008 "Method doesn't allow unregistered callers"
+/// when handed one (field-verified 2026-08-02; it shipped mispaired and broke
+/// a remote operator's session).
+export const GEMINI_WS_URL_CONSTRAINED =
+  "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
+
+/// The one place that knows which endpoint goes with which credential kind:
+/// ephemeral token → Constrained endpoint, `access_token=`; raw API key →
+/// regular endpoint, `key=`.
+export function geminiWsUrl(access: { kind: "ephemeral" | "apiKey"; value: string }): string {
+  return access.kind === "ephemeral"
+    ? `${GEMINI_WS_URL_CONSTRAINED}?access_token=${encodeURIComponent(access.value)}`
+    : `${GEMINI_WS_URL}?key=${encodeURIComponent(access.value)}`;
+}
+
 export const GEMINI_INPUT_RATE = 16000;
 export const GEMINI_OUTPUT_RATE = 24000;
 
