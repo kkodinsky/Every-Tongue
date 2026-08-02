@@ -7,7 +7,11 @@ import {
 } from "../channel/audioDevices";
 import { AzureChannel } from "../channel/azureChannel";
 import { extractInputChannel, type ExtractedInput } from "../channel/channelExtract";
-import { ClientSecretError, fetchClientSecret } from "../channel/clientSecretClient";
+import {
+  ClientSecretError,
+  fetchClientSecret,
+  mintClientSecretDirect,
+} from "../channel/clientSecretClient";
 import { GeminiChannel } from "../channel/geminiChannel";
 import { fetchGeminiAccess } from "../channel/geminiTokenClient";
 import { OutputRouter } from "../channel/outputRouter";
@@ -512,6 +516,21 @@ export class AppStore {
   }
 
   private async fetchSecret(targetLanguage: string) {
+    // Bring-your-own-billing: an operator-pasted OpenAI key mints the client
+    // secret directly from OpenAI and wins over the server flow. No silent
+    // fallback — a broken personal key should fail loudly, not quietly bill
+    // the church's account.
+    const ownKey = this.settings.openaiKey;
+    if (ownKey) {
+      try {
+        return await mintClientSecretDirect({ apiKey: ownKey, targetLanguage });
+      } catch (error) {
+        if (error instanceof ClientSecretError && error.status === 401) {
+          this.errorLog.record(this.now(), "error", "your OpenAI API key was rejected (401)");
+        }
+        throw error;
+      }
+    }
     try {
       return await fetchClientSecret({ token: this.settings.token ?? "", targetLanguage });
     } catch (error) {

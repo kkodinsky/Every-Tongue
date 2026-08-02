@@ -47,6 +47,9 @@ export class SettingsScreen implements Screen {
   private sourceSelect!: HTMLSelectElement;
   private openaiLangField!: HTMLElement;
   private openaiLangSelect!: HTMLSelectElement;
+  private openaiKeySection!: HTMLElement;
+  private openaiKeyInput!: HTMLInputElement;
+  private openaiKeyState!: HTMLElement;
   private geminiSection!: HTMLElement;
   private geminiLangSelect!: HTMLSelectElement;
   private geminiKeyInput!: HTMLInputElement;
@@ -166,6 +169,54 @@ export class SettingsScreen implements Screen {
       el("label", { class: "hint" }, ["Speaker's language is detected automatically."]),
     ]);
 
+    // Bring-your-own-billing for the OpenAI engine: a pasted key mints the
+    // session credential straight from OpenAI and wins over the server flow —
+    // usage lands on the operator's own account. Same storage contract as the
+    // operator token: this browser only.
+    this.openaiKeyInput = el("input", {
+      type: "password",
+      autocomplete: "off",
+      placeholder: "OpenAI API key (sk-…)",
+    });
+    this.openaiKeyState = el("span", {}, []);
+    this.openaiKeySection = el("div", {}, [
+      el("div", { class: "field" }, [
+        el("label", {}, ["OpenAI API key (optional)"]),
+        this.openaiKeyInput,
+        el("label", { class: "hint" }, [
+          "Paste your own key to run on your own OpenAI billing — it wins over the church's server key. " +
+            "Stored in this browser only, sent straight to OpenAI.",
+        ]),
+      ]),
+      el("div", { class: "row" }, [
+        el("div", {}, ["Current: ", this.openaiKeyState]),
+        el(
+          "button",
+          {
+            onclick: () => {
+              const value = this.openaiKeyInput.value.trim();
+              if (!value) return;
+              s.openaiKey = value;
+              this.openaiKeyInput.value = "";
+              this.store.emit();
+            },
+          },
+          ["Save key"],
+        ),
+        el(
+          "button",
+          {
+            class: "subtle",
+            onclick: () => {
+              s.openaiKey = null;
+              this.store.emit();
+            },
+          },
+          ["Clear"],
+        ),
+      ]),
+    ]);
+
     // Gemini (experimental): its own target list (it can output Estonian /
     // Ukrainian, which OpenAI can't) and the operator's own API key, stored in
     // this browser exactly like the operator token.
@@ -195,8 +246,8 @@ export class SettingsScreen implements Screen {
         el("label", {}, ["Gemini API key (optional)"]),
         this.geminiKeyInput,
         el("label", { class: "hint" }, [
-          "Normally not needed — the server mints short-lived tokens from its own key. " +
-            "A key pasted here is a fallback, stored in this browser only and sent straight to Google.",
+          "Paste your own key to run on your own Google billing — it wins over the church's server key. " +
+            "Stored in this browser only, sent straight to Google.",
         ]),
       ]),
       el("div", { class: "row" }, [
@@ -309,6 +360,7 @@ export class SettingsScreen implements Screen {
           ]),
           this.sourceField,
           this.openaiLangField,
+          this.openaiKeySection,
           this.geminiSection,
           this.feedsSection,
         ]),
@@ -400,9 +452,12 @@ export class SettingsScreen implements Screen {
         ? "EXPERIMENTAL preview model — currently below OpenAI on this church's audio (see docs/asr-benchmark). Voice mimics the speaker; one language at a time; needs your own API key below."
         : "Sounds like the speaker and lowest latency, but the voice can shift/gender-flip. One language at a time — two simultaneous languages with per-channel routing are on the Azure engine.";
 
-    // OpenAI: single target picker. Azure: per-feed blocks. Gemini: its own
-    // target picker + key.
+    // OpenAI: single target picker + optional own key. Azure: per-feed
+    // blocks. Gemini: its own target picker + key.
     this.openaiLangField.style.display = azure || gemini ? "none" : "";
+    this.openaiKeySection.style.display = azure || gemini ? "none" : "";
+    this.openaiKeyInput.disabled = active;
+    this.openaiKeyState.textContent = s.openaiKey ? "set ✓" : "not set";
     this.geminiSection.style.display = gemini ? "" : "none";
     this.sourceField.style.display = azure ? "" : "none";
     this.feedsSection.style.display = azure ? "" : "none";

@@ -26,6 +26,7 @@ const KEYS = {
   inputFloorDb: "inputFloorDb",
   geminiKey: "geminiApiKey",
   geminiTarget: "geminiTargetLanguage",
+  openaiKey: "openaiApiKey",
 } as const;
 
 /// One simultaneous translation feed: a target language spoken by a fixed voice
@@ -142,14 +143,26 @@ export class Settings {
     this.storage.setItem(KEYS.engine, value);
   }
 
-  /// The operator's own Gemini API key (experimental engine only). Stored in
-  /// this browser exactly like the operator token; never sent to our server.
+  /// The operator's own Gemini API key. Stored in this browser exactly like
+  /// the operator token; never sent to our server. When set it WINS over the
+  /// server's key — bring-your-own-billing.
   get geminiKey(): string | null {
     return this.storage.getItem(KEYS.geminiKey);
   }
   set geminiKey(value: string | null) {
     if (value === null) this.storage.removeItem(KEYS.geminiKey);
     else this.storage.setItem(KEYS.geminiKey, value);
+  }
+
+  /// The operator's own OpenAI API key, same contract as geminiKey: browser-
+  /// local, straight to OpenAI, and it wins over the server flow when set so
+  /// usage lands on the operator's own account.
+  get openaiKey(): string | null {
+    return this.storage.getItem(KEYS.openaiKey);
+  }
+  set openaiKey(value: string | null) {
+    if (value === null) this.storage.removeItem(KEYS.openaiKey);
+    else this.storage.setItem(KEYS.openaiKey, value);
   }
 
   /// Target language for the experimental Gemini engine. Its own key, not
