@@ -14,6 +14,7 @@
 /// page exists to rule out.
 import "./spike.css";
 import { rtcProgress } from "./lib/rtcProgress";
+import { silenceUrl } from "./lib/toneWav";
 import { iceGathered, normalizeRoomCode, generatePeerId, SignalClient, SignalError } from "./lib/signaling";
 
 const ICE_SERVERS: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
@@ -43,11 +44,29 @@ function setStatus(text: string): void {
 }
 
 const signal = new SignalClient();
+
+/// Starts on looping silence rather than empty. iOS only honours play() inside
+/// a live user gesture, and the incoming track does not exist until ICE
+/// gathering, the offer POST, and the answer poll have all finished — many
+/// seconds after the tap that began the join. Playing silence during the tap
+/// unlocks the element; once unlocked it keeps the privilege, so swapping in
+/// the live stream later plays without a fresh gesture.
 const player = document.createElement("audio");
+player.src = silenceUrl(2);
+player.loop = true;
 player.autoplay = true;
 document.body.appendChild(player);
 for (const evt of ["play", "playing", "pause", "waiting", "stalled", "suspend", "error"]) {
   player.addEventListener(evt, () => log(`player: ${evt}`));
+}
+
+/// MUST be called synchronously from the tap handler — anything awaited first
+/// spends the user activation.
+function unlockPlayback(): void {
+  player.play().then(
+    () => log("player: unlocked by tap"),
+    (e: unknown) => log(`player: unlock REJECTED — ${String(e)}`),
+  );
 }
 
 let receiver: RTCPeerConnection | null = null;
@@ -74,10 +93,14 @@ async function join(): Promise<void> {
   pc.ontrack = (e) => {
     const stream = e.streams[0];
     if (!stream) return;
+    log(`track received (${stream.getAudioTracks().length} audio)`);
+    // Swap the silence placeholder for the live stream. src must go first —
+    // an element holding both plays the src and ignores srcObject.
+    player.loop = false;
+    player.removeAttribute("src");
     player.srcObject = stream;
-    // play() is called inside the tap that started this join, which is what iOS
-    // requires; a rejection here is logged rather than swallowed, because a
-    // silent block would look identical to a suspension in the results.
+    // A rejection here is logged rather than swallowed: silent audio with no
+    // error is indistinguishable from a suspension in the results.
     player.play().then(
       () => log("player: play() resolved"),
       (err: unknown) => log(`player: play() REJECTED — ${String(err)}`),
@@ -89,7 +112,15 @@ async function join(): Promise<void> {
     if (pc.connectionState === "connected") {
       beginBtn.disabled = false;
     }
+    // Only STUN is configured — no TURN, because a relay would put media on a
+    // paid server and defeat the design. So "failed" almost always means the
+    // two devices could not reach each other directly.
+    if (pc.connectionState === "failed") {
+      log("FAILED — are the phone and laptop on the same wifi? (cellular or a");
+      log("guest network with client isolation will block the direct connection)");
+    }
   };
+  pc.oniceconnectionstatechange = () => log(`ice ${pc.iceConnectionState}`);
 
   // recvonly: the phone is a listener and must never be asked for microphone
   // permission. A congregant should not see a mic prompt to hear a sermon.
@@ -116,6 +147,8 @@ async function join(): Promise<void> {
 }
 
 joinBtn.addEventListener("click", () => {
+  // First, before anything awaits — this is the only moment iOS will grant it.
+  unlockPlayback();
   void join().catch((e: unknown) => {
     joinBtn.disabled = false;
     const message =
