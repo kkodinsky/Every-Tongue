@@ -1,0 +1,5 @@
+# Vercel builds EVERY file under api/ as its own Serverless Function, tests
+# included — `vercel inspect` showed api/client-secret.test and
+# api/gemini-token.test deployed as ~250KB public functions. Keep test files
+# out of the deployment; vitest still runs them locally and in CI from source.
+api/*.test.ts
