@@ -4,6 +4,7 @@ import {
   buildGeminiSetup,
   floatToPcm16Base64,
   geminiTargetName,
+  geminiWsUrl,
   parseGeminiMessage,
   pcm16Base64ToFloat,
 } from "./geminiLive";
@@ -99,6 +100,27 @@ describe("PCM16 conversion", () => {
     };
     expect(chunk.realtimeInput.audio.mimeType).toBe("audio/pcm;rate=16000");
     expect(chunk.realtimeInput.audio.data).toBe("QUJD");
+  });
+});
+
+describe("geminiWsUrl", () => {
+  it("sends ephemeral tokens to the Constrained endpoint with access_token", () => {
+    // Field-verified 2026-08-02: the regular BidiGenerateContent endpoint
+    // closes 1008 "Method doesn't allow unregistered callers" when handed an
+    // ephemeral token — this exact mispairing shipped and broke a remote
+    // operator's session. Tokens go to …Constrained, keys to the regular one.
+    const url = geminiWsUrl({ kind: "ephemeral", value: "auth_tokens/abc" });
+    expect(url).toContain("BidiGenerateContentConstrained?");
+    expect(url).toContain("access_token=auth_tokens%2Fabc");
+    expect(url).not.toContain("key=");
+  });
+
+  it("sends raw API keys to the regular endpoint with key=", () => {
+    const url = geminiWsUrl({ kind: "apiKey", value: "AIzaTest" });
+    expect(url).toContain("GenerativeService.BidiGenerateContent?");
+    expect(url).not.toContain("Constrained");
+    expect(url).toContain("key=AIzaTest");
+    expect(url).not.toContain("access_token=");
   });
 });
 
