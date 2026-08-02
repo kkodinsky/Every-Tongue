@@ -6,9 +6,12 @@ import { defineConfig } from "vite";
 // to the deployed token server so the console can mint real client secrets
 // without running Vercel locally.
 //
-// Two entries: the console at / and the public landing page at /landing.html.
-// The landing page is a static Persuade surface with its own visual world; it
-// deliberately imports nothing from the console bundle.
+// Three entries: the console at /, the public landing page at /landing.html,
+// and a diagnostic at /background-audio-test.html. The landing page is a static
+// Persuade surface with its own visual world; it deliberately imports nothing
+// from the console bundle. The diagnostic is a standalone spike page that has
+// to be reachable over HTTPS from a phone, so it ships with the build rather
+// than living in docs/.
 export default defineConfig({
   root: "web",
   build: {
@@ -18,6 +21,7 @@ export default defineConfig({
       input: {
         console: resolve(__dirname, "web/index.html"),
         landing: resolve(__dirname, "web/landing.html"),
+        backgroundAudioTest: resolve(__dirname, "web/background-audio-test.html"),
       },
     },
   },
