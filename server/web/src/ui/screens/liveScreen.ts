@@ -1,6 +1,7 @@
 import { resolveDevice } from "../../channel/audioDevices";
 import { azureSourceName, azureTargetName } from "../../lib/azureLanguages";
 import { geminiTargetName } from "../../lib/geminiLive";
+import { joinQrElement, joinUrl } from "../../lib/joinQr";
 import { outputName } from "../../lib/languages";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "../../lib/noiseGate";
 import { formatOutputSpec } from "../../lib/outputChannels";
@@ -65,6 +66,15 @@ export class LiveScreen implements Screen {
   private listenerCode!: HTMLElement;
   private listenerCount!: HTMLElement;
   private listenerHint!: HTMLElement;
+  private listenerQr!: HTMLElement;
+  private listenerEnlarge!: HTMLButtonElement;
+  private qrOverlay!: HTMLElement;
+  private qrOverlayCode!: HTMLElement;
+  private qrOverlayArt!: HTMLElement;
+  /// The URL the rendered QR encodes, so an unchanged room does not re-encode
+  /// on every tick of the elapsed clock.
+  private renderedQrUrl: string | null = null;
+  private escapeQrOverlay: ((e: KeyboardEvent) => void) | null = null;
   private emptyRow: HTMLElement | null = null;
   private lastRenderedSeq = -1;
   private readonly lineNodes = new Map<number, HTMLElement>();
@@ -186,14 +196,50 @@ export class LiveScreen implements Screen {
     this.listenerCode = el("div", { class: "listener-code" }, ["------"]);
     this.listenerCount = el("div", { class: "listener-count" }, ["—"]);
     this.listenerHint = el("div", { class: "hint" }, [""]);
+    // Light plate behind the code: a QR needs the contrast, and the console's
+    // near-black surface would make it unreadable.
+    this.listenerQr = el("div", { class: "qr-plate" });
+    this.listenerEnlarge = el(
+      "button",
+      { class: "subtle", onclick: () => this.showQrOverlay(true) },
+      ["Show big"],
+    );
     this.listenerCard = el("div", { class: "card listener-card" }, [
       el("div", { class: "card-head" }, [
         el("h2", {}, ["Listeners"]),
         this.listenerCount,
       ]),
-      this.listenerCode,
-      this.listenerHint,
+      el("div", { class: "listener-body" }, [
+        el("div", {}, [this.listenerCode, this.listenerHint, this.listenerEnlarge]),
+        this.listenerQr,
+      ]),
     ]);
+
+    // Projectable, because the room code changes every time the operator goes
+    // live — no pre-made slide can carry it. Dismissed by a click anywhere or
+    // Escape: an overlay that covered the console mid-service and could not be
+    // got rid of would be worse than no overlay.
+    this.qrOverlayArt = el("div", { class: "qr-plate qr-plate-huge" });
+    this.qrOverlayCode = el("div", { class: "qr-overlay-code" }, ["------"]);
+    this.qrOverlay = el(
+      "div",
+      { class: "qr-overlay", onclick: () => this.showQrOverlay(false) },
+      [
+        el("div", { class: "qr-overlay-inner" }, [
+          this.qrOverlayArt,
+          this.qrOverlayCode,
+          el("div", { class: "qr-overlay-hint" }, [
+            "Scan, or open listen.html and enter the code · click to close",
+          ]),
+        ]),
+      ],
+    );
+    this.qrOverlay.style.display = "none";
+    document.body.append(this.qrOverlay);
+    this.escapeQrOverlay = (e: KeyboardEvent) => {
+      if (e.key === "Escape") this.showQrOverlay(false);
+    };
+    document.addEventListener("keydown", this.escapeQrOverlay);
 
     const main = el("div", {}, [
       this.feedList,
@@ -274,6 +320,7 @@ export class LiveScreen implements Screen {
 
     const room = this.store.listenerRoom;
     const count = this.store.listenerCount;
+    this.renderQr(room);
     this.listenerCode.textContent = room ?? "------";
     this.listenerCode.className = `listener-code${room ? "" : " listener-code-idle"}`;
     this.listenerCount.textContent = room ? String(count) : "—";
@@ -285,6 +332,41 @@ export class LiveScreen implements Screen {
       : active
         ? "opening…"
         : "The room opens when you go live.";
+  }
+
+  /// Re-encodes only when the room actually changes; the update loop runs on
+  /// every clock tick and QR encoding is not free.
+  private renderQr(room: string | null): void {
+    if (!room) {
+      this.renderedQrUrl = null;
+      this.listenerQr.replaceChildren();
+      this.listenerQr.style.display = "none";
+      this.listenerEnlarge.style.display = "none";
+      this.showQrOverlay(false);
+      return;
+    }
+    this.listenerQr.style.display = "";
+    this.listenerEnlarge.style.display = "";
+    const url = joinUrl(location.href, room);
+    if (url === this.renderedQrUrl) return;
+    this.renderedQrUrl = url;
+
+    const svg = joinQrElement(url);
+    // Fall back to the code alone rather than an empty box: the code always
+    // works, and a blank plate would read as a broken feature.
+    if (!svg) {
+      this.listenerQr.style.display = "none";
+      this.listenerEnlarge.style.display = "none";
+      return;
+    }
+    this.listenerQr.replaceChildren(svg);
+    const big = joinQrElement(url);
+    if (big) this.qrOverlayArt.replaceChildren(big);
+    this.qrOverlayCode.textContent = room;
+  }
+
+  private showQrOverlay(visible: boolean): void {
+    this.qrOverlay.style.display = visible ? "" : "none";
   }
 
   update(): void {
@@ -625,6 +707,15 @@ export class LiveScreen implements Screen {
 
   unmount(): void {
     this.meter.detach();
+    // The QR overlay is parented to document.body, NOT to root, so clearing
+    // root leaves it (and its key handler) behind. Without this, every trip to
+    // Settings and back would add another overlay and another listener.
+    this.qrOverlay?.remove();
+    if (this.escapeQrOverlay) {
+      document.removeEventListener("keydown", this.escapeQrOverlay);
+      this.escapeQrOverlay = null;
+    }
+    this.renderedQrUrl = null;
     this.root.replaceChildren();
     // Every cached node reference is now detached, and mount() builds fresh
     // ones. Leaving these populated means the reconcilers think their rows

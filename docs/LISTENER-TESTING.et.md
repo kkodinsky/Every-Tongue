@@ -26,6 +26,13 @@ kas see töötab **teie** telefonides. Just selleks need testid on.
 
 ## Liitumine
 
+**Kõige kiirem viis:** suuna telefoni kaamera puldi Live-vaates oleva
+**QR-koodi** peale (Kyler saab vajutada *Show big*, siis on kood üle terve
+ekraani). Nii avaneb leht koos juba sisestatud koodiga — sul tuleb ainult keel
+valida ja vajutada **Join**.
+
+Või käsitsi:
+
 1. Ava telefonis: **church-translate-token-nine.vercel.app/listen.html**
 2. Sisesta **kuuemärgiline kood**, mis on puldi Live-vaates näha.
 3. Vali **Language** alt oma keel.

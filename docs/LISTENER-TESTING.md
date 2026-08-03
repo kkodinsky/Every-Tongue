@@ -23,6 +23,13 @@ works on *your* phones, which is what these tests are for.
 
 ## Joining
 
+**Fastest way:** point your phone's camera at the **QR code** on the console's
+Live screen (Kyler can press *Show big* to fill the screen with it). That opens
+the page with the code already filled in — you only pick your language and tap
+**Join**.
+
+Or by hand:
+
 1. On your phone, open: **church-translate-token-nine.vercel.app/listen.html**
 2. Type the **six-character code** shown on the console's Live screen.
 3. Pick your **language**.
