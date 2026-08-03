@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Broadcast — ChurchLiveTranslate</title>
+  </head>
+  <body>
+    <h1>Broadcast</h1>
+    <p class="sub">
+      Laptop side of the listener-streaming test. Sends a test tone to every
+      phone that joins with the code below. Audio goes direct over the LAN —
+      only the code exchange touches the server.
+    </p>
+
+    <section>
+      <h2>Room</h2>
+      <div class="code" id="code">------</div>
+      <div class="join-url" id="joinUrl">start broadcasting to get a code</div>
+      <div class="row">
+        <button id="start" class="primary">Start broadcasting</button>
+        <button id="stop" disabled>Stop</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Listeners <span id="count"></span></h2>
+      <div class="peers" id="peers">Nobody has joined yet.</div>
+    </section>
+
+    <section>
+      <h2>Event log</h2>
+      <div id="log"></div>
+      <div class="row" style="margin-top: 10px">
+        <button id="copyLog">Copy log</button>
+      </div>
+    </section>
+
+    <script type="module" src="/src/broadcast.ts"></script>
+  </body>
+</html>

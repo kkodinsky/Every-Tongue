@@ -46,9 +46,28 @@ chatter between speakers.
 - Slider fully left = **off**. Off is the default: a gate set too high
   silently swallows quiet speech, which is worse than a little noise.
 
-What the gate can NOT do: remove the stage interpreter's voice from the
-speaker's mic. A gate only knows *how loud*, never *who* — a person close to
-the mic is louder than the speaker, so no threshold passes one and blocks the
-other. Bleed is fixed at the board: give the console an aux/matrix send
-carrying **only the speaker's mic**, and pick that channel in Settings →
-input channel.
+What the gate can NOT do: remove the stage interpreter's voice. A gate only
+knows *how loud*, never *who* — a person close to the mic is louder than the
+distant speaker, so no threshold passes one and blocks the other.
+
+There are two kinds of interpreter bleed, and only one of them is fixable at
+the board:
+
+- **Electrical** — the interpreter's channel is summed into the mix you sent
+  the console. Fixable: give the console an aux/matrix send carrying **only
+  the speaker's mic**, and pick that channel in Settings → input channel.
+- **Acoustic** — the interpreter's amplified voice reaches the speaker's own
+  capsule through the air, so it rides in on the speaker's channel no matter
+  how the send is routed. An isolated aux send does **not** remove this.
+
+For acoustic bleed, the fixes are all in the room, not in the console:
+
+- Keep the interpreter out of the speakers that cover the pulpit. If the
+  console is already translating the languages the room needs, the interpreter
+  may not need to be in the house mix at all.
+- Less interpreter level overall; tighter pattern and closer working distance
+  on the speaker's mic.
+
+Some acoustic bleed is normal and mostly harmless — it surfaces as an
+occasional translated line repeating what was just said. Chase it only if it
+becomes frequent enough that listeners notice.

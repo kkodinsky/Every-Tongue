@@ -58,6 +58,7 @@ export class SettingsScreen implements Screen {
   private slots: SlotControls[] = [];
   private tokenValue!: HTMLElement;
   private volumeInput!: HTMLInputElement;
+  private listenersInput!: HTMLInputElement;
   private lineCountInput!: HTMLInputElement;
 
   constructor(private readonly store: AppStore) {}
@@ -343,8 +344,26 @@ export class SettingsScreen implements Screen {
       value: s.captionLineCount,
       onchange: (e) => (s.captionLineCount = Number((e.target as HTMLInputElement).value)),
     });
+    // Setup, not an operating control: switching listener streaming off mid
+    // service would cut every phone at once, so it lives here rather than on
+    // the Live screen. Takes effect at the next Go Live.
+    this.listenersInput = el("input", {
+      type: "checkbox",
+      ...(s.listenersEnabled ? { checked: true } : {}),
+      onchange: (e) => {
+        s.listenersEnabled = (e.target as HTMLInputElement).checked;
+        this.store.emit();
+      },
+    });
     const prefsCard = el("div", { class: "card" }, [
       el("h2", {}, ["Preferences"]),
+      el("div", { class: "field" }, [
+        el("label", {}, ["Listeners on their phones"]),
+        this.listenersInput,
+        el("span", { class: "hint" }, [
+          "Opens a room at Go Live. Congregants open /listen.html on the church wifi and enter the code shown on the Live screen. Audio goes direct to their phones and never leaves the building.",
+        ]),
+      ]),
       el("div", { class: "field" }, [el("label", {}, ["Default output volume"]), this.volumeInput]),
       el("div", { class: "field" }, [el("label", {}, ["Caption lines on screen"]), this.lineCountInput]),
     ]);

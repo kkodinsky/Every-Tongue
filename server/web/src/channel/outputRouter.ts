@@ -27,6 +27,10 @@ export class OutputRouter {
   private readonly nextStart = new Map<string, number>();
   private resumeOnGesture: (() => void) | null = null;
   private diagBudget = 4;
+  /// Listener-streaming taps, one per output channel. Additive only — a tap is
+  /// a second connection off the existing gain node, so nothing about how the
+  /// house output is produced changes, and a tap failing cannot silence a feed.
+  private readonly taps = new Map<string, MediaStreamAudioDestinationNode>();
   /// Resolves once the context/merger exist. Utterances may be enqueued before
   /// then (a session starts synchronously), so playback awaits this rather than
   /// dropping early audio.
@@ -178,6 +182,29 @@ export class OutputRouter {
     }
   }
 
+  /// A MediaStream carrying exactly what this channel sends to the house
+  /// output, for streaming to listeners' phones. Cached per channel, so many
+  /// listeners on one language share a single tap.
+  ///
+  /// Awaits `ready` before touching the graph: gainFor() falls back to
+  /// connecting straight to the destination while the merger is still being
+  /// built, which for a mono spec would put the feed on every channel.
+  ///
+  /// Tapped AFTER the gain, so listeners follow the operator's volume — one
+  /// control for the room and the phones rather than two that can disagree.
+  async listenerStream(spec: OutputSpec): Promise<MediaStream | null> {
+    await this.ready.catch(() => {});
+    const context = this.context;
+    if (!context) return null;
+    const key = specKey(spec);
+    const existing = this.taps.get(key);
+    if (existing) return existing.stream;
+    const tap = context.createMediaStreamDestination();
+    this.gainFor(spec).connect(tap);
+    this.taps.set(key, tap);
+    return tap.stream;
+  }
+
   private gainFor(spec: OutputSpec): GainNode {
     const context = this.context!;
     const key = specKey(spec);
@@ -209,6 +236,8 @@ export class OutputRouter {
     }
     for (const gain of this.gains.values()) gain.disconnect();
     this.gains.clear();
+    for (const tap of this.taps.values()) tap.disconnect();
+    this.taps.clear();
     this.queues.clear();
     this.nextStart.clear();
     this.merger?.disconnect();

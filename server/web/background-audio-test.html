@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Background audio spike — ChurchLiveTranslate</title>
+  </head>
+  <body>
+    <h1>Background audio spike</h1>
+    <p class="sub">
+      Does a web page keep playing audio when an iPhone locks? Answer this before
+      building phone streaming into the console. Use earbuds.
+    </p>
+
+    <section>
+      <h2>How to run it</h2>
+      <ol>
+        <li>Tap <b>Start</b> on each mode below. You should hear a blip every second.</li>
+        <li>Tap <b>Begin window</b>.</li>
+        <li><b>Lock the phone</b> (or switch apps). Wait at least 30 seconds. Listen.</li>
+        <li>Unlock, come back to this page, tap <b>End window</b>.</li>
+        <li>Read the verdicts. Anything below 90% means audio was suspended.</li>
+      </ol>
+    </section>
+
+    <section>
+      <h2>Modes</h2>
+      <div class="row">
+        <button id="startA">Start A · media element</button>
+        <button id="startB">Start B · WebRTC</button>
+        <button id="startC">Start C · Web Audio</button>
+      </div>
+      <label class="toggle">
+        <input type="checkbox" id="optMediaSession" checked />
+        Media Session metadata (lock-screen controls)
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="optKeepalive" />
+        Silent keepalive element (the classic workaround)
+      </label>
+      <p class="note">
+        A is the control: plain media elements are known to background on iOS. B is
+        the one that decides the product — it is the path a real listener stream
+        uses. C is a negative control; Web Audio is expected to suspend.
+      </p>
+    </section>
+
+    <section>
+      <h2>Measurement window</h2>
+      <div class="state">Window: <b id="windowState">idle</b></div>
+      <div class="row window-btns">
+        <button id="beginWindow" class="primary">Begin window</button>
+        <button id="endWindow" disabled>End window</button>
+      </div>
+      <p class="note">
+        Measured against monotonic counters, not timers — background timer
+        throttling cannot corrupt the result. Buttons rather than visibility
+        events, so a device that never fires them still gives a clean number.
+      </p>
+    </section>
+
+    <section>
+      <h2>Result</h2>
+      <table>
+        <thead>
+          <tr><th>Mode</th><th>Wall</th><th>Audio</th><th>Ratio</th><th>Verdict</th></tr>
+        </thead>
+        <tbody id="results">
+          <tr><td class="mode">A · media</td><td>—</td><td>—</td><td>—</td><td class="verdict v-idle">not run</td></tr>
+          <tr><td class="mode">B · webrtc</td><td>—</td><td>—</td><td>—</td><td class="verdict v-idle">not run</td></tr>
+          <tr><td class="mode">C · webaudio</td><td>—</td><td>—</td><td>—</td><td class="verdict v-idle">not run</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Event log</h2>
+      <div id="log"></div>
+      <div class="row" style="margin-top: 10px">
+        <button id="copyLog">Copy log</button>
+        <button id="clearLog">Clear</button>
+      </div>
+    </section>
+
+    <script type="module" src="/src/backgroundAudioTest.ts"></script>
+  </body>
+</html>

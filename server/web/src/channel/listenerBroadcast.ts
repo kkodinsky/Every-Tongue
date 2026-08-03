@@ -1,0 +1,200 @@
+/// Serves the console's translated audio to listeners' phones over WebRTC.
+///
+/// STRICTLY ADDITIVE. Everything here reads from a tap off OutputRouter and
+/// touches nothing else — not capture, not the engine, not the house output
+/// graph. If every line of this file fails, the headset feed is unaffected.
+/// That is the design constraint, not an aspiration: this product's defining
+/// failure is silence nobody notices, and listener streaming must never be able
+/// to cause it.
+///
+/// Isolation is behavioural rather than spatial. The fan-out cannot live in
+/// another browser tab — a MediaStream cannot be transferred across one — so
+/// instead: every per-peer operation is individually contained, the listener
+/// count is hard-capped, and stop() is unconditional.
+///
+/// One RTCPeerConnection per listener (a mesh, not an SFU). At the ~30 listeners
+/// this targets that is roughly 1 Mbps upstream and 30 Opus encoders, which
+/// WebRTC runs off the main thread.
+import { generateRoomCode, SignalError, type PendingOffer, type SignalClient } from "../lib/signaling";
+import { iceGathered } from "../lib/signaling";
+
+/// Public STUN only, deliberately. TURN would relay media through a paid server
+/// and defeat the whole design; a venue that blocks direct connections is a
+/// diagnosis to surface, not a cost to absorb silently.
+export const LISTENER_ICE_SERVERS: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
+
+/// Past this the mesh is the wrong architecture and an SFU is needed. Refused
+/// loudly rather than degrading for everyone already connected.
+export const MAX_LISTENERS = 40;
+
+const POLL_MS = 1000;
+
+export interface ListenerFeed {
+  /// Language code the listener asks for, e.g. "en".
+  language: string;
+  stream: MediaStream;
+}
+
+export interface ListenerBroadcastDeps {
+  signal: SignalClient;
+  /// The feeds currently available, one per enabled language slot. Resolved
+  /// lazily so the room can open before the first utterance has been spoken.
+  feeds: () => Promise<ListenerFeed[]>;
+  onChange: () => void;
+  onError: (message: string) => void;
+  createPeer?: () => RTCPeerConnection;
+  now?: () => number;
+}
+
+export interface ListenerInfo {
+  peer: string;
+  language: string;
+  state: RTCPeerConnectionState;
+}
+
+export class ListenerBroadcast {
+  private readonly deps: ListenerBroadcastDeps;
+  private readonly peers = new Map<string, { pc: RTCPeerConnection; language: string }>();
+  private polling = false;
+  private roomCode: string | null = null;
+
+  constructor(deps: ListenerBroadcastDeps) {
+    this.deps = deps;
+  }
+
+  get room(): string | null {
+    return this.roomCode;
+  }
+
+  get listenerCount(): number {
+    return this.peers.size;
+  }
+
+  get listeners(): ListenerInfo[] {
+    return [...this.peers.entries()].map(([peer, entry]) => ({
+      peer,
+      language: entry.language,
+      state: entry.pc.connectionState,
+    }));
+  }
+
+  start(): string {
+    if (this.roomCode) return this.roomCode;
+    this.roomCode = generateRoomCode();
+    this.polling = true;
+    void this.pollLoop();
+    this.deps.onChange();
+    return this.roomCode;
+  }
+
+  /// Unconditional, and safe to call at any time — including from an error
+  /// path. Never throws.
+  stop(): void {
+    this.polling = false;
+    this.roomCode = null;
+    for (const { pc } of this.peers.values()) {
+      try {
+        pc.close();
+      } catch {
+        /* already gone */
+      }
+    }
+    this.peers.clear();
+    this.deps.onChange();
+  }
+
+  private async pollLoop(): Promise<void> {
+    while (this.polling) {
+      const room = this.roomCode;
+      if (!room) break;
+      try {
+        const offers = await this.deps.signal.pullOffers(room);
+        for (const offer of offers) this.acceptOffer(offer);
+      } catch (e) {
+        if (e instanceof SignalError && e.code === "not_configured") {
+          this.deps.onError("listener streaming needs the signalling store — stopping");
+          this.stop();
+          return;
+        }
+        // Any other signalling failure is transient by assumption. Retrying
+        // beats tearing down listeners who are already connected and fine.
+        this.deps.onError(`listener signalling failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      await new Promise((r) => setTimeout(r, POLL_MS));
+    }
+  }
+
+  /// Fire-and-forget by design: one phone on a bad network must never stall the
+  /// poll loop or propagate an error into the session.
+  ///
+  /// The slot is reserved SYNCHRONOUSLY, before anything is awaited. A cap
+  /// checked against a map that is only written after an await is no cap at all
+  /// — a batch of joins all pass the check before any of them lands, which is
+  /// precisely the burst it exists to bound (a full congregation joining at
+  /// once). Registering the peer up front also lets stop() close a connection
+  /// that is still negotiating.
+  private acceptOffer(offer: PendingOffer): void {
+    if (this.peers.size >= MAX_LISTENERS) {
+      this.deps.onError(`listener limit reached (${MAX_LISTENERS}) — ${offer.peer.slice(0, 8)} refused`);
+      return;
+    }
+    if (this.peers.has(offer.peer)) return; // duplicate offer from a retry
+
+    const pc = this.deps.createPeer?.() ?? new RTCPeerConnection({ iceServers: LISTENER_ICE_SERVERS });
+    this.peers.set(offer.peer, { pc, language: offer.lang ?? "…" });
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "failed" || pc.connectionState === "closed") {
+        this.dropPeer(offer.peer);
+      }
+      this.deps.onChange();
+    };
+
+    void this.answer(offer, pc).catch((e: unknown) => {
+      this.dropPeer(offer.peer);
+      this.deps.onError(`listener ${offer.peer.slice(0, 8)} failed to join: ${String(e)}`);
+    });
+  }
+
+  private async answer(offer: PendingOffer, pc: RTCPeerConnection): Promise<void> {
+    const room = this.roomCode;
+    if (!room) return;
+    const available = await this.deps.feeds();
+    if (available.length === 0) throw new Error("no listener feed available");
+    // An older client sends no language, and a listener can ask for one that has
+    // since been disabled. Falling back to the first feed beats refusing: some
+    // audio in the wrong language is diagnosable, silence is not.
+    const feed = available.find((f) => f.language === offer.lang) ?? available[0]!;
+
+    // stop() may have run, or the peer been dropped, while feeds resolved.
+    const entry = this.peers.get(offer.peer);
+    if (!entry || entry.pc !== pc) return;
+    entry.language = feed.language;
+
+    // The stream argument is NOT optional: addTrack(track) alone leaves the
+    // track unassociated, and the receiver then gets an ontrack event with an
+    // empty streams array — audio decodes, stats look healthy, and nothing ever
+    // reaches the listener's speaker.
+    const [track] = feed.stream.getAudioTracks();
+    if (!track) throw new Error(`feed ${feed.language} carried no audio track`);
+    pc.addTrack(track, feed.stream);
+
+    await pc.setRemoteDescription({ type: "offer", sdp: offer.sdp });
+    await pc.setLocalDescription(await pc.createAnswer());
+    await iceGathered(pc);
+    const sdp = pc.localDescription?.sdp;
+    if (!sdp) throw new Error("no local description after createAnswer");
+    await this.deps.signal.sendAnswer(room, offer.peer, sdp);
+    this.deps.onChange();
+  }
+
+  private dropPeer(peer: string): void {
+    const entry = this.peers.get(peer);
+    if (!entry) return;
+    this.peers.delete(peer);
+    try {
+      entry.pc.close();
+    } catch {
+      /* already gone */
+    }
+  }
+}
