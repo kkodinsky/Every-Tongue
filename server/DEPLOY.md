@@ -10,5 +10,15 @@
 - Request body (optional JSON): `{ "targetLanguage": "<code>" }` — the language the listener hears; one of the 13 gpt-realtime-translate outputs (en, es, pt, fr, de, it, ru, zh, ja, ko, hi, id, vi). Unknown → 400 `bad_target_language`; absent → English. The speaker's language is auto-detected and CANNOT be set: both `audio.input.language` and `audio.input.transcription.language` return `unknown_parameter` from OpenAI (verified 2026-07-19), so any `sourceLanguage` field is ignored.
 - Abuse containment: Vercel Firewall limits `POST /api/client-secret` to 12 requests per five minutes per IP. Keep that rule enabled when changing the endpoint.
 - The bearer token is only an interim app credential: anyone who can extract a production build can recover it. Replace it with App Attest-backed server verification before wider distribution. The web console never embeds the token — the operator pastes it once and it lives in that browser's localStorage.
-- Redeploy: `cd server && vercel deploy --prod --scope your-team`
+- **Root Directory must be `server`** (Vercel → Settings → Build & Deployment).
+  The app is not at the repo root, and CLI deploys run from `server/` made that
+  implicit. Connecting the Git integration on 2026-08-03 introduced a second
+  deploy path that built the repo root instead, found no `package.json`, produced
+  an empty output, and took production to a 404. Git deploys need the folder
+  declared; CLI deploys never did.
+- Merging to `main` now deploys production automatically. A push that fails to
+  build can leave the `-nine` alias pointing at a broken deployment even after a
+  rollback — re-point it with
+  `vercel alias set <deployment-url> church-translate-token-nine.vercel.app`.
+- Manual redeploy: `cd server && vercel deploy --prod --scope your-team`
 - Rotate the app token: generate a new value (`openssl rand -hex 32`), `vercel env rm APP_BEARER_TOKEN production` + `vercel env add`, update `AppConfig.swift`, redeploy, and re-enter the token on the church computer's console (Change operator token).
