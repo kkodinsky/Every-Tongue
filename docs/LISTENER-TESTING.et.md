@@ -22,7 +22,24 @@ kas see töötab **teie** telefonides. Just selleks need testid on.
   andmesides. See on kõige sagedasem põhjus, miks ühendust ei teki — telefon ja
   arvuti suhtlevad omavahel otse, seega peavad nad olema samas võrgus.
 - Võta kaasa **kõrvaklapid** (juhtmega või Bluetooth, mõlemad sobivad).
-- Kyleril peab pult töötama ja olek peab olema `ON AIR`.
+- Sülearvuti samas wifi-võrgus, millest heli saata. **Kylerit sa selleks ei
+  vaja** — vaata allpool.
+
+## Heli saatmine
+
+Kogu asja saad ise käima panna, endale sobival ajal:
+
+1. Ava kiriku wifis olevas sülearvutis
+   **church-translate-token-nine.vercel.app/broadcast.html**
+2. Vajuta **Start broadcasting**. Ilmub kuuemärgiline kood ja selle kõrvale
+   QR-kood.
+
+See leht saadab testpiiksu, mitte päris jutlust — ja just seda need testid
+vajavadki: me kontrollime, kas heli *liigub*, mitte seda, mida see ütleb.
+(Teenistuse ajal seda lehte ei kasuta; päris asi on puldis.)
+
+Kui Kyleril juhtub pult parajasti käima olema, võid liituda hoopis sellega —
+kood ja QR on Live-vaates. Mõlemad sobivad.
 
 ## Liitumine
 

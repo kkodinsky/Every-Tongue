@@ -19,7 +19,25 @@ works on *your* phones, which is what these tests are for.
   the laptop talk to each other directly, so they have to be on the same
   network.
 - Bring **earbuds** (wired or Bluetooth, either is fine).
-- Kyler needs to have the console running and be Live.
+- A laptop on the same wifi, to send the audio from. **You do not need Kyler for
+  this** — see below.
+
+## Sending the audio
+
+You can run the whole thing yourself, on your own schedule:
+
+1. On a laptop on the church wifi, open
+   **church-translate-token-nine.vercel.app/broadcast.html**
+2. Press **Start broadcasting**. A six-character code appears, with a QR beside
+   it.
+
+That page sends a test beep rather than a real sermon, which is exactly what
+these tests need — we are checking whether audio keeps *flowing*, not what it
+says. (Don't use that page during an actual service; the real thing lives in the
+console.)
+
+If Kyler happens to be running the console live, you can join that instead — the
+code and QR are on its Live screen. Either works.
 
 ## Joining
 
