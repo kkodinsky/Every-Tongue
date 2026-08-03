@@ -19,32 +19,30 @@ works on *your* phones, which is what these tests are for.
   the laptop talk to each other directly, so they have to be on the same
   network.
 - Bring **earbuds** (wired or Bluetooth, either is fine).
-- A laptop on the same wifi, to send the audio from. **You do not need Kyler for
-  this** — see below.
+- The console, running on a laptop on that same wifi.
 
-## Sending the audio
+## Starting the console
 
-You can run the whole thing yourself, on your own schedule:
+Run it as you normally would, with one extra step — listener streaming is off
+until you switch it on, and the setting is remembered per computer, so it has to
+be ticked on whichever laptop you use.
 
-1. On a laptop on the church wifi, open
-   **church-translate-token-nine.vercel.app/broadcast.html**
-2. Press **Start broadcasting**. A six-character code appears, with a QR beside
-   it.
+1. Open **church-translate-token-nine.vercel.app**
+2. **Settings** → Preferences → tick **Listeners on their phones**
+3. Still in Settings, check the input device and the target language. For a test
+   the laptop's own microphone is fine — you can just talk into it.
+4. Back to **Live** → **Go Live**
 
-That page sends a test beep rather than a real sermon, which is exactly what
-these tests need — we are checking whether audio keeps *flowing*, not what it
-says. (Don't use that page during an actual service; the real thing lives in the
-console.)
+The **Listeners** card now shows a six-character code and a QR. **Show big**
+fills the screen with the QR, which is handy when several people are joining.
 
-If Kyler happens to be running the console live, you can join that instead — the
-code and QR are on its Live screen. Either works.
+The code is new every time you go live, so don't write it down for next time.
 
 ## Joining
 
 **Fastest way:** point your phone's camera at the **QR code** on the console's
-Live screen (Kyler can press *Show big* to fill the screen with it). That opens
-the page with the code already filled in — you only pick your language and tap
-**Join**.
+Live screen. That opens the page with the code already filled in — you only pick
+your language and tap **Join**.
 
 Or by hand:
 
@@ -53,9 +51,11 @@ Or by hand:
 3. Pick your **language**.
 4. Tap **Join**.
 
-Status should reach `connected` within about five seconds, and you should hear a
-sound. **If you don't hear anything, say so** — that's a real result, not you
-doing it wrong.
+Status should reach `connected` within about five seconds. Now **talk into the
+laptop** — after a few seconds you should hear yourself translated, on the phone.
+
+**If you don't hear anything, say so** — that's a real result, not you doing it
+wrong.
 
 ## The tests
 
@@ -66,7 +66,7 @@ and send that.
 
 The important one. A sermon is long and people put their phones in a pocket.
 
-1. Join, confirm you can hear it.
+1. Join, and confirm you can hear the translation.
 2. Tap **Begin window**.
 3. **Lock your phone.** Wait at least 30 seconds. Keep listening.
 4. Unlock, go back to the page, tap **End window**.
@@ -77,9 +77,13 @@ fail — and a useful one, so report it either way.
 
 ### 2. Does it last a whole service? (40 minutes, mostly unattended)
 
-Same as above but leave it much longer. Tap **Begin window**, put the phone down
-somewhere and go do something else for 40 minutes, then come back and tap
-**End window**. It doesn't need watching.
+Same as above but much longer. Tap **Begin window**, put the phone down and go do
+something else for 40 minutes, then come back and tap **End window**.
+
+Nobody needs to talk for 40 minutes — leave the console live and let the room be
+quiet. We are testing whether the phone stays connected, not what it hears. Do
+close it down afterwards, though: a live console is using paid translation
+credits the whole time it's on air.
 
 ### 3. Low Power Mode (2 minutes)
 
@@ -90,7 +94,10 @@ be.
 ### 4. Several phones at once
 
 Two or three of you join at the same time and confirm everyone hears it. The
-console shows a listener count — it should match how many of you joined.
+console's listener count should match how many of you joined.
+
+If two of you pick **different languages**, each should hear their own — worth
+checking, since that is what the event actually needs.
 
 ## What to send back
 
