@@ -878,3 +878,63 @@ label.hint,
 .listener-count-idle {
   color: var(--dim, #5a636b);
 }
+
+/* QR for the join URL. A scanner needs a light field with a quiet margin, so
+   the code sits on a white plate rather than the console's near-black surface. */
+.listener-body {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.qr-plate {
+  background: #fff;
+  border-radius: 3px;
+  padding: 6px;
+  flex: 0 0 auto;
+  line-height: 0;
+}
+.qr-plate svg {
+  display: block;
+  width: 116px;
+  height: 116px;
+  fill: #000;
+  /* Modules are whole pixels; smoothing them costs scan reliability. */
+  shape-rendering: crispEdges;
+}
+.qr-plate-huge svg {
+  width: min(62vh, 62vw);
+  height: min(62vh, 62vw);
+}
+.qr-plate-huge {
+  padding: 18px;
+}
+
+/* Projected view: the room code changes every session, so no pre-made slide can
+   carry it — it has to come off this screen. */
+.qr-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: #000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.qr-overlay-inner {
+  text-align: center;
+}
+.qr-overlay-code {
+  font: 600 clamp(28px, 7vh, 64px) / 1 var(--mono, ui-monospace, monospace);
+  letter-spacing: 0.18em;
+  color: #fff;
+  padding: 22px 0 10px;
+  font-variant-numeric: tabular-nums;
+}
+.qr-overlay-hint {
+  font: 12px/1.5 var(--mono, ui-monospace, monospace);
+  color: var(--muted, #7d8790);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
