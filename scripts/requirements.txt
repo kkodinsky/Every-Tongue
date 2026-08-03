@@ -1,0 +1,3 @@
+# Only needed to regenerate the PDF copies of docs/ — nothing in the app or the
+# test suite depends on this.
+reportlab>=4.0

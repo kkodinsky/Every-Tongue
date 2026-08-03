@@ -22,14 +22,30 @@ kas see töötab **teie** telefonides. Just selleks need testid on.
   andmesides. See on kõige sagedasem põhjus, miks ühendust ei teki — telefon ja
   arvuti suhtlevad omavahel otse, seega peavad nad olema samas võrgus.
 - Võta kaasa **kõrvaklapid** (juhtmega või Bluetooth, mõlemad sobivad).
-- Kyleril peab pult töötama ja olek peab olema `ON AIR`.
+- Pult, mis töötab samas wifi-võrgus olevas sülearvutis.
+
+## Puldi käivitamine
+
+Käivita see nagu tavaliselt, ühe lisasammuga — kuulajate voogedastus on välja
+lülitatud, kuni selle sisse lülitad, ja see seade jäetakse meelde arvuti kaupa,
+seega tuleb see linnuke teha just selles sülearvutis, mida kasutad.
+
+1. Ava **church-translate-token-nine.vercel.app**
+2. **Settings** → Preferences → tee linnuke **Listeners on their phones**
+3. Kontrolli samas ka sisendseadet ja sihtkeelt. Testiks sobib sülearvuti enda
+   mikrofon — võid lihtsalt sinna rääkida.
+4. Mine tagasi **Live** vaatesse → **Go Live**
+
+Nüüd näitab **Listeners** kaart kuuemärgilist koodi ja QR-koodi. **Show big**
+teeb QR-koodi üle terve ekraani, mis on mugav, kui liitub mitu inimest.
+
+Kood on iga kord uus, seega ära kirjuta seda järgmiseks korraks üles.
 
 ## Liitumine
 
 **Kõige kiirem viis:** suuna telefoni kaamera puldi Live-vaates oleva
-**QR-koodi** peale (Kyler saab vajutada *Show big*, siis on kood üle terve
-ekraani). Nii avaneb leht koos juba sisestatud koodiga — sul tuleb ainult keel
-valida ja vajutada **Join**.
+**QR-koodi** peale. Nii avaneb leht koos juba sisestatud koodiga — sul tuleb
+ainult keel valida ja vajutada **Join**.
 
 Või käsitsi:
 
@@ -38,9 +54,12 @@ Või käsitsi:
 3. Vali **Language** alt oma keel.
 4. Vajuta **Join**.
 
-Olek (Status) peaks umbes viie sekundi jooksul jõudma seisu `connected` ja sa
-peaksid kuulma heli. **Kui sa midagi ei kuule, anna sellest kindlasti teada** —
-see on päris tulemus, mitte sinu viga.
+Olek (Status) peaks umbes viie sekundi jooksul jõudma seisu `connected`. Räägi
+nüüd **sülearvutisse** — mõne sekundi pärast peaksid kuulma telefonist iseennast
+tõlgituna.
+
+**Kui sa midagi ei kuule, anna sellest kindlasti teada** — see on päris tulemus,
+mitte sinu viga.
 
 ## Testid
 
@@ -65,7 +84,11 @@ vajalikud.
 
 Sama mis eelmine, ainult palju pikem. Vajuta **Begin window**, pane telefon
 kuhugi ära, tegele 40 minutit millegi muuga, siis tule tagasi ja vajuta **End
-window**. Vahepeal ei pea midagi tegema.
+window**.
+
+Keegi ei pea 40 minutit rääkima — jäta pult tööle ja lase ruumis vaikus olla. Me
+testime, kas telefon püsib ühenduses, mitte seda, mida see kuuleb. Lõpuks pane
+pult kinni: töötav pult kulutab kogu selle aja tasulist tõlkekrediiti.
 
 ### 3. Energiasäästurežiim (2 minutit)
 
@@ -76,7 +99,10 @@ kindlasti aku otsa saamas.
 ### 4. Mitu telefoni korraga
 
 Liituge kaks või kolm inimest korraga ja kontrollige, et kõik kuulevad heli.
-Puldis on näha kuulajate arv — see peaks kattuma sellega, mitu teid liitus.
+Puldis olev kuulajate arv peaks kattuma sellega, mitu teid liitus.
+
+Kui kaks teist valivad **erineva keele**, peaks kumbki kuulma oma keelt — seda
+tasub kontrollida, sest just seda üritusel vaja läheb.
 
 ## Mida tagasi saata
 
