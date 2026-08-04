@@ -3,73 +3,90 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>Listen — ChurchLiveTranslate</title>
+    <title>Listen — Church Live Translate</title>
     <link rel="stylesheet" href="/fonts/fonts.css" />
   </head>
   <body>
-    <h1>Listen</h1>
-    <p class="sub">
-      Enter the code shown on the console, pick your language, and put your
-      earbuds in. You can lock your phone — the audio keeps playing.
-    </p>
+    <header class="masthead">
+      <span class="microlabel">Church Live Translate</span>
+    </header>
 
-    <section>
-      <h2>Join</h2>
-      <input
-        id="codeEntry"
-        class="code-entry"
-        inputmode="latin"
-        autocomplete="off"
-        autocapitalize="characters"
-        spellcheck="false"
-        maxlength="8"
-        placeholder="CODE"
-        aria-label="Room code"
-      />
-      <div class="field-lang">
-        <label class="microlabel" for="langSelect">Language</label>
+    <!-- Join: the whole congregant job is three actions — code, language, join. -->
+    <section id="joinPanel" class="chassis">
+      <div class="chassis-section">
+        <label class="silkscreen" for="codeEntry">Room code</label>
+        <input
+          id="codeEntry"
+          class="code-entry"
+          inputmode="latin"
+          autocomplete="off"
+          autocapitalize="characters"
+          spellcheck="false"
+          maxlength="8"
+          placeholder="CODE"
+          aria-label="Room code"
+        />
+        <label class="silkscreen" for="langSelect">Language</label>
         <select id="langSelect" class="lang-select"></select>
+        <button id="join" class="transport arm">Join</button>
+        <div class="state">Status: <b id="status">not joined</b></div>
+        <p class="note">
+          The code is on the screen at the sound desk. Put your earbuds in — you can
+          lock your phone, the audio keeps playing.
+        </p>
       </div>
-      <div class="row" style="margin-top: 10px">
-        <button id="join" class="primary" style="flex: 1">Join</button>
-      </div>
-      <div class="state" style="padding-top: 12px">Status: <b id="status">not joined</b></div>
     </section>
 
-    <section>
-      <h2>Does it survive a locked screen?</h2>
-      <ol>
-        <li>Join, and confirm you hear a blip every second.</li>
-        <li>Tap <b>Begin window</b>.</li>
-        <li><b>Lock the phone.</b> Wait at least 30 seconds. Keep listening.</li>
-        <li>Unlock, come back here, tap <b>End window</b>.</li>
-      </ol>
-      <div class="row window-btns" style="margin-top: 12px">
-        <button id="beginWindow" disabled>Begin window</button>
-        <button id="endWindow" disabled>End window</button>
+    <!-- Listening: one honest state, readable at arm's length. -->
+    <section id="livePanel" class="chassis" hidden>
+      <div class="chassis-section">
+        <div id="liveTally" class="tally" role="status">Connected</div>
+        <div id="liveLang" class="live-lang"></div>
+        <p class="note">
+          You can lock your phone or put it in your pocket — the audio keeps playing.
+        </p>
+        <button id="leave">Leave</button>
       </div>
-      <div class="big-verdict v-idle" id="verdict">not run</div>
-      <table style="margin-top: 8px">
-        <thead>
-          <tr><th>Wall</th><th>Audio received</th><th>Ratio</th></tr>
-        </thead>
-        <tbody>
-          <tr><td id="wall">—</td><td id="audio">—</td><td id="ratio">—</td></tr>
-        </tbody>
-      </table>
-      <p class="note">
-        Measured from the receiver's own sample counter with packet-loss
-        concealment subtracted — a stalled stream cannot read as healthy.
-      </p>
     </section>
 
-    <section>
-      <h2>Event log</h2>
-      <div id="log"></div>
-      <div class="row" style="margin-top: 10px">
-        <button id="copyLog">Copy log</button>
+    <!-- The tester rig, folded away: everything the volunteers used lives on,
+         congregants never see it. -->
+    <details id="diagnostics" class="chassis diag">
+      <summary class="silkscreen">Diagnostics</summary>
+      <div class="chassis-section">
+        <span class="silkscreen">Does it survive a locked screen?</span>
+        <ol>
+          <li>Join, and confirm you hear audio.</li>
+          <li>Tap <b>Begin window</b>.</li>
+          <li><b>Lock the phone.</b> Wait at least 30 seconds. Keep listening.</li>
+          <li>Unlock, come back here, tap <b>End window</b>.</li>
+        </ol>
+        <div class="row window-btns" style="margin-top: 12px">
+          <button id="beginWindow" disabled>Begin window</button>
+          <button id="endWindow" disabled>End window</button>
+        </div>
+        <div class="big-verdict v-idle" id="verdict">not run</div>
+        <table style="margin-top: 8px">
+          <thead>
+            <tr><th>Wall</th><th>Audio received</th><th>Ratio</th></tr>
+          </thead>
+          <tbody>
+            <tr><td id="wall">—</td><td id="audio">—</td><td id="ratio">—</td></tr>
+          </tbody>
+        </table>
+        <p class="note">
+          Measured from the receiver's own sample counter with packet-loss
+          concealment subtracted — a stalled stream cannot read as healthy.
+        </p>
       </div>
-    </section>
+      <div class="chassis-section">
+        <span class="silkscreen">Event log</span>
+        <div id="log"></div>
+        <div class="row" style="margin-top: 10px">
+          <button id="copyLog">Copy log</button>
+        </div>
+      </div>
+    </details>
 
     <script type="module" src="/src/listen.ts"></script>
   </body>

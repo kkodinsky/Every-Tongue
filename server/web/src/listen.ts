@@ -12,7 +12,7 @@
 /// mixing, and metering on this page must all use the element — routing
 /// listener audio through a Web Audio graph would guarantee the failure this
 /// page exists to rule out.
-import "./spike.css";
+import "./listener.css";
 import { rtcProgress } from "./lib/rtcProgress";
 import { silenceUrl } from "./lib/toneWav";
 import { iceGathered, normalizeRoomCode, generatePeerId, SignalClient, SignalError } from "./lib/signaling";
@@ -33,6 +33,11 @@ const wallEl = document.getElementById("wall") as HTMLElement;
 const audioEl = document.getElementById("audio") as HTMLElement;
 const ratioEl = document.getElementById("ratio") as HTMLElement;
 const logEl = document.getElementById("log") as HTMLDivElement;
+const joinPanel = document.getElementById("joinPanel") as HTMLElement;
+const livePanel = document.getElementById("livePanel") as HTMLElement;
+const liveTally = document.getElementById("liveTally") as HTMLElement;
+const liveLang = document.getElementById("liveLang") as HTMLElement;
+const leaveBtn = document.getElementById("leave") as HTMLButtonElement;
 
 const startedAt = performance.now();
 function log(message: string): void {
@@ -74,6 +79,60 @@ function unlockPlayback(): void {
 let receiver: RTCPeerConnection | null = null;
 let mark: number | null = null;
 let wallStart: number | null = null;
+let stallTimer: number | null = null;
+let lastProgressS: number | null = null;
+
+/// The listening tally: same rule as the console — the word is always there,
+/// colour never carries the meaning alone.
+function setTally(cls: "live" | "warn" | "danger", word: string): void {
+  liveTally.className = cls === "live" ? "tally" : `tally ${cls}`;
+  liveTally.textContent = word;
+}
+
+/// Silence on the listener page must be as loud as on the console: poll the
+/// receiver's own sample counter (PLC subtracted, so a stalled stream cannot
+/// read as healthy) and say so when nothing is arriving.
+function startStallWatch(): void {
+  stopStallWatch();
+  stallTimer = window.setInterval(() => {
+    void (async () => {
+      if (!receiver) return;
+      const { seconds, degraded } = await rtcProgress(receiver, player);
+      // No counter on this browser — the tally stays on the connection state
+      // rather than inventing a health it can't measure.
+      if (degraded) return;
+      if (lastProgressS !== null) {
+        if (seconds - lastProgressS < 1.5) setTally("warn", "No audio");
+        else setTally("live", "Connected");
+      }
+      lastProgressS = seconds;
+    })();
+  }, 3000);
+}
+
+function stopStallWatch(): void {
+  if (stallTimer !== null) {
+    clearInterval(stallTimer);
+    stallTimer = null;
+  }
+  lastProgressS = null;
+}
+
+function showListening(): void {
+  joinPanel.hidden = true;
+  livePanel.hidden = false;
+  const lang = OUTPUT_LANGUAGES.find((l) => l.code === langSelect.value);
+  const room = normalizeRoomCode(codeEntry.value);
+  liveLang.textContent = `${lang?.name ?? langSelect.value}${room ? ` · room ${room}` : ""}`;
+  startStallWatch();
+}
+
+function showJoin(): void {
+  stopStallWatch();
+  livePanel.hidden = true;
+  joinPanel.hidden = false;
+  joinBtn.disabled = false;
+}
 /// Set only once a live track is actually attached to the element. Receiver
 /// stats keep climbing whether or not anything is being rendered, so without
 /// this a run where nothing was audible still reported "survived".
@@ -145,6 +204,19 @@ async function join(): Promise<void> {
     setStatus(pc.connectionState);
     if (pc.connectionState === "connected") {
       beginBtn.disabled = false;
+      setTally("live", "Connected");
+      showListening();
+    }
+    // "disconnected" is often transient in WebRTC — warn, don't evict; a
+    // recovery flips the tally back via the connected branch.
+    if (pc.connectionState === "disconnected" && !livePanel.hidden) {
+      setTally("warn", "Reconnecting");
+    }
+    if ((pc.connectionState === "failed" || pc.connectionState === "closed") && !livePanel.hidden) {
+      setTally("danger", "Lost signal");
+      window.setTimeout(() => {
+        if (!livePanel.hidden) showJoin();
+      }, 4000);
     }
     // Only STUN is configured — no TURN, because a relay would put media on a
     // paid server and defeat the design. So "failed" almost always means the
@@ -197,6 +269,26 @@ joinBtn.addEventListener("click", () => {
 
 codeEntry.addEventListener("keydown", (e) => {
   if (e.key === "Enter") joinBtn.click();
+});
+
+leaveBtn.addEventListener("click", () => {
+  receiver?.close();
+  receiver = null;
+  trackAttached = false;
+  beginBtn.disabled = true;
+  endBtn.disabled = true;
+  // Back to looping silence: the tap renews the element's playback privilege,
+  // so a later re-join plays without a fresh unlock dance.
+  player.srcObject = null;
+  player.src = silenceUrl(2);
+  player.loop = true;
+  player.play().then(
+    () => log("player: re-armed with silence"),
+    (e: unknown) => log(`player: re-arm rejected — ${String(e)}`),
+  );
+  setStatus("left");
+  log("left the room");
+  showJoin();
 });
 
 beginBtn.addEventListener("click", () => {
