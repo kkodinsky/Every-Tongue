@@ -20,8 +20,14 @@
   --danger: #e5484d;
   --accent: #4d9fff;
 
-  --radius: 6px;
-  --radius-card: 10px;
+  /* Machined chassis: recessed displays, raised controls, depth from edges
+     only — never drop shadows. */
+  --well: #08090b;
+  --edge-light: rgba(255, 255, 255, 0.055);
+  --tally-text: #06170e;
+
+  --radius: 2px;
+  --radius-card: 4px;
 
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
@@ -92,6 +98,138 @@ body {
   border: 1px solid var(--hairline);
   border-radius: var(--radius);
   padding: 11px 13px;
+}
+
+/* MARK: - Surfaces: chassis / well / control
+
+   Three surfaces carry the whole instrument. The CHASSIS is the machine body:
+   one continuous panel per region, sections divided by internal hairlines
+   rather than gaps between floating cards. A WELL is recessed dark glass for
+   anything the machine displays (captions, log, meters) — never interactive.
+   CONTROLS are raised (see button/input rules below). */
+
+.chassis {
+  /* A barely-there vertical gradation so the surface reads as material. */
+  background: linear-gradient(180deg, #14181c 0%, var(--panel) 55%);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-card);
+}
+
+.chassis-section {
+  padding: 13px 16px 15px;
+}
+
+.chassis-section + .chassis-section {
+  border-top: 1px solid var(--hairline);
+}
+
+/* Sections laid out as a row divide with vertical hairlines instead. */
+.chassis-row {
+  display: grid;
+}
+
+.chassis-row > .chassis-section + .chassis-section {
+  border-top: none;
+  border-left: 1px solid var(--hairline);
+}
+
+/* Silkscreen: the label printed on a section's faceplate. */
+.silkscreen {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--dim);
+  margin-bottom: 10px;
+}
+
+.well {
+  background: var(--well);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  box-shadow:
+    inset 0 1px 0 rgba(0, 0, 0, 0.55),
+    inset 0 -1px 0 var(--edge-light);
+}
+
+/* MARK: - Tally + transport
+
+   State is a physical light: a solid block with the word on it. The word is
+   always present — colour is never the sole carrier. */
+
+.tally {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  padding: 9px 14px;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  color: var(--tally-text);
+}
+
+.tally.live {
+  background: var(--signal);
+}
+
+.tally.warn {
+  background: var(--warn);
+}
+
+.tally.danger {
+  background: var(--danger);
+  color: #fff;
+}
+
+/* Unlit: standby reads as absence of signal, not a dim green. */
+.tally.idle {
+  background: transparent;
+  border-color: var(--hairline-strong);
+  color: var(--dim);
+}
+
+/* The transport is the one control that starts or ends a service: a framed,
+   armed switch, not a filled CTA. Solid green belongs to the tally alone. */
+.transport {
+  background: transparent;
+  border: 2px solid var(--hairline-strong);
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 13px 26px;
+  cursor: pointer;
+  color: var(--text);
+  box-shadow: none;
+}
+
+.transport.arm {
+  border-color: var(--signal);
+  color: var(--signal);
+}
+
+.transport.arm:hover {
+  background: rgba(53, 208, 127, 0.08);
+  border-color: var(--signal);
+}
+
+.transport.end {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.transport.end:hover {
+  background: rgba(229, 72, 77, 0.08);
+  border-color: var(--danger);
 }
 
 /* MARK: - Shell */
@@ -212,12 +350,14 @@ header.console h1 {
 .field input[type="text"],
 input[type="number"] {
   width: 100%;
+  max-width: 420px;
   padding: 9px 11px;
   border-radius: var(--radius);
   border: 1px solid var(--hairline-strong);
   background: var(--panel-2);
   color: var(--text);
   font-size: 14px;
+  box-shadow: inset 0 1px 0 var(--edge-light);
 }
 
 input[type="number"] {
@@ -283,6 +423,7 @@ input[type="range"]::-moz-range-thumb:hover {
   border-color: var(--text);
 }
 
+/* Raised control surface: panel-2 fill with a 1px light top edge. */
 button {
   font: inherit;
   font-family: var(--font-mono);
@@ -293,23 +434,27 @@ button {
   border-radius: var(--radius);
   padding: 9px 18px;
   cursor: pointer;
-  background: transparent;
+  background: var(--panel-2);
   color: var(--text);
+  box-shadow: inset 0 1px 0 var(--edge-light);
 }
 
 button:hover {
   border-color: var(--muted);
 }
 
+/* Legacy alias while Tasks 3–4 rename usages onto .transport: reads as an
+   armed transport, never as a solid green fill. Deleted in Task 4. */
 button.primary {
-  background: var(--signal);
-  border-color: var(--signal);
-  color: #062615;
-  font-size: 14px;
+  background: transparent;
+  border: 2px solid var(--signal);
+  color: var(--signal);
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.14em;
   width: 100%;
-  padding: 15px;
+  padding: 13px;
+  box-shadow: none;
 }
 
 button.danger {
@@ -322,9 +467,11 @@ button.danger:hover {
 }
 
 button.subtle {
+  background: transparent;
   border-color: transparent;
   color: var(--dim);
   padding: 6px 8px;
+  box-shadow: none;
 }
 
 button.subtle:hover {
