@@ -50,21 +50,12 @@ body {
   padding: 20px 20px 40px;
 }
 
-/* Settings is a dashboard, not a form column: the page uses the full laptop
-   width, but the cards tile into columns so no individual select ever stretches
-   to 1100px — that's the part that's actually miserable to read, not the page.
-   Cards flow into whatever columns fit, and each keeps its own internal rhythm. */
-.settings-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
-  gap: 12px;
-  align-items: start;
-}
-
-/* Translation carries the feed tiles and needs the room; it takes the full
-   width above the rest rather than being squeezed into one column. */
-.settings-grid > .span-all {
-  grid-column: 1 / -1;
+/* Settings is one machine face: a single chassis, capped at a readable
+   width — no control ever stretches to the viewport (inputs are capped at
+   420px globally). */
+.settings-chassis {
+  max-width: 1100px;
+  margin: 0 auto;
 }
 
 /* Inside a wide translation card, the feeds sit side by side. */
@@ -378,6 +369,7 @@ input[type="range"]:focus-visible {
    consumer control and implied the filled portion meant something. */
 input[type="range"] {
   width: 100%;
+  max-width: 420px;
   height: 20px;
   appearance: none;
   -webkit-appearance: none;
@@ -443,20 +435,6 @@ button:hover {
   border-color: var(--muted);
 }
 
-/* Legacy alias while Tasks 3–4 rename usages onto .transport: reads as an
-   armed transport, never as a solid green fill. Deleted in Task 4. */
-button.primary {
-  background: transparent;
-  border: 2px solid var(--signal);
-  color: var(--signal);
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  width: 100%;
-  padding: 13px;
-  box-shadow: none;
-}
-
 button.danger {
   border-color: #5c2326;
   color: var(--danger);
@@ -487,6 +465,12 @@ button.subtle:hover {
 
 .row > * {
   flex: 1;
+}
+
+/* Buttons size to their labels — a control the width of the chassis reads
+   as a banner, not a switch. */
+.row > button {
+  flex: 0 0 auto;
 }
 
 /* Hints are prose, not labels. They live inside `.field` and would otherwise
@@ -631,6 +615,8 @@ label.hint,
 .gate-row input[type="range"] {
   flex: 1;
   min-width: 0;
+  /* Operating faders span their section, matching the meter above them. */
+  max-width: none;
 }
 
 .gate-readout {
@@ -833,6 +819,10 @@ label.hint,
 .feed-toggle input {
   width: 15px;
   height: 15px;
+  accent-color: var(--accent);
+}
+
+input[type="checkbox"] {
   accent-color: var(--accent);
 }
 
