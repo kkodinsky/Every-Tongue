@@ -44,8 +44,11 @@ borrowed).
         --signal: #35d07f;
         --warn: #f0b429;
         --danger: #e5484d;
-        --radius: 6px;
-        --radius-card: 10px;
+        --well: #08090b;
+        --edge-light: rgba(255, 255, 255, 0.055);
+        --tally-text: #06170e;
+        --radius: 2px;
+        --radius-card: 4px;
         --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
       }
@@ -149,9 +152,11 @@ borrowed).
 
       /* MARK: The console, live (hero object) */
 
+      /* The hero object is the machine itself: chassis surface on the band,
+         recessed well under the captions. Depth from edges, never shadows. */
       .console {
         margin-top: 44px;
-        background: var(--panel);
+        background: linear-gradient(180deg, #14181c 0%, var(--panel) 55%);
         border: 1px solid var(--hairline);
         border-radius: var(--radius-card);
         overflow: hidden;
@@ -166,23 +171,20 @@ borrowed).
         border-bottom: 1px solid var(--hairline);
       }
 
-      .pill {
+      /* State is a physical light: a solid block carrying the word. */
+      .tally {
         display: inline-flex;
         align-items: center;
-        gap: 8px;
         font-family: var(--font-mono);
         font-size: 12px;
+        font-weight: 600;
         letter-spacing: 0.14em;
         text-transform: uppercase;
-        color: var(--signal);
-        white-space: nowrap;
-      }
-
-      .pill .dot {
-        width: 9px;
-        height: 9px;
-        border-radius: 50%;
+        padding: 8px 13px;
+        border-radius: var(--radius);
         background: var(--signal);
+        color: var(--tally-text);
+        white-space: nowrap;
       }
 
       .elapsed {
@@ -211,6 +213,10 @@ borrowed).
 
       .captions {
         padding: 6px 18px 14px;
+        background: var(--well);
+        box-shadow:
+          inset 0 1px 0 rgba(0, 0, 0, 0.55),
+          inset 0 -1px 0 var(--edge-light);
       }
 
       .cap-row {
@@ -263,6 +269,8 @@ borrowed).
         margin-top: 28px;
       }
 
+      /* CTAs are transport controls: keyline frames, not filled pills. Solid
+         green belongs to the tally alone. */
       .button {
         display: inline-block;
         font-family: var(--font-mono);
@@ -272,23 +280,25 @@ borrowed).
         text-transform: uppercase;
         text-decoration: none;
         text-align: center;
-        padding: 15px 28px;
+        padding: 14px 28px;
         border-radius: var(--radius);
       }
 
       .button.primary {
-        background: var(--signal);
-        color: #062615;
+        border: 2px solid var(--signal);
+        color: var(--signal);
         flex: 1 1 260px;
       }
 
       .button.primary:hover {
-        background: #2fbe73;
+        background: rgba(53, 208, 127, 0.08);
       }
 
       .button.quiet {
         color: var(--text);
         border: 1px solid var(--hairline-strong);
+        background: var(--panel-2);
+        box-shadow: inset 0 1px 0 var(--edge-light);
       }
 
       .button.quiet:hover {
@@ -301,9 +311,19 @@ borrowed).
         margin-top: 88px;
       }
 
+      /* Datasheet register: numbered sections, the rule carrying the number
+         across the page like a spec sheet. */
       section > .microlabel {
-        display: block;
+        display: flex;
+        align-items: center;
+        gap: 12px;
         margin-bottom: 12px;
+      }
+
+      section > .microlabel::after {
+        content: "";
+        flex: 1;
+        border-top: 1px solid var(--hairline);
       }
 
       section h2 {
@@ -330,7 +350,7 @@ borrowed).
 
       .routetable {
         margin-top: 30px;
-        background: var(--panel);
+        background: linear-gradient(180deg, #14181c 0%, var(--panel) 55%);
         border: 1px solid var(--hairline);
         border-radius: var(--radius-card);
         padding: 6px 18px;
@@ -347,6 +367,45 @@ borrowed).
 
       .routetable .r:first-child {
         border-top: none;
+      }
+
+      /* On desktop the route is the block diagram itself: four connected
+         chassis sections in signal order, arrows on the dividers — the same
+         diagram the console screen is laid out as. */
+      @media (min-width: 720px) {
+        .routetable {
+          display: grid;
+          grid-template-columns: repeat(4, 1fr);
+          padding: 0;
+        }
+
+        .routetable .r {
+          display: block;
+          padding: 16px 18px 18px;
+          border-top: none;
+          position: relative;
+        }
+
+        .routetable .r + .r {
+          border-left: 1px solid var(--hairline);
+        }
+
+        .routetable .r + .r::before {
+          content: "→";
+          position: absolute;
+          left: -9px;
+          top: 15px;
+          font-family: var(--font-mono);
+          font-size: 13px;
+          color: var(--dim);
+          background: #14181c;
+          padding: 0 3px;
+        }
+
+        .routetable .k {
+          display: block;
+          margin-bottom: 8px;
+        }
       }
 
       .routetable .k {
@@ -372,18 +431,35 @@ borrowed).
 
       /* MARK: Evidence tiles */
 
+      /* Tile groups are one chassis each: shared edges, hairline divisions —
+         not a scatter of identical floating cards. */
       .evidence {
         margin-top: 30px;
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-        gap: 12px;
+        grid-template-columns: repeat(3, 1fr);
+        background: linear-gradient(180deg, #14181c 0%, var(--panel) 55%);
+        border: 1px solid var(--hairline);
+        border-radius: var(--radius-card);
+        overflow: hidden;
       }
 
       .tile {
-        background: var(--panel);
-        border: 1px solid var(--hairline);
-        border-radius: var(--radius);
-        padding: 16px;
+        padding: 16px 18px;
+      }
+
+      .evidence .tile + .tile {
+        border-left: 1px solid var(--hairline);
+      }
+
+      @media (max-width: 860px) {
+        .evidence {
+          grid-template-columns: 1fr;
+        }
+
+        .evidence .tile + .tile {
+          border-left: none;
+          border-top: 1px solid var(--hairline);
+        }
       }
 
       .tile .microlabel {
@@ -431,8 +507,26 @@ borrowed).
       .langs {
         margin-top: 30px;
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-        gap: 12px;
+        grid-template-columns: repeat(2, 1fr);
+        background: linear-gradient(180deg, #14181c 0%, var(--panel) 55%);
+        border: 1px solid var(--hairline);
+        border-radius: var(--radius-card);
+        overflow: hidden;
+      }
+
+      .langs .tile + .tile {
+        border-left: 1px solid var(--hairline);
+      }
+
+      @media (max-width: 720px) {
+        .langs {
+          grid-template-columns: 1fr;
+        }
+
+        .langs .tile + .tile {
+          border-left: none;
+          border-top: 1px solid var(--hairline);
+        }
       }
 
       .langs .tile b {
@@ -519,7 +613,7 @@ borrowed).
              matching the console's rule that nothing moves decoratively. -->
         <div class="console" aria-label="The operator console running a demonstration service">
           <div class="statusband">
-            <span class="pill"><span class="dot"></span>On air</span>
+            <span class="tally">On air</span>
             <span class="elapsed" id="clock">47:12</span>
             <span class="routes">
               source <b>Estonian</b><br />
@@ -552,7 +646,7 @@ borrowed).
       </div>
 
       <section id="route">
-        <span class="microlabel">Route</span>
+        <span class="microlabel">01 · Route</span>
         <h2>It sits at the sound desk, next to everything you already run.</h2>
         <p class="body">
           No new stage gear and no app the congregation must fight with. A laptop at the sound
@@ -589,7 +683,7 @@ borrowed).
       </section>
 
       <section>
-        <span class="microlabel">Tested on real services</span>
+        <span class="microlabel">02 · Tested on real services</span>
         <h2>Built for how services actually sound.</h2>
         <div class="evidence">
           <div class="tile">
@@ -623,7 +717,7 @@ borrowed).
       </section>
 
       <section>
-        <span class="microlabel">Languages</span>
+        <span class="microlabel">03 · Languages</span>
         <h2>Whatever your congregation speaks.</h2>
         <div class="langs">
           <div class="tile">
