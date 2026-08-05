@@ -38,10 +38,14 @@
   box-sizing: border-box;
 }
 
+/* A lit desk, not a void: faint overhead light falling on the ground. */
 body {
   margin: 0;
-  background: var(--bg);
+  background:
+    radial-gradient(1400px 700px at 50% -12%, #12161b 0%, rgba(18, 22, 27, 0) 60%),
+    var(--bg);
   color: var(--text);
+  min-height: 100vh;
 }
 
 #app {
@@ -100,10 +104,12 @@ body {
    CONTROLS are raised (see button/input rules below). */
 
 .chassis {
-  /* A barely-there vertical gradation so the surface reads as material. */
-  background: linear-gradient(180deg, #14181c 0%, var(--panel) 55%);
+  /* A barely-there vertical gradation so the surface reads as material,
+     plus a machined top edge catching the light. */
+  background: linear-gradient(180deg, #161b20 0%, var(--panel) 60%);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-card);
+  box-shadow: inset 0 1px 0 var(--edge-light);
 }
 
 .chassis-section {
@@ -166,17 +172,28 @@ body {
   color: var(--tally-text);
 }
 
+/* A lit lamp blooms. The glow is the state's own light, not decoration —
+   and nothing about it moves. */
 .tally.live {
   background: var(--signal);
+  box-shadow:
+    0 0 22px rgba(53, 208, 127, 0.35),
+    0 0 3px rgba(53, 208, 127, 0.6);
 }
 
 .tally.warn {
   background: var(--warn);
+  box-shadow:
+    0 0 22px rgba(240, 180, 41, 0.3),
+    0 0 3px rgba(240, 180, 41, 0.55);
 }
 
 .tally.danger {
   background: var(--danger);
   color: #fff;
+  box-shadow:
+    0 0 24px rgba(229, 72, 77, 0.4),
+    0 0 3px rgba(229, 72, 77, 0.65);
 }
 
 /* Unlit: standby reads as absence of signal, not a dim green. */
@@ -203,9 +220,13 @@ body {
   box-shadow: none;
 }
 
+/* Armed controls carry a faint charge of their own light. */
 .transport.arm {
   border-color: var(--signal);
   color: var(--signal);
+  box-shadow:
+    0 0 16px rgba(53, 208, 127, 0.18),
+    inset 0 0 12px rgba(53, 208, 127, 0.07);
 }
 
 .transport.arm:hover {
@@ -216,6 +237,9 @@ body {
 .transport.end {
   border-color: var(--danger);
   color: var(--danger);
+  box-shadow:
+    0 0 16px rgba(229, 72, 77, 0.16),
+    inset 0 0 12px rgba(229, 72, 77, 0.06);
 }
 
 .transport.end:hover {
@@ -495,10 +519,11 @@ label.hint,
   align-items: center;
   gap: 24px;
   flex-wrap: wrap;
-  background: linear-gradient(180deg, #14181c 0%, var(--panel) 55%);
+  background: linear-gradient(180deg, #161b20 0%, var(--panel) 60%);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-card);
-  padding: 14px 18px;
+  box-shadow: inset 0 1px 0 var(--edge-light);
+  padding: 16px 20px;
   margin-bottom: 12px;
 }
 
@@ -511,7 +536,7 @@ label.hint,
    Large when the clock means something, dim and smaller at standby. */
 .elapsed {
   font-size: 56px;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1;
 }
@@ -574,7 +599,7 @@ label.hint,
 
 .vu {
   width: 100%;
-  height: 30px;
+  height: 44px;
   display: block;
 }
 
@@ -653,6 +678,7 @@ label.hint,
 }
 .outstate.ok .dot {
   background: var(--signal);
+  box-shadow: 0 0 8px rgba(53, 208, 127, 0.6);
 }
 .outstate.warn {
   color: var(--warn);
@@ -761,6 +787,7 @@ label.hint,
 }
 .feed-row.ok .feed-state .dot {
   background: var(--signal);
+  box-shadow: 0 0 8px rgba(53, 208, 127, 0.6);
 }
 .feed-row.warn .feed-state {
   color: var(--warn);

@@ -127,7 +127,7 @@ export class LiveScreen implements Screen {
       this.bandError,
     ]);
 
-    this.canvas = el("canvas", { class: "vu", width: 600, height: 30 });
+    this.canvas = el("canvas", { class: "vu", width: 600, height: 44 });
     this.outStateText = el("span", {}, ["—"]);
     this.outState = el("div", { class: "outstate" }, [
       el("span", { class: "dot" }),

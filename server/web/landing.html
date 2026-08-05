@@ -59,7 +59,9 @@ borrowed).
 
       body {
         margin: 0;
-        background: var(--bg);
+        background:
+          radial-gradient(1400px 700px at 50% -12%, #12161b 0%, rgba(18, 22, 27, 0) 60%),
+          var(--bg);
         color: var(--text);
         font-family: var(--font-sans);
         font-size: 16px;
@@ -156,9 +158,10 @@ borrowed).
          recessed well under the captions. Depth from edges, never shadows. */
       .console {
         margin-top: 44px;
-        background: linear-gradient(180deg, #14181c 0%, var(--panel) 55%);
+        background: linear-gradient(180deg, #161b20 0%, var(--panel) 60%);
         border: 1px solid var(--hairline);
         border-radius: var(--radius-card);
+        box-shadow: inset 0 1px 0 var(--edge-light);
         overflow: hidden;
       }
 
@@ -172,6 +175,7 @@ borrowed).
       }
 
       /* State is a physical light: a solid block carrying the word. */
+      /* A lit lamp blooms — the glow is the state's own light, and it never moves. */
       .tally {
         display: inline-flex;
         align-items: center;
@@ -185,6 +189,9 @@ borrowed).
         background: var(--signal);
         color: var(--tally-text);
         white-space: nowrap;
+        box-shadow:
+          0 0 22px rgba(53, 208, 127, 0.35),
+          0 0 3px rgba(53, 208, 127, 0.6);
       }
 
       .elapsed {
@@ -288,6 +295,9 @@ borrowed).
         border: 2px solid var(--signal);
         color: var(--signal);
         flex: 1 1 260px;
+        box-shadow:
+          0 0 16px rgba(53, 208, 127, 0.18),
+          inset 0 0 12px rgba(53, 208, 127, 0.07);
       }
 
       .button.primary:hover {
@@ -350,7 +360,7 @@ borrowed).
 
       .routetable {
         margin-top: 30px;
-        background: linear-gradient(180deg, #14181c 0%, var(--panel) 55%);
+        background: linear-gradient(180deg, #161b20 0%, var(--panel) 60%);
         border: 1px solid var(--hairline);
         border-radius: var(--radius-card);
         padding: 6px 18px;
@@ -398,7 +408,7 @@ borrowed).
           font-family: var(--font-mono);
           font-size: 13px;
           color: var(--dim);
-          background: #14181c;
+          background: #161b20;
           padding: 0 3px;
         }
 
@@ -437,7 +447,7 @@ borrowed).
         margin-top: 30px;
         display: grid;
         grid-template-columns: repeat(3, 1fr);
-        background: linear-gradient(180deg, #14181c 0%, var(--panel) 55%);
+        background: linear-gradient(180deg, #161b20 0%, var(--panel) 60%);
         border: 1px solid var(--hairline);
         border-radius: var(--radius-card);
         overflow: hidden;
@@ -508,7 +518,7 @@ borrowed).
         margin-top: 30px;
         display: grid;
         grid-template-columns: repeat(2, 1fr);
-        background: linear-gradient(180deg, #14181c 0%, var(--panel) 55%);
+        background: linear-gradient(180deg, #161b20 0%, var(--panel) 60%);
         border: 1px solid var(--hairline);
         border-radius: var(--radius-card);
         overflow: hidden;
