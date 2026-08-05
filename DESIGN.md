@@ -12,8 +12,11 @@ borrowed from any other site's aesthetic; the product's own look is the brand.
 **Type.** IBM Plex Mono 400/600, self-hosted (`server/web/public/fonts/`,
 linked as `/fonts/fonts.css`; subsets latin + latin-ext + cyrillic). Mono
 carries anything numeric, every microlabel/silkscreen (10px letterspaced
-uppercase — the only uppercase besides state words), state words, and codes.
-System sans carries prose. Tabular numerals wherever digits change.
+uppercase — the only uppercase besides state words and landing display),
+state words, and codes. System sans carries prose. Tabular numerals wherever
+digits change. **Barlow Condensed 600/700** (latin only) is the display
+voice — DIN-register condensed uppercase, landing-page headlines
+exclusively; it never appears on the console or listener page.
 
 **Color.** Ground `--bg #0b0d0f`, panels `#121518`/`#171b1f`, hairlines
 `#21262b`/`#2d343a`, ink `#e6ebf0`/`#7d8790`/`#5a636b`. Signal colors encode
@@ -46,6 +49,14 @@ frame (2px), mono 600: console Go Live ↔ End Session in the same physical
 slot; landing primary CTA; listener JOIN. **Solid green belongs to the tally
 alone** — one green keyline transport per page, every other button is a
 standard bordered control.
+
+**Light.** Depth stays edge-based, but lit things carry light: tallies bloom
+(the state's own lamp — static, never animated), armed transports hold a
+faint charge, the live clock glows, ok-dots halo. The page ground has a
+faint overhead light-fall instead of flat black. Signature hardware details:
+a printed dBFS ruler under the console meter (−80…0, aligned to the meter's
+real mapping) and the `CLT-1` model nameplate on the console masthead and
+landing spec line.
 
 No decorative motion anywhere; ≤120ms cross-fades allowed, and nothing moves
 unless it reports a state change.
@@ -81,6 +92,10 @@ customers, prices, or claims.
   ticking tabular clock, captions in a recessed well cycling Estonian →
   outputs. The clock + typing are the page's one orchestrated motion
   (reporting the labeled demo); `prefers-reduced-motion` gets a static set.
+- Headlines are the display voice: Barlow Condensed uppercase at poster
+  scale (hero to 96px, 0.95 leading, positive tracking) — engineered
+  signage, not SaaS sans. The kicker is a spec line
+  (`CLT-1 · Live translation console · …`). Prose stays system sans.
 - **Datasheet register**: sections numbered in silkscreen (`01 · Route`,
   `02 · Tested on real services`, `03 · Languages`) with a hairline rule
   carrying across the page.

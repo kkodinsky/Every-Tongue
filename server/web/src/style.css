@@ -269,6 +269,18 @@ header.console h1 {
   margin: 0;
 }
 
+/* The nameplate's model number: brighter than the wordmark, boxed like an
+   etched tag. */
+.model-tag {
+  margin-left: 10px;
+  padding: 2px 7px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+}
+
 .nav {
   display: flex;
   gap: 2px;
@@ -546,6 +558,11 @@ label.hint,
   font-size: 38px;
 }
 
+/* A running clock is a lit display, not printed ink. */
+.statusband:not(.state-idle) .elapsed {
+  text-shadow: 0 0 16px rgba(230, 235, 240, 0.3);
+}
+
 .band-listeners {
   font-family: var(--font-mono);
   font-size: 11px;
@@ -605,8 +622,45 @@ label.hint,
 
 /* The meter sits in a well: a display, not a decoration. */
 .meter-well {
-  padding: 8px 10px;
+  padding: 8px 10px 4px;
   margin-bottom: 8px;
+}
+
+/* Printed dBFS ruler under the meter — silkscreen on the well's glass,
+   aligned to the meter's own −80…0 mapping. */
+.db-ruler {
+  position: relative;
+  height: 13px;
+  margin-top: 3px;
+}
+
+.db-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.db-tick::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -3px;
+  width: 1px;
+  height: 2px;
+  background: var(--hairline-strong);
+}
+
+.db-tick:first-child {
+  transform: none;
+}
+
+.db-tick:last-child {
+  transform: translateX(-100%);
 }
 
 .mono-line {

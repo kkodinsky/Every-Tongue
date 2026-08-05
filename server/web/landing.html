@@ -51,6 +51,9 @@ borrowed).
         --radius-card: 4px;
         --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+        /* Display voice: condensed industrial caps — the DIN register of
+           engineering signage, not the sans of a SaaS page. */
+        --font-display: "Barlow Condensed", "Arial Narrow", Arial, sans-serif;
       }
 
       * {
@@ -131,12 +134,14 @@ borrowed).
       }
 
       .hero h1 {
-        font-size: clamp(38px, 6.6vw, 66px);
+        font-family: var(--font-display);
+        font-size: clamp(52px, 9vw, 96px);
         font-weight: 700;
-        letter-spacing: -0.025em;
-        line-height: 1.06;
-        margin: 14px 0 0;
-        max-width: 17ch;
+        text-transform: uppercase;
+        letter-spacing: 0.015em;
+        line-height: 0.95;
+        margin: 16px 0 0;
+        max-width: 15ch;
         text-wrap: balance;
       }
 
@@ -337,10 +342,12 @@ borrowed).
       }
 
       section h2 {
-        font-size: clamp(26px, 4vw, 36px);
-        font-weight: 700;
-        letter-spacing: -0.02em;
-        line-height: 1.15;
+        font-family: var(--font-display);
+        font-size: clamp(32px, 5vw, 48px);
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.02em;
+        line-height: 1.02;
         margin: 0 0 14px;
         max-width: 26ch;
       }
@@ -567,9 +574,12 @@ borrowed).
       }
 
       .close h2 {
-        font-size: clamp(28px, 4.6vw, 40px);
-        font-weight: 700;
-        letter-spacing: -0.02em;
+        font-family: var(--font-display);
+        font-size: clamp(36px, 5.6vw, 56px);
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.02em;
+        line-height: 1.0;
         margin: 12px auto 24px;
         max-width: 20ch;
         text-wrap: balance;
@@ -608,7 +618,7 @@ borrowed).
       </header>
 
       <div class="hero">
-        <span class="microlabel" style="color: var(--signal)">For multilingual congregations</span>
+        <span class="microlabel" style="color: var(--signal)">CLT-1 · Live translation console · For multilingual congregations</span>
         <h1>One sermon, in every listener&rsquo;s language.</h1>
         <p class="lede">
           Live translation that runs from <b>your own sound desk</b>: the preacher&rsquo;s words

@@ -38,7 +38,8 @@ class App {
 
   init(): void {
     const header = el("header", { class: "console" }, [
-      el("h1", {}, ["Church Live Translate"]),
+      // Hardware has a nameplate: wordmark plus model number.
+      el("h1", {}, ["Church Live Translate", el("span", { class: "model-tag" }, ["CLT-1"])]),
       el(
         "nav",
         { class: "nav" },

@@ -3,6 +3,7 @@ import { azureSourceName, azureTargetName } from "../../lib/azureLanguages";
 import { geminiTargetName } from "../../lib/geminiLive";
 import { joinQrElement, joinUrl } from "../../lib/joinQr";
 import { outputName } from "../../lib/languages";
+import { DBFS_FLOOR } from "../../lib/audioMath";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "../../lib/noiseGate";
 import { formatOutputSpec } from "../../lib/outputChannels";
 import type { TranslationState } from "../../lib/stateMachine";
@@ -242,9 +243,25 @@ export class LiveScreen implements Screen {
     this.routeTable = el("table", { class: "routetable" });
     this.logList = el("div", { class: "log" });
 
+    // A printed dBFS ruler under the meter, aligned to the meter's own scale
+    // (−80…0, the same mapping the segments and gate marker use). The kind of
+    // silkscreen a real channel strip carries.
+    const rulerDb = [-80, -60, -40, -20, -12, -6, 0];
+    const ruler = el(
+      "div",
+      { class: "db-ruler" },
+      rulerDb.map((db) =>
+        el(
+          "span",
+          { class: "db-tick", style: `left: ${((db - DBFS_FLOOR) / -DBFS_FLOOR) * 100}%` },
+          [String(db)],
+        ),
+      ),
+    );
+
     const inputSection = el("div", { class: "chassis-section sec-input" }, [
       el("span", { class: "silkscreen" }, ["Input"]),
-      el("div", { class: "well meter-well" }, [this.canvas]),
+      el("div", { class: "well meter-well" }, [this.canvas, ruler]),
       gateRow,
       gateHint,
       this.inputLine,
