@@ -73,6 +73,25 @@ describe("Settings", () => {
     expect(new Settings(storage).azureSource).toBe("ru-RU");
   });
 
+  it("defaults the Gemini glossary to null and round-trips text", () => {
+    const storage = fakeStorage();
+    expect(new Settings(storage).geminiGlossary).toBeNull();
+    const settings = new Settings(storage);
+    settings.geminiGlossary = "'healthy teaching' → 'terve õpetus'";
+    expect(new Settings(storage).geminiGlossary).toBe("'healthy teaching' → 'terve õpetus'");
+  });
+
+  it("treats a blank Gemini glossary as none — whitespace must not become a systemInstruction", () => {
+    const storage = fakeStorage();
+    const settings = new Settings(storage);
+    settings.geminiGlossary = "notes";
+    settings.geminiGlossary = "   ";
+    expect(new Settings(storage).geminiGlossary).toBeNull();
+    settings.geminiGlossary = "notes";
+    settings.geminiGlossary = null;
+    expect(new Settings(storage).geminiGlossary).toBeNull();
+  });
+
   it("defaults to two slots with only the first enabled", () => {
     const slots = new Settings(fakeStorage()).channelSlots;
     expect(slots).toHaveLength(2);

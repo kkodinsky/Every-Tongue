@@ -32,6 +32,24 @@ describe("buildGeminiSetup", () => {
       echoTargetLanguage: false,
     });
   });
+
+  it("sends the operator glossary as a systemInstruction, trimmed", () => {
+    // Probed 2026-08-09: the preview accepts systemInstruction in setup
+    // (unknown fields close 1007, so acceptance is meaningful).
+    const setup = buildGeminiSetup("et", undefined, "  'healthy teaching' → 'terve õpetus'  ") as {
+      setup: { systemInstruction: { parts: { text: string }[] } };
+    };
+    expect(setup.setup.systemInstruction).toEqual({
+      parts: [{ text: "'healthy teaching' → 'terve õpetus'" }],
+    });
+  });
+
+  it("omits systemInstruction entirely when there is no glossary — the baseline setup stays the field-verified shape", () => {
+    for (const glossary of [null, "", "   "]) {
+      const setup = buildGeminiSetup("et", undefined, glossary) as { setup: Record<string, unknown> };
+      expect(setup.setup).not.toHaveProperty("systemInstruction");
+    }
+  });
 });
 
 describe("parseGeminiMessage", () => {

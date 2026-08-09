@@ -16,7 +16,21 @@ import "./listener.css";
 import { rtcProgress } from "./lib/rtcProgress";
 import { silenceUrl } from "./lib/toneWav";
 import { iceGathered, normalizeRoomCode, generatePeerId, SignalClient, SignalError } from "./lib/signaling";
-import { OUTPUT_LANGUAGES } from "./lib/languages";
+import { AZURE_TARGETS } from "./lib/azureLanguages";
+import { GEMINI_TARGETS } from "./lib/geminiLive";
+import { OUTPUT_LANGUAGES, type Language } from "./lib/languages";
+
+/// Every language any engine can put on air — the console picks the engine,
+/// and this page must not gate what a phone can ask for. OUTPUT_LANGUAGES
+/// alone (OpenAI's 13) once did, which made Estonian — an Azure/Gemini-only
+/// output and half the point of this product — unselectable on a phone.
+const LISTEN_LANGUAGES: Language[] = (() => {
+  const seen = new Map<string, Language>();
+  for (const l of [...OUTPUT_LANGUAGES, ...AZURE_TARGETS, ...GEMINI_TARGETS]) {
+    if (!seen.has(l.code)) seen.set(l.code, { code: l.code, name: l.name });
+  }
+  return [...seen.values()];
+})();
 
 const ICE_SERVERS: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
 const ANSWER_POLL_MS = 700;
@@ -124,7 +138,7 @@ function stopStallWatch(): void {
 function showListening(): void {
   joinPanel.hidden = true;
   livePanel.hidden = false;
-  const lang = OUTPUT_LANGUAGES.find((l) => l.code === langSelect.value);
+  const lang = LISTEN_LANGUAGES.find((l) => l.code === langSelect.value);
   const room = normalizeRoomCode(codeEntry.value);
   // Language and room are separate registers: the language is what the
   // congregant chose (large, spoken-word serif); the room is telemetry.
@@ -147,10 +161,10 @@ let trackAttached = false;
 // Languages are named, never coded — "Estonian", never "et-EE". A congregant
 // should not have to know a language tag to hear a sermon.
 langSelect.replaceChildren(
-  ...OUTPUT_LANGUAGES.map((l) => el("option", l.code, l.name)),
+  ...LISTEN_LANGUAGES.map((l) => el("option", l.code, l.name)),
 );
 // The phone's own language is the best first guess at what its owner wants.
-const preferred = OUTPUT_LANGUAGES.find((l) =>
+const preferred = LISTEN_LANGUAGES.find((l) =>
   navigator.language.toLowerCase().startsWith(l.code.toLowerCase()),
 );
 if (preferred) langSelect.value = preferred.code;
@@ -189,7 +203,7 @@ const params = new URLSearchParams(location.search);
 const fromUrl = params.get("room");
 if (fromUrl) codeEntry.value = fromUrl.toUpperCase();
 const langFromUrl = params.get("lang");
-if (langFromUrl && OUTPUT_LANGUAGES.some((l) => l.code === langFromUrl)) {
+if (langFromUrl && LISTEN_LANGUAGES.some((l) => l.code === langFromUrl)) {
   langSelect.value = langFromUrl;
 }
 

@@ -11,23 +11,25 @@ import {
   pcm16Base64ToFloat,
 } from "../lib/geminiLive";
 import { createNoiseGate, type NoiseGate } from "../lib/noiseGate";
+import type { OutputSpec } from "../lib/outputChannels";
 import type { TranslationState } from "../lib/stateMachine";
 import type { ChannelHandle } from "../ui/store";
 import { captureConstraintsFor } from "./audioDevices";
 import { extractInputChannel, type ExtractedInput } from "./channelExtract";
 import type { GeminiAccess } from "./geminiTokenClient";
+import type { OutputRouter } from "./outputRouter";
 
-/// EXPERIMENTAL: the Gemini Live Translate engine, browser side. Speech in,
-/// translated speech out over one WebSocket — the Google analogue of the
-/// OpenAI realtime path. Benchmarked 2026-07-31 and currently WORSE than
-/// OpenAI on this church's bilingual audio (see
-/// docs/asr-benchmark-2026-07-30/gemini-live-translate-notes.md); it exists
-/// so re-testing the preview model is a dropdown click, not a project.
+/// The Gemini Live Translate engine, browser side. Speech in, translated
+/// speech out over one WebSocket — the Google analogue of the OpenAI realtime
+/// path. Lost the 2026-07-31 benchmark on code-switched bilingual church
+/// audio, but WON the 2026-08-09 re-benchmark on clean single-language
+/// English (the conference condition) against Azure on translation quality —
+/// see docs/asr-benchmark-2026-07-30/gemini-live-translate-notes.md.
 ///
-/// Deliberate scope limits while experimental: single feed, whole-device
-/// playback (no router), no session rotation, and the API key is the
-/// operator's own, pasted in Settings and stored in that browser only —
-/// nothing touches the token server.
+/// Runs one feed per instance; simultaneous languages are N instances, each
+/// its own WebSocket session (the API takes exactly one targetLanguageCode
+/// per session), routed to its own output channel via the shared router —
+/// the same shape as the Azure multi-feed path. No session rotation yet.
 export interface GeminiDeps {
   targetLanguage: string;
   /// Server-first credentials: an ephemeral token minted by /api/gemini-token,
@@ -41,6 +43,16 @@ export interface GeminiDeps {
   onLocalStream?: (stream: MediaStream) => void;
   getNoiseFloorDb?: () => number | null;
   onGate?: (gate: NoiseGate) => void;
+  /// When present, translated audio is routed through the shared router to a
+  /// specific output channel (required for two languages at once). Without
+  /// it, playback uses this channel's own whole-device context.
+  router?: OutputRouter;
+  output?: OutputSpec;
+  /// Shown in the UI so the operator can tell the feeds apart.
+  label?: string;
+  /// Operator terminology guidance (religious register, scripture-reference
+  /// handling), sent as the session's systemInstruction when non-empty.
+  glossary?: string | null;
   onDiag?: (message: string) => void;
 }
 
@@ -160,7 +172,7 @@ export class GeminiChannel implements ChannelHandle {
         setTimeout(() => reject(new Error("Gemini socket open timed out")), 15000);
       });
       if (this.cancelled(epoch)) return; // stop() closed the socket already
-      ws.send(JSON.stringify(buildGeminiSetup(this.targetLanguage)));
+      ws.send(JSON.stringify(buildGeminiSetup(this.targetLanguage, undefined, this.deps.glossary ?? null)));
 
       await this.startCapturePump(engineStream);
       if (this.cancelled(epoch)) return;
@@ -170,7 +182,9 @@ export class GeminiChannel implements ChannelHandle {
       this.startedAtMs = Date.now();
       this.setState({ kind: "live" });
       this.diag(
-        `live (experimental): auto→${this.targetLanguage}, whole-device playback, auth=${access.kind}`,
+        `live: auto→${this.targetLanguage} ` +
+          `path=${this.deps.router ? `router(${this.deps.output?.mode}:${this.deps.output?.base})` : "whole-device"} ` +
+          `auth=${access.kind}${this.deps.glossary ? " glossary" : ""}`,
         true,
       );
     } catch (e) {
@@ -233,7 +247,14 @@ export class GeminiChannel implements ChannelHandle {
 
   /// 24 kHz playback context pointed at the chosen output device where the
   /// browser allows it; chunks are scheduled gaplessly from `playHead`.
+  /// With a router, playback (and the listener tap) lives in the router's
+  /// graph instead — nothing to build here.
   private async startPlayback(): Promise<void> {
+    if (this.deps.router) {
+      this.playbackReadyResolve?.();
+      this.playbackReadyResolve = null;
+      return;
+    }
     const options: AudioContextOptions = { sampleRate: GEMINI_OUTPUT_RATE };
     if (this.deps.outputDeviceId) {
       (options as AudioContextOptions & { sinkId?: string }).sinkId = this.deps.outputDeviceId;
@@ -250,10 +271,13 @@ export class GeminiChannel implements ChannelHandle {
     this.playbackReadyResolve = null;
   }
 
-  /// A stream carrying what this feed plays, for listeners' phones: a
-  /// MediaStreamDestination tap off the playback gain, so phones follow the
-  /// operator's volume and hold exactly like the room does.
+  /// A stream carrying what this feed plays, for listeners' phones: the
+  /// router-channel tap when routed, else a MediaStreamDestination tap off
+  /// the playback gain. Either way phones follow the operator's volume and
+  /// hold exactly like the room does.
   async listenerStream(): Promise<MediaStream | null> {
+    const { router, output } = this.deps;
+    if (router && output) return router.listenerStream(output);
     await this.playbackReady;
     const context = this.playContext;
     const gain = this.playGain;
@@ -294,6 +318,11 @@ export class GeminiChannel implements ChannelHandle {
   }
 
   private schedule(samples: Float32Array): void {
+    const { router, output } = this.deps;
+    if (router && output) {
+      router.schedulePcm(samples, GEMINI_OUTPUT_RATE, output);
+      return;
+    }
     const context = this.playContext;
     const gain = this.playGain;
     if (!context || !gain || samples.length === 0) return;
@@ -351,7 +380,8 @@ export class GeminiChannel implements ChannelHandle {
 
   setVolume(volume: number): void {
     this.volume = Math.max(0, Math.min(volume, 1));
-    if (this.playGain) this.playGain.gain.value = this.volume;
+    if (this.deps.router) this.deps.router.setVolume(this.volume);
+    else if (this.playGain) this.playGain.gain.value = this.volume;
   }
 
   private diag(message: string, always = false): void {

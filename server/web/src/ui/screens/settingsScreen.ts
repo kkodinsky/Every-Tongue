@@ -15,15 +15,19 @@ import type { Screen } from "./screen";
 /// session is live because swapping the device mid-session would force a
 /// reconnect; language/voice changes apply on the next Go Live.
 ///
-/// On Azure the card becomes per-feed: the church runs two simultaneous
-/// translations (e.g. English on Dante channel 1, Russian on channel 2), so
-/// each feed gets its own language, fixed voice, and output channel.
+/// On Azure and Gemini the card becomes per-feed: the church runs two
+/// simultaneous translations (e.g. English on Dante channel 1, Russian on
+/// channel 2), so each feed gets its own language, voice (Azure only — Gemini
+/// mimics the speaker), and output channel.
 interface SlotControls {
   block: HTMLElement;
   fields: HTMLElement;
   enable: HTMLInputElement | null;
   language: HTMLSelectElement;
   voice: HTMLSelectElement;
+  /// The voice picker's whole field — hidden on Gemini, whose voice is not
+  /// selectable.
+  voiceField: HTMLElement;
   output: HTMLSelectElement;
 }
 
@@ -52,7 +56,7 @@ export class SettingsScreen implements Screen {
   private openaiKeyInput!: HTMLInputElement;
   private openaiKeyState!: HTMLElement;
   private geminiSection!: HTMLElement;
-  private geminiLangSelect!: HTMLSelectElement;
+  private geminiGlossaryInput!: HTMLTextAreaElement;
   private geminiKeyInput!: HTMLInputElement;
   private geminiKeyState!: HTMLElement;
   private feedsSection!: HTMLElement;
@@ -238,19 +242,20 @@ export class SettingsScreen implements Screen {
       ]),
     ]);
 
-    // Gemini (experimental): its own target list (it can output Estonian /
-    // Ukrainian, which OpenAI can't) and the operator's own API key, stored in
-    // this browser exactly like the operator token.
-    this.geminiLangSelect = el(
-      "select",
-      {
-        onchange: (e) => {
-          s.geminiTarget = (e.target as HTMLSelectElement).value;
-          this.store.emit();
-        },
+    // Gemini: languages live in the per-feed blocks (it multi-feeds like
+    // Azure). Its own pieces here are the terminology notes and the
+    // operator's own API key, stored in this browser exactly like the
+    // operator token.
+    this.geminiGlossaryInput = el("textarea", {
+      rows: 4,
+      placeholder:
+        "e.g. Translate 'healthy teaching' as 'terve õpetus' (et) / «здравое учение» (ru). " +
+        "Keep scripture references (book chapter:verse) exactly as spoken.",
+      onchange: (e) => {
+        s.geminiGlossary = (e.target as HTMLTextAreaElement).value;
+        this.store.emit();
       },
-      GEMINI_TARGETS.map((l) => el("option", { value: l.code }, [l.name])),
-    );
+    });
     this.geminiKeyInput = el("input", {
       type: "password",
       autocomplete: "off",
@@ -259,9 +264,12 @@ export class SettingsScreen implements Screen {
     this.geminiKeyState = el("span", {}, []);
     this.geminiSection = el("div", {}, [
       el("div", { class: "field" }, [
-        el("label", {}, ["Listeners hear"]),
-        this.geminiLangSelect,
-        el("label", { class: "hint" }, ["Speaker's language is detected automatically."]),
+        el("label", {}, ["Translation notes (optional)"]),
+        this.geminiGlossaryInput,
+        el("label", { class: "hint" }, [
+          "Sent to the translator at the start of every session — terminology, name renderings, " +
+            "scripture-reference handling. Applies to all feeds; takes effect at the next Go Live.",
+        ]),
       ]),
       el("div", { class: "field" }, [
         el("label", {}, ["Gemini API key (optional)"]),
@@ -451,13 +459,14 @@ export class SettingsScreen implements Screen {
             onchange: (e) => this.patchSlot(index, { enabled: (e.target as HTMLInputElement).checked }),
           });
 
+    const voiceField = el("div", { class: "field" }, [
+      el("label", {}, ["Voice"]),
+      voice,
+      el("label", { class: "hint" }, ["Fixed — it never changes mid-service."]),
+    ]);
     const fields = el("div", {}, [
       el("div", { class: "field" }, [el("label", {}, ["Listeners hear"]), language]),
-      el("div", { class: "field" }, [
-        el("label", {}, ["Voice"]),
-        voice,
-        el("label", { class: "hint" }, ["Fixed — it never changes mid-service."]),
-      ]),
+      voiceField,
       el("div", { class: "field" }, [
         el("label", {}, ["Output"]),
         output,
@@ -477,6 +486,7 @@ export class SettingsScreen implements Screen {
       enable,
       language,
       voice,
+      voiceField,
       output,
     };
   }
@@ -495,39 +505,45 @@ export class SettingsScreen implements Screen {
 
     const azure = s.engine === "azure";
     const gemini = s.engine === "gemini";
+    const multiFeed = azure || gemini;
     this.engineSelect.value = s.engine;
     this.engineSelect.disabled = active;
     this.engineHint.textContent = azure
-      ? "Fixed voice you choose (never flips), real-time, and the only engine that runs two languages at once on separate channels."
+      ? "Fixed voice you choose (never flips), real-time, runs two languages at once on separate channels. Literal translations — hearing mistakes come out verbatim."
       : gemini
-        ? "EXPERIMENTAL preview model — currently below OpenAI on this church's audio (see docs/asr-benchmark). Voice mimics the speaker; one language at a time; needs your own API key below."
-        : "Sounds like the speaker and lowest latency, but the voice can shift/gender-flip. One language at a time — two simultaneous languages with per-channel routing are on the Azure engine.";
+        ? "Preview model, best translation quality on clean single-speaker audio (see docs/asr-benchmark), runs two languages at once on separate channels. Voice mimics the speaker; runs ~4 s behind live."
+        : "Sounds like the speaker and lowest latency, but the voice can shift/gender-flip. One language at a time — two simultaneous languages with per-channel routing are on Azure or Gemini.";
 
-    // OpenAI: single target picker + optional own key. Azure: per-feed
-    // blocks. Gemini: its own target picker + key.
-    this.openaiLangField.style.display = azure || gemini ? "none" : "";
-    this.openaiKeySection.style.display = azure || gemini ? "none" : "";
+    // OpenAI: single target picker + optional own key. Azure and Gemini:
+    // per-feed blocks; Gemini adds translation notes + key.
+    this.openaiLangField.style.display = multiFeed ? "none" : "";
+    this.openaiKeySection.style.display = multiFeed ? "none" : "";
     this.openaiKeyInput.disabled = active;
     this.openaiKeyState.textContent = s.openaiKey ? "set ✓" : "not set";
     this.geminiSection.style.display = gemini ? "" : "none";
     this.sourceField.style.display = azure ? "" : "none";
-    this.feedsSection.style.display = azure ? "" : "none";
+    this.feedsSection.style.display = multiFeed ? "" : "none";
     this.openaiLangSelect.value = OUTPUT_LANGUAGES.some((l) => l.code === s.targetLanguage)
       ? s.targetLanguage
       : "en";
     this.openaiLangSelect.disabled = active;
-    this.geminiLangSelect.value = GEMINI_TARGETS.some((l) => l.code === s.geminiTarget)
-      ? s.geminiTarget
-      : "en";
-    this.geminiLangSelect.disabled = active;
+    // Never clobber notes mid-edit: onchange only fires on blur, and update()
+    // runs on every store emit in between.
+    if (document.activeElement !== this.geminiGlossaryInput) {
+      this.geminiGlossaryInput.value = s.geminiGlossary ?? "";
+    }
+    this.geminiGlossaryInput.disabled = active;
     this.geminiKeyInput.disabled = active;
     this.geminiKeyState.textContent = s.geminiKey ? "set ✓" : "not set";
     this.sourceSelect.value = s.azureSource;
     this.sourceSelect.disabled = active;
 
-    if (azure) {
+    if (multiFeed) {
       const slots = s.channelSlots;
       const outputOptions = outputChannelOptions(this.store.outputChannelCount);
+      const languageOptions = azure
+        ? AZURE_TARGETS.map((t) => ({ value: t.code, label: t.name }))
+        : GEMINI_TARGETS.map((t) => ({ value: t.code, label: t.name }));
       this.slots.forEach((controls, i) => {
         const slot = slots[i]!;
         if (controls.enable) {
@@ -536,19 +552,20 @@ export class SettingsScreen implements Screen {
         }
         controls.fields.style.display = slot.enabled ? "" : "none";
 
-        this.fillOptions(
-          controls.language,
-          AZURE_TARGETS.map((t) => ({ value: t.code, label: t.name })),
-        );
+        this.fillOptions(controls.language, languageOptions);
         controls.language.value = slot.targetLanguage;
         controls.language.disabled = active;
 
-        this.fillOptions(
-          controls.voice,
-          azureVoicesFor(slot.targetLanguage).map((v) => ({ value: v.id, label: v.label })),
-        );
-        controls.voice.value = resolveAzureVoice(slot.targetLanguage, slot.voiceId);
-        controls.voice.disabled = active;
+        // Gemini's voice mimics the speaker — there is nothing to pick.
+        controls.voiceField.style.display = azure ? "" : "none";
+        if (azure) {
+          this.fillOptions(
+            controls.voice,
+            azureVoicesFor(slot.targetLanguage).map((v) => ({ value: v.id, label: v.label })),
+          );
+          controls.voice.value = resolveAzureVoice(slot.targetLanguage, slot.voiceId);
+          controls.voice.disabled = active;
+        }
 
         this.fillOptions(controls.output, outputOptions);
         controls.output.value = slot.output;

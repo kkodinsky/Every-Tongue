@@ -26,6 +26,7 @@ const KEYS = {
   inputFloorDb: "inputFloorDb",
   geminiKey: "geminiApiKey",
   geminiTarget: "geminiTargetLanguage",
+  geminiGlossary: "geminiGlossary",
   openaiKey: "openaiApiKey",
   listenersEnabled: "listenersEnabled",
 } as const;
@@ -186,6 +187,18 @@ export class Settings {
   }
   set geminiTarget(code: string) {
     this.storage.setItem(KEYS.geminiTarget, code);
+  }
+
+  /// Operator-authored terminology guidance for the Gemini engine — religious
+  /// register, name renderings, scripture-reference handling. Sent as the
+  /// session's systemInstruction; null (default) sends the plain setup.
+  get geminiGlossary(): string | null {
+    const raw = this.storage.getItem(KEYS.geminiGlossary);
+    return raw && raw.trim() ? raw : null;
+  }
+  set geminiGlossary(value: string | null) {
+    if (value === null || !value.trim()) this.storage.removeItem(KEYS.geminiGlossary);
+    else this.storage.setItem(KEYS.geminiGlossary, value);
   }
 
   /// Source locale for the Azure engine (Azure needs it; default Estonian).
