@@ -12,3 +12,5 @@ server/.env
 ChurchLiveTranslate*.xcodeproj/
 xcuserdata/
 server/web/dist/
+.vercel
+.env*
