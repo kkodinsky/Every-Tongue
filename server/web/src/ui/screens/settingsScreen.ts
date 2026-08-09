@@ -105,8 +105,8 @@ export class SettingsScreen implements Screen {
       el("div", { class: "field" }, [el("label", {}, ["Input level"]), this.canvas]),
     ]);
 
-    this.audioCard = el("div", { class: "card" }, [
-      el("h2", {}, ["Audio"]),
+    this.audioCard = el("div", { class: "chassis-section" }, [
+      el("span", { class: "silkscreen" }, ["Audio"]),
       this.deviceErrorBanner,
       this.missingBanner,
       this.liveNote,
@@ -293,8 +293,8 @@ export class SettingsScreen implements Screen {
       autocomplete: "off",
       placeholder: "Operator token",
     });
-    const tokenCard = el("div", { class: "card" }, [
-      el("h2", {}, ["Operator token"]),
+    const tokenCard = el("div", { class: "chassis-section" }, [
+      el("span", { class: "silkscreen" }, ["Operator token"]),
       el("p", { class: "sub" }, ["Stored in this browser only."]),
       el("div", { class: "row" }, [el("div", {}, ["Current: ", this.tokenValue])]),
       el("div", { class: "field" }, [tokenInput]),
@@ -302,7 +302,6 @@ export class SettingsScreen implements Screen {
         el(
           "button",
           {
-            class: "primary",
             onclick: () => {
               const value = tokenInput.value.trim();
               if (!value) return;
@@ -355,8 +354,8 @@ export class SettingsScreen implements Screen {
         this.store.emit();
       },
     });
-    const prefsCard = el("div", { class: "card" }, [
-      el("h2", {}, ["Preferences"]),
+    const prefsCard = el("div", { class: "chassis-section" }, [
+      el("span", { class: "silkscreen" }, ["Preferences"]),
       el("div", { class: "field" }, [
         el("label", {}, ["Listeners on their phones"]),
         this.listenersInput,
@@ -368,10 +367,12 @@ export class SettingsScreen implements Screen {
       el("div", { class: "field" }, [el("label", {}, ["Caption lines on screen"]), this.lineCountInput]),
     ]);
 
+    // One chassis, four sections divided by hairlines — setup is one machine
+    // face, not a scatter of cards.
     root.append(
-      el("div", { class: "settings-grid" }, [
-        el("div", { class: "card span-all" }, [
-          el("h2", {}, ["Translation"]),
+      el("div", { class: "chassis settings-chassis" }, [
+        el("div", { class: "chassis-section" }, [
+          el("span", { class: "silkscreen" }, ["Translation"]),
           el("div", { class: "field" }, [
             el("label", {}, ["Engine"]),
             this.engineSelect,

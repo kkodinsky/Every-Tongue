@@ -20,11 +20,17 @@
   --danger: #e5484d;
   --accent: #4d9fff;
 
-  --radius: 6px;
-  --radius-card: 10px;
+  /* Machined chassis: recessed displays, raised controls, depth from edges
+     only — never drop shadows. */
+  --well: #08090b;
+  --edge-light: rgba(255, 255, 255, 0.055);
+  --tally-text: #06170e;
+
+  --radius: 2px;
+  --radius-card: 4px;
 
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
   font-family: var(--font-sans);
 }
 
@@ -32,33 +38,28 @@
   box-sizing: border-box;
 }
 
+/* A lit desk, not a void: faint overhead light falling on the ground. */
 body {
   margin: 0;
-  background: var(--bg);
+  background:
+    radial-gradient(1400px 700px at 50% -12%, #12161b 0%, rgba(18, 22, 27, 0) 60%),
+    var(--bg);
   color: var(--text);
+  min-height: 100vh;
 }
 
 #app {
-  max-width: 1100px;
+  max-width: 1600px;
   margin: 0 auto;
   padding: 20px 20px 40px;
 }
 
-/* Settings is a dashboard, not a form column: the page uses the full laptop
-   width, but the cards tile into columns so no individual select ever stretches
-   to 1100px — that's the part that's actually miserable to read, not the page.
-   Cards flow into whatever columns fit, and each keeps its own internal rhythm. */
-.settings-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
-  gap: 12px;
-  align-items: start;
-}
-
-/* Translation carries the feed tiles and needs the room; it takes the full
-   width above the rest rather than being squeezed into one column. */
-.settings-grid > .span-all {
-  grid-column: 1 / -1;
+/* Settings is one machine face: a single chassis, capped at a readable
+   width — no control ever stretches to the viewport (inputs are capped at
+   420px globally). */
+.settings-chassis {
+  max-width: 1100px;
+  margin: 0 auto;
 }
 
 /* Inside a wide translation card, the feeds sit side by side. */
@@ -94,6 +95,158 @@ body {
   padding: 11px 13px;
 }
 
+/* MARK: - Surfaces: chassis / well / control
+
+   Three surfaces carry the whole instrument. The CHASSIS is the machine body:
+   one continuous panel per region, sections divided by internal hairlines
+   rather than gaps between floating cards. A WELL is recessed dark glass for
+   anything the machine displays (captions, log, meters) — never interactive.
+   CONTROLS are raised (see button/input rules below). */
+
+.chassis {
+  /* A barely-there vertical gradation so the surface reads as material,
+     plus a machined top edge catching the light. */
+  background: linear-gradient(180deg, #161b20 0%, var(--panel) 60%);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-card);
+  box-shadow: inset 0 1px 0 var(--edge-light);
+}
+
+.chassis-section {
+  padding: 13px 16px 15px;
+}
+
+.chassis-section + .chassis-section {
+  border-top: 1px solid var(--hairline);
+}
+
+/* Sections laid out as a row divide with vertical hairlines instead. */
+.chassis-row {
+  display: grid;
+}
+
+.chassis-row > .chassis-section + .chassis-section {
+  border-top: none;
+  border-left: 1px solid var(--hairline);
+}
+
+/* Silkscreen: the label printed on a section's faceplate. */
+.silkscreen {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--dim);
+  margin-bottom: 10px;
+}
+
+.well {
+  background: var(--well);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  box-shadow:
+    inset 0 1px 0 rgba(0, 0, 0, 0.55),
+    inset 0 -1px 0 var(--edge-light);
+}
+
+/* MARK: - Tally + transport
+
+   State is a physical light: a solid block with the word on it. The word is
+   always present — colour is never the sole carrier. */
+
+.tally {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  padding: 9px 14px;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  color: var(--tally-text);
+}
+
+/* A lit lamp blooms. The glow is the state's own light, not decoration —
+   and nothing about it moves. */
+.tally.live {
+  background: var(--signal);
+  box-shadow:
+    0 0 22px rgba(53, 208, 127, 0.35),
+    0 0 3px rgba(53, 208, 127, 0.6);
+}
+
+.tally.warn {
+  background: var(--warn);
+  box-shadow:
+    0 0 22px rgba(240, 180, 41, 0.3),
+    0 0 3px rgba(240, 180, 41, 0.55);
+}
+
+.tally.danger {
+  background: var(--danger);
+  color: #fff;
+  box-shadow:
+    0 0 24px rgba(229, 72, 77, 0.4),
+    0 0 3px rgba(229, 72, 77, 0.65);
+}
+
+/* Unlit: standby reads as absence of signal, not a dim green. */
+.tally.idle {
+  background: transparent;
+  border-color: var(--hairline-strong);
+  color: var(--dim);
+}
+
+/* The transport is the one control that starts or ends a service: a framed,
+   armed switch, not a filled CTA. Solid green belongs to the tally alone. */
+.transport {
+  background: transparent;
+  border: 2px solid var(--hairline-strong);
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 13px 26px;
+  cursor: pointer;
+  color: var(--text);
+  box-shadow: none;
+}
+
+/* Armed controls carry a faint charge of their own light. */
+.transport.arm {
+  border-color: var(--signal);
+  color: var(--signal);
+  box-shadow:
+    0 0 16px rgba(53, 208, 127, 0.18),
+    inset 0 0 12px rgba(53, 208, 127, 0.07);
+}
+
+.transport.arm:hover {
+  background: rgba(53, 208, 127, 0.08);
+  border-color: var(--signal);
+}
+
+.transport.end {
+  border-color: var(--danger);
+  color: var(--danger);
+  box-shadow:
+    0 0 16px rgba(229, 72, 77, 0.16),
+    inset 0 0 12px rgba(229, 72, 77, 0.06);
+}
+
+.transport.end:hover {
+  background: rgba(229, 72, 77, 0.08);
+  border-color: var(--danger);
+}
+
 /* MARK: - Shell */
 
 header.console {
@@ -114,6 +267,18 @@ header.console h1 {
   text-transform: uppercase;
   color: var(--dim);
   margin: 0;
+}
+
+/* The nameplate's model number: brighter than the wordmark, boxed like an
+   etched tag. */
+.model-tag {
+  margin-left: 10px;
+  padding: 2px 7px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-weight: 600;
+  letter-spacing: 0.1em;
 }
 
 .nav {
@@ -212,12 +377,14 @@ header.console h1 {
 .field input[type="text"],
 input[type="number"] {
   width: 100%;
+  max-width: 420px;
   padding: 9px 11px;
   border-radius: var(--radius);
   border: 1px solid var(--hairline-strong);
   background: var(--panel-2);
   color: var(--text);
   font-size: 14px;
+  box-shadow: inset 0 1px 0 var(--edge-light);
 }
 
 input[type="number"] {
@@ -238,6 +405,7 @@ input[type="range"]:focus-visible {
    consumer control and implied the filled portion meant something. */
 input[type="range"] {
   width: 100%;
+  max-width: 420px;
   height: 20px;
   appearance: none;
   -webkit-appearance: none;
@@ -283,6 +451,7 @@ input[type="range"]::-moz-range-thumb:hover {
   border-color: var(--text);
 }
 
+/* Raised control surface: panel-2 fill with a 1px light top edge. */
 button {
   font: inherit;
   font-family: var(--font-mono);
@@ -293,23 +462,13 @@ button {
   border-radius: var(--radius);
   padding: 9px 18px;
   cursor: pointer;
-  background: transparent;
+  background: var(--panel-2);
   color: var(--text);
+  box-shadow: inset 0 1px 0 var(--edge-light);
 }
 
 button:hover {
   border-color: var(--muted);
-}
-
-button.primary {
-  background: var(--signal);
-  border-color: var(--signal);
-  color: #062615;
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  width: 100%;
-  padding: 15px;
 }
 
 button.danger {
@@ -322,9 +481,11 @@ button.danger:hover {
 }
 
 button.subtle {
+  background: transparent;
   border-color: transparent;
   color: var(--dim);
   padding: 6px 8px;
+  box-shadow: none;
 }
 
 button.subtle:hover {
@@ -342,6 +503,12 @@ button.subtle:hover {
   flex: 1;
 }
 
+/* Buttons size to their labels — a control the width of the chassis reads
+   as a banner, not a switch. */
+.row > button {
+  flex: 0 0 auto;
+}
+
 /* Hints are prose, not labels. They live inside `.field` and would otherwise
    inherit its uppercase micro-label treatment, which turns a helpful sentence
    into shouting. */
@@ -357,68 +524,50 @@ label.hint,
   margin-top: 6px;
 }
 
-/* MARK: - Live: status band */
+/* MARK: - Live: status strip */
 
 .statusband {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 24px;
   flex-wrap: wrap;
-  background: var(--panel);
+  background: linear-gradient(180deg, #161b20 0%, var(--panel) 60%);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-card);
-  padding: 14px 16px;
+  box-shadow: inset 0 1px 0 var(--edge-light);
+  padding: 16px 20px;
   margin-bottom: 12px;
 }
 
-/* The one thing that must read from across the booth. Nothing below competes. */
+/* Failure changes the whole instrument's state, not a corner of it. */
+.statusband.failed {
+  border-color: var(--danger);
+}
+
+/* The one thing that must read from across the booth. Nothing below competes.
+   Large when the clock means something, dim and smaller at standby. */
 .elapsed {
-  font-size: 38px;
-  font-weight: 500;
+  font-size: 56px;
+  font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1;
 }
 
 .state-idle .elapsed {
   color: var(--dim);
+  font-size: 38px;
 }
 
-.pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
+/* A running clock is a lit display, not printed ink. */
+.statusband:not(.state-idle) .elapsed {
+  text-shadow: 0 0 16px rgba(230, 235, 240, 0.3);
+}
+
+.band-listeners {
   font-family: var(--font-mono);
-  font-size: 12px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.pill .dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--dim);
-}
-
-.pill.live {
+  font-size: 11px;
+  letter-spacing: 0.06em;
   color: var(--signal);
-}
-.pill.live .dot {
-  background: var(--signal);
-}
-.pill.warn {
-  color: var(--warn);
-}
-.pill.warn .dot {
-  background: var(--warn);
-}
-.pill.danger {
-  color: var(--danger);
-}
-.pill.danger .dot {
-  background: var(--danger);
 }
 
 .route-summary {
@@ -443,24 +592,21 @@ label.hint,
   flex: 0 0 auto;
 }
 
-/* MARK: - Live: signal row */
+/* MARK: - Live: signal chain (IN → ENGINE → OUT) */
 
-.signalrow {
-  display: grid;
-  grid-template-columns: 1.15fr 1fr;
-  gap: 16px;
-  background: var(--panel);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-card);
-  padding: 14px 16px;
+.signal-chain {
+  grid-template-columns: 1.1fr 1fr 1fr;
   margin-bottom: 12px;
 }
 
-.signal-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  margin-bottom: 8px;
+@media (max-width: 1080px) {
+  .signal-chain {
+    grid-template-columns: 1fr;
+  }
+  .signal-chain > .chassis-section + .chassis-section {
+    border-left: none;
+    border-top: 1px solid var(--hairline);
+  }
 }
 
 .readout {
@@ -470,8 +616,69 @@ label.hint,
 
 .vu {
   width: 100%;
-  height: 30px;
+  height: 44px;
   display: block;
+}
+
+/* The meter sits in a well: a display, not a decoration. */
+.meter-well {
+  padding: 8px 10px 4px;
+  margin-bottom: 8px;
+}
+
+/* Printed dBFS ruler under the meter — silkscreen on the well's glass,
+   aligned to the meter's own −80…0 mapping. */
+.db-ruler {
+  position: relative;
+  height: 13px;
+  margin-top: 3px;
+}
+
+.db-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.db-tick::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -3px;
+  width: 1px;
+  height: 2px;
+  background: var(--hairline-strong);
+}
+
+.db-tick:first-child {
+  transform: none;
+}
+
+.db-tick:last-child {
+  transform: translateX(-100%);
+}
+
+.mono-line {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--dim);
+  margin-top: 10px;
+}
+
+.engine-line {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+
+.fader-row {
+  margin: 10px 0 2px;
 }
 
 /* Gate floor: label · slider · readout on one compact line under the meter.
@@ -487,6 +694,8 @@ label.hint,
 .gate-row input[type="range"] {
   flex: 1;
   min-width: 0;
+  /* Operating faders span their section, matching the meter above them. */
+  max-width: none;
 }
 
 .gate-readout {
@@ -523,6 +732,7 @@ label.hint,
 }
 .outstate.ok .dot {
   background: var(--signal);
+  box-shadow: 0 0 8px rgba(53, 208, 127, 0.6);
 }
 .outstate.warn {
   color: var(--warn);
@@ -538,28 +748,33 @@ label.hint,
   margin-top: 6px;
 }
 
-/* MARK: - Live: two-column body */
+/* MARK: - Live: display blocks (captions + log wells) */
 
-.livebody {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
-  gap: 12px;
-  align-items: start;
+.display-block {
+  margin-bottom: 12px;
 }
 
-.rail {
+.display-block > .silkscreen {
+  margin-bottom: 8px;
+}
+
+.captions-well {
+  padding: 12px 16px;
+}
+
+.log-head {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
 }
 
-@media (max-width: 1080px) {
-  .livebody {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .signalrow {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.log-head .silkscreen {
+  margin-bottom: 0;
+}
+
+.log-well {
+  padding: 8px 12px;
 }
 
 /* MARK: - Feeds */
@@ -626,6 +841,7 @@ label.hint,
 }
 .feed-row.ok .feed-state .dot {
   background: var(--signal);
+  box-shadow: 0 0 8px rgba(53, 208, 127, 0.6);
 }
 .feed-row.warn .feed-state {
   color: var(--warn);
@@ -687,11 +903,11 @@ label.hint,
   accent-color: var(--accent);
 }
 
-/* MARK: - Captions */
-
-.golive {
-  margin-bottom: 12px;
+input[type="checkbox"] {
+  accent-color: var(--accent);
 }
+
+/* MARK: - Captions */
 
 .captions {
   min-height: 104px;
@@ -729,6 +945,7 @@ label.hint,
   border-collapse: collapse;
   font-family: var(--font-mono);
   font-size: 11px;
+  margin-top: 12px;
 }
 
 .routetable td {
@@ -814,6 +1031,16 @@ label.hint,
   margin: 48px auto 0;
 }
 
+.setup-card h2 {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  margin: 0 0 14px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--hairline-strong);
+}
+
 .setup-steps {
   margin: 0 0 18px;
   padding-left: 22px;
@@ -855,7 +1082,14 @@ label.hint,
 
 /* Listener streaming — reporting only; the enable control is in Settings.
    The room code is read aloud across a room and typed on a phone, so after the
-   status band it is the largest thing on the screen. */
+   status band it is the largest thing on the screen. Lives inside OUTPUT,
+   separated by a hairline like any other machined division. */
+.listener-block {
+  margin-top: 14px;
+  border-top: 1px solid var(--hairline);
+  padding-top: 12px;
+}
+
 .listener-card .card-head {
   align-items: baseline;
 }

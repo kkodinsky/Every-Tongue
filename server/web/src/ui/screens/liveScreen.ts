@@ -3,6 +3,7 @@ import { azureSourceName, azureTargetName } from "../../lib/azureLanguages";
 import { geminiTargetName } from "../../lib/geminiLive";
 import { joinQrElement, joinUrl } from "../../lib/joinQr";
 import { outputName } from "../../lib/languages";
+import { DBFS_FLOOR } from "../../lib/audioMath";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "../../lib/noiseGate";
 import { formatOutputSpec } from "../../lib/outputChannels";
 import type { TranslationState } from "../../lib/stateMachine";
@@ -37,11 +38,12 @@ export class LiveScreen implements Screen {
   private readonly meter = new VuMeter();
   private root!: HTMLElement;
   private band!: HTMLElement;
-  private pill!: HTMLElement;
+  private tally!: HTMLElement;
   private configuredView!: HTMLElement;
   private unconfiguredView!: HTMLElement;
-  private dot!: HTMLElement;
-  private statusText!: HTMLElement;
+  private bandListeners!: HTMLElement;
+  private inputLine!: HTMLElement;
+  private engineLine!: HTMLElement;
   private elapsed!: HTMLElement;
   private routeSummary!: HTMLElement;
   private bandError!: HTMLElement;
@@ -53,7 +55,6 @@ export class LiveScreen implements Screen {
   private gateReadout!: HTMLElement;
   private goLiveButton!: HTMLButtonElement;
   private stopButton!: HTMLButtonElement;
-  private idleControls!: HTMLElement;
   private liveControls!: HTMLElement;
   private bandControls!: HTMLElement;
   private feedList!: HTMLElement;
@@ -91,28 +92,43 @@ export class LiveScreen implements Screen {
   mount(root: HTMLElement): void {
     this.root = root;
 
-    this.dot = el("span", { class: "dot" });
-    this.statusText = el("span", {}, ["Standby"]);
-    this.pill = el("div", { class: "pill" }, [this.dot, this.statusText]);
+    // The tally is a physical light: a solid block with the state word on it,
+    // readable from across the booth. The transport (Go Live / End Session)
+    // shares the strip so the one control that matters lives on the one thing
+    // the operator actually watches.
+    this.tally = el("div", { class: "tally idle" }, ["Standby"]);
     this.elapsed = el("div", { class: "elapsed" }, ["00:00"]);
     this.routeSummary = el("div", { class: "route-summary" }, []);
+    this.bandListeners = el("div", { class: "band-listeners" }, []);
 
+    this.goLiveButton = el(
+      "button",
+      { class: "transport arm", onclick: () => this.store.goLive() },
+      ["Go Live"],
+    );
     this.holdButton = el("button", { onclick: () => this.store.toggleHold() }, ["Hold"]);
-    this.stopButton = el("button", { class: "danger", onclick: () => this.store.stopLive() }, [
-      "Stop",
+    this.stopButton = el(
+      "button",
+      { class: "transport end", onclick: () => this.store.stopLive() },
+      ["End Session"],
+    );
+    this.bandControls = el("div", { class: "band-controls" }, [
+      this.holdButton,
+      this.goLiveButton,
+      this.stopButton,
     ]);
-    this.bandControls = el("div", { class: "band-controls" }, [this.holdButton, this.stopButton]);
 
     this.bandError = el("div", { class: "band-error" }, [""]);
     this.band = el("div", { class: "statusband" }, [
-      this.pill,
+      this.tally,
       this.elapsed,
       this.routeSummary,
+      this.bandListeners,
       this.bandControls,
       this.bandError,
     ]);
 
-    this.canvas = el("canvas", { class: "vu", width: 600, height: 30 });
+    this.canvas = el("canvas", { class: "vu", width: 600, height: 44 });
     this.outStateText = el("span", {}, ["—"]);
     this.outState = el("div", { class: "outstate" }, [
       el("span", { class: "dot" }),
@@ -148,32 +164,6 @@ export class LiveScreen implements Screen {
       "Sound below the mark isn't translated. Set it just under the speaker's quietest level.",
     ]);
 
-    const signalRow = el("div", { class: "signalrow" }, [
-      el("div", {}, [
-        el("div", { class: "signal-head" }, [
-          el("span", { class: "microlabel" }, ["Input"]),
-        ]),
-        this.canvas,
-        gateRow,
-        gateHint,
-      ]),
-      el("div", {}, [
-        el("div", { class: "signal-head" }, [
-          el("span", { class: "microlabel" }, ["Output"]),
-        ]),
-        this.outState,
-        this.outDetail,
-      ]),
-    ]);
-
-    this.goLiveButton = el("button", { class: "primary", onclick: () => this.store.goLive() }, [
-      "Go Live",
-    ]);
-    // Not wrapped in a card: a card around one button is a box for the sake of
-    // a box, and it made the primary action look like a section rather than an
-    // action.
-    this.idleControls = el("div", { class: "golive" }, [this.goLiveButton]);
-
     this.volume = el("input", {
       type: "range",
       min: 0,
@@ -182,12 +172,16 @@ export class LiveScreen implements Screen {
       value: this.store.volume,
       oninput: (e) => this.store.setVolume(Number((e.target as HTMLInputElement).value)),
     });
-    this.liveControls = el("div", { class: "card" }, [
-      el("div", { class: "field" }, [el("label", {}, ["Output volume"]), this.volume]),
+    // Same row grammar as the gate fader: label · fader. Live-only.
+    this.liveControls = el("div", { class: "gate-row fader-row" }, [
+      el("span", { class: "microlabel" }, ["Volume"]),
+      this.volume,
     ]);
 
     this.feedList = el("div", { class: "feed-list" });
     this.captions = el("div", { class: "captions" });
+    this.inputLine = el("div", { class: "mono-line" }, [""]);
+    this.engineLine = el("div", { class: "engine-line" }, [""]);
 
     // Listener streaming. Reporting, not configuration — enabling it lives in
     // Settings, because a control that can cut phones off mid-service does not
@@ -204,9 +198,9 @@ export class LiveScreen implements Screen {
       { class: "subtle", onclick: () => this.showQrOverlay(true) },
       ["Show big"],
     );
-    this.listenerCard = el("div", { class: "card listener-card" }, [
+    this.listenerCard = el("div", { class: "listener-block listener-card" }, [
       el("div", { class: "card-head" }, [
-        el("h2", {}, ["Listeners"]),
+        el("span", { class: "microlabel" }, ["Listeners"]),
         this.listenerCount,
       ]),
       el("div", { class: "listener-body" }, [
@@ -241,52 +235,88 @@ export class LiveScreen implements Screen {
     };
     document.addEventListener("keydown", this.escapeQrOverlay);
 
-    const main = el("div", {}, [
-      this.feedList,
-      this.idleControls,
-      this.liveControls,
-      this.listenerCard,
-      el("div", { class: "card" }, [el("h2", {}, ["Captions"]), this.captions]),
-    ]);
-
-    // The rail is where Diagnostics used to be a separate screen. During a
-    // service you need the routing and the event log WHILE watching the
-    // meters — having to navigate away to find out why audio stopped is what
-    // made a silent service so slow to diagnose. Read-only on purpose: the
-    // editable controls stay in Settings so a live mis-click can't reroute.
+    // The screen is the block diagram: one chassis, three sections in signal
+    // order, so the operator reads the machine left to right instead of
+    // learning a dashboard. The route table and event log stay read-only —
+    // the editable controls live in Settings so a live mis-click can't
+    // reroute a running service.
     this.routeTable = el("table", { class: "routetable" });
     this.logList = el("div", { class: "log" });
-    const rail = el("div", { class: "rail" }, [
-      el("div", { class: "card" }, [el("h2", {}, ["Route"]), this.routeTable]),
-      el("div", { class: "card" }, [
-        el("div", { class: "card-head" }, [
-          el("h2", {}, ["Event log"]),
-          el(
-            "button",
-            {
-              class: "subtle",
-              onclick: () => {
-                this.store.errorLog.clear();
-                this.store.emit();
-              },
-            },
-            ["Clear"],
-          ),
-        ]),
-        this.logList,
-      ]),
+
+    // A printed dBFS ruler under the meter, aligned to the meter's own scale
+    // (−80…0, the same mapping the segments and gate marker use). The kind of
+    // silkscreen a real channel strip carries.
+    const rulerDb = [-80, -60, -40, -20, -12, -6, 0];
+    const ruler = el(
+      "div",
+      { class: "db-ruler" },
+      rulerDb.map((db) =>
+        el(
+          "span",
+          { class: "db-tick", style: `left: ${((db - DBFS_FLOOR) / -DBFS_FLOOR) * 100}%` },
+          [String(db)],
+        ),
+      ),
+    );
+
+    const inputSection = el("div", { class: "chassis-section sec-input" }, [
+      el("span", { class: "silkscreen" }, ["Input"]),
+      el("div", { class: "well meter-well" }, [this.canvas, ruler]),
+      gateRow,
+      gateHint,
+      this.inputLine,
     ]);
 
-    this.configuredView = el("div", {}, [
-      this.band,
-      signalRow,
-      el("div", { class: "livebody" }, [main, rail]),
+    const engineSection = el("div", { class: "chassis-section sec-engine" }, [
+      el("span", { class: "silkscreen" }, ["Engine"]),
+      this.engineLine,
+      this.feedList,
     ]);
+
+    const outputSection = el("div", { class: "chassis-section sec-output" }, [
+      el("span", { class: "silkscreen" }, ["Output"]),
+      this.outState,
+      this.outDetail,
+      this.liveControls,
+      this.routeTable,
+      this.listenerCard,
+    ]);
+
+    const signalChain = el("div", { class: "chassis chassis-row signal-chain" }, [
+      inputSection,
+      engineSection,
+      outputSection,
+    ]);
+
+    const captionsBlock = el("div", { class: "display-block" }, [
+      el("span", { class: "silkscreen" }, ["Captions"]),
+      el("div", { class: "well captions-well" }, [this.captions]),
+    ]);
+
+    const logBlock = el("div", { class: "display-block" }, [
+      el("div", { class: "log-head" }, [
+        el("span", { class: "silkscreen" }, ["Event log"]),
+        el(
+          "button",
+          {
+            class: "subtle",
+            onclick: () => {
+              this.store.errorLog.clear();
+              this.store.emit();
+            },
+          },
+          ["Clear"],
+        ),
+      ]),
+      el("div", { class: "well log-well" }, [this.logList]),
+    ]);
+
+    this.configuredView = el("div", {}, [this.band, signalChain, captionsBlock, logBlock]);
 
     // First run teaches the setup order instead of just pointing at Settings.
     // The steps are numbered because the order matters: nothing works without
     // the token, and the test tone is only meaningful once devices are picked.
-    this.unconfiguredView = el("div", { class: "card setup-card" }, [
+    this.unconfiguredView = el("div", { class: "chassis chassis-section setup-card" }, [
       el("h2", {}, ["Not set up yet"]),
       el("ol", { class: "setup-steps" }, [
         el("li", {}, [
@@ -302,7 +332,7 @@ export class LiveScreen implements Screen {
           " — the soundboard feed in, the transmitter out.",
         ]),
       ]),
-      el("button", { class: "primary", onclick: () => this.store.navigate("settings") }, [
+      el("button", { onclick: () => this.store.navigate("settings") }, [
         "Open Settings →",
       ]),
     ]);
@@ -316,10 +346,15 @@ export class LiveScreen implements Screen {
   /// as "nobody is listening" when the room was never opened.
   private updateListeners(enabled: boolean, active: boolean): void {
     this.listenerCard.style.display = enabled ? "" : "none";
-    if (!enabled) return;
+    if (!enabled) {
+      this.bandListeners.textContent = "";
+      return;
+    }
 
     const room = this.store.listenerRoom;
     const count = this.store.listenerCount;
+    // A glanceable copy on the strip; the full code + QR live in OUTPUT.
+    this.bandListeners.textContent = room ? `${count} listening · ${room}` : "";
     this.renderQr(room);
     this.listenerCode.textContent = room ?? "------";
     this.listenerCode.className = `listener-code${room ? "" : " listener-code-idle"}`;
@@ -377,16 +412,28 @@ export class LiveScreen implements Screen {
     if (!configured) return;
 
     const active = channel?.isActive ?? false;
-    this.idleControls.style.display = active ? "none" : "";
+    // The transport is one physical slot: Go Live armed while idle, End
+    // Session (plus Hold) while running.
+    this.goLiveButton.style.display = active ? "none" : "";
+    this.holdButton.style.display = active ? "" : "none";
+    this.stopButton.style.display = active ? "" : "none";
     this.liveControls.style.display = active ? "" : "none";
-    this.bandControls.style.display = active ? "" : "none";
 
     this.applyStatus(channel?.state ?? { kind: "idle" }, channel?.isRotating ?? false);
 
     this.elapsed.textContent = formatElapsed(
       this.store.liveSinceMs ? Date.now() - this.store.liveSinceMs : 0,
     );
-    this.band.className = `statusband${active ? "" : " state-idle"}`;
+    // On failure the whole strip changes state, not a corner of it.
+    const failed = channel?.state.kind === "failed";
+    this.band.className = `statusband${active ? "" : " state-idle"}${failed ? " failed" : ""}`;
+
+    const engineNames: Record<string, string> = {
+      openai: "OpenAI Realtime",
+      azure: "Azure Speech",
+      gemini: "Gemini Live",
+    };
+    this.engineLine.textContent = engineNames[settings.engine] ?? settings.engine;
 
     this.routeSummary.replaceChildren(
       el("span", {}, [`source `, el("b", {}, [this.sourceLabel()])]),
@@ -435,6 +482,9 @@ export class LiveScreen implements Screen {
     const output = resolveDevice(settings.outputDeviceId, devices?.outputs ?? []);
     const channel =
       settings.inputChannel === null ? "all channels" : `ch ${settings.inputChannel + 1}`;
+
+    // The INPUT section's device line: which physical source feeds the meter.
+    this.inputLine.textContent = `${this.deviceLabel(input.deviceId, devices?.inputs)} · ${channel}`;
 
     const rows: [string, string][] = [
       ["In", this.deviceLabel(input.deviceId, devices?.inputs)],
@@ -508,17 +558,17 @@ export class LiveScreen implements Screen {
   private applyStatus(state: TranslationState, rotating: boolean): void {
     const rot = rotating ? " · refreshing" : "";
     const map: Record<string, [string, string]> = {
-      idle: ["", "Standby"],
+      idle: ["idle", "Standby"],
       fetchingSecret: ["warn", "Connecting"],
       connecting: ["warn", "Connecting"],
       live: ["live", `On air${rot}`],
       holding: ["warn", `On hold${rot}`],
       reconnecting: ["warn", `Reconnecting ${(state as { attempt?: number }).attempt}`],
-      failed: ["danger", "Stopped"],
+      failed: ["danger", "Failed"],
     };
-    const [cls, label] = map[state.kind] ?? ["", "Standby"];
-    this.pill.className = `pill ${cls}`.trim();
-    this.statusText.textContent = label;
+    const [cls, label] = map[state.kind] ?? ["idle", "Standby"];
+    this.tally.className = `tally ${cls}`;
+    this.tally.textContent = label;
   }
 
   /// Is translated audio actually being spoken? Captions can look perfectly
