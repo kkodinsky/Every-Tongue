@@ -314,6 +314,16 @@ export class AzureChannel implements ChannelHandle {
     else this.deps.audioElement.volume = this.volume;
   }
 
+  /// A stream carrying what this feed plays, for listeners' phones: a tap off
+  /// this feed's router channel. Null on the element path — the store always
+  /// provides a router when listener streaming is enabled, so a null here
+  /// means listeners were (correctly) never offered this feed.
+  async listenerStream(): Promise<MediaStream | null> {
+    const { router, output } = this.deps;
+    if (!router || !output) return null;
+    return router.listenerStream(output);
+  }
+
   /// Speak a finished utterance, if there is one.
   private flush(utterance: ArrayBuffer | null): void {
     if (!utterance) return;

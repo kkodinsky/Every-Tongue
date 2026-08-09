@@ -25,6 +25,8 @@ class FakeChannel implements ChannelHandle {
   onChange: (() => void) | null = null;
   started = false;
   stopped = false;
+  /// What this fake feed offers listeners' phones; null = no tap (not live).
+  feed: MediaStream | null = null;
   get isActive() {
     return this.state.kind !== "idle" && this.state.kind !== "failed";
   }
@@ -40,6 +42,9 @@ class FakeChannel implements ChannelHandle {
   }
   toggleHold() {}
   setVolume() {}
+  async listenerStream() {
+    return this.feed;
+  }
   drive(next: Partial<Pick<FakeChannel, "state" | "lastError">>) {
     Object.assign(this, next);
     this.onChange?.();
@@ -99,6 +104,19 @@ describe("AppStore", () => {
     store.stopLive();
     expect(channel.stopped).toBe(true);
     expect(store.channel).toBeNull();
+  });
+
+  it("listener feeds come from the channels' own taps, engine-agnostic", async () => {
+    const stream = { id: "tap" } as unknown as MediaStream;
+    channel.feed = stream;
+    store.goLive();
+    expect(await store.listenerFeeds()).toEqual([{ language: "en", stream }]);
+  });
+
+  it("a feed with no tap is omitted, never offered as silence", async () => {
+    channel.feed = null;
+    store.goLive();
+    expect(await store.listenerFeeds()).toEqual([]);
   });
 
   it("navigate is guarded by the token (settings-only without one)", () => {

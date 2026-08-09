@@ -22,6 +22,10 @@ import type { Core, CoreFactory } from "./core";
 export interface ChannelDeps {
   fetchSecret: (targetLanguage: string) => Promise<ClientSecret>;
   createCore: CoreFactory;
+  /// The store's persistent remote-stream tap for listeners' phones (a getter:
+  /// the tap is created per Go Live, after this channel's deps are baked).
+  /// Store-owned because it must outlive every rotation this channel performs.
+  listenerFeed?: () => MediaStream | null;
 }
 
 export class TranslationChannel {
@@ -110,6 +114,11 @@ export class TranslationChannel {
   setVolume(volume: number): void {
     this.volume = Math.max(0, Math.min(volume, 1));
     this.core?.setVolume(this.volume);
+  }
+
+  /// A stream carrying what this feed plays, for listeners' phones.
+  async listenerStream(): Promise<MediaStream | null> {
+    return this.deps.listenerFeed?.() ?? null;
   }
 
   // MARK: - Connection lifecycle

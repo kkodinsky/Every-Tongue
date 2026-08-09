@@ -17,6 +17,7 @@ import {
 import { GeminiChannel } from "../channel/geminiChannel";
 import { fetchGeminiAccess } from "../channel/geminiTokenClient";
 import { OutputRouter } from "../channel/outputRouter";
+import { RemoteStreamTap } from "../channel/remoteStreamTap";
 import { TranslationChannel } from "../channel/translationChannel";
 import { azureTargetName, resolveAzureVoice } from "../lib/azureLanguages";
 import {
@@ -55,6 +56,10 @@ export interface ChannelHandle {
   stop(): void;
   toggleHold(): void;
   setVolume(volume: number): void;
+  /// A stream carrying exactly what this feed plays, for listeners' phones —
+  /// null when the feed can't provide one (yet). Optional so hand-rolled test
+  /// fakes without a tap keep compiling; a missing method means no feed.
+  listenerStream?(): Promise<MediaStream | null>;
 }
 
 export interface StoreDeps {
@@ -104,9 +109,15 @@ export class AppStore {
   private previewExtract: ExtractedInput | null = null;
   /// Shared across simultaneous feeds — one AudioContext per output device.
   private router: OutputRouter | null = null;
-  /// Listener streaming to phones. Strictly additive: it reads a tap off the
-  /// router and can be stopped at any moment without touching the house feed.
+  /// Listener streaming to phones. Strictly additive: it reads taps off the
+  /// feeds and can be stopped at any moment without touching the house feed.
   private broadcast: ListenerBroadcast | null = null;
+  /// The OpenAI engine's listener tap. Its remote stream is played on the
+  /// <audio> element and never routed, so listeners need this persistent
+  /// WebAudio tap of it — created per Go Live (inside the click; a context
+  /// born outside a gesture starts suspended = every phone silent), re-pointed
+  /// on every rotation, closed in stopLive.
+  private openaiTap: RemoteStreamTap | null = null;
   /// Live noise-gate handles, one per running capture path, so the Live
   /// screen's floor slider moves every feed's gate at once. Engine rotations
   /// add fresh handles; closed ones are dropped on the next adjustment.
@@ -225,6 +236,10 @@ export class AppStore {
             },
             getNoiseFloorDb: () => this.settings.inputFloorDb,
             onGate: (gate) => this.registerGate(gate),
+            // With listener streaming on, goLive built a router even for this
+            // slot-less single feed — playing through it is what makes the
+            // feed tappable (the element path has nothing to tap).
+            ...(this.router ? { router: this.router, output: parseOutputSpec(WHOLE_DEVICE) } : {}),
           });
           channel.onChange = onChange;
           return channel;
@@ -258,7 +273,9 @@ export class AppStore {
         }
         const channel = new TranslationChannel({
           fetchSecret: (target) => this.fetchSecret(target),
+          listenerFeed: () => this.openaiTap?.stream ?? null,
           createCore: makeWebRTCCoreFactory({
+            onRemoteStream: (stream) => this.openaiTap?.setSource(stream),
             inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? [])
               .deviceId,
             inputChannel: this.settings.inputChannel,
@@ -390,12 +407,16 @@ export class AppStore {
       this.settings.engine === "azure"
         ? this.settings.channelSlots.filter((s) => s.enabled)
         : [];
-    // Listener streaming taps the router, so it needs one even for a setup that
-    // would otherwise play straight out of the whole device.
+    // The router is the Azure engine's playback path. With listener streaming
+    // on, even a slot-less whole-device Azure feed routes through it — the
+    // phone feeds are taps off its graph, and the <audio>-element path has
+    // nothing to tap (the reason phones heard silence at church, 2026-08-09).
+    // OpenAI and Gemini never use it: their taps live on their own playback.
     const needsRouter =
-      slots.length > 1 ||
-      slots.some((s) => s.output !== WHOLE_DEVICE) ||
-      this.settings.listenersEnabled;
+      this.settings.engine === "azure" &&
+      (slots.length > 1 ||
+        slots.some((s) => s.output !== WHOLE_DEVICE) ||
+        this.settings.listenersEnabled);
     if (needsRouter) {
       const router = new OutputRouter();
       // Playback problems land in the Diagnostics event log instead of being
@@ -411,6 +432,15 @@ export class AppStore {
         resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? []).deviceId,
         this.outputChannelCount,
       );
+    }
+
+    // The OpenAI engine plays its remote stream on the <audio> element, so the
+    // listener feed is a separate WebAudio tap of that stream. Constructed
+    // here, inside the click, and never per-session: it must survive rotation.
+    if (this.settings.engine === "openai" && this.settings.listenersEnabled) {
+      const tap = new RemoteStreamTap();
+      tap.setVolume(this.volume);
+      this.openaiTap = tap;
     }
 
     // The single-feed engines keep separate saved targets: Gemini can output
@@ -438,39 +468,30 @@ export class AppStore {
     return this.broadcast?.listenerCount ?? 0;
   }
 
-  /// The languages currently on air, paired with a tap off each one. Resolved
-  /// per join so a feed added mid-service is picked up without a restart.
-  private async listenerFeeds(): Promise<ListenerFeed[]> {
-    const router = this.router;
-    if (!router) return [];
-    const slots = this.settings.channelSlots.filter((s) => s.enabled);
-    const specs =
-      slots.length > 0
-        ? slots.map((slot) => ({ language: slot.targetLanguage, spec: parseOutputSpec(slot.output) }))
-        : [
-            {
-              language:
-                this.settings.engine === "gemini"
-                  ? this.settings.geminiTarget
-                  : this.settings.targetLanguage,
-              spec: parseOutputSpec(WHOLE_DEVICE),
-            },
-          ];
+  /// The languages currently on air, paired with a stream carrying each one.
+  /// Asked of the channels themselves — every engine provides its own tap
+  /// (router channel, remote-stream tap, or playback-graph tap), so the
+  /// feature no longer depends on which engine happens to be selected: that
+  /// dependence is why phones connected and heard silence at church
+  /// (2026-08-09). Resolved per join so a feed that becomes ready mid-service
+  /// is picked up without a restart. (Public: it is the broadcast's feed
+  /// resolver, and tests exercise it directly.)
+  async listenerFeeds(): Promise<ListenerFeed[]> {
     const feeds: ListenerFeed[] = [];
-    for (const { language, spec } of specs) {
-      const stream = await router.listenerStream(spec);
-      if (stream) feeds.push({ language, stream });
+    for (const channel of this.channels) {
+      const stream = (await channel.listenerStream?.()) ?? null;
+      if (stream) feeds.push({ language: channel.targetLanguage, stream });
     }
     return feeds;
   }
 
   startListeners(): void {
     if (this.broadcast) return;
-    if (!this.router) {
+    if (this.channels.length === 0) {
       this.errorLog.record(
         this.now(),
         "error",
-        "listeners: no output router — go live again with listener streaming enabled",
+        "listeners: not live — go live with listener streaming enabled",
       );
       this.emit();
       return;
@@ -533,9 +554,11 @@ export class AppStore {
       this.audioElement.pause();
       this.audioElement.srcObject = null;
     }
-    // Before the router closes: the taps hang off its graph.
+    // Before the router and tap close: the listener feeds hang off their graphs.
     this.broadcast?.stop();
     this.broadcast = null;
+    this.openaiTap?.close();
+    this.openaiTap = null;
     for (const channel of this.channels) channel.stop();
     this.channels = [];
     this.gates.clear(); // each channel closed its own gate in stop()
@@ -556,6 +579,9 @@ export class AppStore {
     this.volume = Math.max(0, Math.min(volume, 1));
     this.settings.defaultVolume = this.volume;
     for (const channel of this.channels) channel.setVolume(this.volume);
+    // Phones follow the operator's volume on every engine, matching the
+    // router taps (which sit after the feed gain).
+    this.openaiTap?.setVolume(this.volume);
   }
 
   /// Move the input gate floor (null = off): persisted, and applied to every
