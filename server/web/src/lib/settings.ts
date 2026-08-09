@@ -27,6 +27,7 @@ const KEYS = {
   geminiKey: "geminiApiKey",
   geminiTarget: "geminiTargetLanguage",
   geminiGlossary: "geminiGlossary",
+  geminiGlossaryName: "geminiGlossaryName",
   openaiKey: "openaiApiKey",
   listenersEnabled: "listenersEnabled",
 } as const;
@@ -197,8 +198,23 @@ export class Settings {
     return raw && raw.trim() ? raw : null;
   }
   set geminiGlossary(value: string | null) {
-    if (value === null || !value.trim()) this.storage.removeItem(KEYS.geminiGlossary);
-    else this.storage.setItem(KEYS.geminiGlossary, value);
+    if (value === null || !value.trim()) {
+      this.storage.removeItem(KEYS.geminiGlossary);
+      // A name without content is a lie in the UI ("glossary.md loaded" over
+      // an empty instruction), so the two clear together.
+      this.storage.removeItem(KEYS.geminiGlossaryName);
+    } else {
+      this.storage.setItem(KEYS.geminiGlossary, value);
+    }
+  }
+
+  /// Filename the glossary was loaded from, for the Settings state line.
+  get geminiGlossaryName(): string | null {
+    return this.storage.getItem(KEYS.geminiGlossaryName);
+  }
+  set geminiGlossaryName(value: string | null) {
+    if (value === null) this.storage.removeItem(KEYS.geminiGlossaryName);
+    else this.storage.setItem(KEYS.geminiGlossaryName, value);
   }
 
   /// Source locale for the Azure engine (Azure needs it; default Estonian).

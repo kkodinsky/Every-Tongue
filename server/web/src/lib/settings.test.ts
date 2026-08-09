@@ -92,6 +92,17 @@ describe("Settings", () => {
     expect(new Settings(storage).geminiGlossary).toBeNull();
   });
 
+  it("remembers the glossary filename, and drops it when the glossary clears", () => {
+    const storage = fakeStorage();
+    const settings = new Settings(storage);
+    settings.geminiGlossary = "grace → arm";
+    settings.geminiGlossaryName = "glossary.md";
+    expect(new Settings(storage).geminiGlossaryName).toBe("glossary.md");
+    settings.geminiGlossary = null;
+    // A lingering name would show "glossary.md loaded" over no instruction.
+    expect(new Settings(storage).geminiGlossaryName).toBeNull();
+  });
+
   it("defaults to two slots with only the first enabled", () => {
     const slots = new Settings(fakeStorage()).channelSlots;
     expect(slots).toHaveLength(2);

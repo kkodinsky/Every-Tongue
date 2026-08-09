@@ -2,6 +2,7 @@ import { channelOptions, resolveDevice, type AudioDeviceInfo } from "../../chann
 import { DBFS_FLOOR } from "../../lib/audioMath";
 import { AZURE_SOURCES, AZURE_TARGETS, azureVoicesFor, resolveAzureVoice } from "../../lib/azureLanguages";
 import { GEMINI_TARGETS } from "../../lib/geminiLive";
+import { checkGlossaryFile, formatGlossarySize, GLOSSARY_ACCEPT } from "../../lib/glossaryFile";
 import { OUTPUT_LANGUAGES } from "../../lib/languages";
 import { outputChannelOptions } from "../../lib/outputChannels";
 import { SLOT_COUNT, type ChannelSlot } from "../../lib/settings";
@@ -56,7 +57,14 @@ export class SettingsScreen implements Screen {
   private openaiKeyInput!: HTMLInputElement;
   private openaiKeyState!: HTMLElement;
   private geminiSection!: HTMLElement;
-  private geminiGlossaryInput!: HTMLTextAreaElement;
+  private glossaryFileInput!: HTMLInputElement;
+  private glossaryDrop!: HTMLButtonElement;
+  private glossaryState!: HTMLElement;
+  private glossaryDownload!: HTMLButtonElement;
+  private glossaryClear!: HTMLButtonElement;
+  /// A rejected drop's message, shown until the next successful load. Held
+  /// here (not in settings) — it's screen state, not configuration.
+  private glossaryError: string | null = null;
   private geminiKeyInput!: HTMLInputElement;
   private geminiKeyState!: HTMLElement;
   private feedsSection!: HTMLElement;
@@ -243,19 +251,56 @@ export class SettingsScreen implements Screen {
     ]);
 
     // Gemini: languages live in the per-feed blocks (it multi-feeds like
-    // Azure). Its own pieces here are the terminology notes and the
-    // operator's own API key, stored in this browser exactly like the
-    // operator token.
-    this.geminiGlossaryInput = el("textarea", {
-      rows: 4,
-      placeholder:
-        "e.g. Translate 'healthy teaching' as 'terve õpetus' (et) / «здравое учение» (ru). " +
-        "Keep scripture references (book chapter:verse) exactly as spoken.",
-      onchange: (e) => {
-        s.geminiGlossary = (e.target as HTMLTextAreaElement).value;
-        this.store.emit();
-      },
+    // Azure). Its own pieces here are the terminology glossary (a dropped
+    // text file) and the operator's own API key, stored in this browser
+    // exactly like the operator token.
+    this.glossaryFileInput = el("input", { type: "file", accept: GLOSSARY_ACCEPT, hidden: true });
+    this.glossaryFileInput.addEventListener("change", () => {
+      const file = this.glossaryFileInput.files?.[0];
+      if (file) void this.loadGlossary(file);
+      this.glossaryFileInput.value = ""; // same file re-droppable after Clear
     });
+    this.glossaryDrop = el(
+      "button",
+      {
+        class: "glossary-drop",
+        onclick: () => this.glossaryFileInput.click(),
+      },
+      ["Drop the glossary file here — or click to choose (.md / .txt / .csv)"],
+    );
+    for (const evt of ["dragover", "dragenter"] as const) {
+      this.glossaryDrop.addEventListener(evt, (e) => {
+        e.preventDefault();
+        this.glossaryDrop.classList.add("dragover");
+      });
+    }
+    this.glossaryDrop.addEventListener("dragleave", () => this.glossaryDrop.classList.remove("dragover"));
+    this.glossaryDrop.addEventListener("drop", (e) => {
+      e.preventDefault();
+      this.glossaryDrop.classList.remove("dragover");
+      const file = e.dataTransfer?.files?.[0];
+      if (file) void this.loadGlossary(file);
+    });
+    this.glossaryState = el("div", { class: "test-result" }, []);
+    this.glossaryDownload = el(
+      "button",
+      { class: "subtle", onclick: () => this.downloadGlossary() },
+      ["Download current"],
+    );
+    this.glossaryClear = el(
+      "button",
+      {
+        class: "subtle",
+        onclick: () => {
+          s.geminiGlossary = null;
+          this.store.emit();
+        },
+      },
+      ["Clear"],
+    );
+    const templateLink = el("a", { href: "/glossary-template.md", download: "glossary.md" }, [
+      "glossary-template.md",
+    ]);
     this.geminiKeyInput = el("input", {
       type: "password",
       autocomplete: "off",
@@ -264,11 +309,17 @@ export class SettingsScreen implements Screen {
     this.geminiKeyState = el("span", {}, []);
     this.geminiSection = el("div", {}, [
       el("div", { class: "field" }, [
-        el("label", {}, ["Translation notes (optional)"]),
-        this.geminiGlossaryInput,
+        el("label", {}, ["Translation glossary (optional)"]),
+        this.glossaryFileInput,
+        this.glossaryDrop,
+        this.glossaryState,
+        el("div", { class: "row" }, [this.glossaryDownload, this.glossaryClear]),
         el("label", { class: "hint" }, [
-          "Sent to the translator at the start of every session — terminology, name renderings, " +
-            "scripture-reference handling. Applies to all feeds; takes effect at the next Go Live.",
+          "A plain-text document of terminology, name renderings, and scripture-reference rules, " +
+            "sent to the translator at the start of every session. Applies to all feeds; takes " +
+            "effect at the next Go Live. Start from the template: ",
+          templateLink,
+          " — edit it in any text editor and drop it back here.",
         ]),
       ]),
       el("div", { class: "field" }, [
@@ -491,6 +542,41 @@ export class SettingsScreen implements Screen {
     };
   }
 
+  /// Read a dropped/chosen glossary file into settings. Validation messages
+  /// land on the state line, written for the booth, never a silent no-op.
+  private async loadGlossary(file: File): Promise<void> {
+    if (this.store.channel?.isActive) return; // live: controls are disabled, drop can still fire
+    let text: string;
+    try {
+      text = await file.text();
+    } catch (e) {
+      this.glossaryError = `could not read ${file.name}: ${String(e)}`;
+      this.store.emit();
+      return;
+    }
+    const verdict = checkGlossaryFile(file.name, text);
+    if (!verdict.ok) {
+      this.glossaryError = verdict.error;
+    } else {
+      this.glossaryError = null;
+      this.store.settings.geminiGlossary = verdict.text;
+      this.store.settings.geminiGlossaryName = file.name;
+    }
+    this.store.emit();
+  }
+
+  /// Round-trip: the stored glossary back out as a file, so the operator can
+  /// edit the live version without hunting for the original document.
+  private downloadGlossary(): void {
+    const s = this.store.settings;
+    const text = s.geminiGlossary;
+    if (!text) return;
+    const url = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
+    const a = el("a", { href: url, download: s.geminiGlossaryName ?? "glossary.md" });
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   private patchSlot(index: number, patch: Partial<ChannelSlot>): void {
     const slots = this.store.settings.channelSlots;
     slots[index] = { ...slots[index]!, ...patch };
@@ -527,12 +613,19 @@ export class SettingsScreen implements Screen {
       ? s.targetLanguage
       : "en";
     this.openaiLangSelect.disabled = active;
-    // Never clobber notes mid-edit: onchange only fires on blur, and update()
-    // runs on every store emit in between.
-    if (document.activeElement !== this.geminiGlossaryInput) {
-      this.geminiGlossaryInput.value = s.geminiGlossary ?? "";
+    const glossary = s.geminiGlossary;
+    this.glossaryDrop.disabled = active;
+    this.glossaryState.style.display = glossary || this.glossaryError ? "" : "none";
+    if (this.glossaryError) {
+      this.glossaryState.textContent = `✗ ${this.glossaryError}`;
+      this.glossaryState.className = "test-result bad";
+    } else if (glossary) {
+      this.glossaryState.textContent = `✓ ${s.geminiGlossaryName ?? "glossary"} · ${formatGlossarySize(glossary)} — sent with every session`;
+      this.glossaryState.className = "test-result good";
     }
-    this.geminiGlossaryInput.disabled = active;
+    this.glossaryDownload.style.display = glossary ? "" : "none";
+    this.glossaryClear.style.display = glossary ? "" : "none";
+    this.glossaryClear.disabled = active;
     this.geminiKeyInput.disabled = active;
     this.geminiKeyState.textContent = s.geminiKey ? "set ✓" : "not set";
     this.sourceSelect.value = s.azureSource;

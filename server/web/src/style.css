@@ -1593,3 +1593,35 @@ input[type="checkbox"] {
     backdrop-filter: none;
   }
 }
+
+/* Glossary drop target (Settings, Gemini engine): a well the operator drops
+   the terminology document onto. Dashed while waiting, solid on dragover —
+   the same quiet vocabulary as the rest of the chassis. */
+.glossary-drop {
+  width: 100%;
+  max-width: 420px;
+  padding: 18px 14px;
+  border-radius: var(--radius);
+  border: 1px dashed var(--hairline-strong);
+  background: var(--well);
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.glossary-drop:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.glossary-drop.dragover {
+  border-style: solid;
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.glossary-drop:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
