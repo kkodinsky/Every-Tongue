@@ -107,6 +107,7 @@ export class SettingsScreen implements Screen {
 
     this.audioCard = el("div", { class: "chassis-section" }, [
       el("div", { class: "section-head" }, [
+        el("span", { class: "silkscreen head-rule" }, ["Setup · 02"]),
         el("h2", {}, ["Audio"]),
         el("p", {}, ["Where sound comes from, and where each feed goes."]),
       ]),
@@ -298,6 +299,7 @@ export class SettingsScreen implements Screen {
     });
     const tokenCard = el("div", { class: "chassis-section" }, [
       el("div", { class: "section-head" }, [
+        el("span", { class: "silkscreen head-rule" }, ["Setup · 04"]),
         el("h2", {}, ["Operator token"]),
         el("p", {}, ["Unlocks this console. Stored in this browser only."]),
       ]),
@@ -361,6 +363,7 @@ export class SettingsScreen implements Screen {
     });
     const prefsCard = el("div", { class: "chassis-section" }, [
       el("div", { class: "section-head" }, [
+        el("span", { class: "silkscreen head-rule" }, ["Setup · 03"]),
         el("h2", {}, ["Preferences"]),
         el("p", {}, ["Defaults for the operating surface."]),
       ]),
@@ -386,6 +389,7 @@ export class SettingsScreen implements Screen {
       el("div", { class: "chassis settings-chassis" }, [
         el("div", { class: "chassis-section" }, [
           el("div", { class: "section-head" }, [
+            el("span", { class: "silkscreen head-rule" }, ["Setup · 01"]),
             el("h2", {}, ["Translation"]),
             el("p", {}, ["Engine, languages, and voices — changes apply at the next Go Live."]),
           ]),

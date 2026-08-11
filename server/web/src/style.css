@@ -80,18 +80,37 @@ body {
 }
 
 .settings-chassis .chassis-section {
-  padding: 26px 30px 30px;
+  padding: 22px 26px 26px;
 }
 
 .settings-chassis .field {
   margin-bottom: 18px;
 }
 
-/* Section heads: title in full ink at heading size, one line of prose on
-   what the section governs. The silkscreen register stays on the Live rail
-   where sections are glanced at, not read. */
+/* Section heads share one anatomy with the whole product: the silkscreen
+   is the machine's stamped label (same 10px register as the Live rail and
+   the landing's datasheet sections), and reading surfaces add the human
+   title and one line of prose beneath the stamp. Live keeps the stamp
+   alone — glanced at, not read; Settings gets both. */
 .section-head {
-  margin-bottom: 20px;
+  margin-bottom: 18px;
+}
+
+/* The stamp with the rule carrying across — the landing's datasheet
+   device, so Settings and the landing page are visibly the same paper-
+   work for the same machine. */
+.section-head .head-rule {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.section-head .head-rule::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--hairline);
 }
 
 .section-head h2 {
