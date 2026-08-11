@@ -1,27 +1,40 @@
-/* The congregant surface: same machined-chassis system as the console, at
-   phone scale. Three actions — code, language, join — and one honest state.
+/* The congregant surface — "The Living Word", Ember temperature.
+   Warm paper, not dark glass: this page should read like beautifully
+   typeset print from the service bulletin, not a miniature control panel.
+   Spoken language is set in Piazzolla (serif, real Cyrillic); UI is Golos
+   Text; JetBrains Mono appears only for the room code and telemetry.
    The test rig lives on behind the Diagnostics disclosure, untouched. */
 :root {
-  color-scheme: dark;
-  --bg: #0b0d0f;
-  --panel: #121518;
-  --panel-2: #171b1f;
-  --hairline: #21262b;
-  --hairline-strong: #2d343a;
-  --text: #e6ebf0;
-  --muted: #7d8790;
-  --dim: #5a636b;
-  --signal: #35d07f;
-  --warn: #f0b429;
-  --danger: #e5484d;
-  --accent: #4d9fff;
-  --well: #08090b;
-  --edge-light: rgba(255, 255, 255, 0.055);
-  --tally-text: #06170e;
-  --radius: 2px;
-  --radius-card: 4px;
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  color-scheme: light;
+  --paper: #fbf7ee;
+  --paper-deep: #f4ecdb;
+  --surface: #fffdf6;
+  --ink: #201c16;
+  --muted: #7a7263;
+  --dim: #a39a87;
+  --hairline: #e6dcc7;
+  --hairline-strong: #d5c9ae;
+
+  /* Ember signals: live state is candlelight, never broadcast green. */
+  --flame: #e4572e;
+  --lamp: #f5c978;
+  --lamp-ink: #2a1d07;
+  --warn: #b97f14;
+  --danger: #bb342f;
+
+  --radius: 12px;
+  --radius-lg: 16px;
+
+  --serif: "Piazzolla", Georgia, serif;
+  --sans: "Golos Text", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+
+  /* Motion: response and state reporting only. Critically-damped curve, no
+     overshoot; presses land on pointer-down, never on release. */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-press: 70ms;
+  --t-state: 200ms;
+  --t-surface: 260ms;
 }
 
 * {
@@ -30,12 +43,10 @@
 
 body {
   margin: 0;
-  padding: 16px;
-  background:
-    radial-gradient(900px 450px at 50% -12%, #12161b 0%, rgba(18, 22, 27, 0) 60%),
-    var(--bg);
-  color: var(--text);
-  font: 15px/1.5 var(--font-sans);
+  padding: 20px 20px 32px;
+  background: linear-gradient(180deg, var(--paper) 0%, var(--paper-deep) 100%) fixed;
+  color: var(--ink);
+  font: 16px/1.55 var(--sans);
   -webkit-text-size-adjust: 100%;
   max-width: 560px;
   margin-inline: auto;
@@ -43,129 +54,171 @@ body {
 }
 
 .masthead {
-  padding: 4px 0 12px;
-  border-bottom: 1px solid var(--hairline);
-  margin-bottom: 14px;
+  padding: 6px 0 0;
 }
 
 .microlabel,
 .silkscreen {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.16em;
+  font: 500 11px/1 var(--sans);
+  letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: var(--dim);
+  color: var(--muted);
 }
 
 .silkscreen {
   display: block;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
+}
+
+/* The page greets before it asks anything: enormous spoken-language serif.
+   Three scripts in one welcome — the product's whole point, typeset. */
+.greeting {
+  font: 500 clamp(34px, 9vw, 42px)/1.12 var(--serif);
+  font-optical-sizing: auto;
+  letter-spacing: -0.01em;
+  margin: 26px 0 4px;
+}
+
+.greeting-alt {
+  font: 400 17px/1.4 var(--serif);
+  color: var(--muted);
+  margin: 0 0 28px;
 }
 
 .chassis {
-  background: linear-gradient(180deg, #161b20 0%, var(--panel) 60%);
+  background: var(--surface);
   border: 1px solid var(--hairline);
-  border-radius: var(--radius-card);
-  box-shadow: inset 0 1px 0 var(--edge-light);
-  margin-bottom: 12px;
+  border-radius: var(--radius-lg);
+  box-shadow:
+    0 1px 2px rgba(32, 28, 22, 0.05),
+    0 12px 32px rgba(32, 28, 22, 0.07);
+  margin-bottom: 14px;
 }
 
 .chassis-section {
-  padding: 14px 16px 16px;
+  padding: 22px 22px 24px;
 }
 
 .chassis-section + .chassis-section {
   border-top: 1px solid var(--hairline);
 }
 
+/* Join and Listening trade places in the same slot: the arriving panel
+   materializes with a short rise and settle. */
+#joinPanel:not([hidden]),
+#livePanel:not([hidden]) {
+  animation: surface-in var(--t-surface) var(--ease-out);
+}
+
+@keyframes surface-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
 /* MARK: Join */
 
 .code-entry {
   width: 100%;
-  font: 600 32px/1 var(--font-mono);
-  letter-spacing: 0.18em;
+  font: 600 34px/1 var(--mono);
+  letter-spacing: 0.16em;
   text-align: center;
   text-transform: uppercase;
-  background: var(--panel-2);
-  color: var(--text);
-  border: 1px solid var(--hairline-strong);
+  background: var(--paper);
+  color: var(--ink);
+  border: 1.5px solid var(--hairline-strong);
   border-radius: var(--radius);
-  padding: 14px 10px;
-  box-shadow: inset 0 1px 0 var(--edge-light);
+  padding: 16px 10px;
   font-variant-numeric: tabular-nums;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
+  transition: border-color 140ms var(--ease-out);
+}
+
+.code-entry::placeholder {
+  color: var(--dim);
 }
 
 .lang-select {
   width: 100%;
-  font: 16px/1.2 var(--font-sans);
-  background: var(--panel-2);
-  color: var(--text);
-  border: 1px solid var(--hairline-strong);
+  font: 500 17px/1.2 var(--sans);
+  background: var(--paper);
+  color: var(--ink);
+  border: 1.5px solid var(--hairline-strong);
   border-radius: var(--radius);
-  padding: 13px 10px;
-  min-height: 44px;
-  box-shadow: inset 0 1px 0 var(--edge-light);
-  margin-bottom: 14px;
+  padding: 15px 14px;
+  min-height: 56px;
+  margin-bottom: 16px;
+  transition: border-color 140ms var(--ease-out);
 }
 
 button {
-  font: 600 13px/1 var(--font-mono);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  background: var(--panel-2);
-  color: var(--text);
-  border: 1px solid var(--hairline-strong);
+  font: 600 16px/1 var(--sans);
+  letter-spacing: 0.01em;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1.5px solid var(--hairline-strong);
   border-radius: var(--radius);
-  padding: 14px 16px;
-  min-height: 44px;
+  padding: 17px 18px;
+  min-height: 56px;
   cursor: pointer;
-  box-shadow: inset 0 1px 0 var(--edge-light);
   -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition:
+    border-color 140ms var(--ease-out),
+    background-color 140ms var(--ease-out),
+    color 140ms var(--ease-out),
+    box-shadow var(--t-state) var(--ease-out),
+    transform 180ms var(--ease-out);
+}
+
+/* The press lands the instant the thumb touches down; release springs back. */
+button:active {
+  transform: scale(0.975);
+  transition-duration: var(--t-press);
 }
 
 button:disabled {
   color: var(--dim);
   border-color: var(--hairline);
+  background: var(--paper);
 }
 
-/* The one transport on the page: joining is the congregant's Go Live. */
+/* The one primary action on the page: a lit flame, not an outline. */
 .transport {
   width: 100%;
-  background: transparent;
-  border: 2px solid var(--hairline-strong);
-  letter-spacing: 0.14em;
-  font-size: 14px;
-  padding: 15px 16px;
-  box-shadow: none;
-}
-
-.transport.arm {
-  border-color: var(--signal);
-  color: var(--signal);
+  background: var(--flame);
+  border-color: var(--flame);
+  color: #fff;
+  font-weight: 600;
+  font-size: 17px;
   box-shadow:
-    0 0 16px rgba(53, 208, 127, 0.18),
-    inset 0 0 12px rgba(53, 208, 127, 0.07);
+    0 2px 6px rgba(228, 87, 46, 0.25),
+    0 10px 28px rgba(228, 87, 46, 0.22);
 }
 
-.transport.arm:disabled {
+.transport:hover {
+  background: #d94e26;
+}
+
+.transport:disabled {
+  background: var(--paper);
   border-color: var(--hairline);
   color: var(--dim);
+  box-shadow: none;
 }
 
 button:focus-visible,
 input:focus-visible,
 select:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2.5px solid var(--flame);
   outline-offset: 2px;
 }
 
 .state {
-  font: 600 11px/1 var(--font-mono);
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  padding-top: 12px;
+  font: 500 13px/1 var(--sans);
+  letter-spacing: 0.02em;
+  padding-top: 14px;
   color: var(--muted);
 }
 
@@ -175,66 +228,95 @@ select:focus-visible {
 }
 
 .note {
-  font-size: 13px;
-  line-height: 1.55;
+  font-size: 14.5px;
+  line-height: 1.6;
   color: var(--muted);
-  margin: 12px 0 0;
+  margin: 14px 0 0;
 }
 
 /* MARK: Listening */
 
-/* A lit lamp blooms — the glow is the state's own light, and it never moves. */
+/* The lamp: connected is candlelight. The word is always on the light;
+   colour never carries the meaning alone. It ignites into each new state
+   (one short bloom), then holds perfectly still. */
 .tally {
   display: inline-flex;
   align-items: center;
-  font-family: var(--font-mono);
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
+  font: 600 15px/1 var(--sans);
+  letter-spacing: 0.04em;
   text-transform: uppercase;
-  padding: 12px 18px;
-  border-radius: var(--radius);
+  padding: 13px 20px;
+  border-radius: 999px;
   border: 1px solid transparent;
-  background: var(--signal);
-  color: var(--tally-text);
+  background: var(--lamp);
+  color: var(--lamp-ink);
   box-shadow:
-    0 0 22px rgba(53, 208, 127, 0.35),
-    0 0 3px rgba(53, 208, 127, 0.6);
+    0 0 0 1px rgba(184, 138, 40, 0.25),
+    0 2px 14px rgba(245, 201, 120, 0.55);
+  transition:
+    background-color var(--t-state) var(--ease-out),
+    color var(--t-state) var(--ease-out),
+    box-shadow var(--t-surface) var(--ease-out);
 }
 
 .tally.warn {
-  background: var(--warn);
-  box-shadow:
-    0 0 22px rgba(240, 180, 41, 0.3),
-    0 0 3px rgba(240, 180, 41, 0.55);
+  background: #f3dfae;
+  color: #6b4a04;
+  box-shadow: 0 0 0 1px rgba(185, 127, 20, 0.35);
 }
 
 .tally.danger {
   background: var(--danger);
   color: #fff;
-  box-shadow:
-    0 0 24px rgba(229, 72, 77, 0.4),
-    0 0 3px rgba(229, 72, 77, 0.65);
+  box-shadow: 0 2px 14px rgba(187, 52, 47, 0.35);
 }
 
-.live-lang {
-  font-family: var(--font-mono);
-  font-size: 13px;
+.you-listen {
+  font: 400 15px/1.3 var(--sans);
   color: var(--muted);
-  margin-top: 12px;
+  margin-top: 22px;
+}
+
+/* What you're hearing, typeset like it matters. */
+.live-lang {
+  font: 600 34px/1.15 var(--serif);
+  font-optical-sizing: auto;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  margin-top: 2px;
+}
+
+.live-room {
+  font: 400 13px/1 var(--mono);
+  color: var(--muted);
+  margin-top: 10px;
+  letter-spacing: 0.04em;
 }
 
 #leave {
-  margin-top: 16px;
+  margin-top: 22px;
   width: 100%;
+  background: transparent;
+  color: var(--muted);
+}
+
+#leave:hover {
+  color: var(--ink);
+  border-color: var(--muted);
 }
 
 /* MARK: Diagnostics (the tester rig, folded away) */
 
+details.diag {
+  box-shadow: none;
+  background: transparent;
+  border-style: dashed;
+}
+
 details.diag > summary {
   list-style: none;
   cursor: pointer;
-  padding: 12px 16px;
+  padding: 16px 22px;
   margin-bottom: 0;
 }
 
@@ -255,46 +337,67 @@ details.diag[open] > summary {
   border-bottom: 1px solid var(--hairline);
 }
 
+/* The disclosure unfolds instead of snapping (progressive enhancement). */
+@supports (interpolate-size: allow-keywords) {
+  details.diag {
+    interpolate-size: allow-keywords;
+  }
+
+  details.diag::details-content {
+    height: 0;
+    overflow: clip;
+    transition:
+      height var(--t-surface) var(--ease-out),
+      content-visibility var(--t-surface) allow-discrete;
+  }
+
+  details.diag[open]::details-content {
+    height: auto;
+  }
+}
+
 ol {
   margin: 0;
   padding-left: 20px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 ol li {
-  margin-bottom: 5px;
+  margin-bottom: 6px;
 }
 
 ol b {
-  color: var(--text);
+  color: var(--ink);
   font-weight: 600;
 }
 
 .row {
   display: flex;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
 .window-btns button {
   flex: 1;
   min-width: 130px;
+  font-size: 14px;
+  min-height: 48px;
 }
 
 table {
   width: 100%;
   border-collapse: collapse;
-  font: 12px/1.4 var(--font-mono);
+  font: 13px/1.4 var(--mono);
 }
 
 th {
   text-align: left;
-  font: 600 10px/1 var(--font-mono);
+  font: 600 10px/1 var(--sans);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--dim);
-  padding: 0 8px 7px 0;
+  padding: 0 8px 8px 0;
 }
 
 td {
@@ -304,15 +407,16 @@ td {
 }
 
 .big-verdict {
-  font: 600 15px/1.3 var(--font-mono);
-  letter-spacing: 0.05em;
+  font: 600 15px/1.3 var(--sans);
+  letter-spacing: 0.03em;
   text-transform: uppercase;
   text-align: center;
   padding: 14px 0 4px;
+  transition: color var(--t-state) var(--ease-out);
 }
 
 .v-ok {
-  color: var(--signal);
+  color: #266d43;
 }
 
 .v-bad {
@@ -328,17 +432,25 @@ td {
 }
 
 #log {
-  font: 11px/1.55 var(--font-mono);
+  font: 11.5px/1.55 var(--mono);
   color: var(--muted);
-  background: var(--well);
+  background: var(--paper);
   border: 1px solid var(--hairline);
-  border-radius: var(--radius);
-  box-shadow:
-    inset 0 1px 0 rgba(0, 0, 0, 0.55),
-    inset 0 -1px 0 var(--edge-light);
-  padding: 10px;
+  border-radius: 8px;
+  padding: 12px;
   height: 200px;
   overflow-y: auto;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+/* Reduced motion is not no feedback: state still lands through colour and
+   words — only the travel is removed. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

@@ -37,6 +37,9 @@ const joinPanel = document.getElementById("joinPanel") as HTMLElement;
 const livePanel = document.getElementById("livePanel") as HTMLElement;
 const liveTally = document.getElementById("liveTally") as HTMLElement;
 const liveLang = document.getElementById("liveLang") as HTMLElement;
+const liveRoom = document.getElementById("liveRoom") as HTMLElement;
+const greetingEl = document.getElementById("greeting") as HTMLElement;
+const greetingAltEl = document.getElementById("greetingAlt") as HTMLElement;
 const leaveBtn = document.getElementById("leave") as HTMLButtonElement;
 
 const startedAt = performance.now();
@@ -123,7 +126,10 @@ function showListening(): void {
   livePanel.hidden = false;
   const lang = OUTPUT_LANGUAGES.find((l) => l.code === langSelect.value);
   const room = normalizeRoomCode(codeEntry.value);
-  liveLang.textContent = `${lang?.name ?? langSelect.value}${room ? ` · room ${room}` : ""}`;
+  // Language and room are separate registers: the language is what the
+  // congregant chose (large, spoken-word serif); the room is telemetry.
+  liveLang.textContent = lang?.name ?? langSelect.value;
+  liveRoom.textContent = room ? `ROOM ${room}` : "";
   startStallWatch();
 }
 
@@ -148,6 +154,34 @@ const preferred = OUTPUT_LANGUAGES.find((l) =>
   navigator.language.toLowerCase().startsWith(l.code.toLowerCase()),
 );
 if (preferred) langSelect.value = preferred.code;
+
+// The greeting speaks the phone's language first; the other scripts step
+// down to the alt line. A greeting is the one place the page talks — it
+// should talk to *this* person.
+const GREETINGS: Record<string, string> = {
+  en: "Welcome",
+  et: "Tere tulemast",
+  ru: "Добро пожаловать",
+  es: "Bienvenido",
+  pt: "Bem-vindo",
+  fr: "Bienvenue",
+  de: "Willkommen",
+  it: "Benvenuto",
+  zh: "欢迎",
+  ja: "ようこそ",
+  ko: "환영합니다",
+  hi: "स्वागत है",
+  id: "Selamat datang",
+  vi: "Chào mừng",
+};
+const greetLang = preferred?.code ?? "en";
+if (greetingEl && greetingAltEl && GREETINGS[greetLang] && greetLang !== "en") {
+  greetingEl.textContent = GREETINGS[greetLang];
+  const others = ["Welcome", "Tere tulemast", "Добро пожаловать"].filter(
+    (g) => g !== GREETINGS[greetLang],
+  );
+  greetingAltEl.textContent = others.join(" · ");
+}
 
 // Prefill from the join URL the console shows, so scanning or tapping the link
 // is a one-tap join.

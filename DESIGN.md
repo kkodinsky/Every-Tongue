@@ -1,130 +1,169 @@
-# Design
+# Design — The Living Word
 
-One visual world — **the machined chassis** — carried by every web surface:
-the console operates in it, the landing page presents it, the listener page
-hands it to a congregant. Overhauled 2026-08-04 (spec:
-`docs/superpowers/specs/2026-08-04-design-overhaul-design.md`), replacing the
-earlier flat "signal desk" card grammar with real hardware depth. Nothing is
-borrowed from any other site's aesthetic; the product's own look is the brand.
+One idea carried by every web surface: **the translation itself is the
+interface.** The live words — a sermon becoming Russian and Estonian in real
+time — are the headline; chrome, meters, and routing support them. Adopted
+2026-08-11 (Ember temperature) after a three-voice design consultation,
+replacing the machined-chassis system: the chassis celebrated the equipment,
+and equipment is inert. Competitors in this category show waveforms and
+stock photos; nobody shows the miracle. We do.
 
-## The system
+## Product context
 
-**Type.** IBM Plex Mono 400/600, self-hosted (`server/web/public/fonts/`,
-linked as `/fonts/fonts.css`; subsets latin + latin-ext + cyrillic). Mono
-carries anything numeric, every microlabel/silkscreen (10px letterspaced
-uppercase — the only uppercase besides state words and landing display),
-state words, and codes. System sans carries prose. Tabular numerals wherever
-digits change. **Barlow Condensed 600/700** (latin only) is the display
-voice — DIN-register condensed uppercase, landing-page headlines
-exclusively; it never appears on the console or listener page.
+- **What this is:** CLT-1 — real-time AI sermon translation run from a
+  church's own sound desk. Operator console (booth laptop), listener page
+  (congregants' phones), landing page (persuades other churches).
+- **Who it's for:** volunteer AV techs (console), congregants including
+  elderly non-technical listeners (listener page), church decision-makers
+  (landing).
+- **First impressions to earn:** console — "a serious live instrument, and
+  it's alive"; listener — "it already speaks to me"; landing — "wait, it's
+  doing it right now."
 
-**Color.** Ground `--bg #0b0d0f`, panels `#121518`/`#171b1f`, hairlines
-`#21262b`/`#2d343a`, ink `#e6ebf0`/`#7d8790`/`#5a636b`. Signal colors encode
-state and are never decoration: green `#35d07f` (on air / ok), amber
-`#f0b429` (caution), red `#e5484d` (failed), blue `#4d9fff` (focus +
-interactive accents only). New surfaces: `--well #08090b`, `--edge-light
-rgba(255,255,255,.055)`, `--tally-text #06170e`. Radius 2px (controls) / 4px
-(chassis) — nothing rounder.
+## Typography
 
-**Three surfaces, depth from edges only (no drop shadows):**
+Three voices, all self-hosted (`server/web/public/fonts/`, linked as
+`/fonts/fonts.css`; subsets latin + latin-ext + cyrillic):
 
-1. **Chassis** — the machine body. One continuous panel per region with a
-   ≤2% vertical gradient; sections divided by internal hairlines
-   (`.chassis` / `.chassis-section` / `.chassis-row`), labeled by
-   silkscreens printed inside the section's top edge.
-2. **Well** — recessed dark glass for anything the machine *displays*
-   (captions, event log, VU meter): `--well` fill, inset dark top edge,
-   inset light bottom edge. Never interactive.
-3. **Control** — raised, for anything the operator *touches*: `--panel-2`
-   fill with a 1px light top edge. Sliders are faders (hairline track,
-   rectangular cap, no filled value color). Inputs/selects cap at 420px.
+- **Piazzolla** (serif, variable optical sizing, 400/500/600/700) — *the
+  Voice.* Everything that is spoken language: live captions, the listener
+  greeting and language name, landing headlines. `font-optical-sizing: auto`
+  everywhere; display sizes take negative tracking (−0.014 to −0.018em).
+- **Golos Text** (400/500/600) — *the Hand.* All UI: buttons, labels, prose,
+  nav. Chosen for first-class Cyrillic — Russian listeners get type drawn
+  for their alphabet.
+- **JetBrains Mono** (400/600) — *the Meter.* Telemetry only: clocks, room
+  codes, dBFS, silkscreen microlabels, log lines. Tabular numerals wherever
+  digits change. Mono never carries prose or spoken language.
 
-**Tally.** State is a physical light: a solid block carrying the word
-(`ON AIR` green, connecting/hold amber, `FAILED` red on the console;
-`CONNECTED` on the listener page). Standby is unlit — bordered, dim. The
-word is always present; color never carries meaning alone.
+(IBM Plex Mono and Barlow Condensed remain on disk for the internal test
+rigs — `broadcast.html` / `background-audio-test.html` via `spike.css` —
+but appear on no congregant- or operator-facing surface.)
 
-**Transport.** The one control that starts or ends a service is a keyline
-frame (2px), mono 600: console Go Live ↔ End Session in the same physical
-slot; landing primary CTA; listener JOIN. **Solid green belongs to the tally
-alone** — one green keyline transport per page, every other button is a
-standard bordered control.
+## Color
 
-**Light.** Depth stays edge-based, but lit things carry light: tallies bloom
-(the state's own lamp — static, never animated), armed transports hold a
-faint charge, the live clock glows, ok-dots halo. The page ground has a
-faint overhead light-fall instead of flat black. Signature hardware details:
-a printed dBFS ruler under the console meter (−80…0, aligned to the meter's
-real mapping) and the `CLT-1` model nameplate on the console masthead and
-landing spec line.
+Two grounds, one world. Ember is the temperature of *light*, never of walls.
 
-No decorative motion anywhere; ≤120ms cross-fades allowed, and nothing moves
-unless it reports a state change.
+**Paper (listener page + landing light side):** ground `#fbf7ee→#f3ebd9`,
+surface `#fffdf6`, ink `#201c16`, muted `#7a7263`, hairlines
+`#e6dcc7`/`#d5c9ae`.
+
+**Graphite (console + landing dark side):** ground `#0e0f11`, panels
+`#16181b`/`#1d2024`, hairlines `#262a2f`/`#363b42`, ink `#f0efe9`, muted
+`#97948b`, dim `#686459`, wells `#08090b`. Deliberately neutral — an early
+warm-brown ground read as sepia; the candlelight only works as the sole
+warm thing against neutral.
+
+**Signals (encode state, never decoration):**
+
+- **Lamp `#ffc875`** — the live state is candlelight, not broadcast green:
+  LIVE tally, armed transport, ok-dots, meter's healthy range, room code.
+- **Flame `#e4572e`** — interaction: focus rings, the caption caret, the
+  listener/landing primary action, checkbox accent.
+- Caution `#f0b429` (amber), failure `#d9553f` (paper: `#bb342f`). Every
+  state color is always paired with a word.
+
+Radii: 6px controls / 10px cards on the console; 12/16–18px on the paper
+surfaces. Depth: console keeps edge-light + inset wells; paper surfaces may
+carry soft warm shadows (`rgba(32,28,22,…)`).
+
+## Motion
+
+Response and state reporting only — nothing loops, nothing idles, nothing
+moves unless it reports. One critically-damped curve
+`cubic-bezier(0.22,1,0.36,1)` with three durations: press 70ms (on
+pointer-down, never on release; `scale(0.98)`, spring-back on release),
+state 200ms (a lamp igniting into its new color, then holding still),
+surface 240–260ms (screens, panels, banners, overlays materialize with a
+short rise; disclosures unfold via `interpolate-size`).
+
+**The signature:** the ember caret — a breathing flame bar at the head of
+the still-arriving caption phrase (`.captions .open::after`). It exists only
+while the engine is mid-phrase; the empty state (`.placeholder`) never
+carries it. `prefers-reduced-motion` collapses every duration to instant
+(state still lands through color, words, light); `prefers-reduced-transparency`
+solidifies the console masthead.
 
 ## Operator console (`server/web/index.html`, Operate)
 
-The Live screen **is the block diagram**. Full-width (max 1600px):
+Neutral graphite, max 1600px, sticky translucent masthead (blur chrome the
+instrument scrolls under, hairline fading at its ends). The Live screen is
+a transmission map, top to bottom:
 
-- **Status strip** on top — tally, elapsed clock (56px live / 38px dim at
-  standby; the one thing readable from 3m), source → targets, a listeners
-  mini-readout (`3 listening · KJXQ2W`), and the transport pinned right.
-  Failure prints its reason inside the strip and turns the strip's keyline
-  red — the whole instrument changes state.
-- **Signal chain**: one chassis, three sections in signal order — INPUT
-  (meter in a well, gate fader + readout, device line) · ENGINE (engine
-  name, per-feed tiles with state word + honest counts) · OUTPUT (output
-  telemetry, volume fader when live, read-only route table, listeners
-  block with room code + QR plate). Stacks vertically ≤1080px.
-- **Captions well**, then **event log well**, both full width. Caption ink
-  recedes by age; empty states teach.
-- Settings is the same chassis in four sections (Translation / Audio /
-  Preferences / Operator token); editable routing lives only here, never on
-  the operating surface. Codes never surface as operating language.
+1. **Status band** — the commanding field: tally lamp, 64px JetBrains Mono
+   clock (dim 38px at standby, warm glow when live), source → targets,
+   listeners mini-readout, transport pinned right. GO LIVE arms in lamp
+   gold; End Session in warm red; failure turns the band's keyline red and
+   prints its reason in the band.
+2. **The Loom** — full-width captions well directly under the band; the
+   largest region on screen (min 128px, grows to 42vh). Piazzolla 22px,
+   newest line brightest, older lines recede through warm grays, ember
+   caret on the open phrase. This is the honest health monitor: the
+   operator confirms the machine works by watching the words flow.
+3. **The rail** — the whole signal path in one dense strip, four sections
+   in signal order: INPUT (meter in a well over a printed dBFS ruler, gate
+   fader + readout) · ENGINE (name + per-feed chips with state word and
+   honest counts) · OUTPUT (state dot, detail, volume fader when live) ·
+   LISTENERS (count, room code in lamp gold, QR plate + Show big).
+   Two columns ≤1360px, one ≤880px.
+4. **Routing & devices** — read-only route table + device line folded into
+   a dashed disclosure. Pre-service reading, not mid-service operating;
+   editable routing lives only in Settings.
+5. **Event log** — recessed well, bottom.
 
-## Landing page (`server/web/landing.html`, Persuade)
-
-The chassis at poster scale, self-contained in one file (fonts from our own
-origin only). Copy and truth rules unchanged: demo lines come from the real
-benchmark transcripts, labeled `Replay · real recorded service`; no invented
-customers, prices, or claims.
-
-- Hero object = the console itself: status strip with a solid ON AIR tally,
-  ticking tabular clock, captions in a recessed well cycling Estonian →
-  outputs. The clock + typing are the page's one orchestrated motion
-  (reporting the labeled demo); `prefers-reduced-motion` gets a static set.
-- Headlines are the display voice: Barlow Condensed uppercase at poster
-  scale (hero to 96px, 0.95 leading, positive tracking) — engineered
-  signage, not SaaS sans. The kicker is a spec line
-  (`CLT-1 · Live translation console · …`). Prose stays system sans.
-- **Datasheet register**: sections numbered in silkscreen (`01 · Route`,
-  `02 · Tested on real services`, `03 · Languages`) with a hairline rule
-  carrying across the page.
-- The route section renders as the same IN → ENGINE → OUT·CH1 → OUT·CH2
-  block diagram the console screen is laid out as (horizontal ≥720px, mono
-  arrows on the dividers; stacked below).
-- Evidence and language tiles are one chassis each — shared edges, hairline
-  divisions, never a scatter of identical cards. CTAs are transports: the
-  primary is the page's only green keyline.
+The VU meter draws the ember scale: lamp gold → amber (≥ −12dB) → warm red
+(≥ −6dB); unlit segments are near-neutral. The QR overlay stays solid black
+(it gets projected) and materializes in; dismissal is instant on purpose.
 
 ## Listener page (`server/web/listen.html`, Join)
 
-The congregant surface (`src/listener.css` — `spike.css` still serves the
-internal rigs `broadcast.html` / `background-audio-test.html`). Mobile-first,
-touch targets ≥44px:
+Warm paper — a beautifully typeset page from the service bulletin, not a
+miniature control panel (`src/listener.css`; `spike.css` still serves the
+internal rigs). Mobile-first, controls ≥56px:
 
-- **Join**: room code (large mono, the dominant element) · language · JOIN
-  transport, one reassurance line. Nothing else visible.
-- **Listening**: a CONNECTED tally with the language and room, LEAVE. A
-  stall watch polls the receiver's own sample counter (PLC subtracted)
-  every 3s: no progress → amber `NO AUDIO`; transport-level trouble → amber
-  `RECONNECTING` / red `LOST SIGNAL`. Silence is as loud here as on the
+- **The greeting speaks first:** enormous Piazzolla *Welcome*, with the
+  other scripts on the alt line (*Tere tulemast · Добро пожаловать*). JS
+  promotes the phone's own language to the big line.
+- **Join:** room code (large mono, paper-recessed), language select, and
+  the page's one lit action — a flame-filled **Start listening**. One
+  reassurance line. Nothing else.
+- **Listening:** a candle-gold CONNECTED pill (pill radius — the one place
+  the system softens fully), "You're listening in *Русский*" in big serif,
+  room tag in small mono, ghost **Leave quietly**. The stall watch polls
+  the receiver's real sample counter every 3s: amber `No audio` /
+  `Reconnecting`, red `Lost signal` — silence is as loud here as on the
   console.
-- The volunteers' lock-screen test rig (windows, verdict, event log) lives
-  unchanged inside a closed `Diagnostics` disclosure.
+- The volunteers' lock-screen test rig lives unchanged inside the dashed
+  `Diagnostics` disclosure (unfolds via `interpolate-size`).
+
+## Landing page (`server/web/landing.html`, Persuade)
+
+**The threshold:** self-contained single file, warm paper ground; the hero
+is a 5/6 grid — serif headline at poster scale + flame CTA on the light
+side, and on the dark side the console itself (graphite panel, gold ON AIR
+lamp, ticking tabular clock) replaying a real recorded service, Estonian
+typing into rotating language pairs. Copy and truth rules unchanged: demo
+lines come from the real benchmark transcripts, labeled `Replay · real
+recorded service`; no invented customers, prices, or claims.
+
+Sections keep the datasheet register (numbered microlabels, hairline
+carrying across) on paper cards with shared edges: `01 · Route` table,
+`02 · Tested on real services` evidence tiles, `03 · Languages`, and a
+centered close. Serif carries every heading; the primary CTA is the page's
+only flame; `prefers-reduced-motion` gets the static demo set.
 
 ## Accessibility
 
-Every state color paired with a word. Focus rings 2px `--accent` on every
+Every state color paired with a word. Focus rings 2px+ flame on every
 control; the console is keyboard-reachable. Body/caption text ≥4.5:1 on its
-surface (wells included), microlabels ≥3:1. No motion is required to
-understand any state.
+surface (wells and paper included), microlabels ≥3:1. No motion is required
+to understand any state; reduced-motion is instant, never absent, feedback.
+
+## Decisions log
+
+| Date | Decision | Rationale |
+|------|----------|-----------|
+| 2026-08-04 | Machined-chassis overhaul | Hardware depth over flat cards (superseded) |
+| 2026-08-11 | Apple-feel motion layer | Press response, state ignition, materialize — kept under The Living Word |
+| 2026-08-11 | The Living Word, Ember | Three independent design voices converged: words-as-interface, paper listener, candlelight live states; chose Ember over Signal/Vesper in preview |
+| 2026-08-11 | Console ground neutralized | Warm-brown dark read as sepia at full scale; candlelight must be the only warm thing |
