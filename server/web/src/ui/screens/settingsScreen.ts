@@ -356,11 +356,16 @@ export class SettingsScreen implements Screen {
     });
     const prefsCard = el("div", { class: "chassis-section" }, [
       el("span", { class: "silkscreen" }, ["Preferences"]),
-      el("div", { class: "field" }, [
-        el("label", {}, ["Listeners on their phones"]),
+      // The headline preference gets a real switch on a raised row — the
+      // whole row is the control, and ON is lit in the lamp's gold.
+      el("label", { class: "switch-row" }, [
         this.listenersInput,
-        el("span", { class: "hint" }, [
-          "Opens a room at Go Live. Congregants open /listen.html on the church wifi and enter the code shown on the Live screen. Audio goes direct to their phones and never leaves the building.",
+        el("span", { class: "switch", "aria-hidden": "true" }),
+        el("span", { class: "switch-copy" }, [
+          el("span", { class: "switch-title" }, ["Listeners on their phones"]),
+          el("span", { class: "switch-hint" }, [
+            "Opens a room at Go Live. Congregants open /listen.html on the church wifi and enter the code shown on the Live screen. Audio goes direct to their phones and never leaves the building.",
+          ]),
         ]),
       ]),
       el("div", { class: "field" }, [el("label", {}, ["Default output volume"]), this.volumeInput]),

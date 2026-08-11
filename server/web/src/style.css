@@ -429,13 +429,18 @@ header.console h1 {
   margin-bottom: 12px;
 }
 
+/* Field labels are the Hand, not the silkscreen: sans, sentence case, ink.
+   Mono uppercase is reserved for section names and telemetry — a field
+   label that shouts in silkscreen reads as another section header, and the
+   card collapses into one flat list. Same grammar as the Live screen. */
 .field label {
   display: block;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--dim);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  text-transform: none;
+  color: var(--text);
   margin-bottom: 6px;
 }
 
@@ -1043,6 +1048,100 @@ label.hint,
 
 input[type="checkbox"] {
   accent-color: var(--accent);
+}
+
+/* MARK: - Switch row
+
+   The headline preference is a real switch on a raised control row: the
+   whole row is clickable, the title carries full ink, and ON is lit in the
+   lamp's gold — a state, reported in light, like everything else here. */
+
+.switch-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 14px;
+  align-items: start;
+  cursor: pointer;
+  padding: 14px 16px 15px;
+  margin: 2px 0 16px;
+  max-width: 640px;
+  background: var(--panel-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-card);
+  box-shadow: inset 0 1px 0 var(--edge-light);
+  transition: border-color 140ms var(--ease-out);
+}
+
+.switch-row:hover {
+  border-color: var(--hairline-strong);
+}
+
+/* The native checkbox stays for semantics and keyboard use; the visual is
+   the .switch beside it. */
+.switch-row input[type="checkbox"] {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.switch-row:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.switch {
+  width: 48px;
+  height: 28px;
+  margin-top: 1px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--hairline-strong);
+  position: relative;
+  transition:
+    background-color var(--t-state) var(--ease-out),
+    border-color var(--t-state) var(--ease-out),
+    box-shadow var(--t-surface) var(--ease-out);
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition:
+    transform var(--t-state) var(--ease-out),
+    background-color var(--t-state) var(--ease-out);
+}
+
+.switch-row input:checked ~ .switch {
+  background: var(--signal);
+  border-color: var(--signal);
+  box-shadow:
+    0 0 14px rgba(255, 200, 117, 0.25),
+    0 0 3px rgba(255, 200, 117, 0.5);
+}
+
+.switch-row input:checked ~ .switch::after {
+  transform: translateX(20px);
+  background: var(--tally-text);
+}
+
+.switch-title {
+  display: block;
+  font: 600 15px/1.3 var(--font-sans);
+  color: var(--text);
+}
+
+.switch-hint {
+  display: block;
+  font: 400 13px/1.55 var(--font-sans);
+  color: var(--muted);
+  margin-top: 5px;
 }
 
 /* MARK: - Captions */
