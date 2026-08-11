@@ -72,10 +72,41 @@ body {
 
 /* Settings is one machine face: a single chassis, capped at a readable
    width — no control ever stretches to the viewport (inputs are capped at
-   420px globally). */
+   420px globally). It reads more like a document than the Live rail, so
+   its sections breathe wider and open with real headings. */
 .settings-chassis {
   max-width: 1100px;
   margin: 0 auto;
+}
+
+.settings-chassis .chassis-section {
+  padding: 26px 30px 30px;
+}
+
+.settings-chassis .field {
+  margin-bottom: 18px;
+}
+
+/* Section heads: title in full ink at heading size, one line of prose on
+   what the section governs. The silkscreen register stays on the Live rail
+   where sections are glanced at, not read. */
+.section-head {
+  margin-bottom: 20px;
+}
+
+.section-head h2 {
+  font: 600 20px/1.2 var(--font-sans);
+  letter-spacing: -0.01em;
+  color: var(--text);
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.section-head p {
+  font: 400 13.5px/1.5 var(--font-sans);
+  color: var(--muted);
+  margin: 5px 0 0;
 }
 
 /* Inside a wide translation card, the feeds sit side by side. */
