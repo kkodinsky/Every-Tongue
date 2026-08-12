@@ -111,6 +111,15 @@ a transmission map, top to bottom:
    editable routing lives only in Settings.
 5. **Event log** — recessed well, bottom.
 
+**Settings** is the same machine face, not a separate document: one chassis
+in a 2×2 grid (Translation | Audio over Preferences | Operator token),
+sections divided by hairlines and named by the silkscreen stamp alone —
+no display headings, no datasheet numbering (that register belongs to the
+landing page). Each section gets one dim line of prose under its stamp;
+the input meter sits in the same well-with-printed-ruler as the Live rail;
+feeds configure in the same tiles the Live screen shows them running in.
+Collapses to one column ≤880px.
+
 The VU meter draws the ember scale: lamp gold → amber (≥ −12dB) → warm red
 (≥ −6dB); unlit segments are near-neutral. The QR overlay stays solid black
 (it gets projected) and materializes in; dismissal is instant on purpose.
@@ -167,3 +176,4 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-08-11 | Apple-feel motion layer | Press response, state ignition, materialize — kept under The Living Word |
 | 2026-08-11 | The Living Word, Ember | Three independent design voices converged: words-as-interface, paper listener, candlelight live states; chose Ember over Signal/Vesper in preview |
 | 2026-08-11 | Console ground neutralized | Warm-brown dark read as sepia at full scale; candlelight must be the only warm thing |
+| 2026-08-12 | Settings rebuilt on the Live rail's anatomy | The document treatment (big headings, datasheet numbering, 1100px single column) read as a different app; setup is the instrument's back panel, so it shares the chassis grid, stamps, and meter well |
