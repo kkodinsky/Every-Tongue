@@ -1,5 +1,5 @@
 import {
-  captureConstraints,
+  captureConstraintsFor,
   primeAndEnumerate,
   probeChannelCount,
   resolveDevice,
@@ -355,7 +355,7 @@ export class AppStore {
     const input = resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []);
     try {
       const raw = await navigator.mediaDevices.getUserMedia(
-        captureConstraints(input.deviceId, this.inputChannelCount),
+        await captureConstraintsFor(input.deviceId, this.inputChannelCount),
       );
       this.previewRaw = raw;
       this.previewExtract = extractInputChannel(raw, this.settings.inputChannel);
