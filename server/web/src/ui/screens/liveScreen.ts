@@ -304,12 +304,14 @@ export class LiveScreen implements Screen {
     // status band, the largest region on the screen. The operator's job is
     // confirmed by watching the words flow — meters support, they don't
     // headline.
-    const captionsBlock = el("div", { class: "display-block loom-block" }, [
+    // The well is recessed into a chassis panel, same anatomy as the meter in
+    // INPUT — the stamp is printed on the machine face, never on bare ground.
+    const captionsBlock = el("div", { class: "chassis chassis-section display-block loom-block" }, [
       el("span", { class: "silkscreen" }, ["Captions"]),
       el("div", { class: "well captions-well" }, [this.captions]),
     ]);
 
-    const logBlock = el("div", { class: "display-block" }, [
+    const logBlock = el("div", { class: "chassis chassis-section display-block" }, [
       el("div", { class: "log-head" }, [
         el("span", { class: "silkscreen" }, ["Event log"]),
         el(
