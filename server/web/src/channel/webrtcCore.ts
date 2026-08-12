@@ -1,6 +1,6 @@
 import { parseRealtimeEvent } from "../lib/realtimeEvent";
 import { createNoiseGate, type NoiseGate } from "../lib/noiseGate";
-import { captureConstraints } from "./audioDevices";
+import { captureConstraintsFor } from "./audioDevices";
 import { extractInputChannel, type ExtractedInput } from "./channelExtract";
 import type { Core, CoreCallbacks, CoreFactory } from "./core";
 import { exchangeSDP } from "./transport";
@@ -57,7 +57,7 @@ class WebRTCCore implements Core {
 
   async connect(clientSecret: string): Promise<void> {
     const rawStream = await navigator.mediaDevices.getUserMedia(
-      captureConstraints(this.options.inputDeviceId, this.options.inputChannelCount),
+      await captureConstraintsFor(this.options.inputDeviceId, this.options.inputChannelCount),
     );
     // shutDown() during the await above ran before these tracks existed and
     // could not stop them — do it here, and reject so the superseded

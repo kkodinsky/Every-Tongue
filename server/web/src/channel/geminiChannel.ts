@@ -13,7 +13,7 @@ import {
 import { createNoiseGate, type NoiseGate } from "../lib/noiseGate";
 import type { TranslationState } from "../lib/stateMachine";
 import type { ChannelHandle } from "../ui/store";
-import { captureConstraints } from "./audioDevices";
+import { captureConstraintsFor } from "./audioDevices";
 import { extractInputChannel, type ExtractedInput } from "./channelExtract";
 import type { GeminiAccess } from "./geminiTokenClient";
 
@@ -101,7 +101,7 @@ export class GeminiChannel implements ChannelHandle {
       // Capture: device at full width → isolate the chosen channel → gate —
       // the identical front half of the Azure path.
       const rawStream = await navigator.mediaDevices.getUserMedia(
-        captureConstraints(this.deps.inputDeviceId, this.deps.inputChannelCount),
+        await captureConstraintsFor(this.deps.inputDeviceId, this.deps.inputChannelCount),
       );
       if (this.cancelled(epoch)) {
         for (const track of rawStream.getTracks()) track.stop();

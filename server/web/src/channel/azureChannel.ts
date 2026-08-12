@@ -1,5 +1,5 @@
 import { CaptionBuffer } from "../lib/captionBuffer";
-import { captureConstraints } from "./audioDevices";
+import { captureConstraintsFor } from "./audioDevices";
 import { extractInputChannel, type ExtractedInput } from "./channelExtract";
 import { createNoiseGate, type NoiseGate } from "../lib/noiseGate";
 import type { OutputSpec } from "../lib/outputChannels";
@@ -150,7 +150,7 @@ export class AzureChannel implements ChannelHandle {
       // channel is selected). fromStreamInput takes a MediaStream directly, so
       // this is the same path the OpenAI engine uses.
       const rawStream = await navigator.mediaDevices.getUserMedia(
-        captureConstraints(this.deps.inputDeviceId, this.deps.inputChannelCount),
+        await captureConstraintsFor(this.deps.inputDeviceId, this.deps.inputChannelCount),
       );
       if (this.cancelled(epoch)) {
         // stop() ran before these tracks existed — release them here or the
