@@ -1,4 +1,5 @@
 import { channelOptions, resolveDevice, type AudioDeviceInfo } from "../../channel/audioDevices";
+import { DBFS_FLOOR } from "../../lib/audioMath";
 import { AZURE_SOURCES, AZURE_TARGETS, azureVoicesFor, resolveAzureVoice } from "../../lib/azureLanguages";
 import { GEMINI_TARGETS } from "../../lib/geminiLive";
 import { OUTPUT_LANGUAGES } from "../../lib/languages";
@@ -95,6 +96,21 @@ export class SettingsScreen implements Screen {
     ]);
     this.canvas = el("canvas", { class: "vu", width: 600, height: 44 });
 
+    // The same meter-in-a-well the Live rail carries, printed ruler included,
+    // so the input level looks like the same instrument read in both places.
+    const rulerDb = [-80, -60, -40, -20, -12, -6, 0];
+    const ruler = el(
+      "div",
+      { class: "db-ruler" },
+      rulerDb.map((db) =>
+        el(
+          "span",
+          { class: "db-tick", style: `left: ${((db - DBFS_FLOOR) / -DBFS_FLOOR) * 100}%` },
+          [String(db)],
+        ),
+      ),
+    );
+
     this.deviceFields = el("div", {}, [
       el("div", { class: "field" }, [el("label", {}, ["Input — from the soundboard"]), this.inputSelect]),
       this.channelField,
@@ -102,15 +118,15 @@ export class SettingsScreen implements Screen {
         el("label", {}, ["Output — to the headset transmitter"]),
         this.outputSelect,
       ]),
-      el("div", { class: "field" }, [el("label", {}, ["Input level"]), this.canvas]),
+      el("div", { class: "field" }, [
+        el("label", {}, ["Input level"]),
+        el("div", { class: "well meter-well" }, [this.canvas, ruler]),
+      ]),
     ]);
 
     this.audioCard = el("div", { class: "chassis-section" }, [
-      el("div", { class: "section-head" }, [
-        el("span", { class: "silkscreen head-rule" }, ["Setup · 02"]),
-        el("h2", {}, ["Audio"]),
-        el("p", {}, ["Where sound comes from, and where each feed goes."]),
-      ]),
+      el("span", { class: "silkscreen" }, ["Audio"]),
+      el("p", { class: "section-hint" }, ["Where sound comes from, and where each feed goes."]),
       this.deviceErrorBanner,
       this.missingBanner,
       this.liveNote,
@@ -194,7 +210,7 @@ export class SettingsScreen implements Screen {
         ]),
       ]),
       el("div", { class: "row" }, [
-        el("div", {}, ["Current: ", this.openaiKeyState]),
+        el("div", { class: "sub" }, ["Current: ", this.openaiKeyState]),
         el(
           "button",
           {
@@ -256,7 +272,7 @@ export class SettingsScreen implements Screen {
         ]),
       ]),
       el("div", { class: "row" }, [
-        el("div", {}, ["Current: ", this.geminiKeyState]),
+        el("div", { class: "sub" }, ["Current: ", this.geminiKeyState]),
         el(
           "button",
           {
@@ -298,12 +314,9 @@ export class SettingsScreen implements Screen {
       placeholder: "Operator token",
     });
     const tokenCard = el("div", { class: "chassis-section" }, [
-      el("div", { class: "section-head" }, [
-        el("span", { class: "silkscreen head-rule" }, ["Setup · 04"]),
-        el("h2", {}, ["Operator token"]),
-        el("p", {}, ["Unlocks this console. Stored in this browser only."]),
-      ]),
-      el("div", { class: "row" }, [el("div", {}, ["Current: ", this.tokenValue])]),
+      el("span", { class: "silkscreen" }, ["Operator token"]),
+      el("p", { class: "section-hint" }, ["Unlocks this console. Stored in this browser only."]),
+      el("div", { class: "row" }, [el("div", { class: "sub" }, ["Current: ", this.tokenValue])]),
       el("div", { class: "field" }, [tokenInput]),
       el("div", { class: "row" }, [
         el(
@@ -362,11 +375,8 @@ export class SettingsScreen implements Screen {
       },
     });
     const prefsCard = el("div", { class: "chassis-section" }, [
-      el("div", { class: "section-head" }, [
-        el("span", { class: "silkscreen head-rule" }, ["Setup · 03"]),
-        el("h2", {}, ["Preferences"]),
-        el("p", {}, ["Defaults for the operating surface."]),
-      ]),
+      el("span", { class: "silkscreen" }, ["Preferences"]),
+      el("p", { class: "section-hint" }, ["Defaults for the operating surface."]),
       // The headline preference gets a real switch on a raised row — the
       // whole row is the control, and ON is lit in the lamp's gold.
       el("label", { class: "switch-row" }, [
@@ -383,15 +393,16 @@ export class SettingsScreen implements Screen {
       el("div", { class: "field" }, [el("label", {}, ["Caption lines on screen"]), this.lineCountInput]),
     ]);
 
-    // One chassis, four sections divided by hairlines — setup is one machine
-    // face, not a scatter of cards.
+    // One chassis, four sections divided by hairlines — the same machine face
+    // as the Live rail, laid out as a 2×2 grid (Translation | Audio over
+    // Preferences | Operator token) so setup reads as the instrument's back
+    // panel, not a separate document.
     root.append(
-      el("div", { class: "chassis settings-chassis" }, [
+      el("div", { class: "chassis chassis-row settings-grid" }, [
         el("div", { class: "chassis-section" }, [
-          el("div", { class: "section-head" }, [
-            el("span", { class: "silkscreen head-rule" }, ["Setup · 01"]),
-            el("h2", {}, ["Translation"]),
-            el("p", {}, ["Engine, languages, and voices — changes apply at the next Go Live."]),
+          el("span", { class: "silkscreen" }, ["Translation"]),
+          el("p", { class: "section-hint" }, [
+            "Engine, languages, and voices — changes apply at the next Go Live.",
           ]),
           el("div", { class: "field" }, [
             el("label", {}, ["Engine"]),
@@ -584,8 +595,10 @@ export class SettingsScreen implements Screen {
       this.channelSelect.disabled = active;
     }
 
+    // An unlit scale, not a blank rectangle, when there's nothing to meter —
+    // the same idle face the Live rail shows.
     if (this.store.inputStream && !active) this.meter.attach(this.store.inputStream, this.canvas);
-    else this.meter.detach();
+    else this.meter.idle(this.canvas);
   }
 
   /// Rebuild a select's options only when the set actually changed, so an open

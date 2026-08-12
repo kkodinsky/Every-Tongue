@@ -70,64 +70,6 @@ body {
   padding: 0 20px 40px;
 }
 
-/* Settings is one machine face: a single chassis, capped at a readable
-   width — no control ever stretches to the viewport (inputs are capped at
-   420px globally). It reads more like a document than the Live rail, so
-   its sections breathe wider and open with real headings. */
-.settings-chassis {
-  max-width: 1100px;
-  margin: 0 auto;
-}
-
-.settings-chassis .chassis-section {
-  padding: 22px 26px 26px;
-}
-
-.settings-chassis .field {
-  margin-bottom: 18px;
-}
-
-/* Section heads share one anatomy with the whole product: the silkscreen
-   is the machine's stamped label (same 10px register as the Live rail and
-   the landing's datasheet sections), and reading surfaces add the human
-   title and one line of prose beneath the stamp. Live keeps the stamp
-   alone — glanced at, not read; Settings gets both. */
-.section-head {
-  margin-bottom: 18px;
-}
-
-/* The stamp with the rule carrying across — the landing's datasheet
-   device, so Settings and the landing page are visibly the same paper-
-   work for the same machine. */
-.section-head .head-rule {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 10px;
-}
-
-.section-head .head-rule::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--hairline);
-}
-
-.section-head h2 {
-  font: 600 20px/1.2 var(--font-sans);
-  letter-spacing: -0.01em;
-  color: var(--text);
-  margin: 0;
-  padding: 0;
-  border: none;
-}
-
-.section-head p {
-  font: 400 13.5px/1.5 var(--font-sans);
-  color: var(--muted);
-  margin: 5px 0 0;
-}
-
 /* Inside a wide translation card, the feeds sit side by side. */
 .feed-grid {
   display: grid;
@@ -194,6 +136,54 @@ body {
 .chassis-row > .chassis-section + .chassis-section {
   border-top: none;
   border-left: 1px solid var(--hairline);
+}
+
+/* Settings is the same machine face as the Live rail: one chassis, sections
+   divided by hairlines and stamped in silkscreen, laid out as a 2×2 grid
+   (Translation | Audio over Preferences | Operator token). No document
+   headings — the stamp names the section, one dim line of prose explains
+   it, and the controls carry the rest. Inputs stay capped at 420px, so the
+   grid brings the density; nothing stretches to the viewport. These rules
+   sit after the .chassis-row base rules on purpose — the border overrides
+   win by source order, the same way .signal-chain's breakpoints do. */
+.settings-grid {
+  grid-template-columns: 1.15fr 1fr;
+}
+
+.settings-grid > .chassis-section {
+  padding: 16px 20px 20px;
+}
+
+.settings-grid > .chassis-section + .chassis-section {
+  border-left: none;
+  border-top: none;
+}
+
+.settings-grid > .chassis-section:nth-child(even) {
+  border-left: 1px solid var(--hairline);
+}
+
+.settings-grid > .chassis-section:nth-child(n + 3) {
+  border-top: 1px solid var(--hairline);
+}
+
+@media (max-width: 880px) {
+  .settings-grid {
+    grid-template-columns: 1fr;
+  }
+  .settings-grid > .chassis-section:nth-child(even) {
+    border-left: none;
+  }
+  .settings-grid > .chassis-section + .chassis-section {
+    border-top: 1px solid var(--hairline);
+  }
+}
+
+/* The one line of prose a section gets, directly under its stamp. */
+.section-hint {
+  font: 400 12.5px/1.5 var(--font-sans);
+  color: var(--muted);
+  margin: -4px 0 14px;
 }
 
 /* Silkscreen: the label printed on a section's faceplate. */
