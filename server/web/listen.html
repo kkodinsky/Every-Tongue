@@ -9,6 +9,11 @@
   <body>
     <header class="masthead">
       <span class="microlabel">Church Live Translate</span>
+      <!-- The page greets before it asks anything. Three scripts in one
+           welcome: the product's whole point, typeset. JS promotes the
+           phone's own language to the big line. -->
+      <h1 id="greeting" class="greeting">Welcome</h1>
+      <p id="greetingAlt" class="greeting-alt">Tere tulemast · Добро пожаловать</p>
     </header>
 
     <!-- Join: the whole congregant job is three actions — code, language, join. -->
@@ -28,7 +33,7 @@
         />
         <label class="silkscreen" for="langSelect">Language</label>
         <select id="langSelect" class="lang-select"></select>
-        <button id="join" class="transport arm">Join</button>
+        <button id="join" class="transport">Start listening</button>
         <div class="state">Status: <b id="status">not joined</b></div>
         <p class="note">
           The code is on the screen at the sound desk. Put your earbuds in — you can
@@ -41,11 +46,13 @@
     <section id="livePanel" class="chassis" hidden>
       <div class="chassis-section">
         <div id="liveTally" class="tally" role="status">Connected</div>
+        <div class="you-listen">You’re listening in</div>
         <div id="liveLang" class="live-lang"></div>
+        <div id="liveRoom" class="live-room"></div>
         <p class="note">
           You can lock your phone or put it in your pocket — the audio keeps playing.
         </p>
-        <button id="leave">Leave</button>
+        <button id="leave">Leave quietly</button>
       </div>
     </section>
 

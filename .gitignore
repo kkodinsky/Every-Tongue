@@ -14,3 +14,4 @@ xcuserdata/
 server/web/dist/
 .vercel
 .env*
+.gstack/

@@ -259,12 +259,14 @@ export class LiveScreen implements Screen {
       ),
     );
 
+    // The instrument rail: the whole signal path compressed into one dense
+    // strip — INPUT · ENGINE · OUTPUT · LISTENERS in signal order. It
+    // supports the loom above it; nothing here competes with the words.
     const inputSection = el("div", { class: "chassis-section sec-input" }, [
       el("span", { class: "silkscreen" }, ["Input"]),
       el("div", { class: "well meter-well" }, [this.canvas, ruler]),
       gateRow,
       gateHint,
-      this.inputLine,
     ]);
 
     const engineSection = el("div", { class: "chassis-section sec-engine" }, [
@@ -278,7 +280,9 @@ export class LiveScreen implements Screen {
       this.outState,
       this.outDetail,
       this.liveControls,
-      this.routeTable,
+    ]);
+
+    const listenerSection = el("div", { class: "chassis-section sec-listeners" }, [
       this.listenerCard,
     ]);
 
@@ -286,9 +290,21 @@ export class LiveScreen implements Screen {
       inputSection,
       engineSection,
       outputSection,
+      listenerSection,
     ]);
 
-    const captionsBlock = el("div", { class: "display-block" }, [
+    // Routing is pre-service reading, not mid-service operating: the
+    // read-only route table and device line fold away under the rail.
+    const routingDetails = el("details", { class: "routing-details" }, [
+      el("summary", { class: "silkscreen" }, ["Routing & devices"]),
+      el("div", { class: "routing-body" }, [this.inputLine, this.routeTable]),
+    ]);
+
+    // THE LOOM — the words are the interface. Full width directly under the
+    // status band, the largest region on the screen. The operator's job is
+    // confirmed by watching the words flow — meters support, they don't
+    // headline.
+    const captionsBlock = el("div", { class: "display-block loom-block" }, [
       el("span", { class: "silkscreen" }, ["Captions"]),
       el("div", { class: "well captions-well" }, [this.captions]),
     ]);
@@ -311,7 +327,13 @@ export class LiveScreen implements Screen {
       el("div", { class: "well log-well" }, [this.logList]),
     ]);
 
-    this.configuredView = el("div", {}, [this.band, signalChain, captionsBlock, logBlock]);
+    this.configuredView = el("div", {}, [
+      this.band,
+      captionsBlock,
+      signalChain,
+      routingDetails,
+      logBlock,
+    ]);
 
     // First run teaches the setup order instead of just pointing at Settings.
     // The steps are numbered because the order matters: nothing works without
@@ -722,7 +744,9 @@ export class LiveScreen implements Screen {
         return;
       }
       this.captions.replaceChildren();
-      const placeholder = el("div", { class: "open" }, [placeholderText]);
+      // Placeholder, not an open phrase: the ember caret is reserved for
+      // words actually arriving, so the empty state must not carry it.
+      const placeholder = el("div", { class: "placeholder" }, [placeholderText]);
       this.lineNodes.set(-1, placeholder);
       this.captions.append(placeholder);
       return;

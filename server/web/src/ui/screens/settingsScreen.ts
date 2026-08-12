@@ -106,7 +106,11 @@ export class SettingsScreen implements Screen {
     ]);
 
     this.audioCard = el("div", { class: "chassis-section" }, [
-      el("span", { class: "silkscreen" }, ["Audio"]),
+      el("div", { class: "section-head" }, [
+        el("span", { class: "silkscreen head-rule" }, ["Setup · 02"]),
+        el("h2", {}, ["Audio"]),
+        el("p", {}, ["Where sound comes from, and where each feed goes."]),
+      ]),
       this.deviceErrorBanner,
       this.missingBanner,
       this.liveNote,
@@ -294,8 +298,11 @@ export class SettingsScreen implements Screen {
       placeholder: "Operator token",
     });
     const tokenCard = el("div", { class: "chassis-section" }, [
-      el("span", { class: "silkscreen" }, ["Operator token"]),
-      el("p", { class: "sub" }, ["Stored in this browser only."]),
+      el("div", { class: "section-head" }, [
+        el("span", { class: "silkscreen head-rule" }, ["Setup · 04"]),
+        el("h2", {}, ["Operator token"]),
+        el("p", {}, ["Unlocks this console. Stored in this browser only."]),
+      ]),
       el("div", { class: "row" }, [el("div", {}, ["Current: ", this.tokenValue])]),
       el("div", { class: "field" }, [tokenInput]),
       el("div", { class: "row" }, [
@@ -355,12 +362,21 @@ export class SettingsScreen implements Screen {
       },
     });
     const prefsCard = el("div", { class: "chassis-section" }, [
-      el("span", { class: "silkscreen" }, ["Preferences"]),
-      el("div", { class: "field" }, [
-        el("label", {}, ["Listeners on their phones"]),
+      el("div", { class: "section-head" }, [
+        el("span", { class: "silkscreen head-rule" }, ["Setup · 03"]),
+        el("h2", {}, ["Preferences"]),
+        el("p", {}, ["Defaults for the operating surface."]),
+      ]),
+      // The headline preference gets a real switch on a raised row — the
+      // whole row is the control, and ON is lit in the lamp's gold.
+      el("label", { class: "switch-row" }, [
         this.listenersInput,
-        el("span", { class: "hint" }, [
-          "Opens a room at Go Live. Congregants open /listen.html on the church wifi and enter the code shown on the Live screen. Audio goes direct to their phones and never leaves the building.",
+        el("span", { class: "switch", "aria-hidden": "true" }),
+        el("span", { class: "switch-copy" }, [
+          el("span", { class: "switch-title" }, ["Listeners on their phones"]),
+          el("span", { class: "switch-hint" }, [
+            "Opens a room at Go Live. Congregants open /listen.html on the church wifi and enter the code shown on the Live screen. Audio goes direct to their phones and never leaves the building.",
+          ]),
         ]),
       ]),
       el("div", { class: "field" }, [el("label", {}, ["Default output volume"]), this.volumeInput]),
@@ -372,7 +388,11 @@ export class SettingsScreen implements Screen {
     root.append(
       el("div", { class: "chassis settings-chassis" }, [
         el("div", { class: "chassis-section" }, [
-          el("span", { class: "silkscreen" }, ["Translation"]),
+          el("div", { class: "section-head" }, [
+            el("span", { class: "silkscreen head-rule" }, ["Setup · 01"]),
+            el("h2", {}, ["Translation"]),
+            el("p", {}, ["Engine, languages, and voices — changes apply at the next Go Live."]),
+          ]),
           el("div", { class: "field" }, [
             el("label", {}, ["Engine"]),
             this.engineSelect,
