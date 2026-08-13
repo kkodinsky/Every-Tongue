@@ -1,6 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ListenerBroadcast, MAX_LISTENERS, type ListenerFeed } from "./listenerBroadcast";
+import { CAPTION_CHANNEL, ListenerBroadcast, MAX_LISTENERS, type ListenerFeed } from "./listenerBroadcast";
 import { SignalError, type PendingOffer, type RoomFeed } from "../lib/signaling";
+import type { CaptionLine } from "../lib/captionBuffer";
+
+/// The phone's caption channel. Records what was written so tests can assert on
+/// the payload, and can be closed or made to throw like a real one on a phone
+/// that has walked out of range.
+class FakeDataChannel {
+  readyState: RTCDataChannelState = "open";
+  readonly sent: string[] = [];
+  throwOnSend = false;
+  onmessage: ((event: { data: string }) => void) | null = null;
+  constructor(readonly label = CAPTION_CHANNEL) {}
+  send(data: string): void {
+    if (this.throwOnSend) throw new Error("channel gone");
+    this.sent.push(data);
+  }
+  /// What a phone does on coming back from a locked screen.
+  receive(data: string): void {
+    this.onmessage?.({ data });
+  }
+}
 
 /// Minimal stand-in for RTCPeerConnection — enough to drive the join handshake
 /// and to fire connection-state changes on demand.
@@ -9,6 +29,7 @@ class FakePeer {
   iceGatheringState: RTCIceGatheringState = "complete";
   localDescription: { sdp: string } | null = null;
   onconnectionstatechange: (() => void) | null = null;
+  ondatachannel: ((event: { channel: FakeDataChannel }) => void) | null = null;
   readonly added: { track: MediaStreamTrack; stream: MediaStream | undefined }[] = [];
   closed = false;
 
@@ -31,6 +52,12 @@ class FakePeer {
     this.connectionState = state;
     this.onconnectionstatechange?.();
   }
+  /// What a phone that wants to read along does after the handshake.
+  openCaptions(label = CAPTION_CHANNEL): FakeDataChannel {
+    const channel = new FakeDataChannel(label);
+    this.ondatachannel?.({ channel });
+    return channel;
+  }
 }
 
 function feed(language: string): ListenerFeed {
@@ -45,6 +72,7 @@ function harness(
     offers?: PendingOffer[][];
     languages?: RoomFeed[] | (() => RoomFeed[]);
     publishFails?: boolean;
+    captions?: (language: string) => CaptionLine[];
   } = {},
 ) {
   const peers: FakePeer[] = [];
@@ -67,6 +95,7 @@ function harness(
     signal: signal as never,
     feeds: async () => options.feeds ?? [feed("en")],
     languages: () => (typeof languages === "function" ? languages() : languages),
+    captions: options.captions ?? (() => []),
     onChange: () => {},
     onError: (m) => errors.push(m),
     createPeer: () => {
@@ -295,6 +324,145 @@ describe("ListenerBroadcast", () => {
     expect(published).toEqual([]);
     // Still polling for joins — an empty language list is not a broken room.
     expect(signal.pullOffers.mock.calls.length).toBeGreaterThan(0);
+    broadcast.stop();
+  });
+
+  // Reading along instead of listening: a congregant with no earbuds follows
+  // the service in text, so the words have to reach the phone that asked.
+  it("sends a reading listener the captions for the language it joined in", async () => {
+    const lines: CaptionLine[] = [{ id: 0, text: "В начале было Слово.", isFinal: true }];
+    const { broadcast, peers } = harness({
+      offers: [[offer("aaaaaaaa", "ru")]],
+      feeds: [feed("ru")],
+      captions: (language) => (language === "ru" ? lines : []),
+    });
+    broadcast.start();
+    await settle();
+    const channel = peers[0]!.openCaptions();
+    await settle();
+    expect(channel.sent.map((s) => JSON.parse(s))).toContainEqual({ lines });
+    broadcast.stop();
+  });
+
+  it("gives each listener its own language, not the first feed's", async () => {
+    const { broadcast, peers } = harness({
+      offers: [[offer("aaaaaaaa", "ru"), offer("bbbbbbbb", "et")]],
+      feeds: [feed("ru"), feed("et")],
+      captions: (language) => [{ id: 0, text: `line in ${language}`, isFinal: true }],
+    });
+    broadcast.start();
+    await settle();
+    const ru = peers[0]!.openCaptions();
+    const et = peers[1]!.openCaptions();
+    await settle();
+    expect(ru.sent.join()).toContain("line in ru");
+    expect(ru.sent.join()).not.toContain("line in et");
+    expect(et.sent.join()).toContain("line in et");
+    broadcast.stop();
+  });
+
+  it("does not resend unchanged captions, so a reader's scroll is left alone", async () => {
+    const lines: CaptionLine[] = [{ id: 0, text: "steady", isFinal: true }];
+    const { broadcast, peers } = harness({
+      offers: [[offer("aaaaaaaa", "en")]],
+      captions: () => lines,
+    });
+    broadcast.start();
+    await settle();
+    const channel = peers[0]!.openCaptions();
+    await settle();
+    // Many poll rounds have passed; the text never changed.
+    expect(channel.sent).toHaveLength(1);
+    broadcast.stop();
+  });
+
+  // A phone back from a locked screen may have missed messages it was never
+  // told about, and the no-resend rule would leave it stale until somebody
+  // spoke again. Asking must produce the current text immediately.
+  it("resends on request, so a phone back from a locked screen catches up", async () => {
+    const lines: CaptionLine[] = [{ id: 0, text: "unchanged", isFinal: true }];
+    const { broadcast, peers } = harness({
+      offers: [[offer("aaaaaaaa", "en")]],
+      captions: () => lines,
+    });
+    broadcast.start();
+    await settle();
+    const channel = peers[0]!.openCaptions();
+    await settle();
+    expect(channel.sent).toHaveLength(1);
+
+    channel.receive(JSON.stringify({ resync: true }));
+    await settle();
+    // Same text, sent again — the phone asked, so the skip is deliberately
+    // bypassed rather than trusting an earlier send that may never have landed.
+    expect(channel.sent).toHaveLength(2);
+    expect(JSON.parse(channel.sent[1]!)).toEqual({ lines });
+    broadcast.stop();
+  });
+
+  it("ignores anything else a listener sends up the channel", async () => {
+    const { broadcast, peers, errors } = harness({
+      offers: [[offer("aaaaaaaa", "en")]],
+      captions: () => [{ id: 0, text: "hello", isFinal: true }],
+    });
+    broadcast.start();
+    await settle();
+    const channel = peers[0]!.openCaptions();
+    await settle();
+    const sentBefore = channel.sent.length;
+    // A listener cannot be trusted to send well-formed anything.
+    channel.receive("{not json");
+    channel.receive(JSON.stringify({ resync: "yes please" }));
+    channel.receive(JSON.stringify({ somethingElse: true }));
+    await settle();
+    expect(channel.sent).toHaveLength(sentBefore);
+    expect(errors).toEqual([]);
+    expect(broadcast.listenerCount).toBe(1);
+    broadcast.stop();
+  });
+
+  it("ignores a data channel that isn't the caption one", async () => {
+    const { broadcast, peers } = harness({
+      offers: [[offer("aaaaaaaa", "en")]],
+      captions: () => [{ id: 0, text: "hello", isFinal: true }],
+    });
+    broadcast.start();
+    await settle();
+    const other = peers[0]!.openCaptions("something-else");
+    await settle();
+    expect(other.sent).toEqual([]);
+    broadcast.stop();
+  });
+
+  // Strictly additive, again: the caption pane is the last thing that should be
+  // able to interrupt a service, or cost another listener their words.
+  it("keeps serving everyone when one phone's channel dies mid-send", async () => {
+    const { broadcast, peers, errors } = harness({
+      offers: [[offer("aaaaaaaa", "en"), offer("bbbbbbbb", "en")]],
+      captions: () => [{ id: 0, text: "hello", isFinal: true }],
+    });
+    broadcast.start();
+    await settle();
+    const dead = peers[0]!.openCaptions();
+    dead.throwOnSend = true;
+    const alive = peers[1]!.openCaptions();
+    await settle();
+    expect(alive.sent.join()).toContain("hello");
+    expect(errors).toEqual([]);
+    expect(broadcast.listenerCount).toBe(2);
+    broadcast.stop();
+  });
+
+  it("leaves an audio-only listener alone", async () => {
+    const { broadcast, answers } = harness({
+      offers: [[offer("aaaaaaaa", "en")]],
+      captions: () => [{ id: 0, text: "hello", isFinal: true }],
+    });
+    broadcast.start();
+    // Never opens a caption channel, like an older phone.
+    await settle();
+    expect(answers).toHaveLength(1);
+    expect(broadcast.listenerCount).toBe(1);
     broadcast.stop();
   });
 

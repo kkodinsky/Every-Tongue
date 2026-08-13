@@ -30,7 +30,7 @@ import {
 import { makeToneWav, TEST_TONE_SECONDS } from "../lib/testTone";
 import type { NoiseGate } from "../lib/noiseGate";
 import { makeWebRTCCoreFactory } from "../channel/webrtcCore";
-import type { CaptionBuffer } from "../lib/captionBuffer";
+import type { CaptionBuffer, CaptionLine } from "../lib/captionBuffer";
 import { Settings, type ChannelSlot } from "../lib/settings";
 import type { TranslationState } from "../lib/stateMachine";
 import { ErrorLog } from "./errorLog";
@@ -518,6 +518,14 @@ export class AppStore {
     return languages;
   }
 
+  /// Captions for one language, for a phone reading instead of listening.
+  /// Empty when no feed is on air in that language — the phone says so rather
+  /// than showing a blank pane it cannot explain.
+  listenerCaptions(language: string): CaptionLine[] {
+    const channel = this.channels.find((c) => c.targetLanguage === language);
+    return channel?.captions.lines ?? [];
+  }
+
   startListeners(): void {
     if (this.broadcast) return;
     if (this.channels.length === 0) {
@@ -533,6 +541,7 @@ export class AppStore {
       signal: new SignalClient(),
       feeds: () => this.listenerFeeds(),
       languages: () => this.listenerLanguages(),
+      captions: (language) => this.listenerCaptions(language),
       onChange: () => this.emit(),
       onError: (message) => {
         this.errorLog.record(this.now(), "error", `listeners: ${message}`);

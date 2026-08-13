@@ -17,6 +17,12 @@
 /// WebRTC runs off the main thread.
 import { generateRoomCode, SignalError, type PendingOffer, type RoomFeed, type SignalClient } from "../lib/signaling";
 import { iceGathered } from "../lib/signaling";
+import type { CaptionLine } from "../lib/captionBuffer";
+
+/// Name of the data channel a phone opens to read along. The PHONE opens it,
+/// never this side: an answerer cannot add a media or data section the offer
+/// did not carry, so a console-created channel would never be negotiated.
+export const CAPTION_CHANNEL = "captions";
 
 /// Public STUN only, deliberately. TURN would relay media through a paid server
 /// and defeat the whole design; a venue that blocks direct connections is a
@@ -43,6 +49,10 @@ export interface ListenerBroadcastDeps {
   /// The feeds currently available, one per enabled language slot. Resolved
   /// lazily so the room can open before the first utterance has been spoken.
   feeds: () => Promise<ListenerFeed[]>;
+  /// The caption lines currently on air in one language, for phones reading
+  /// along instead of listening. Same shape the console's own caption pane
+  /// renders, so a line reads identically in the booth and in a pew.
+  captions: (language: string) => CaptionLine[];
   /// The languages this console is broadcasting, for the phone's picker.
   ///
   /// SYNCHRONOUS, deliberately, and NOT derived from feeds(): resolving a feed
@@ -66,7 +76,17 @@ export interface ListenerInfo {
 
 export class ListenerBroadcast {
   private readonly deps: ListenerBroadcastDeps;
-  private readonly peers = new Map<string, { pc: RTCPeerConnection; language: string }>();
+  /// `captions` is the phone's data channel once it opens, and `sentCaptions`
+  /// the last payload written to it, so an unchanged pane costs nothing.
+  private readonly peers = new Map<
+    string,
+    {
+      pc: RTCPeerConnection;
+      language: string;
+      captions?: RTCDataChannel;
+      sentCaptions?: string;
+    }
+  >();
   private polling = false;
   private roomCode: string | null = null;
   /// Last language list successfully published, and when — so an unchanged list
@@ -124,6 +144,7 @@ export class ListenerBroadcast {
       const room = this.roomCode;
       if (!room) break;
       await this.publishLanguages(room);
+      this.pushCaptions();
       try {
         const offers = await this.deps.signal.pullOffers(room);
         for (const offer of offers) this.acceptOffer(offer);
@@ -138,6 +159,34 @@ export class ListenerBroadcast {
         this.deps.onError(`listener signalling failed: ${e instanceof Error ? e.message : String(e)}`);
       }
       await new Promise((r) => setTimeout(r, POLL_MS));
+    }
+  }
+
+  /// Sends each reading listener the captions for the language it joined in.
+  ///
+  /// Rides the poll tick rather than the caption stream: deltas arrive many
+  /// times a second, and a phone reading along does not need them faster than
+  /// once — the audio it is replacing runs seconds behind live anyway.
+  ///
+  /// Per-peer and individually contained, like every other operation here. A
+  /// phone whose channel has closed under it must not cost the others their
+  /// captions, and none of this may reach the session: the caption pane is the
+  /// last thing that should be able to interrupt a service.
+  private pushCaptions(): void {
+    for (const entry of this.peers.values()) {
+      const channel = entry.captions;
+      if (!channel || channel.readyState !== "open") continue;
+      try {
+        const payload = JSON.stringify({ lines: this.deps.captions(entry.language) });
+        // Identical text is not resent: the pane is idle between utterances,
+        // and a phone re-rendering the same lines every second would fight the
+        // reader's own scroll position.
+        if (payload === entry.sentCaptions) continue;
+        channel.send(payload);
+        entry.sentCaptions = payload;
+      } catch (e) {
+        console.warn(`[listeners] caption push failed: ${String(e)}`);
+      }
     }
   }
 
@@ -189,6 +238,30 @@ export class ListenerBroadcast {
 
     const pc = this.deps.createPeer?.() ?? new RTCPeerConnection({ iceServers: LISTENER_ICE_SERVERS });
     this.peers.set(offer.peer, { pc, language: offer.lang ?? "…" });
+    // The phone opens this if it wants to read along; an older one never does,
+    // and then nothing here ever runs.
+    pc.ondatachannel = (event) => {
+      if (event.channel.label !== CAPTION_CHANNEL) return;
+      const entry = this.peers.get(offer.peer);
+      if (!entry || entry.pc !== pc) return; // dropped while negotiating
+      entry.captions = event.channel;
+      // A phone coming back from a locked screen asks to be caught up. Pushing
+      // is skipped while the text is unchanged, and that skip assumes what was
+      // sent arrived — so a phone that missed messages while backgrounded would
+      // otherwise sit on stale words until the next time anyone spoke. Only the
+      // phone knows it went away, so only the phone can ask.
+      event.channel.onmessage = (message) => {
+        try {
+          const body = JSON.parse(String(message.data)) as Record<string, unknown>;
+          if (body["resync"] !== true) return;
+          const live = this.peers.get(offer.peer);
+          if (live) delete live.sentCaptions;
+        } catch {
+          // A listener cannot be trusted to send well-formed anything, and
+          // there is nothing here worth failing over.
+        }
+      };
+    };
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === "failed" || pc.connectionState === "closed") {
         this.dropPeer(offer.peer);
