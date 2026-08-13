@@ -98,6 +98,14 @@ export class GeminiChannel implements ChannelHandle {
   /// stopped feed can never come back to life on a timer.
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempt = 0;
+  /// True once the server acknowledged THIS socket's setup. A close before it
+  /// arrives means the setup itself was refused, not that the session ended.
+  private setupAcknowledged = false;
+  /// Whether this socket asked for the session cap to be lifted, and whether
+  /// the model has already refused it. Per-channel and sticky: once refused we
+  /// never ask again for the life of the feed.
+  private askedToLiftCap = false;
+  private capLiftRefused = false;
 
   constructor(private readonly deps: GeminiDeps) {
     this.targetLanguage = deps.targetLanguage;
@@ -117,6 +125,7 @@ export class GeminiChannel implements ChannelHandle {
     const epoch = ++this.startEpoch;
     this.setState({ kind: "connecting" });
     this.lastError = null;
+    this.setupAcknowledged = false; // per socket, not per channel
     this.captions.reset();
     this.playbackReady = new Promise((resolve) => {
       this.playbackReadyResolve = resolve;
@@ -176,7 +185,16 @@ export class GeminiChannel implements ChannelHandle {
         setTimeout(() => reject(new Error("Gemini socket open timed out")), 15000);
       });
       if (this.cancelled(epoch)) return; // stop() closed the socket already
-      ws.send(JSON.stringify(buildGeminiSetup(this.targetLanguage, undefined, this.deps.glossary ?? null)));
+      // Ask for the duration cap to be lifted unless this model has already
+      // refused; handleDrop watches for that refusal and clears the flag.
+      this.askedToLiftCap = !this.capLiftRefused;
+      ws.send(
+        JSON.stringify(
+          buildGeminiSetup(this.targetLanguage, undefined, this.deps.glossary ?? null, {
+            liftSessionCap: this.askedToLiftCap,
+          }),
+        ),
+      );
 
       await this.startCapturePump(engineStream);
       if (this.cancelled(epoch)) return;
@@ -230,6 +248,19 @@ export class GeminiChannel implements ChannelHandle {
   private handleDrop(message: string): void {
     if (this.reconnectTimer !== null) return; // one restart per drop
     this.lastError = message;
+
+    // Closed before the setup was ever acknowledged, having asked for the cap
+    // lift: the model refused the field (it closes 1007 on anything it does
+    // not know). Drop the request for good and come straight back on the
+    // field-verified baseline. The ladder is reset rather than advanced —
+    // this is a self-correcting first connect, not a failure to back off
+    // from, and it can only happen once because capLiftRefused is sticky.
+    if (this.askedToLiftCap && !this.setupAcknowledged) {
+      this.capLiftRefused = true;
+      this.reconnectAttempt = 0;
+      this.diag(`${message} — model refused contextWindowCompression, retrying without it`, true);
+    }
+
     const plan = planReconnect(this.reconnectAttempt);
     if (plan.kind === "giveUp") {
       this.diag(`${message} — giving up after ${this.reconnectAttempt} attempts`, true);
@@ -359,7 +390,11 @@ export class GeminiChannel implements ChannelHandle {
           if (this._state.kind === "live") this.schedule(pcm16Base64ToFloat(event.base64));
           break;
         case "setupComplete":
-          this.diag("setup acknowledged");
+          // Proof the setup was accepted whole — including the cap lift, if we
+          // asked for it. handleDrop reads this to tell a refused field apart
+          // from a session that simply ran its course.
+          this.setupAcknowledged = true;
+          this.diag(`setup acknowledged${this.askedToLiftCap ? " (session cap lifted)" : ""}`);
           break;
         default:
           break;

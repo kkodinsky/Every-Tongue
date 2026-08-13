@@ -52,6 +52,32 @@ describe("buildGeminiSetup", () => {
       expect(setup.setup).not.toHaveProperty("systemInstruction");
     }
   });
+
+  it("asks to lift the session cap only when told to", () => {
+    // The whole point of the flag: the channel must be able to send the
+    // EXACT field-verified baseline after the model refuses the field, or a
+    // 1007 would repeat forever instead of self-correcting once.
+    const off = buildGeminiSetup("et") as { setup: Record<string, unknown> };
+    expect(off.setup).not.toHaveProperty("contextWindowCompression");
+
+    const on = buildGeminiSetup("et", undefined, null, { liftSessionCap: true }) as {
+      setup: Record<string, unknown>;
+    };
+    expect(on.setup.contextWindowCompression).toEqual({ slidingWindow: {} });
+  });
+
+  it("changes nothing else when lifting the cap", () => {
+    // A 1007 from this model names no field, so the ONLY safe reading of a
+    // refusal is "the one thing we added". That inference holds only while
+    // this is the single difference between the two messages.
+    const baseline = buildGeminiSetup("et", undefined, "gloss") as { setup: Record<string, unknown> };
+    const lifted = buildGeminiSetup("et", undefined, "gloss", { liftSessionCap: true }) as {
+      setup: Record<string, unknown>;
+    };
+    const { contextWindowCompression, ...rest } = lifted.setup;
+    expect(contextWindowCompression).toBeDefined();
+    expect(rest).toEqual(baseline.setup);
+  });
 });
 
 describe("parseGeminiMessage", () => {
