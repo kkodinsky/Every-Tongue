@@ -10,10 +10,15 @@ class FakeDataChannel {
   readyState: RTCDataChannelState = "open";
   readonly sent: string[] = [];
   throwOnSend = false;
+  onmessage: ((event: { data: string }) => void) | null = null;
   constructor(readonly label = CAPTION_CHANNEL) {}
   send(data: string): void {
     if (this.throwOnSend) throw new Error("channel gone");
     this.sent.push(data);
+  }
+  /// What a phone does on coming back from a locked screen.
+  receive(data: string): void {
+    this.onmessage?.({ data });
   }
 }
 
@@ -368,6 +373,51 @@ describe("ListenerBroadcast", () => {
     await settle();
     // Many poll rounds have passed; the text never changed.
     expect(channel.sent).toHaveLength(1);
+    broadcast.stop();
+  });
+
+  // A phone back from a locked screen may have missed messages it was never
+  // told about, and the no-resend rule would leave it stale until somebody
+  // spoke again. Asking must produce the current text immediately.
+  it("resends on request, so a phone back from a locked screen catches up", async () => {
+    const lines: CaptionLine[] = [{ id: 0, text: "unchanged", isFinal: true }];
+    const { broadcast, peers } = harness({
+      offers: [[offer("aaaaaaaa", "en")]],
+      captions: () => lines,
+    });
+    broadcast.start();
+    await settle();
+    const channel = peers[0]!.openCaptions();
+    await settle();
+    expect(channel.sent).toHaveLength(1);
+
+    channel.receive(JSON.stringify({ resync: true }));
+    await settle();
+    // Same text, sent again — the phone asked, so the skip is deliberately
+    // bypassed rather than trusting an earlier send that may never have landed.
+    expect(channel.sent).toHaveLength(2);
+    expect(JSON.parse(channel.sent[1]!)).toEqual({ lines });
+    broadcast.stop();
+  });
+
+  it("ignores anything else a listener sends up the channel", async () => {
+    const { broadcast, peers, errors } = harness({
+      offers: [[offer("aaaaaaaa", "en")]],
+      captions: () => [{ id: 0, text: "hello", isFinal: true }],
+    });
+    broadcast.start();
+    await settle();
+    const channel = peers[0]!.openCaptions();
+    await settle();
+    const sentBefore = channel.sent.length;
+    // A listener cannot be trusted to send well-formed anything.
+    channel.receive("{not json");
+    channel.receive(JSON.stringify({ resync: "yes please" }));
+    channel.receive(JSON.stringify({ somethingElse: true }));
+    await settle();
+    expect(channel.sent).toHaveLength(sentBefore);
+    expect(errors).toEqual([]);
+    expect(broadcast.listenerCount).toBe(1);
     broadcast.stop();
   });
 

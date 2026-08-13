@@ -245,6 +245,22 @@ export class ListenerBroadcast {
       const entry = this.peers.get(offer.peer);
       if (!entry || entry.pc !== pc) return; // dropped while negotiating
       entry.captions = event.channel;
+      // A phone coming back from a locked screen asks to be caught up. Pushing
+      // is skipped while the text is unchanged, and that skip assumes what was
+      // sent arrived — so a phone that missed messages while backgrounded would
+      // otherwise sit on stale words until the next time anyone spoke. Only the
+      // phone knows it went away, so only the phone can ask.
+      event.channel.onmessage = (message) => {
+        try {
+          const body = JSON.parse(String(message.data)) as Record<string, unknown>;
+          if (body["resync"] !== true) return;
+          const live = this.peers.get(offer.peer);
+          if (live) delete live.sentCaptions;
+        } catch {
+          // A listener cannot be trusted to send well-formed anything, and
+          // there is nothing here worth failing over.
+        }
+      };
     };
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === "failed" || pc.connectionState === "closed") {

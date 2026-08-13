@@ -476,6 +476,22 @@ async function join(): Promise<void> {
     setCaptionPlaceholder("Waiting for the first words…");
   };
   captionChannel.onmessage = (event) => applyCaptions(event.data);
+
+  // Coming back from a locked screen or another app: ask to be caught up. The
+  // console skips sending while the text is unchanged, and that skip assumes
+  // delivery — so anything missed while this page was backgrounded would sit
+  // stale until the next time somebody spoke. Only this side knows it went away.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    if (captionChannel.readyState !== "open") return;
+    try {
+      captionChannel.send(JSON.stringify({ resync: true }));
+      log("captions: asked for a resync after coming back");
+    } catch (e) {
+      // Nothing to recover: the next spoken words push fresh text anyway.
+      log(`captions: resync request failed — ${String(e)}`);
+    }
+  });
   // An older console never binds the channel. Say so rather than leaving
   // "Connecting the words…" up forever — a reader with no earbuds needs to know
   // the words are not coming, not wait for them.
