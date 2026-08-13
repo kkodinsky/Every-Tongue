@@ -62,7 +62,19 @@ export function geminiTargetName(code: string): string {
 /// stay silent when the room is already speaking the target language (the
 /// in-room interpreter case). Unreliable in preview — kept on anyway because
 /// it is the behavior we want the day it works.
-export function buildGeminiSetup(targetLanguageCode: string, model = GEMINI_LIVE_MODEL): object {
+///
+/// `glossary` becomes a systemInstruction — operator-authored terminology
+/// guidance (religious register, scripture-reference handling). Probed
+/// 2026-08-09: the live-translate preview ACCEPTS systemInstruction in setup
+/// (setupComplete arrives; unknown fields close 1007, so acceptance is
+/// meaningful). Sent only when non-empty so the baseline setup stays the
+/// field-verified shape.
+export function buildGeminiSetup(
+  targetLanguageCode: string,
+  model = GEMINI_LIVE_MODEL,
+  glossary: string | null = null,
+): object {
+  const trimmed = glossary?.trim();
   return {
     setup: {
       model,
@@ -72,6 +84,7 @@ export function buildGeminiSetup(targetLanguageCode: string, model = GEMINI_LIVE
       },
       inputAudioTranscription: {},
       outputAudioTranscription: {},
+      ...(trimmed ? { systemInstruction: { parts: [{ text: trimmed }] } } : {}),
     },
   };
 }

@@ -73,6 +73,36 @@ describe("Settings", () => {
     expect(new Settings(storage).azureSource).toBe("ru-RU");
   });
 
+  it("defaults the Gemini glossary to null and round-trips text", () => {
+    const storage = fakeStorage();
+    expect(new Settings(storage).geminiGlossary).toBeNull();
+    const settings = new Settings(storage);
+    settings.geminiGlossary = "'healthy teaching' → 'terve õpetus'";
+    expect(new Settings(storage).geminiGlossary).toBe("'healthy teaching' → 'terve õpetus'");
+  });
+
+  it("treats a blank Gemini glossary as none — whitespace must not become a systemInstruction", () => {
+    const storage = fakeStorage();
+    const settings = new Settings(storage);
+    settings.geminiGlossary = "notes";
+    settings.geminiGlossary = "   ";
+    expect(new Settings(storage).geminiGlossary).toBeNull();
+    settings.geminiGlossary = "notes";
+    settings.geminiGlossary = null;
+    expect(new Settings(storage).geminiGlossary).toBeNull();
+  });
+
+  it("remembers the glossary filename, and drops it when the glossary clears", () => {
+    const storage = fakeStorage();
+    const settings = new Settings(storage);
+    settings.geminiGlossary = "grace → arm";
+    settings.geminiGlossaryName = "glossary.md";
+    expect(new Settings(storage).geminiGlossaryName).toBe("glossary.md");
+    settings.geminiGlossary = null;
+    // A lingering name would show "glossary.md loaded" over no instruction.
+    expect(new Settings(storage).geminiGlossaryName).toBeNull();
+  });
+
   it("defaults to two slots with only the first enabled", () => {
     const slots = new Settings(fakeStorage()).channelSlots;
     expect(slots).toHaveLength(2);

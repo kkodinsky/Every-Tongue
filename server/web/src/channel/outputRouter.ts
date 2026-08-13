@@ -182,6 +182,39 @@ export class OutputRouter {
     }
   }
 
+  /// Queue raw PCM (the Gemini engine's continuous stream) on the given
+  /// output channel — same per-channel cursor as enqueue(), minus the decode
+  /// step. `sampleRate` may differ from the context's (Gemini speaks 24 kHz);
+  /// AudioBuffer carries its own rate and playback resamples.
+  ///
+  /// Chunks are ~250 ms, so the queue serialization is cheap; the 50 ms slack
+  /// after a drained queue matches the Gemini engine's own player, keeping
+  /// its cadence identical on both paths.
+  schedulePcm(samples: Float32Array, sampleRate: number, spec: OutputSpec): void {
+    if (samples.length === 0) return;
+    const key = specKey(spec);
+    const previous = this.queues.get(key) ?? Promise.resolve();
+    const next = previous
+      .then(async () => {
+        await this.ready.catch(() => {});
+        const context = this.context;
+        if (!context) return;
+        if (context.state !== "running") await context.resume().catch(() => {});
+        const buffer = context.createBuffer(1, samples.length, sampleRate);
+        buffer.getChannelData(0).set(samples);
+        const source = context.createBufferSource();
+        source.buffer = buffer;
+        source.connect(this.gainFor(spec));
+        const now = context.currentTime;
+        const startAt = Math.max(now + 0.05, this.nextStart.get(key) ?? 0);
+        source.start(startAt);
+        this.nextStart.set(key, startAt + buffer.duration);
+        source.onended = () => source.disconnect();
+      })
+      .catch((e) => this.report(`pcm playback failed on ${key}: ${String(e)}`));
+    this.queues.set(key, next);
+  }
+
   /// A MediaStream carrying exactly what this channel sends to the house
   /// output, for streaming to listeners' phones. Cached per channel, so many
   /// listeners on one language share a single tap.

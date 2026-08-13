@@ -26,6 +26,8 @@ const KEYS = {
   inputFloorDb: "inputFloorDb",
   geminiKey: "geminiApiKey",
   geminiTarget: "geminiTargetLanguage",
+  geminiGlossary: "geminiGlossary",
+  geminiGlossaryName: "geminiGlossaryName",
   openaiKey: "openaiApiKey",
   listenersEnabled: "listenersEnabled",
 } as const;
@@ -186,6 +188,33 @@ export class Settings {
   }
   set geminiTarget(code: string) {
     this.storage.setItem(KEYS.geminiTarget, code);
+  }
+
+  /// Operator-authored terminology guidance for the Gemini engine — religious
+  /// register, name renderings, scripture-reference handling. Sent as the
+  /// session's systemInstruction; null (default) sends the plain setup.
+  get geminiGlossary(): string | null {
+    const raw = this.storage.getItem(KEYS.geminiGlossary);
+    return raw && raw.trim() ? raw : null;
+  }
+  set geminiGlossary(value: string | null) {
+    if (value === null || !value.trim()) {
+      this.storage.removeItem(KEYS.geminiGlossary);
+      // A name without content is a lie in the UI ("glossary.md loaded" over
+      // an empty instruction), so the two clear together.
+      this.storage.removeItem(KEYS.geminiGlossaryName);
+    } else {
+      this.storage.setItem(KEYS.geminiGlossary, value);
+    }
+  }
+
+  /// Filename the glossary was loaded from, for the Settings state line.
+  get geminiGlossaryName(): string | null {
+    return this.storage.getItem(KEYS.geminiGlossaryName);
+  }
+  set geminiGlossaryName(value: string | null) {
+    if (value === null) this.storage.removeItem(KEYS.geminiGlossaryName);
+    else this.storage.setItem(KEYS.geminiGlossaryName, value);
   }
 
   /// Source locale for the Azure engine (Azure needs it; default Estonian).

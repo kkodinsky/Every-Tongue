@@ -20,6 +20,7 @@ import { OutputRouter } from "../channel/outputRouter";
 import { RemoteStreamTap } from "../channel/remoteStreamTap";
 import { TranslationChannel } from "../channel/translationChannel";
 import { azureTargetName, resolveAzureVoice } from "../lib/azureLanguages";
+import { geminiTargetName } from "../lib/geminiLive";
 import {
   parseOutputSpec,
   probeOutputChannelCount,
@@ -263,6 +264,7 @@ export class AppStore {
             },
             getNoiseFloorDb: () => this.settings.inputFloorDb,
             onGate: (gate) => this.registerGate(gate),
+            glossary: this.settings.geminiGlossary,
             onDiag: (message) => {
               this.errorLog.record(this.now(), "state", message);
               this.emit();
@@ -401,19 +403,19 @@ export class AppStore {
     this.lastLoggedStateKind = null;
     this.lastLoggedError = null;
 
-    // Azure can run several feeds at once, each on its own output channel;
-    // OpenAI stays single-feed on the whole device.
-    const slots =
-      this.settings.engine === "azure"
-        ? this.settings.channelSlots.filter((s) => s.enabled)
-        : [];
-    // The router is the Azure engine's playback path. With listener streaming
-    // on, even a slot-less whole-device Azure feed routes through it — the
-    // phone feeds are taps off its graph, and the <audio>-element path has
-    // nothing to tap (the reason phones heard silence at church, 2026-08-09).
-    // OpenAI and Gemini never use it: their taps live on their own playback.
+    // Azure and Gemini run several feeds at once, each on its own output
+    // channel (Gemini: one WebSocket session per feed — the API takes exactly
+    // one target language per session); OpenAI stays single-feed on the
+    // whole device.
+    const multiFeed = this.settings.engine === "azure" || this.settings.engine === "gemini";
+    const slots = multiFeed ? this.settings.channelSlots.filter((s) => s.enabled) : [];
+    // The router is the multi-feed playback path. With listener streaming on,
+    // even a single whole-device feed routes through it — the phone feeds are
+    // taps off its graph, and the <audio>-element path has nothing to tap
+    // (the reason phones heard silence at church, 2026-08-09). OpenAI never
+    // uses it: its tap lives on the remote stream instead.
     const needsRouter =
-      this.settings.engine === "azure" &&
+      multiFeed &&
       (slots.length > 1 ||
         slots.some((s) => s.output !== WHOLE_DEVICE) ||
         this.settings.listenersEnabled);
@@ -449,7 +451,11 @@ export class AppStore {
       this.settings.engine === "gemini" ? this.settings.geminiTarget : this.settings.targetLanguage;
     this.channels =
       slots.length > 0
-        ? slots.map((slot) => this.buildAzureChannel(slot))
+        ? slots.map((slot) =>
+            this.settings.engine === "azure"
+              ? this.buildAzureChannel(slot)
+              : this.buildGeminiChannel(slot),
+          )
         : [this.createChannel(singleFeedTarget, () => this.onChannelChange())];
 
     for (const channel of this.channels) channel.setVolume(this.volume);
@@ -516,6 +522,36 @@ export class AppStore {
     this.broadcast = null;
     this.errorLog.record(this.now(), "state", "listeners: room closed");
     this.emit();
+  }
+
+  private buildGeminiChannel(slot: ChannelSlot): ChannelHandle {
+    const channel = new GeminiChannel({
+      targetLanguage: slot.targetLanguage,
+      fetchAccess: () =>
+        fetchGeminiAccess({
+          operatorToken: this.settings.token ?? "",
+          localKey: this.settings.geminiKey,
+        }),
+      inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []).deviceId,
+      inputChannel: this.settings.inputChannel,
+      inputChannelCount: this.inputChannelCount,
+      outputDeviceId: resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? []).deviceId,
+      onLocalStream: (stream) => {
+        this.inputStream = stream;
+        this.emit();
+      },
+      getNoiseFloorDb: () => this.settings.inputFloorDb,
+      onGate: (gate) => this.registerGate(gate),
+      ...(this.router ? { router: this.router, output: parseOutputSpec(slot.output) } : {}),
+      label: geminiTargetName(slot.targetLanguage),
+      glossary: this.settings.geminiGlossary,
+      onDiag: (message) => {
+        this.errorLog.record(this.now(), "state", message);
+        this.emit();
+      },
+    });
+    channel.onChange = () => this.onChannelChange();
+    return channel;
   }
 
   private buildAzureChannel(slot: ChannelSlot): ChannelHandle {

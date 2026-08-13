@@ -15,3 +15,8 @@ server/web/dist/
 .vercel
 .env*
 .gstack/
+
+# Benchmark working files — audio clips and API keys never land in the repo
+docs/asr-benchmark-2026-07-30/*.wav
+docs/asr-benchmark-2026-07-30/gkey.json
+docs/asr-benchmark-2026-07-30/secret.json

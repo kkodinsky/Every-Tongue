@@ -638,16 +638,16 @@ export class LiveScreen implements Screen {
     return s.engine === "azure" ? azureSourceName(s.azureSource) : "auto-detected";
   }
 
-  /// What the listeners get: the single OpenAI/Gemini target, or every
-  /// enabled Azure feed ("English + Russian").
+  /// What the listeners get: the single OpenAI target, or every enabled
+  /// Azure/Gemini feed ("English + Russian").
   private describeTargets(): string {
     const s = this.store.settings;
-    if (s.engine === "gemini") return geminiTargetName(s.geminiTarget);
-    if (s.engine !== "azure") return outputName(s.targetLanguage);
+    if (s.engine !== "azure" && s.engine !== "gemini") return outputName(s.targetLanguage);
+    const nameFor = s.engine === "azure" ? azureTargetName : geminiTargetName;
     const names = s.channelSlots
       .filter((slot) => slot.enabled)
-      .map((slot) => azureTargetName(slot.targetLanguage));
-    return names.join(" + ") || azureTargetName(s.targetLanguage);
+      .map((slot) => nameFor(slot.targetLanguage));
+    return names.join(" + ") || nameFor(s.targetLanguage);
   }
 
   /// One tile per feed, shown even for a single feed: the tile carries the
@@ -663,8 +663,9 @@ export class LiveScreen implements Screen {
     const nameFor =
       s.engine === "gemini" ? geminiTargetName : s.engine === "azure" ? azureTargetName : outputName;
 
+    const multiFeed = s.engine === "azure" || s.engine === "gemini";
     if (channels.length > 0) {
-      const slots = s.engine === "azure" ? s.channelSlots.filter((slot) => slot.enabled) : [];
+      const slots = multiFeed ? s.channelSlots.filter((slot) => slot.enabled) : [];
       return channels.map((channel, i) => {
         const spoken = channel.utterancesSpoken;
         const kind = channel.state.kind;
@@ -679,12 +680,11 @@ export class LiveScreen implements Screen {
       });
     }
 
-    const slots = s.engine === "azure" ? s.channelSlots.filter((slot) => slot.enabled) : [];
+    const slots = multiFeed ? s.channelSlots.filter((slot) => slot.enabled) : [];
     if (slots.length === 0) {
       return [
         {
-          name:
-            s.engine === "gemini" ? geminiTargetName(s.geminiTarget) : outputName(s.targetLanguage),
+          name: outputName(s.targetLanguage),
           channel: formatOutputSpec("device"),
           stateWord: "standby",
           cls: "",
@@ -693,7 +693,7 @@ export class LiveScreen implements Screen {
       ];
     }
     return slots.map((slot) => ({
-      name: azureTargetName(slot.targetLanguage),
+      name: nameFor(slot.targetLanguage),
       channel: formatOutputSpec(slot.output),
       stateWord: "standby",
       cls: "",
