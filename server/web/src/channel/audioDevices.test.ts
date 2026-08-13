@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   captureConstraints,
   channelOptions,
+  disambiguateLabels,
   isAliasDeviceId,
   isBareComputerMic,
   primeAndEnumerate,
@@ -157,5 +158,38 @@ describe("Windows default-role aliases", () => {
     // Same id, other direction, different hardware — one flat map would let
     // the microphone answer for the speakers.
     expect(list.aliases.inputs).toEqual({ communications: "dante-in" });
+  });
+});
+
+describe("disambiguateLabels", () => {
+  // Two of the same interface — the church expects a second Dante USB module
+  // on 2026-08-14 — report the same label, so the picker would show two
+  // identical lines addressing different hardware.
+  it("numbers duplicates so two identical modules can be told apart", () => {
+    expect(
+      disambiguateLabels([
+        { deviceId: "a", label: "Speakers (Dante USB I/O Module)" },
+        { deviceId: "b", label: "Speakers (Dante USB I/O Module)" },
+        { deviceId: "c", label: "Speakers (Realtek(R) Audio)" },
+      ]),
+    ).toEqual([
+      { deviceId: "a", label: "Speakers (Dante USB I/O Module) — #1" },
+      { deviceId: "b", label: "Speakers (Dante USB I/O Module) — #2" },
+      { deviceId: "c", label: "Speakers (Realtek(R) Audio)" },
+    ]);
+  });
+
+  it("leaves a lone device's name alone", () => {
+    // Numbering a single device would read as "there is another one".
+    const one = [{ deviceId: "a", label: "Speakers (Dante USB I/O Module)" }];
+    expect(disambiguateLabels(one)).toEqual(one);
+  });
+
+  it("does not renumber across different labels", () => {
+    const devices = [
+      { deviceId: "a", label: "Mic (X)" },
+      { deviceId: "b", label: "Mic (Y)" },
+    ];
+    expect(disambiguateLabels(devices)).toEqual(devices);
   });
 });
