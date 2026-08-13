@@ -23,7 +23,10 @@ import { TranslationChannel } from "../channel/translationChannel";
 import { azureTargetName, resolveAzureVoice } from "../lib/azureLanguages";
 import { geminiTargetName } from "../lib/geminiLive";
 import {
+  describeOutputSpec,
+  type OutputSpec,
   parseOutputSpec,
+  planOutputRouting,
   probeOutputChannelCount,
   WHOLE_DEVICE,
 } from "../lib/outputChannels";
@@ -159,9 +162,25 @@ export class AppStore {
     }
   }
 
+  /// Does this configuration play through the router, and with what output
+  /// assignments? Go Live and the audio test both ask here so the beep can
+  /// never travel a different path than the service.
+  private planRouting(): { usesRouter: boolean; specs: OutputSpec[] } {
+    const multiFeed = this.settings.engine === "azure" || this.settings.engine === "gemini";
+    return planOutputRouting({
+      multiFeed,
+      slotOutputs: multiFeed
+        ? this.settings.channelSlots.filter((s) => s.enabled).map((s) => s.output)
+        : [],
+      listenersEnabled: this.settings.listenersEnabled,
+    });
+  }
+
   private async runAudioTest(): Promise<void> {
-    const slot = this.settings.channelSlots.find((s) => s.enabled) ?? null;
-    const useRouter = this.settings.engine === "azure" && slot !== null && slot.output !== WHOLE_DEVICE;
+    // Exactly the question Go Live asks, asked the same way: the beep must
+    // travel the path the service will, or a green test means nothing.
+    const { usesRouter, specs } = this.planRouting();
+    const testSpec = specs[0]!;
     const deviceId = resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? []).deviceId;
     const deviceLabel =
       this.devices?.outputs.find((d) => d.deviceId === deviceId)?.label ?? "system default";
@@ -170,12 +189,12 @@ export class AppStore {
     this.audioTestResult = "testing…";
     this.emit();
 
-    if (useRouter) {
+    if (usesRouter) {
       const router = new OutputRouter();
       const problems: string[] = [];
       router.onError = (message) => problems.push(message);
-      await router.init(deviceId, this.outputChannelCount);
-      router.enqueue(tone, parseOutputSpec(slot!.output));
+      await router.init(deviceId, this.outputChannelCount, specs);
+      router.enqueue(tone, testSpec);
       // The full beep plus headroom for decode/scheduling, so close() can't
       // cut the tone short.
       await new Promise((resolve) => setTimeout(resolve, TEST_TONE_SECONDS * 1000 + 900));
@@ -185,7 +204,7 @@ export class AppStore {
         problems.length > 0
           ? `✗ ${problems.join("; ")}`
           : state === "running"
-            ? `✓ Beep sent to ${deviceLabel}, ${slot!.output}. If you heard nothing, the channel or wiring is wrong — try "Whole device".`
+            ? `✓ Beep sent to ${deviceLabel}, ${describeOutputSpec(testSpec)} (router). If you heard nothing, the channel or wiring is wrong — try "Whole device".`
             : `✗ audio context is ${state} — the browser blocked audio output.`;
     } else {
       const el = this.audioElement;
@@ -415,11 +434,7 @@ export class AppStore {
     // taps off its graph, and the <audio>-element path has nothing to tap
     // (the reason phones heard silence at church, 2026-08-09). OpenAI never
     // uses it: its tap lives on the remote stream instead.
-    const needsRouter =
-      multiFeed &&
-      (slots.length > 1 ||
-        slots.some((s) => s.output !== WHOLE_DEVICE) ||
-        this.settings.listenersEnabled);
+    const { usesRouter: needsRouter, specs } = this.planRouting();
     if (needsRouter) {
       const router = new OutputRouter();
       // Playback problems land in the Diagnostics event log instead of being
@@ -431,9 +446,13 @@ export class AppStore {
       this.router = router;
       // Not awaited: the graph is built synchronously inside the click, and
       // utterances queue until the sink selection settles.
+      // `specs` are the assignments this session will really use, so the
+      // router only builds the discrete multi-channel graph when a feed named
+      // a channel — building it for an all-whole-device session silences it.
       void router.init(
         resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? []).deviceId,
         this.outputChannelCount,
+        specs,
       );
     }
 

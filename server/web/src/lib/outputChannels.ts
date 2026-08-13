@@ -44,10 +44,47 @@ export function parseOutputSpec(value: string): OutputSpec {
 /// Compact label for a feed's output assignment, for the Live screen's feed
 /// tiles. Lower case here; the tile's CSS does the uppercasing.
 export function formatOutputSpec(value: string): string {
-  const spec = parseOutputSpec(value);
+  return describeOutputSpec(parseOutputSpec(value));
+}
+
+/// Same label from an already-parsed spec, for callers that hold one.
+export function describeOutputSpec(spec: OutputSpec): string {
   if (spec.mode === "device") return "whole device";
   if (spec.mode === "mono") return `ch ${spec.base + 1} mono`;
   return `ch ${spec.base + 1}-${spec.base + 2} st`;
+}
+
+/// Whether a session with these feeds plays through the OutputRouter, and the
+/// output assignments it will carry.
+///
+/// One function because two copies of this rule drifted apart: Go Live routed
+/// a slot-less feed through the router as soon as listener streaming was on,
+/// while "Test audio output" still decided on slots alone. The beep therefore
+/// went out the <audio> element and reached the Dante interface while the live
+/// service, on the router, did not — a green test on a silent room, which is
+/// worse than no test at all. Whatever answers this question must answer it
+/// once, for both.
+export function planOutputRouting(opts: {
+  /// Azure and Gemini can run several feeds at once; OpenAI cannot, and taps
+  /// its remote stream instead of ever using the router.
+  multiFeed: boolean;
+  /// `output` of each ENABLED slot, in order.
+  slotOutputs: string[];
+  listenersEnabled: boolean;
+}): { usesRouter: boolean; specs: OutputSpec[] } {
+  const { multiFeed, slotOutputs, listenersEnabled } = opts;
+  const usesRouter =
+    multiFeed &&
+    (slotOutputs.length > 1 ||
+      slotOutputs.some((o) => o !== WHOLE_DEVICE) ||
+      // A phone feed is a tap off the router's graph, so listeners force the
+      // router even for a single whole-device feed.
+      listenersEnabled);
+  const specs =
+    slotOutputs.length > 0
+      ? slotOutputs.map(parseOutputSpec)
+      : [parseOutputSpec(WHOLE_DEVICE)];
+  return { usesRouter, specs };
 }
 
 /// `sinkId` (both the constructor option and the method) ships in Chrome but

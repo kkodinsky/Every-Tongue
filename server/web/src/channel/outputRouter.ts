@@ -51,7 +51,11 @@ export class OutputRouter {
   /// The channel graph is sized afterwards, once the sink is settled, because
   /// the destination's channel count can only be trusted then. Nothing can
   /// reach the merger before that: schedule() awaits `ready` first.
-  init(deviceId: string | null, channelCount: number): Promise<void> {
+  ///
+  /// `specs` is every output assignment this session will actually use. It
+  /// decides whether the discrete multi-channel graph is built at all: see
+  /// buildGraph for why building it unasked silences a whole-device feed.
+  init(deviceId: string | null, channelCount: number, specs: OutputSpec[] = []): Promise<void> {
     let context: SinkAwareContext;
     try {
       context = createContextForDevice(deviceId);
@@ -88,14 +92,30 @@ export class OutputRouter {
         }
       }
       if (this.context !== context) return; // closed while we were settling
-      this.buildGraph(context, channelCount);
+      this.buildGraph(context, channelCount, specs);
       await context.resume().catch(() => {});
     })();
     return this.ready;
   }
 
-  private buildGraph(context: AudioContext, requested: number): void {
+  /// Widening the destination is what makes per-channel assignment possible,
+  /// and it is also destructive to anything that has NOT named a channel: a
+  /// discrete destination performs no up-mix, so a mono feed connected to it
+  /// plainly comes out of channel 1 and nowhere else.
+  ///
+  /// So it is done only when some feed actually asks for a channel. When every
+  /// feed is "whole device" the destination is left exactly as the browser
+  /// made it and the feeds connect straight to it — the ordinary routing the
+  /// <audio> element used to get. Widening it anyway is what put a whole-device
+  /// Gemini feed on Dante channel 1 alone at the 2026-08-13 conference, heard
+  /// in the room as no output at all.
+  private buildGraph(context: AudioContext, requested: number, specs: OutputSpec[]): void {
     const max = context.destination.maxChannelCount;
+    if (!specs.some((s) => s.mode !== "device")) {
+      this.channelCount = Math.min(2, max);
+      this.merger = null;
+      return;
+    }
     this.channelCount = Math.max(1, Math.min(requested || max, max));
     if (this.channelCount > 2) {
       // Open every channel the device offers, otherwise the extra merger
@@ -247,8 +267,15 @@ export class OutputRouter {
     const gain = context.createGain();
     gain.gain.value = this.volume;
     const last = this.channelCount - 1;
-    if (spec.mode === "device" || !this.merger) {
+    if (!this.merger) {
+      // Destination untouched, so the browser routes this the ordinary way.
       gain.connect(context.destination);
+    } else if (spec.mode === "device") {
+      // A merger exists because some OTHER feed named a channel, so the
+      // destination is discrete and a bare connection would land this on
+      // channel 1 alone. "Whole device" means the ordinary first pair.
+      gain.connect(this.merger, 0, 0);
+      gain.connect(this.merger, 0, Math.min(1, last));
     } else if (spec.mode === "mono") {
       gain.connect(this.merger, 0, Math.min(spec.base, last));
     } else {
