@@ -26,6 +26,8 @@ import {
 import { AZURE_TARGETS } from "./lib/azureLanguages";
 import { GEMINI_TARGETS } from "./lib/geminiLive";
 import { OUTPUT_LANGUAGES, type Language } from "./lib/languages";
+import { CAPTION_CHANNEL } from "./channel/listenerBroadcast";
+import type { CaptionLine } from "./lib/captionBuffer";
 
 /// FALLBACK ONLY. The picker is normally filled from the room itself — the
 /// console publishes what it is actually broadcasting and the phone offers
@@ -49,10 +51,17 @@ const LISTEN_LANGUAGES: Language[] = (() => {
 const ICE_SERVERS: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
 const ANSWER_POLL_MS = 700;
 const ANSWER_TIMEOUT_MS = 25000;
+/// How long to wait for the console to bind the caption channel before saying
+/// it never will. Comfortably past a LAN handshake, short enough that a reader
+/// isn't left staring at "connecting".
+const CAPTION_WAIT_MS = 8000;
 
 const codeEntry = document.getElementById("codeEntry") as HTMLInputElement;
 const langSelect = document.getElementById("langSelect") as HTMLSelectElement;
 const langNote = document.getElementById("langNote") as HTMLElement;
+const captionsEl = document.getElementById("captions") as HTMLElement;
+const soundToggle = document.getElementById("soundToggle") as HTMLButtonElement;
+const liveNote = document.getElementById("liveNote") as HTMLElement;
 const joinBtn = document.getElementById("join") as HTMLButtonElement;
 const statusEl = document.getElementById("status") as HTMLElement;
 const beginBtn = document.getElementById("beginWindow") as HTMLButtonElement;
@@ -153,12 +162,16 @@ function stopStallWatch(): void {
 function showListening(): void {
   joinPanel.hidden = true;
   livePanel.hidden = false;
-  const lang = LISTEN_LANGUAGES.find((l) => l.code === langSelect.value);
   const room = normalizeRoomCode(codeEntry.value);
   // Language and room are separate registers: the language is what the
   // congregant chose (large, spoken-word serif); the room is telemetry.
-  liveLang.textContent = lang?.name ?? langSelect.value;
+  //
+  // Read off the chosen option, not looked up in a table: the picker is filled
+  // from the room now, so the console's own name for a feed is the one the
+  // congregant just read and picked.
+  liveLang.textContent = langSelect.selectedOptions[0]?.textContent ?? langSelect.value;
   liveRoom.textContent = room ? `ROOM ${room}` : "";
+  setCaptionPlaceholder("Connecting the words…");
   startStallWatch();
 }
 
@@ -167,6 +180,8 @@ function showJoin(): void {
   livePanel.hidden = true;
   joinPanel.hidden = false;
   joinBtn.disabled = false;
+  // A fresh join starts audible, whatever the last one ended as.
+  setSound(true);
 }
 /// Set only once a live track is actually attached to the element. Receiver
 /// stats keep climbing whether or not anything is being rendered, so without
@@ -231,6 +246,94 @@ async function refreshLanguages(room: string): Promise<void> {
   log(`languages: room ${room} offers ${feeds.map((f) => f.code).join(", ")}`);
 }
 
+/// Caption nodes by line id, so an open phrase grows in place instead of the
+/// pane being rebuilt under the reader's eyes every second.
+const captionNodes = new Map<number, HTMLElement>();
+
+function setCaptionPlaceholder(text: string): void {
+  const existing = captionNodes.get(-1);
+  if (existing) {
+    if (existing.textContent !== text) existing.textContent = text;
+    return;
+  }
+  captionNodes.clear();
+  const placeholder = el2("div", "placeholder", text);
+  captionNodes.set(-1, placeholder);
+  captionsEl.replaceChildren(placeholder);
+}
+
+/// Renders what the console sent. Same line grammar as the console's own pane:
+/// finished sentences settle, the phrase still arriving stays open.
+///
+/// Every failure is contained — a malformed payload leaves the last good text
+/// on screen. A reader with no earbuds has nothing else, so the pane must not
+/// be able to blank itself.
+function applyCaptions(data: unknown): void {
+  let lines: CaptionLine[];
+  try {
+    const parsed = JSON.parse(String(data)) as { lines?: unknown };
+    if (!Array.isArray(parsed.lines)) return;
+    lines = parsed.lines.flatMap((entry) => {
+      const e = entry as Record<string, unknown>;
+      return typeof e["id"] === "number" && typeof e["text"] === "string"
+        ? [{ id: e["id"], text: e["text"], isFinal: e["isFinal"] === true }]
+        : [];
+    });
+  } catch {
+    return;
+  }
+
+  if (lines.length === 0) {
+    setCaptionPlaceholder("Waiting for the first words…");
+    return;
+  }
+  if (captionNodes.has(-1)) {
+    captionNodes.clear();
+    captionsEl.replaceChildren();
+  }
+
+  // Only follow the words when the reader is already at the bottom; yanking the
+  // pane down while they are re-reading a line above would be its own bug.
+  const nearBottom =
+    captionsEl.scrollHeight - captionsEl.scrollTop - captionsEl.clientHeight < 48;
+  const seen = new Set<number>();
+  for (const line of lines) {
+    seen.add(line.id);
+    let node = captionNodes.get(line.id);
+    if (!node) {
+      node = el2("div", "", line.text);
+      captionNodes.set(line.id, node);
+      captionsEl.append(node);
+    }
+    if (node.textContent !== line.text) node.textContent = line.text;
+    node.className = line.isFinal ? "final" : "open";
+  }
+  for (const [id, node] of captionNodes) {
+    if (!seen.has(id)) {
+      node.remove();
+      captionNodes.delete(id);
+    }
+  }
+  if (nearBottom) captionsEl.scrollTop = captionsEl.scrollHeight;
+}
+
+/// Sound off is MUTE, never pause. The element keeps decoding, so the receiver's
+/// sample counter keeps climbing and the stall watch keeps telling the truth —
+/// pausing would read as a dead stream within three seconds. It also means
+/// turning sound back on is instant and needs no fresh user gesture.
+let soundOn = true;
+function setSound(on: boolean): void {
+  soundOn = on;
+  player.muted = !on;
+  soundToggle.textContent = on ? "Turn sound off" : "Turn sound on";
+  soundToggle.className = on ? "sound-toggle" : "sound-toggle muted";
+  liveNote.textContent = on
+    ? "You can lock your phone or put it in your pocket — the audio keeps playing."
+    : "Sound is off — the words below keep coming. Keep this screen open to read along.";
+  log(`sound ${on ? "on" : "off"}`);
+}
+soundToggle.addEventListener("click", () => setSound(!soundOn));
+
 /// Until a code is typed there is no room to ask, so the full list stands in.
 fillLanguages(LISTEN_LANGUAGES, "Enter the code above to see this service's languages.");
 
@@ -282,6 +385,13 @@ if (langFromUrl && LISTEN_LANGUAGES.some((l) => l.code === langFromUrl)) {
 // room actually offers it.
 const roomFromUrl = fromUrl ? normalizeRoomCode(fromUrl) : null;
 if (roomFromUrl) void refreshLanguages(roomFromUrl);
+
+function el2(tag: "div", className: string, text: string): HTMLElement {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.textContent = text;
+  return node;
+}
 
 function el(tag: "option", value: string, label: string): HTMLOptionElement {
   const node = document.createElement(tag);
@@ -355,6 +465,26 @@ async function join(): Promise<void> {
   // recvonly: the phone is a listener and must never be asked for microphone
   // permission. A congregant should not see a mic prompt to hear a sermon.
   pc.addTransceiver("audio", { direction: "recvonly" });
+
+  // Opened HERE, before the offer, and by this side: an answerer cannot add a
+  // data section the offer did not carry, so a console-created channel would
+  // never be negotiated at all. An older console simply never binds it, and
+  // the pane stays on its "not available" line.
+  const captionChannel = pc.createDataChannel(CAPTION_CHANNEL);
+  captionChannel.onopen = () => {
+    log("captions: channel open");
+    setCaptionPlaceholder("Waiting for the first words…");
+  };
+  captionChannel.onmessage = (event) => applyCaptions(event.data);
+  // An older console never binds the channel. Say so rather than leaving
+  // "Connecting the words…" up forever — a reader with no earbuds needs to know
+  // the words are not coming, not wait for them.
+  window.setTimeout(() => {
+    if (captionChannel.readyState !== "open") {
+      setCaptionPlaceholder("This service isn't sending the words — audio only.");
+    }
+  }, CAPTION_WAIT_MS);
+
   await pc.setLocalDescription(await pc.createOffer());
   await iceGathered(pc);
   const sdp = pc.localDescription?.sdp;

@@ -54,7 +54,14 @@
         <div class="you-listen">You’re listening in</div>
         <div id="liveLang" class="live-lang"></div>
         <div id="liveRoom" class="live-room"></div>
-        <p class="note">
+
+        <!-- Read along. The words are the point of this page, so they get the
+             Voice at reading size — not a caption strip. Sound off turns this
+             into something you can follow without earbuds. -->
+        <button id="soundToggle" class="sound-toggle">Turn sound off</button>
+        <div id="captions" class="listen-captions" role="log" aria-live="polite"></div>
+
+        <p class="note" id="liveNote">
           You can lock your phone or put it in your pocket — the audio keeps playing.
         </p>
         <button id="leave">Leave quietly</button>

@@ -293,6 +293,78 @@ select:focus-visible {
   letter-spacing: 0.04em;
 }
 
+/* MARK: Read along
+
+   The words are what this page is for, so they are set as reading matter — the
+   Voice at the size of a service bulletin, not a caption strip pinned under a
+   video. Someone with no earbuds follows the whole sermon here. */
+.listen-captions {
+  margin-top: 18px;
+  padding: 18px 20px;
+  max-height: 46vh;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  font: 400 19px/1.55 var(--serif);
+  font-optical-sizing: auto;
+  color: var(--ink);
+  text-align: left;
+  /* Momentum scrolling without the page rubber-banding behind it. */
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.listen-captions > div + div {
+  margin-top: 12px;
+}
+
+/* A finished sentence settles; the phrase still arriving stays lit, so a reader
+   can tell what is complete from what is mid-thought. Colour is not the only
+   carrier — weight and the caret differ too. */
+.listen-captions .final {
+  color: var(--ink);
+}
+
+.listen-captions .open {
+  color: var(--muted);
+}
+
+.listen-captions .open::after {
+  content: "";
+  display: inline-block;
+  width: 0.44em;
+  height: 1em;
+  margin-left: 0.12em;
+  vertical-align: -0.13em;
+  background: var(--flame);
+  opacity: 0.8;
+}
+
+.listen-captions .placeholder {
+  font: 400 16px/1.5 var(--sans);
+  color: var(--dim);
+}
+
+/* The one control that changes how the page is used, so it reads as a choice
+   and not a setting. Full-width and ≥56px: found with a thumb, in a pew. */
+.sound-toggle {
+  margin-top: 22px;
+  width: 100%;
+  min-height: 56px;
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--hairline-strong);
+}
+
+/* Sound off is a state the page is IN, not a disabled control — lamp-lit like
+   every other live state in the system. */
+.sound-toggle.muted {
+  background: var(--lamp);
+  color: var(--lamp-ink);
+  border-color: transparent;
+}
+
 #leave {
   margin-top: 22px;
   width: 100%;

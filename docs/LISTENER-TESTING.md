@@ -99,6 +99,29 @@ console's listener count should match how many of you joined.
 If two of you pick **different languages**, each should hear their own — worth
 checking, since that is what the event actually needs.
 
+### 5. Reading instead of listening (2 minutes)
+
+For anyone who forgot earbuds: the words appear on the page as they are spoken,
+and the sound can be turned off so the phone is silent while you read.
+
+1. Join and confirm you can hear the translation.
+2. Read the words appearing under **You're listening in** — they should follow
+   the speaker within a few seconds.
+3. Tap **Turn sound off**. The button lights amber and the phone goes silent.
+4. Keep talking into the console. **The words should keep coming.**
+5. Tap **Turn sound on** — audio should return immediately, with no re-joining.
+
+Two things worth reporting:
+
+- Whether the words match what you would have heard, in the language you picked
+  (if two of you picked different languages, each should see your own).
+- Whether the words keep up, or lag badly behind the voice.
+
+Note: reading works with the screen **on**. Unlike the audio, the words are not
+expected to survive a locked screen — if you lock the phone with sound off,
+expect the text to stop and catch up when you unlock. That is worth confirming,
+not a surprise.
+
 ## What to send back
 
 For each test:
