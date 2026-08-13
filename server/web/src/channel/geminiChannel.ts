@@ -68,6 +68,13 @@ export class GeminiChannel implements ChannelHandle {
   private captureContext: AudioContext | null = null;
   private playContext: AudioContext | null = null;
   private playGain: GainNode | null = null;
+  /// Listener-phone tap off the playback gain; built lazily on first join.
+  private listenerTap: MediaStreamAudioDestinationNode | null = null;
+  /// Settles once the playback graph exists (or the start failed/stopped), so
+  /// a phone joining while the socket is still connecting waits for the graph
+  /// instead of being refused with "no listener feed available".
+  private playbackReady: Promise<void> = Promise.resolve();
+  private playbackReadyResolve: (() => void) | null = null;
   /// Next free slot on the playback clock; incoming chunks are scheduled
   /// back-to-back from here so continuous speech never gaps or overlaps.
   private playHead = 0;
@@ -94,6 +101,9 @@ export class GeminiChannel implements ChannelHandle {
     this.setState({ kind: "connecting" });
     this.lastError = null;
     this.captions.reset();
+    this.playbackReady = new Promise((resolve) => {
+      this.playbackReadyResolve = resolve;
+    });
     try {
       const access = await this.deps.fetchAccess();
       if (this.cancelled(epoch)) return;
@@ -236,6 +246,23 @@ export class GeminiChannel implements ChannelHandle {
     this.playGain = gain;
     this.playHead = 0;
     await context.resume().catch(() => {});
+    this.playbackReadyResolve?.();
+    this.playbackReadyResolve = null;
+  }
+
+  /// A stream carrying what this feed plays, for listeners' phones: a
+  /// MediaStreamDestination tap off the playback gain, so phones follow the
+  /// operator's volume and hold exactly like the room does.
+  async listenerStream(): Promise<MediaStream | null> {
+    await this.playbackReady;
+    const context = this.playContext;
+    const gain = this.playGain;
+    if (!context || !gain) return null;
+    if (!this.listenerTap) {
+      this.listenerTap = context.createMediaStreamDestination();
+      gain.connect(this.listenerTap);
+    }
+    return this.listenerTap.stream;
   }
 
   private async onSocketMessage(data: string | Blob): Promise<void> {
@@ -307,6 +334,11 @@ export class GeminiChannel implements ChannelHandle {
     void this.playContext?.close().catch(() => {});
     this.playContext = null;
     this.playGain = null;
+    this.listenerTap = null;
+    // Settle any join still waiting on the graph — it reads the nulls above
+    // and correctly yields no feed, rather than hanging that phone forever.
+    this.playbackReadyResolve?.();
+    this.playbackReadyResolve = null;
     this.pending = [];
     this.pendingLength = 0;
     this.playHead = 0;

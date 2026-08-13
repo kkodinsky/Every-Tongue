@@ -34,6 +34,12 @@ export interface WebRTCCoreOptions {
    * of its own, and a console-only warning is invisible in the booth.
    */
   onGateError?: (message: string) => void;
+  /**
+   * The remote (translated) stream, surfaced every time a (re)connect or
+   * rotation replaces it, so the listener tap can follow the swap while
+   * phones keep the stream object they joined with.
+   */
+  onRemoteStream?: (stream: MediaStream) => void;
 }
 
 export function makeWebRTCCoreFactory(options: WebRTCCoreOptions): CoreFactory {
@@ -118,7 +124,9 @@ class WebRTCCore implements Core {
 
     peer.ontrack = (event) => {
       const element = this.options.audioElement;
-      element.srcObject = event.streams[0] ?? new MediaStream([event.track]);
+      const remote = event.streams[0] ?? new MediaStream([event.track]);
+      element.srcObject = remote;
+      this.options.onRemoteStream?.(remote);
       const sinkId = this.options.outputDeviceId;
       if (sinkId && "setSinkId" in element) {
         void element.setSinkId(sinkId).catch(() => {
