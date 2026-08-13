@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   captureConstraints,
   channelOptions,
+  isAliasDeviceId,
   isBareComputerMic,
+  primeAndEnumerate,
   resolveDevice,
 } from "./audioDevices";
 
@@ -97,5 +99,63 @@ describe("channelOptions", () => {
       { value: "", label: "All channels (default)" },
       { value: "0", label: "Channel 1" },
     ]);
+  });
+});
+
+describe("Windows default-role aliases", () => {
+  // The church's Dante interface appeared TWICE in the console's output picker
+  // during the 2026-08-13 conference — once as itself, once as "Suhtlus -
+  // Speakers (Dante USB I/O Module)", Windows' Communications role pointing at
+  // it — while Windows' own list showed it once. With audio failing, the sound
+  // team burned the service switching between the two looking for the real one.
+  const enumerated = [
+    { kind: "audiooutput", deviceId: "default", groupId: "g-realtek", label: "Vaikimisi - Speakers (Realtek(R) Audio)" },
+    { kind: "audiooutput", deviceId: "communications", groupId: "g-dante", label: "Suhtlus - Speakers (Dante USB I/O Module)" },
+    { kind: "audiooutput", deviceId: "dante-out", groupId: "g-dante", label: "Speakers (Dante USB I/O Module)" },
+    { kind: "audiooutput", deviceId: "realtek-out", groupId: "g-realtek", label: "Speakers (Realtek(R) Audio)" },
+    { kind: "audioinput", deviceId: "communications", groupId: "g-dante", label: "Suhtlus - Microphone (Dante USB I/O Module)" },
+    { kind: "audioinput", deviceId: "dante-in", groupId: "g-dante", label: "Microphone (Dante USB I/O Module)" },
+  ];
+
+  const withFakeMediaDevices = async () => {
+    const original = globalThis.navigator;
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: {
+        mediaDevices: {
+          getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }),
+          enumerateDevices: async () => enumerated,
+        },
+      },
+    });
+    try {
+      return await primeAndEnumerate();
+    } finally {
+      Object.defineProperty(globalThis, "navigator", { configurable: true, value: original });
+    }
+  };
+
+  it("names the pseudo-devices Chromium invents for Windows' two default roles", () => {
+    expect(isAliasDeviceId("default")).toBe(true);
+    expect(isAliasDeviceId("communications")).toBe(true);
+    expect(isAliasDeviceId("dante-out")).toBe(false);
+  });
+
+  it("offers only real hardware, so the picker matches the machine's own list", async () => {
+    const list = await withFakeMediaDevices();
+    expect(list.outputs.map((d) => d.deviceId)).toEqual(["dante-out", "realtek-out"]);
+    expect(list.inputs.map((d) => d.deviceId)).toEqual(["dante-in"]);
+  });
+
+  it("maps each alias to the hardware it currently stands for, by group", async () => {
+    // What makes an old saved selection recoverable rather than "unplugged" —
+    // and note the two roles point at DIFFERENT hardware here, exactly the
+    // church's situation: media default on the laptop speakers, communications
+    // default on the Dante interface.
+    const list = await withFakeMediaDevices();
+    expect(list.aliases.outputs).toEqual({ default: "realtek-out", communications: "dante-out" });
+    // Same id, other direction, different hardware — one flat map would let
+    // the microphone answer for the speakers.
+    expect(list.aliases.inputs).toEqual({ communications: "dante-in" });
   });
 });

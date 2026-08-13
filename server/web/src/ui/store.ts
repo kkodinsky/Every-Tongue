@@ -1,5 +1,6 @@
 import {
   captureConstraintsFor,
+  isAliasDeviceId,
   primeAndEnumerate,
   probeChannelCount,
   resolveDevice,
@@ -350,8 +351,32 @@ export class AppStore {
     }
     this.emit();
     if (this.devices) {
+      this.upgradeAliasSelections();
       await this.refreshChannelCount();
       void this.startPreview();
+    }
+  }
+
+  /// A selection saved back when Chromium's `default`/`communications`
+  /// pseudo-devices were offered now names something no picker lists, which
+  /// would read as "your interface is unplugged". Point it at the hardware the
+  /// alias currently stands for instead, once, and say so in the event log —
+  /// silently rewriting an operator's output choice is not something to do
+  /// without a trace.
+  private upgradeAliasSelections(): void {
+    for (const key of ["inputDeviceId", "outputDeviceId"] as const) {
+      const saved = this.settings[key];
+      if (saved === null || !isAliasDeviceId(saved)) continue;
+      const input = key === "inputDeviceId";
+      const real = (input ? this.devices?.aliases.inputs : this.devices?.aliases.outputs)?.[saved];
+      const list = input ? this.devices?.inputs : this.devices?.outputs;
+      const label = list?.find((d) => d.deviceId === real)?.label ?? real ?? "system default";
+      this.settings[key] = real ?? null;
+      this.errorLog.record(
+        this.now(),
+        "device",
+        `${key === "inputDeviceId" ? "input" : "output"} was set to a Windows default-role alias — now set to ${label}`,
+      );
     }
   }
 

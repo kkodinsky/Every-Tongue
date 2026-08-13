@@ -9,6 +9,33 @@ export interface AudioDeviceInfo {
 export interface AudioDeviceList {
   inputs: AudioDeviceInfo[];
   outputs: AudioDeviceInfo[];
+  /// Alias id → the real device it currently stands for. See ALIAS_IDS.
+  /// Split by direction because the SAME id ("communications") names both an
+  /// input and an output: the church's Dante module is the Windows
+  /// communications device for capture and playback at once, and one flat map
+  /// lets whichever came last silently answer for both.
+  aliases: { inputs: Record<string, string>; outputs: Record<string, string> };
+}
+
+/// Windows has TWO default-output ROLES — the ordinary one and a separate
+/// "Communications" one — and Chromium enumerates each as an extra device
+/// whose label carries the role as a prefix ("Suhtlus - Speakers (Dante USB
+/// I/O Module)" on an Estonian machine). They are pointers, not hardware.
+///
+/// They are kept out of the pickers for two reasons. The operator sees the
+/// interface listed twice with no way to tell which entry is the real one —
+/// the church's sound team spent the 2026-08-13 conference switching between
+/// them trying to find the working one. And what an alias points AT is a
+/// Windows setting: choose one, have somebody change that setting, and the
+/// console is silently addressing different hardware with the console showing
+/// no change at all.
+///
+/// "System default" is still offered — as the null selection, which is the
+/// honest way to say it — so nothing is lost by dropping these.
+const ALIAS_IDS = new Set(["default", "communications"]);
+
+export function isAliasDeviceId(deviceId: string): boolean {
+  return ALIAS_IDS.has(deviceId);
 }
 
 /// A saved device id checked against what's currently plugged in. `missing`
@@ -34,9 +61,25 @@ export async function primeAndEnumerate(): Promise<AudioDeviceList> {
     deviceId: d.deviceId,
     label: d.label || `Device ${index + 1}`,
   });
+  const real = (kind: MediaDeviceKind) =>
+    all.filter((d) => d.kind === kind && !isAliasDeviceId(d.deviceId));
+
+  // An alias shares its groupId with the hardware it points at, which is how a
+  // setting saved before the aliases were hidden is upgraded to the real
+  // device instead of reading as unplugged.
+  const aliasesFor = (kind: MediaDeviceKind): Record<string, string> => {
+    const map: Record<string, string> = {};
+    for (const alias of all.filter((d) => d.kind === kind && isAliasDeviceId(d.deviceId))) {
+      const target = real(kind).find((d) => d.groupId === alias.groupId);
+      if (target) map[alias.deviceId] = target.deviceId;
+    }
+    return map;
+  };
+
   return {
-    inputs: all.filter((d) => d.kind === "audioinput").map(info),
-    outputs: all.filter((d) => d.kind === "audiooutput").map(info),
+    inputs: real("audioinput").map(info),
+    outputs: real("audiooutput").map(info),
+    aliases: { inputs: aliasesFor("audioinput"), outputs: aliasesFor("audiooutput") },
   };
 }
 
