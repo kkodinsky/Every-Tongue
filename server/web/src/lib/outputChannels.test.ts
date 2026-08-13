@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { formatOutputSpec, outputChannelOptions, parseOutputSpec } from "./outputChannels";
+import {
+  formatOutputSpec,
+  outputChannelOptions,
+  parseOutputSpec,
+  planOutputRouting,
+} from "./outputChannels";
 
 // the operator's spec: offer stereo pairs AND their individual mono channels —
 // "1-2" plus sub-options "1", "2"; then "3-4" plus "3", "4".
@@ -82,5 +87,48 @@ describe("formatOutputSpec", () => {
 
   it("falls back to whole device for junk", () => {
     expect(formatOutputSpec("nonsense")).toBe("whole device");
+  });
+});
+
+describe("planOutputRouting", () => {
+  const plan = (o: Partial<Parameters<typeof planOutputRouting>[0]> = {}) =>
+    planOutputRouting({ multiFeed: true, slotOutputs: [], listenersEnabled: false, ...o });
+
+  it("keeps a lone whole-device feed off the router entirely", () => {
+    // The <audio> element's own setSinkId is a better-supported way to reach
+    // the interface than an AudioContext sink, so the router is for feeds that
+    // actually need it — not the default path.
+    expect(plan().usesRouter).toBe(false);
+    expect(plan({ slotOutputs: ["device"] }).usesRouter).toBe(false);
+  });
+
+  it("routes as soon as a feed names a channel, or there is more than one", () => {
+    expect(plan({ slotOutputs: ["m2"] }).usesRouter).toBe(true);
+    expect(plan({ slotOutputs: ["device", "device"] }).usesRouter).toBe(true);
+  });
+
+  it("routes a single whole-device feed once listeners are on", () => {
+    // A phone feed is a tap off the router's graph; the element path has
+    // nothing to tap, which is why phones heard silence on 2026-08-09.
+    expect(plan({ listenersEnabled: true }).usesRouter).toBe(true);
+  });
+
+  it("never routes a single-feed engine, listeners or not", () => {
+    // OpenAI taps its remote stream instead.
+    expect(plan({ multiFeed: false, listenersEnabled: true }).usesRouter).toBe(false);
+    expect(plan({ multiFeed: false, slotOutputs: ["m2"] }).usesRouter).toBe(false);
+  });
+
+  it("reports whole-device as the assignment when no slot is configured", () => {
+    // The specs drive whether the router widens the destination at all, so a
+    // slot-less session must still say what it is doing.
+    expect(plan({ listenersEnabled: true }).specs).toEqual([{ mode: "device", base: 0 }]);
+  });
+
+  it("carries every enabled slot's assignment, in order", () => {
+    expect(plan({ slotOutputs: ["m2", "s4"] }).specs).toEqual([
+      { mode: "mono", base: 2 },
+      { mode: "stereo", base: 4 },
+    ]);
   });
 });
