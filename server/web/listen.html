@@ -33,6 +33,11 @@
         />
         <label class="silkscreen" for="langSelect">Language</label>
         <select id="langSelect" class="lang-select"></select>
+        <!-- Says where the list came from: this service's own languages, or
+             everything the app knows because the room could not be read. A
+             congregant offered a language nobody is speaking deserves to know
+             which of the two they are looking at. -->
+        <p class="note" id="langNote"></p>
         <button id="join" class="transport">Start listening</button>
         <div class="state">Status: <b id="status">not joined</b></div>
         <p class="note">

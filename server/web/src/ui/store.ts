@@ -8,7 +8,8 @@ import {
 import { AzureChannel } from "../channel/azureChannel";
 import { extractInputChannel, type ExtractedInput } from "../channel/channelExtract";
 import { ListenerBroadcast, type ListenerFeed } from "../channel/listenerBroadcast";
-import { SignalClient } from "../lib/signaling";
+import { SignalClient, type RoomFeed } from "../lib/signaling";
+import { outputName } from "../lib/languages";
 import {
   ClientSecretError,
   fetchClientSecret,
@@ -491,6 +492,32 @@ export class AppStore {
     return feeds;
   }
 
+  /// The languages a phone can ask this console for, named as a congregant
+  /// reads them. Known from the configured slots, so it is answerable the
+  /// instant the room opens — before any engine has connected or spoken, and
+  /// without touching a playback graph. (Public for the same reason as
+  /// listenerFeeds: the broadcast asks for it, and tests exercise it.)
+  listenerLanguages(): RoomFeed[] {
+    const name =
+      this.settings.engine === "azure"
+        ? azureTargetName
+        : this.settings.engine === "gemini"
+          ? geminiTargetName
+          : outputName;
+    const seen = new Set<string>();
+    const languages: RoomFeed[] = [];
+    for (const channel of this.channels) {
+      const code = channel.targetLanguage;
+      // Two slots set to the same language would otherwise offer a congregant
+      // the same choice twice; they still get their own feed, and the join
+      // falls to the first, which is what picking either would have done.
+      if (seen.has(code)) continue;
+      seen.add(code);
+      languages.push({ code, name: name(code) });
+    }
+    return languages;
+  }
+
   startListeners(): void {
     if (this.broadcast) return;
     if (this.channels.length === 0) {
@@ -505,6 +532,7 @@ export class AppStore {
     this.broadcast = new ListenerBroadcast({
       signal: new SignalClient(),
       feeds: () => this.listenerFeeds(),
+      languages: () => this.listenerLanguages(),
       onChange: () => this.emit(),
       onError: (message) => {
         this.errorLog.record(this.now(), "error", `listeners: ${message}`);

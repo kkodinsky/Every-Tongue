@@ -183,6 +183,75 @@ describe("POST /api/signal", () => {
     expect(await res.json()).toEqual({ error: "store_error" });
   });
 
+  // The phone builds its language picker from this, so a room that says
+  // nothing and a room that says something malformed must be distinguishable
+  // from a room genuinely broadcasting two languages.
+  it("publishes the room's languages with an expiry", async () => {
+    const { commands, fetcher } = fakeRedis();
+    vi.stubGlobal("fetch", fetcher);
+    const feeds = [
+      { code: "ru", name: "Russian" },
+      { code: "et", name: "Estonian" },
+    ];
+    const res = await POST(request({ action: "publish-feeds", room: ROOM, feeds }));
+    expect(res.status).toBe(200);
+    expect(commands[0]?.slice(0, 3)).toEqual(["SET", `sig:${ROOM}:feeds`, JSON.stringify(feeds)]);
+    // Expires with the room: a stale list would offer a language nobody speaks.
+    expect(commands[0]?.[3]).toBe("EX");
+    expect(commands[0]?.[4]).toBeGreaterThan(0);
+  });
+
+  it("hands the published languages back to a listener", async () => {
+    const feeds = [{ code: "et", name: "Estonian" }];
+    const { fetcher } = fakeRedis([JSON.stringify(feeds)]);
+    vi.stubGlobal("fetch", fetcher);
+    const res = await POST(request({ action: "feeds", room: ROOM }));
+    expect(await res.json()).toEqual({ feeds });
+  });
+
+  it("reports no languages for a room nobody has published to", async () => {
+    const { fetcher } = fakeRedis([null]);
+    vi.stubGlobal("fetch", fetcher);
+    const res = await POST(request({ action: "feeds", room: ROOM }));
+    // null, not [] — the phone falls back to offering every language it knows,
+    // which it must not do for a console that really is serving one.
+    expect(await res.json()).toEqual({ feeds: null });
+  });
+
+  it("does not hand back a corrupt list as if it were real", async () => {
+    const { fetcher } = fakeRedis(["{not json"]);
+    vi.stubGlobal("fetch", fetcher);
+    const res = await POST(request({ action: "feeds", room: ROOM }));
+    expect(await res.json()).toEqual({ feeds: null });
+  });
+
+  it("re-validates on the way out, so the store cannot feed the phone junk", async () => {
+    const { fetcher } = fakeRedis([JSON.stringify([{ code: "ru", name: "x".repeat(200) }])]);
+    vi.stubGlobal("fetch", fetcher);
+    const res = await POST(request({ action: "feeds", room: ROOM }));
+    expect(await res.json()).toEqual({ feeds: null });
+  });
+
+  it("refuses a malformed or oversized language list", async () => {
+    const { fetcher } = fakeRedis();
+    vi.stubGlobal("fetch", fetcher);
+    const bad: unknown[] = [
+      [],
+      "ru",
+      [{ code: "ru" }],
+      [{ code: "ru", name: "" }],
+      [{ code: "not a tag!", name: "Russian" }],
+      [{ code: "ru", name: "x".repeat(49) }],
+      Array.from({ length: 9 }, () => ({ code: "ru", name: "Russian" })),
+    ];
+    for (const feeds of bad) {
+      const res = await POST(request({ action: "publish-feeds", room: ROOM, feeds }));
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "bad_feeds" });
+    }
+    expect(fetcher.mock.calls).toHaveLength(0);
+  });
+
   it("treats an error field in a 200 reply as a store failure", async () => {
     vi.stubGlobal(
       "fetch",

@@ -15,7 +15,7 @@
 /// One RTCPeerConnection per listener (a mesh, not an SFU). At the ~30 listeners
 /// this targets that is roughly 1 Mbps upstream and 30 Opus encoders, which
 /// WebRTC runs off the main thread.
-import { generateRoomCode, SignalError, type PendingOffer, type SignalClient } from "../lib/signaling";
+import { generateRoomCode, SignalError, type PendingOffer, type RoomFeed, type SignalClient } from "../lib/signaling";
 import { iceGathered } from "../lib/signaling";
 
 /// Public STUN only, deliberately. TURN would relay media through a paid server
@@ -28,6 +28,9 @@ export const LISTENER_ICE_SERVERS: RTCIceServer[] = [{ urls: "stun:stun.l.google
 export const MAX_LISTENERS = 40;
 
 const POLL_MS = 1000;
+/// Re-publish the language list this often even when it hasn't changed, so it
+/// outlives the room TTL for as long as the console is actually running.
+const FEED_REPUBLISH_MS = 60_000;
 
 export interface ListenerFeed {
   /// Language code the listener asks for, e.g. "en".
@@ -40,6 +43,15 @@ export interface ListenerBroadcastDeps {
   /// The feeds currently available, one per enabled language slot. Resolved
   /// lazily so the room can open before the first utterance has been spoken.
   feeds: () => Promise<ListenerFeed[]>;
+  /// The languages this console is broadcasting, for the phone's picker.
+  ///
+  /// SYNCHRONOUS, deliberately, and NOT derived from feeds(): resolving a feed
+  /// waits on the engine's playback graph (Gemini's does not settle until its
+  /// socket connects), and awaiting that on the poll loop would stop the
+  /// console pulling offers — nobody could join while the engine was still
+  /// connecting. A language is known from the slot the moment it is configured,
+  /// long before there is any audio to tap.
+  languages: () => RoomFeed[];
   onChange: () => void;
   onError: (message: string) => void;
   createPeer?: () => RTCPeerConnection;
@@ -57,6 +69,10 @@ export class ListenerBroadcast {
   private readonly peers = new Map<string, { pc: RTCPeerConnection; language: string }>();
   private polling = false;
   private roomCode: string | null = null;
+  /// Last language list successfully published, and when — so an unchanged list
+  /// costs one request a minute rather than one a second.
+  private publishedFeeds: string | null = null;
+  private publishedAt = 0;
 
   constructor(deps: ListenerBroadcastDeps) {
     this.deps = deps;
@@ -107,6 +123,7 @@ export class ListenerBroadcast {
     while (this.polling) {
       const room = this.roomCode;
       if (!room) break;
+      await this.publishLanguages(room);
       try {
         const offers = await this.deps.signal.pullOffers(room);
         for (const offer of offers) this.acceptOffer(offer);
@@ -121,6 +138,36 @@ export class ListenerBroadcast {
         this.deps.onError(`listener signalling failed: ${e instanceof Error ? e.message : String(e)}`);
       }
       await new Promise((r) => setTimeout(r, POLL_MS));
+    }
+  }
+
+  /// Tells the room which languages it can be joined in. Skipped when the list
+  /// is unchanged and still fresh, so the steady state is one request a minute.
+  ///
+  /// Every failure is swallowed to a log line. A phone that cannot read the
+  /// list falls back to offering every language the build knows, which is
+  /// exactly where this feature started — strictly worse, never broken. It must
+  /// not be able to take down a room that is already serving audio.
+  private async publishLanguages(room: string): Promise<void> {
+    let languages: RoomFeed[];
+    try {
+      languages = this.deps.languages();
+    } catch {
+      return; // a console mid-teardown has no languages to speak of
+    }
+    if (languages.length === 0) return;
+    const signature = JSON.stringify(languages);
+    const now = this.deps.now?.() ?? Date.now();
+    const fresh = now - this.publishedAt < FEED_REPUBLISH_MS;
+    if (signature === this.publishedFeeds && fresh) return;
+    try {
+      await this.deps.signal.publishFeeds(room, languages);
+      this.publishedFeeds = signature;
+      this.publishedAt = now;
+    } catch (e) {
+      // Not surfaced as an error: the join path is unaffected, and a line in
+      // the log per minute would drown the events that do need reading.
+      console.warn(`[listeners] could not publish languages: ${String(e)}`);
     }
   }
 
