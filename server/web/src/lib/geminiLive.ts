@@ -69,10 +69,22 @@ export function geminiTargetName(code: string): string {
 /// (setupComplete arrives; unknown fields close 1007, so acceptance is
 /// meaningful). Sent only when non-empty so the baseline setup stays the
 /// field-verified shape.
+/// `liftSessionCap` adds `contextWindowCompression`, which removes the session
+/// duration limit that otherwise hangs the socket up every ~10 minutes (1008
+/// "GoAway … session duration expired" — what killed the room's translation on
+/// a clock at the 2026-08-13 conference).
+///
+/// It is OPTIONAL because this model has never been observed to accept it.
+/// Unknown setup fields close the socket 1007, so if the preview rejects it,
+/// asking would fail every session on connect instead of once every ten
+/// minutes. The channel therefore asks ONCE, watches for a 1007 before
+/// `setupComplete`, and permanently drops back to the field-verified baseline
+/// if that happens — the request proves itself instead of needing a probe.
 export function buildGeminiSetup(
   targetLanguageCode: string,
   model = GEMINI_LIVE_MODEL,
   glossary: string | null = null,
+  { liftSessionCap = false }: { liftSessionCap?: boolean } = {},
 ): object {
   const trimmed = glossary?.trim();
   return {
@@ -85,6 +97,7 @@ export function buildGeminiSetup(
       inputAudioTranscription: {},
       outputAudioTranscription: {},
       ...(trimmed ? { systemInstruction: { parts: [{ text: trimmed }] } } : {}),
+      ...(liftSessionCap ? { contextWindowCompression: { slidingWindow: {} } } : {}),
     },
   };
 }
