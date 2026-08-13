@@ -38,6 +38,28 @@ export function isAliasDeviceId(deviceId: string): boolean {
   return ALIAS_IDS.has(deviceId);
 }
 
+/// Two of the same interface report the SAME label, so a picker would show two
+/// identical lines addressing different hardware — the operator cannot even
+/// tell whether their selection changed. Number the duplicates so at minimum
+/// one can be tried and then the other.
+///
+/// Only duplicates are numbered: a lone device keeps its plain name. The
+/// numbering follows enumeration order, which is stable while nothing is
+/// replugged, and says nothing about which physical box is which — that is not
+/// knowable from the browser. It exists to make them distinguishable, not
+/// identifiable.
+export function disambiguateLabels(devices: AudioDeviceInfo[]): AudioDeviceInfo[] {
+  const totals = new Map<string, number>();
+  for (const d of devices) totals.set(d.label, (totals.get(d.label) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return devices.map((d) => {
+    if ((totals.get(d.label) ?? 0) < 2) return d;
+    const n = (seen.get(d.label) ?? 0) + 1;
+    seen.set(d.label, n);
+    return { ...d, label: `${d.label} — #${n}` };
+  });
+}
+
 /// A saved device id checked against what's currently plugged in. `missing`
 /// distinguishes "operator never chose" from "their USB interface is gone" —
 /// the latter deserves a visible warning before a service.
@@ -77,8 +99,8 @@ export async function primeAndEnumerate(): Promise<AudioDeviceList> {
   };
 
   return {
-    inputs: real("audioinput").map(info),
-    outputs: real("audiooutput").map(info),
+    inputs: disambiguateLabels(real("audioinput").map(info)),
+    outputs: disambiguateLabels(real("audiooutput").map(info)),
     aliases: { inputs: aliasesFor("audioinput"), outputs: aliasesFor("audiooutput") },
   };
 }
