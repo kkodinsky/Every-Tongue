@@ -137,6 +137,28 @@ export function parseGeminiMessage(raw: unknown): GeminiEvent[] {
   return events.length > 0 ? events : [{ kind: "ignored" }];
 }
 
+/// What to do about a socket that closed without us asking.
+///
+/// Pure so the ladder is testable without a WebSocket: the channel only wires
+/// the verdict to a timer. See GeminiChannel.handleDrop for why a drop is
+/// routine on this engine rather than a failure.
+export type ReconnectPlan = { kind: "retry"; attempt: number; delayMs: number } | { kind: "giveUp" };
+
+/// First rung is 0 ms: the common drop is the Live API's session-duration cap,
+/// which is expected and wants the shortest possible hole in the room's audio.
+/// Later rungs cover the case where this is really a bad key or a dead network.
+export const RECONNECT_DELAYS_MS = [0, 1_000, 3_000, 8_000, 15_000] as const;
+/// Enough to ride out a minutes-long outage; past this the booth needs to know
+/// it is broken rather than watch it retry forever.
+export const MAX_RECONNECT_ATTEMPTS = 12;
+
+export function planReconnect(previousAttempts: number): ReconnectPlan {
+  if (previousAttempts >= MAX_RECONNECT_ATTEMPTS) return { kind: "giveUp" };
+  const attempt = previousAttempts + 1;
+  const delayMs = RECONNECT_DELAYS_MS[Math.min(attempt - 1, RECONNECT_DELAYS_MS.length - 1)]!;
+  return { kind: "retry", attempt, delayMs };
+}
+
 /// Float32 samples → base64 PCM16LE, the Live API's input encoding.
 export function floatToPcm16Base64(samples: Float32Array): string {
   const pcm = new Int16Array(samples.length);

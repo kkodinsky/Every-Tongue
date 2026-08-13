@@ -9,6 +9,7 @@ import {
   geminiWsUrl,
   parseGeminiMessage,
   pcm16Base64ToFloat,
+  planReconnect,
 } from "../lib/geminiLive";
 import { createNoiseGate, type NoiseGate } from "../lib/noiseGate";
 import type { OutputSpec } from "../lib/outputChannels";
@@ -93,6 +94,10 @@ export class GeminiChannel implements ChannelHandle {
   private volume = 1;
   private pending: Float32Array[] = [];
   private pendingLength = 0;
+  /// Pending automatic restart after a dropped socket; cleared by stop() so a
+  /// stopped feed can never come back to life on a timer.
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private reconnectAttempt = 0;
 
   constructor(private readonly deps: GeminiDeps) {
     this.targetLanguage = deps.targetLanguage;
@@ -161,8 +166,7 @@ export class GeminiChannel implements ChannelHandle {
       this.ws = ws;
       ws.onclose = (e) => {
         if (this._state.kind === "idle") return; // our own stop()
-        this.lastError = `Gemini socket closed (${e.code}${e.reason ? ` ${e.reason}` : ""})`;
-        this.setState({ kind: "failed", message: this.lastError });
+        this.handleDrop(`Gemini socket closed (${e.code}${e.reason ? ` ${e.reason}` : ""})`);
       };
       ws.onmessage = (e) => void this.onSocketMessage(e.data as string | Blob);
 
@@ -180,6 +184,11 @@ export class GeminiChannel implements ChannelHandle {
       if (this.cancelled(epoch)) return;
 
       this.startedAtMs = Date.now();
+      // A session that reached live paid off whatever backoff got us here, so
+      // the NEXT drop starts its ladder from the bottom again. Gemini's
+      // duration cap fires every ~10 min forever; without this reset the
+      // delays would compound until the gap was minutes long.
+      this.reconnectAttempt = 0;
       this.setState({ kind: "live" });
       this.diag(
         `live: auto→${this.targetLanguage} ` +
@@ -199,6 +208,47 @@ export class GeminiChannel implements ChannelHandle {
   /// after every await in start(), Azure's epoch pattern.
   private cancelled(epoch: number): boolean {
     return epoch !== this.startEpoch;
+  }
+
+  /// The socket went away and we didn't ask it to. Reconnect ourselves.
+  ///
+  /// The Live API caps a session's duration and then hangs up — observed live
+  /// on 2026-08-13 as `1008 Connection aborted because the client failed to
+  /// close the connection after receiving a GoAway signal once the session
+  /// duration expired`, every ~10 minutes. This channel used to go straight to
+  /// `failed` and sit there, so a conference feed died on a fixed clock and
+  /// stayed dead until somebody in the booth noticed and clicked Go Live.
+  ///
+  /// A drop is therefore NORMAL operation for this engine, not an error, and
+  /// the channel restarts itself: the first attempt is immediate (the cap is
+  /// expected, there is nothing to back off from) and later ones step back so a
+  /// genuinely broken credential or a dead network can't spin.
+  ///
+  /// Everything the old session held is released first. start() only releases
+  /// on its own failure path, so without this each cycle would strand a mic
+  /// stream and two AudioContexts — an hour of service is six leaks.
+  private handleDrop(message: string): void {
+    if (this.reconnectTimer !== null) return; // one restart per drop
+    this.lastError = message;
+    const plan = planReconnect(this.reconnectAttempt);
+    if (plan.kind === "giveUp") {
+      this.diag(`${message} — giving up after ${this.reconnectAttempt} attempts`, true);
+      this.setState({ kind: "failed", message });
+      return;
+    }
+    const { attempt, delayMs } = plan;
+    this.reconnectAttempt = attempt;
+    this.ws = null; // the dead socket, so the capture pump stops offering it audio
+    this.releaseEverything();
+    this.setState({ kind: "reconnecting", attempt });
+    this.diag(`${message} — reconnecting in ${delayMs} ms (attempt ${attempt})`, true);
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      // stop() may have run while the timer was pending; it clears the timer,
+      // but a timer that already fired is caught here by the idle state.
+      if (this._state.kind === "idle") return;
+      void this.start();
+    }, delayMs);
   }
 
   /// 16 kHz capture context + the tested capture worklet; batches ~250 ms of
@@ -340,6 +390,11 @@ export class GeminiChannel implements ChannelHandle {
 
   stop(): void {
     this.startEpoch += 1;
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.reconnectAttempt = 0;
     const ws = this.ws;
     this.ws = null;
     this.setState({ kind: "idle" }); // before close() so onclose sees idle

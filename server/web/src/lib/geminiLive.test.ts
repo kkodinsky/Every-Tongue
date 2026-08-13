@@ -5,8 +5,10 @@ import {
   floatToPcm16Base64,
   geminiTargetName,
   geminiWsUrl,
+  MAX_RECONNECT_ATTEMPTS,
   parseGeminiMessage,
   pcm16Base64ToFloat,
+  planReconnect,
 } from "./geminiLive";
 
 describe("buildGeminiSetup", () => {
@@ -149,5 +151,38 @@ describe("geminiTargetName", () => {
   });
   it("falls back to the code for unknown languages", () => {
     expect(geminiTargetName("xx")).toBe("xx");
+  });
+});
+
+describe("planReconnect", () => {
+  it("retries the first drop with no delay at all", () => {
+    // The overwhelmingly common drop is the Live API hanging up on its own
+    // session-duration cap — observed at the 2026-08-13 conference as a 1008
+    // every ~10 minutes. That is expected, not a fault, so the room's audio
+    // gets the shortest hole we can give it.
+    expect(planReconnect(0)).toEqual({ kind: "retry", attempt: 1, delayMs: 0 });
+  });
+
+  it("steps back when retries keep failing, so a bad key can't spin", () => {
+    expect(planReconnect(1).kind).toBe("retry");
+    const delays = [1, 2, 3, 4].map((n) => {
+      const plan = planReconnect(n);
+      return plan.kind === "retry" ? plan.delayMs : -1;
+    });
+    expect(delays).toEqual([1_000, 3_000, 8_000, 15_000]);
+  });
+
+  it("holds at the last rung rather than growing without bound", () => {
+    const plan = planReconnect(MAX_RECONNECT_ATTEMPTS - 1);
+    expect(plan).toEqual({
+      kind: "retry",
+      attempt: MAX_RECONNECT_ATTEMPTS,
+      delayMs: 15_000,
+    });
+  });
+
+  it("gives up once the ceiling is reached, so the booth learns it is broken", () => {
+    expect(planReconnect(MAX_RECONNECT_ATTEMPTS)).toEqual({ kind: "giveUp" });
+    expect(planReconnect(MAX_RECONNECT_ATTEMPTS + 5)).toEqual({ kind: "giveUp" });
   });
 });
