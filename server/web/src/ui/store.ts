@@ -410,7 +410,9 @@ export class AppStore {
     const input = resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []);
     this.inputChannelCount = await probeChannelCount(input.deviceId);
     const output = resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? []);
-    this.outputChannelCount = await probeOutputChannelCount(output.deviceId);
+    this.outputChannelCount = await probeOutputChannelCount(output.deviceId, (message) =>
+      this.errorLog.record(this.now(), "device", message),
+    );
   }
 
   async startPreview(): Promise<void> {

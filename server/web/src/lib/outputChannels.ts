@@ -115,17 +115,36 @@ export function createContextForDevice(deviceId: string | null): SinkAwareContex
 
 /// How many output channels the chosen device exposes. Falls back to 2 when the
 /// browser won't say (or the device can't be selected).
-export async function probeOutputChannelCount(deviceId: string | null): Promise<number> {
+/// `onDiag` reports HOW the answer was reached, because the number alone is
+/// not trustworthy and a wrong one is invisible: every failure here returns a
+/// plausible 2, and a genuine stereo device returns 2 as well. An operator
+/// looking at a picker that stops at "Channels 1-2" cannot tell whether the
+/// interface really is stereo, whether the probe never reached it and read the
+/// system default's count instead (see createContextForDevice), or whether it
+/// threw and fell back. Those want different fixes, so the log says which.
+export async function probeOutputChannelCount(
+  deviceId: string | null,
+  onDiag?: (message: string) => void,
+): Promise<number> {
   let context: SinkAwareContext | null = null;
   try {
     context = createContextForDevice(deviceId);
     // Fallback for browsers that ignored the sinkId constructor option.
-    if (deviceId && context.sinkId !== deviceId && context.setSinkId) {
+    let onChosenDevice = !deviceId || context.sinkId === deviceId;
+    if (deviceId && !onChosenDevice && context.setSinkId) {
       await context.setSinkId(deviceId);
+      onChosenDevice = true;
     }
     const max = context.destination.maxChannelCount;
-    return Number.isFinite(max) && max >= 1 ? max : 2;
-  } catch {
+    const count = Number.isFinite(max) && max >= 1 ? max : 2;
+    onDiag?.(
+      onChosenDevice
+        ? `output channel probe: device reports ${count} channel(s)`
+        : `output channel probe: could NOT point at the chosen device — ${count} may describe the system default, not the interface`,
+    );
+    return count;
+  } catch (e) {
+    onDiag?.(`output channel probe failed (${String(e)}) — assuming 2 channels`);
     return 2;
   } finally {
     void context?.close().catch(() => {});
