@@ -54,6 +54,13 @@ export interface PendingOffer {
   lang?: string;
 }
 
+/// One language a room is actually broadcasting, named as a congregant reads
+/// it ("Estonian", never "et-EE").
+export interface RoomFeed {
+  code: string;
+  name: string;
+}
+
 export class SignalError extends Error {
   constructor(
     message: string,
@@ -124,6 +131,28 @@ export class SignalClient {
         { peer: e["peer"], sdp: e["sdp"], ...(typeof lang === "string" ? { lang } : {}) },
       ];
     });
+  }
+
+  /// Console → room. Publishes what this console is broadcasting, so the phone
+  /// can offer exactly those languages instead of a fixed list that promises
+  /// what nobody is speaking.
+  async publishFeeds(room: string, feeds: RoomFeed[]): Promise<void> {
+    await this.post({ action: "publish-feeds", room, feeds });
+  }
+
+  /// Listener → room. Null when no console has published (an older console, or
+  /// a room that isn't open) — the caller decides what to fall back to.
+  async roomFeeds(room: string): Promise<RoomFeed[] | null> {
+    const result = await this.post({ action: "feeds", room });
+    const feeds = result["feeds"];
+    if (!Array.isArray(feeds)) return null;
+    const parsed = feeds.flatMap((entry) => {
+      const e = entry as Record<string, unknown>;
+      return typeof e["code"] === "string" && typeof e["name"] === "string"
+        ? [{ code: e["code"], name: e["name"] }]
+        : [];
+    });
+    return parsed.length > 0 ? parsed : null;
   }
 
   async sendAnswer(room: string, peer: string, sdp: string): Promise<void> {

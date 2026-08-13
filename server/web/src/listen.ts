@@ -15,15 +15,29 @@
 import "./listener.css";
 import { rtcProgress } from "./lib/rtcProgress";
 import { silenceUrl } from "./lib/toneWav";
-import { iceGathered, normalizeRoomCode, generatePeerId, SignalClient, SignalError } from "./lib/signaling";
+import {
+  iceGathered,
+  normalizeRoomCode,
+  generatePeerId,
+  SignalClient,
+  SignalError,
+  type RoomFeed,
+} from "./lib/signaling";
 import { AZURE_TARGETS } from "./lib/azureLanguages";
 import { GEMINI_TARGETS } from "./lib/geminiLive";
 import { OUTPUT_LANGUAGES, type Language } from "./lib/languages";
 
-/// Every language any engine can put on air — the console picks the engine,
-/// and this page must not gate what a phone can ask for. OUTPUT_LANGUAGES
-/// alone (OpenAI's 13) once did, which made Estonian — an Azure/Gemini-only
-/// output and half the point of this product — unselectable on a phone.
+/// FALLBACK ONLY. The picker is normally filled from the room itself — the
+/// console publishes what it is actually broadcasting and the phone offers
+/// exactly that, because a list of everything the build knows promises
+/// languages nobody in the building is speaking. Asking for one of those is not
+/// refused (that would be silence): the console falls back to its first feed,
+/// so the congregant gets a sermon in the wrong language and no explanation.
+///
+/// This union is what remains when the room cannot be read — an older console
+/// that publishes nothing, or a signalling store that is down. Offering
+/// everything is the strictly-worse behaviour this page used to have, which
+/// beats offering nothing.
 const LISTEN_LANGUAGES: Language[] = (() => {
   const seen = new Map<string, Language>();
   for (const l of [...OUTPUT_LANGUAGES, ...AZURE_TARGETS, ...GEMINI_TARGETS]) {
@@ -38,6 +52,7 @@ const ANSWER_TIMEOUT_MS = 25000;
 
 const codeEntry = document.getElementById("codeEntry") as HTMLInputElement;
 const langSelect = document.getElementById("langSelect") as HTMLSelectElement;
+const langNote = document.getElementById("langNote") as HTMLElement;
 const joinBtn = document.getElementById("join") as HTMLButtonElement;
 const statusEl = document.getElementById("status") as HTMLElement;
 const beginBtn = document.getElementById("beginWindow") as HTMLButtonElement;
@@ -158,16 +173,71 @@ function showJoin(): void {
 /// this a run where nothing was audible still reported "survived".
 let trackAttached = false;
 
-// Languages are named, never coded — "Estonian", never "et-EE". A congregant
-// should not have to know a language tag to hear a sermon.
-langSelect.replaceChildren(
-  ...LISTEN_LANGUAGES.map((l) => el("option", l.code, l.name)),
-);
 // The phone's own language is the best first guess at what its owner wants.
 const preferred = LISTEN_LANGUAGES.find((l) =>
   navigator.language.toLowerCase().startsWith(l.code.toLowerCase()),
 );
-if (preferred) langSelect.value = preferred.code;
+
+/// The room whose languages are currently in the picker, so re-typing the same
+/// code doesn't re-fetch, and a reply that arrives after the code changed is
+/// discarded rather than overwriting a newer list.
+let offeredRoom: string | null = null;
+
+/// Languages are named, never coded — "Estonian", never "et-EE". A congregant
+/// should not have to know a language tag to hear a sermon.
+///
+/// An existing choice is kept when the new list still carries it: the picker is
+/// refilled while someone is looking at it, and having their selection jump as
+/// they typed the last character of the code would be its own bug.
+function fillLanguages(list: Language[], note: string): void {
+  const chosen = langSelect.value;
+  langSelect.replaceChildren(...list.map((l) => el("option", l.code, l.name)));
+  const phone = list.find((l) =>
+    navigator.language.toLowerCase().startsWith(l.code.toLowerCase()),
+  );
+  const keep = list.some((l) => l.code === chosen) ? chosen : (phone?.code ?? list[0]?.code);
+  if (keep) langSelect.value = keep;
+  langNote.textContent = note;
+}
+
+/// Ask the room what it is broadcasting and offer exactly that.
+///
+/// Failure is never fatal here: an older console publishes nothing and a
+/// signalling store can be down, and in both cases offering every language the
+/// build knows is how this page has always behaved. Losing the picker entirely
+/// because a lookup failed would be a worse trade than an over-long list.
+async function refreshLanguages(room: string): Promise<void> {
+  if (room === offeredRoom) return;
+  let feeds: RoomFeed[] | null = null;
+  try {
+    feeds = await signal.roomFeeds(room);
+  } catch (e) {
+    log(`languages: could not read room ${room} — ${String(e)}`);
+  }
+  // Discarded if the code changed while this was in flight.
+  if (normalizeRoomCode(codeEntry.value) !== room) return;
+  if (!feeds) {
+    offeredRoom = null;
+    fillLanguages(LISTEN_LANGUAGES, "Couldn't read this room — showing every language.");
+    return;
+  }
+  offeredRoom = room;
+  fillLanguages(
+    feeds.map((f) => ({ code: f.code, name: f.name })),
+    feeds.length === 1
+      ? `This service is in ${feeds[0]!.name}.`
+      : `This service is in ${feeds.length} languages.`,
+  );
+  log(`languages: room ${room} offers ${feeds.map((f) => f.code).join(", ")}`);
+}
+
+/// Until a code is typed there is no room to ask, so the full list stands in.
+fillLanguages(LISTEN_LANGUAGES, "Enter the code above to see this service's languages.");
+
+codeEntry.addEventListener("input", () => {
+  const room = normalizeRoomCode(codeEntry.value);
+  if (room) void refreshLanguages(room);
+});
 
 // The greeting speaks the phone's language first; the other scripts step
 // down to the alt line. A greeting is the one place the page talks — it
@@ -206,6 +276,12 @@ const langFromUrl = params.get("lang");
 if (langFromUrl && LISTEN_LANGUAGES.some((l) => l.code === langFromUrl)) {
   langSelect.value = langFromUrl;
 }
+// A scanned QR carries the code, so the room can be asked immediately — the
+// congregant sees this service's languages without typing anything. Runs after
+// the `lang` prefill above so fillLanguages can preserve that choice when the
+// room actually offers it.
+const roomFromUrl = fromUrl ? normalizeRoomCode(fromUrl) : null;
+if (roomFromUrl) void refreshLanguages(roomFromUrl);
 
 function el(tag: "option", value: string, label: string): HTMLOptionElement {
   const node = document.createElement(tag);

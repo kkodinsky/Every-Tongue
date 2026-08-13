@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ListenerBroadcast, MAX_LISTENERS, type ListenerFeed } from "./listenerBroadcast";
-import { SignalError, type PendingOffer } from "../lib/signaling";
+import { SignalError, type PendingOffer, type RoomFeed } from "../lib/signaling";
 
 /// Minimal stand-in for RTCPeerConnection — enough to drive the join handshake
 /// and to fire connection-state changes on demand.
@@ -39,20 +39,34 @@ function feed(language: string): ListenerFeed {
   return { language, stream };
 }
 
-function harness(options: { feeds?: ListenerFeed[]; offers?: PendingOffer[][] } = {}) {
+function harness(
+  options: {
+    feeds?: ListenerFeed[];
+    offers?: PendingOffer[][];
+    languages?: RoomFeed[] | (() => RoomFeed[]);
+    publishFails?: boolean;
+  } = {},
+) {
   const peers: FakePeer[] = [];
   const errors: string[] = [];
   const answers: { peer: string; sdp: string }[] = [];
+  const published: RoomFeed[][] = [];
   const offerQueue = [...(options.offers ?? [])];
   const signal = {
     pullOffers: vi.fn(async () => offerQueue.shift() ?? []),
     sendAnswer: vi.fn(async (_room: string, peer: string, sdp: string) => {
       answers.push({ peer, sdp });
     }),
+    publishFeeds: vi.fn(async (_room: string, feeds: RoomFeed[]) => {
+      if (options.publishFails) throw new Error("store down");
+      published.push(feeds);
+    }),
   };
+  const languages = options.languages ?? [{ code: "en", name: "English" }];
   const broadcast = new ListenerBroadcast({
     signal: signal as never,
     feeds: async () => options.feeds ?? [feed("en")],
+    languages: () => (typeof languages === "function" ? languages() : languages),
     onChange: () => {},
     onError: (m) => errors.push(m),
     createPeer: () => {
@@ -61,7 +75,7 @@ function harness(options: { feeds?: ListenerFeed[]; offers?: PendingOffer[][] } 
       return peer as unknown as RTCPeerConnection;
     },
   });
-  return { broadcast, peers, errors, answers, signal };
+  return { broadcast, peers, errors, answers, signal, published };
 }
 
 const offer = (peer: string, lang?: string): PendingOffer => ({
@@ -217,6 +231,71 @@ describe("ListenerBroadcast", () => {
     expect(broadcast.room).toBeNull();
     expect(peers.every((p) => p.closed)).toBe(true);
     expect(() => broadcast.stop()).not.toThrow();
+  });
+
+  // The phone's picker is built from this, so a room that is serving Russian
+  // and Estonian has to say so — a fixed list offers languages nobody speaks.
+  it("publishes the languages it is broadcasting", async () => {
+    const languages = [
+      { code: "ru", name: "Russian" },
+      { code: "et", name: "Estonian" },
+    ];
+    const { broadcast, published } = harness({ languages });
+    broadcast.start();
+    await settle();
+    expect(published[0]).toEqual(languages);
+    broadcast.stop();
+  });
+
+  it("does not re-publish an unchanged list on every poll", async () => {
+    const { broadcast, published } = harness();
+    broadcast.start();
+    await settle();
+    // Many poll rounds have run; the list never changed, so one publish.
+    expect(published).toHaveLength(1);
+    broadcast.stop();
+  });
+
+  it("publishes again when the languages change mid-service", async () => {
+    let languages = [{ code: "ru", name: "Russian" }];
+    const { broadcast, published } = harness({ languages: () => languages });
+    broadcast.start();
+    await settle();
+    languages = [
+      { code: "ru", name: "Russian" },
+      { code: "et", name: "Estonian" },
+    ];
+    await settle();
+    expect(published).toHaveLength(2);
+    expect(published[1]).toHaveLength(2);
+    broadcast.stop();
+  });
+
+  // Strictly additive: this whole feature reads a tap and must never be able to
+  // break the thing it taps. A store that refuses the language list has to
+  // leave a room that is already serving audio completely alone.
+  it("keeps answering joins when publishing the languages fails", async () => {
+    const { broadcast, answers, errors } = harness({
+      offers: [[offer("aaaaaaaa")]],
+      publishFails: true,
+    });
+    broadcast.start();
+    await settle();
+    expect(answers).toEqual([{ peer: "aaaaaaaa", sdp: "v=0 answer" }]);
+    // Not surfaced to the operator: one line a minute would bury the events
+    // that actually need reading in the booth.
+    expect(errors).toEqual([]);
+    broadcast.stop();
+  });
+
+  it("publishes nothing when there are no languages yet", async () => {
+    const { broadcast, published, signal } = harness({ languages: [] });
+    broadcast.start();
+    await settle();
+    expect(published).toEqual([]);
+    // Still polling for joins — an empty language list is not a broken room.
+    expect(signal.pullOffers.mock.calls.length).toBeGreaterThan(0);
+    broadcast.stop();
   });
 
   it("stops polling once stopped", async () => {
