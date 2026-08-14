@@ -1,5 +1,6 @@
 import { createContextForDevice, type SinkAwareContext } from "../lib/outputChannels";
 import type { OutputSpec } from "../lib/outputChannels";
+import { Resampler } from "../lib/resample";
 
 /// Routes each translation channel's audio to specific output channels of one
 /// multi-channel device (the church's Dante interface), which `setSinkId` alone
@@ -25,6 +26,8 @@ export class OutputRouter {
   /// Per-channel playback cursor on the AudioContext clock, so consecutive
   /// utterances play back-to-back without depending on `onended`.
   private readonly nextStart = new Map<string, number>();
+  /// Per-channel rate conversion for the raw-PCM path, stateful across chunks.
+  private readonly resamplers = new Map<string, Resampler>();
   private resumeOnGesture: (() => void) | null = null;
   private diagBudget = 4;
   /// Listener-streaming taps, one per output channel. Additive only — a tap is
@@ -204,8 +207,17 @@ export class OutputRouter {
 
   /// Queue raw PCM (the Gemini engine's continuous stream) on the given
   /// output channel — same per-channel cursor as enqueue(), minus the decode
-  /// step. `sampleRate` may differ from the context's (Gemini speaks 24 kHz);
-  /// AudioBuffer carries its own rate and playback resamples.
+  /// step.
+  ///
+  /// `sampleRate` may differ from the context's (Gemini speaks 24 kHz), and the
+  /// difference is CONVERTED HERE rather than left to the graph. An AudioBuffer
+  /// does carry its own rate and playback will resample it — by linear
+  /// interpolation, per chunk, with no memory across chunk boundaries, which on
+  /// a 24 kHz voice feed is audible off the board as a harsh, ticking edge on
+  /// the consonants. See lib/resample.ts. Converting to the context's own rate
+  /// leaves the graph nothing to do, and makes every buffer an exact number of
+  /// output frames so consecutive chunks butt-join on a frame boundary instead
+  /// of somewhere inside one.
   ///
   /// Chunks are ~250 ms, so the queue serialization is cheap; the 50 ms slack
   /// after a drained queue matches the Gemini engine's own player, keeping
@@ -220,8 +232,14 @@ export class OutputRouter {
         const context = this.context;
         if (!context) return;
         if (context.state !== "running") await context.resume().catch(() => {});
-        const buffer = context.createBuffer(1, samples.length, sampleRate);
-        buffer.getChannelData(0).set(samples);
+        // Per channel, and stateful: the filter carries history across chunks,
+        // so the queue's ordering is what keeps a feed's audio continuous.
+        const converted = this.resamplerFor(key, sampleRate, context.sampleRate).process(samples);
+        // The first chunk of a session is partly consumed filling the filter,
+        // and createBuffer rejects a zero length.
+        if (converted.length === 0) return;
+        const buffer = context.createBuffer(1, converted.length, context.sampleRate);
+        buffer.getChannelData(0).set(converted);
         const source = context.createBufferSource();
         source.buffer = buffer;
         source.connect(this.gainFor(spec));
@@ -256,6 +274,20 @@ export class OutputRouter {
     this.gainFor(spec).connect(tap);
     this.taps.set(key, tap);
     return tap.stream;
+  }
+
+  /// This channel's PCM resampler, built on first use. Rebuilt if the feed's
+  /// rate ever changes under it (engines don't switch rates mid-session, but a
+  /// resampler quietly filtering for the wrong rate would be inaudible until it
+  /// wasn't).
+  private resamplerFor(key: string, inputRate: number, outputRate: number): Resampler {
+    const existing = this.resamplers.get(key);
+    if (existing && existing.inputRate === inputRate && existing.outputRate === outputRate) {
+      return existing;
+    }
+    const resampler = new Resampler(inputRate, outputRate);
+    this.resamplers.set(key, resampler);
+    return resampler;
   }
 
   private gainFor(spec: OutputSpec): GainNode {
@@ -300,6 +332,7 @@ export class OutputRouter {
     this.taps.clear();
     this.queues.clear();
     this.nextStart.clear();
+    this.resamplers.clear();
     this.merger?.disconnect();
     this.merger = null;
     void this.context?.close().catch(() => {});
