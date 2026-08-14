@@ -6,6 +6,7 @@ import { checkGlossaryFile, formatGlossarySize, GLOSSARY_ACCEPT } from "../../li
 import { OUTPUT_LANGUAGES } from "../../lib/languages";
 import { outputChannelOptions } from "../../lib/outputChannels";
 import { SLOT_COUNT, type ChannelSlot } from "../../lib/settings";
+import { generateRoomCode, normalizeRoomCode, ROOM_CODE_LENGTH } from "../../lib/signaling";
 import { el } from "../dom";
 import { KeyPicker } from "../keyPicker";
 import type { AppStore } from "../store";
@@ -71,6 +72,8 @@ export class SettingsScreen implements Screen {
   private tokenValue!: HTMLElement;
   private volumeInput!: HTMLInputElement;
   private listenersInput!: HTMLInputElement;
+  private roomCodeInput!: HTMLInputElement;
+  private roomCodeError!: HTMLElement;
   private lineCountInput!: HTMLInputElement;
 
   constructor(private readonly store: AppStore) {}
@@ -362,6 +365,36 @@ export class SettingsScreen implements Screen {
         this.store.emit();
       },
     });
+    // A permanent room code, so the QR can be printed instead of read off the
+    // Live screen every week. Blank keeps the original behaviour (a fresh
+    // random code per session) — a church that hasn't printed anything is
+    // strictly better off with a code that expires.
+    //
+    // Validated on the way out and rewritten to what was actually stored, so
+    // the field can never show a code the console will not open. `Suggest`
+    // exists because the alphabet drops the letters that get misread aloud,
+    // and inventing a code by hand tends to reach for exactly those.
+    this.roomCodeInput = el("input", {
+      type: "text",
+      maxlength: ROOM_CODE_LENGTH,
+      placeholder: "New code each service",
+      spellcheck: false,
+      autocapitalize: "characters",
+      value: s.fixedRoomCode ?? "",
+      onchange: (e) => {
+        const typed = (e.target as HTMLInputElement).value.trim();
+        const usable = typed === "" || normalizeRoomCode(typed) !== null;
+        // A typo must not quietly un-set a code the church has already printed
+        // — the saved code stands and the field snaps back to it.
+        if (usable) s.fixedRoomCode = typed === "" ? null : typed;
+        this.roomCodeInput.value = s.fixedRoomCode ?? "";
+        this.roomCodeError.textContent = usable
+          ? ""
+          : `Not a usable code — ${ROOM_CODE_LENGTH} characters, no I O S Z U or V.`;
+        this.store.emit();
+      },
+    });
+    this.roomCodeError = el("div", { class: "hint hint-warn" });
     const prefsCard = el("div", { class: "chassis-section" }, [
       el("span", { class: "silkscreen" }, ["Preferences"]),
       el("p", { class: "section-hint" }, ["Defaults for the operating surface."]),
@@ -375,6 +408,27 @@ export class SettingsScreen implements Screen {
           el("span", { class: "switch-hint" }, [
             "Opens a room at Go Live. Congregants open /listen.html on the church wifi and enter the code shown on the Live screen. Audio goes direct to their phones and never leaves the building.",
           ]),
+        ]),
+      ]),
+      el("div", { class: "field" }, [
+        el("label", {}, ["Permanent room code"]),
+        el("div", { class: "room-code-row" }, [
+          this.roomCodeInput,
+          el(
+            "button",
+            {
+              class: "subtle",
+              onclick: () => {
+                this.roomCodeInput.value = generateRoomCode();
+                this.roomCodeInput.dispatchEvent(new Event("change"));
+              },
+            },
+            ["Suggest"],
+          ),
+        ]),
+        this.roomCodeError,
+        el("label", { class: "hint" }, [
+          "Set one and the QR never changes, so it can be printed on the bulletin or a sign by the door. Leave it blank for a fresh code every service.",
         ]),
       ]),
       el("div", { class: "field" }, [el("label", {}, ["Default output volume"]), this.volumeInput]),

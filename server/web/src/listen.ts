@@ -28,6 +28,8 @@ import { GEMINI_TARGETS } from "./lib/geminiLive";
 import { OUTPUT_LANGUAGES, type Language } from "./lib/languages";
 import { CAPTION_CHANNEL } from "./channel/listenerBroadcast";
 import type { CaptionLine } from "./lib/captionBuffer";
+import { nativeLanguageName, stringsFor, type ListenerStrings } from "./lib/listenerStrings";
+import { soundIcon } from "./lib/soundIcon";
 
 /// FALLBACK ONLY. The picker is normally filled from the room itself — the
 /// console publishes what it is actually broadcasting and the phone offers
@@ -51,6 +53,12 @@ const LISTEN_LANGUAGES: Language[] = (() => {
 const ICE_SERVERS: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
 const ANSWER_POLL_MS = 700;
 const ANSWER_TIMEOUT_MS = 25000;
+/// How often a phone that already knows its room re-asks whether the service
+/// has started. The point of a printed QR is that it can be scanned before
+/// anyone goes live, so the page has to notice on its own when the room opens
+/// — a congregant who scanned at five to the hour should not have to know to
+/// pull-to-refresh.
+const ROOM_WATCH_MS = 5000;
 /// How long to wait for the console to bind the caption channel before saying
 /// it never will. Comfortably past a LAN handshake, short enough that a reader
 /// isn't left staring at "connecting".
@@ -61,7 +69,14 @@ const langSelect = document.getElementById("langSelect") as HTMLSelectElement;
 const langNote = document.getElementById("langNote") as HTMLElement;
 const captionsEl = document.getElementById("captions") as HTMLElement;
 const soundToggle = document.getElementById("soundToggle") as HTMLButtonElement;
+const soundIconEl = document.getElementById("soundIcon") as HTMLElement;
+const soundLabel = document.getElementById("soundToggleLabel") as HTMLElement;
 const liveNote = document.getElementById("liveNote") as HTMLElement;
+const codeLabel = document.getElementById("codeLabel") as HTMLElement;
+const langLabel = document.getElementById("langLabel") as HTMLElement;
+const statusLabel = document.getElementById("statusLabel") as HTMLElement;
+const joinNote = document.getElementById("joinNote") as HTMLElement;
+const youListenEl = document.getElementById("youListen") as HTMLElement;
 const joinBtn = document.getElementById("join") as HTMLButtonElement;
 const statusEl = document.getElementById("status") as HTMLElement;
 const beginBtn = document.getElementById("beginWindow") as HTMLButtonElement;
@@ -87,8 +102,98 @@ function log(message: string): void {
   logEl.scrollTop = logEl.scrollHeight;
 }
 
-function setStatus(text: string): void {
-  statusEl.textContent = text;
+/// MARK: The page's language
+///
+/// Everything a congregant reads follows the language they picked to LISTEN in
+/// — a page that asks for Estonian and then keeps explaining itself in English
+/// is only half-translated, and the person who most needs this product is the
+/// one who can't read the interface around it. So the UI language is the
+/// picker's current value (the phone's own language until they touch it), and
+/// every string is re-applied whenever that changes.
+///
+/// Nothing here is stored as rendered text: each surface keeps the *reason* it
+/// says what it says (a status key, a note kind, a caption kind) so switching
+/// language re-renders the current state rather than freezing the old words.
+let strings: ListenerStrings = stringsFor(navigator.language);
+
+type StatusKey = "notJoined" | "connecting" | "failed" | "left" | "badCode" | "notStarted";
+let statusKey: StatusKey = "notJoined";
+
+type LangNote =
+  | { kind: "enterCode" }
+  | { kind: "one"; name: string }
+  | { kind: "many"; count: number }
+  | { kind: "unreadable" }
+  | { kind: "notOpen" };
+let langNoteState: LangNote = { kind: "enterCode" };
+
+type TallyKey = "connected" | "noAudio" | "reconnecting" | "lost";
+let tallyKey: TallyKey = "connected";
+
+type CaptionKey = "connecting" | "waiting" | "none";
+/// null once real words have replaced the placeholder — re-localizing must not
+/// wipe the sermon out from under a reader.
+let captionKey: CaptionKey | null = null;
+
+function setStatus(key: StatusKey): void {
+  statusKey = key;
+  statusEl.textContent = {
+    notJoined: strings.statusNotJoined,
+    connecting: strings.statusConnecting,
+    failed: strings.statusFailed,
+    left: strings.statusLeft,
+    badCode: strings.statusBadCode,
+    notStarted: strings.statusNotStarted,
+  }[key];
+}
+
+/// WebRTC's own vocabulary, reduced to the three things a congregant can act
+/// on. "new"/"connected" are still on the way to the live panel, so they read
+/// as connecting rather than as states of their own.
+function setStatusFromConnection(state: RTCPeerConnectionState): void {
+  setStatus(state === "failed" || state === "closed" ? "failed" : "connecting");
+}
+
+function setLangNote(note: LangNote): void {
+  langNoteState = note;
+  langNote.textContent =
+    note.kind === "one"
+      ? strings.langNoteOne(note.name)
+      : note.kind === "many"
+        ? strings.langNoteMany(note.count)
+        : note.kind === "unreadable"
+          ? strings.langNoteUnreadable
+          : note.kind === "notOpen"
+            ? strings.langNoteNotOpen
+            : strings.langNoteEnterCode;
+}
+
+/// Re-typesets the whole page in `code`'s language. Cheap and idempotent, so it
+/// can run on every picker change.
+function applyLanguage(code: string): void {
+  strings = stringsFor(code);
+
+  greetingEl.textContent = strings.greeting;
+  const others = ["Welcome", "Tere tulemast", "Добро пожаловать"].filter(
+    (g) => g !== strings.greeting,
+  );
+  greetingAltEl.textContent = others.join(" · ");
+
+  codeLabel.textContent = strings.roomCodeLabel;
+  langLabel.textContent = strings.languageLabel;
+  joinBtn.textContent = strings.joinButton;
+  joinNote.textContent = strings.joinNote;
+  statusLabel.textContent = strings.statusLabel;
+  codeEntry.setAttribute("aria-label", strings.roomCodeLabel);
+
+  youListenEl.textContent = strings.youListen;
+  leaveBtn.textContent = strings.leave;
+
+  setStatus(statusKey);
+  setLangNote(langNoteState);
+  setTally(tallyKey);
+  setSound(soundOn);
+  if (captionKey) setCaptionPlaceholder(captionKey);
 }
 
 const signal = new SignalClient();
@@ -110,11 +215,19 @@ for (const evt of ["play", "playing", "pause", "waiting", "stalled", "suspend", 
 
 /// MUST be called synchronously from the tap handler — anything awaited first
 /// spends the user activation.
+///
+/// Unmuted for the length of the call even though the page joins silent: the
+/// privilege iOS grants is the one it was asked for, and asking while muted
+/// would be asking for less than the element later needs. The source is two
+/// seconds of digital silence, so nothing can be heard either way — and `muted`
+/// is put straight back before the tap returns.
 function unlockPlayback(): void {
+  player.muted = false;
   player.play().then(
     () => log("player: unlocked by tap"),
     (e: unknown) => log(`player: unlock REJECTED — ${String(e)}`),
   );
+  player.muted = !soundOn;
 }
 
 let receiver: RTCPeerConnection | null = null;
@@ -124,10 +237,18 @@ let stallTimer: number | null = null;
 let lastProgressS: number | null = null;
 
 /// The listening tally: same rule as the console — the word is always there,
-/// colour never carries the meaning alone.
-function setTally(cls: "live" | "warn" | "danger", word: string): void {
-  liveTally.className = cls === "live" ? "tally" : `tally ${cls}`;
-  liveTally.textContent = word;
+/// colour never carries the meaning alone. The word is also in the listener's
+/// own language, which is the whole point of the surface.
+function setTally(key: TallyKey): void {
+  tallyKey = key;
+  const cls = key === "connected" ? "" : key === "lost" ? " danger" : " warn";
+  liveTally.className = `tally${cls}`;
+  liveTally.textContent = {
+    connected: strings.tallyConnected,
+    noAudio: strings.tallyNoAudio,
+    reconnecting: strings.tallyReconnecting,
+    lost: strings.tallyLost,
+  }[key];
 }
 
 /// Silence on the listener page must be as loud as on the console: poll the
@@ -143,8 +264,7 @@ function startStallWatch(): void {
       // rather than inventing a health it can't measure.
       if (degraded) return;
       if (lastProgressS !== null) {
-        if (seconds - lastProgressS < 1.5) setTally("warn", "No audio");
-        else setTally("live", "Connected");
+        setTally(seconds - lastProgressS < 1.5 ? "noAudio" : "connected");
       }
       lastProgressS = seconds;
     })();
@@ -166,12 +286,11 @@ function showListening(): void {
   // Language and room are separate registers: the language is what the
   // congregant chose (large, spoken-word serif); the room is telemetry.
   //
-  // Read off the chosen option, not looked up in a table: the picker is filled
-  // from the room now, so the console's own name for a feed is the one the
-  // congregant just read and picked.
-  liveLang.textContent = langSelect.selectedOptions[0]?.textContent ?? langSelect.value;
+  // Written the way its own speakers write it — "Eesti keel", not "Estonian".
+  // Someone who reads no English still recognizes their language here.
+  liveLang.textContent = selectedLanguageName();
   liveRoom.textContent = room ? `ROOM ${room}` : "";
-  setCaptionPlaceholder("Connecting the words…");
+  setCaptionPlaceholder("connecting");
   startStallWatch();
 }
 
@@ -180,18 +299,23 @@ function showJoin(): void {
   livePanel.hidden = true;
   joinPanel.hidden = false;
   joinBtn.disabled = false;
-  // A fresh join starts audible, whatever the last one ended as.
-  setSound(true);
+  // A fresh join starts silent, exactly like the first one: the reason sound
+  // is off by default is that a phone must never announce itself in a quiet
+  // room, and that is no less true the second time.
+  setSound(false);
+}
+
+/// The chosen language, named as its own speakers write it. Falls back to the
+/// console's English name for anything this build has no native name for.
+function selectedLanguageName(): string {
+  const option = langSelect.selectedOptions[0];
+  const fallback = option?.dataset["englishName"] ?? option?.textContent ?? langSelect.value;
+  return nativeLanguageName(langSelect.value, fallback);
 }
 /// Set only once a live track is actually attached to the element. Receiver
 /// stats keep climbing whether or not anything is being rendered, so without
 /// this a run where nothing was audible still reported "survived".
 let trackAttached = false;
-
-// The phone's own language is the best first guess at what its owner wants.
-const preferred = LISTEN_LANGUAGES.find((l) =>
-  navigator.language.toLowerCase().startsWith(l.code.toLowerCase()),
-);
 
 /// The room whose languages are currently in the picker, so re-typing the same
 /// code doesn't re-fetch, and a reply that arrives after the code changed is
@@ -204,7 +328,7 @@ let offeredRoom: string | null = null;
 /// An existing choice is kept when the new list still carries it: the picker is
 /// refilled while someone is looking at it, and having their selection jump as
 /// they typed the last character of the code would be its own bug.
-function fillLanguages(list: Language[], note: string): void {
+function fillLanguages(list: Language[], note: LangNote): void {
   const chosen = langSelect.value;
   langSelect.replaceChildren(...list.map((l) => el("option", l.code, l.name)));
   const phone = list.find((l) =>
@@ -212,7 +336,10 @@ function fillLanguages(list: Language[], note: string): void {
   );
   const keep = list.some((l) => l.code === chosen) ? chosen : (phone?.code ?? list[0]?.code);
   if (keep) langSelect.value = keep;
-  langNote.textContent = note;
+  setLangNote(note);
+  // The picker's own selection is what the page speaks, so refilling it can
+  // change the language the page is written in.
+  applyLanguage(langSelect.value);
 }
 
 /// Ask the room what it is broadcasting and offer exactly that.
@@ -224,33 +351,74 @@ function fillLanguages(list: Language[], note: string): void {
 async function refreshLanguages(room: string): Promise<void> {
   if (room === offeredRoom) return;
   let feeds: RoomFeed[] | null = null;
+  let unreadable = false;
   try {
     feeds = await signal.roomFeeds(room);
   } catch (e) {
+    unreadable = true;
     log(`languages: could not read room ${room} — ${String(e)}`);
   }
   // Discarded if the code changed while this was in flight.
   if (normalizeRoomCode(codeEntry.value) !== room) return;
   if (!feeds) {
     offeredRoom = null;
-    fillLanguages(LISTEN_LANGUAGES, "Couldn't read this room — showing every language.");
+    // Two different silences, and a congregant can act on exactly one of them.
+    // A room nobody has published to is a service that has not started —
+    // ordinary five minutes before the hour, and the printed QR's normal
+    // state. A lookup that FAILED is our problem, not theirs.
+    fillLanguages(LISTEN_LANGUAGES, unreadable ? { kind: "unreadable" } : { kind: "notOpen" });
+    if (!unreadable) watchForRoom(room);
     return;
   }
   offeredRoom = room;
+  stopRoomWatch();
   fillLanguages(
     feeds.map((f) => ({ code: f.code, name: f.name })),
     feeds.length === 1
-      ? `This service is in ${feeds[0]!.name}.`
-      : `This service is in ${feeds.length} languages.`,
+      ? { kind: "one", name: nativeLanguageName(feeds[0]!.code, feeds[0]!.name) }
+      : { kind: "many", count: feeds.length },
   );
   log(`languages: room ${room} offers ${feeds.map((f) => f.code).join(", ")}`);
+}
+
+/// A room that isn't open yet is re-checked on a slow timer until it is. This
+/// is what makes a printed, permanent QR usable: someone scans it before the
+/// service, sets the phone down, and the page fills in its languages by itself
+/// the moment the sound desk goes live.
+let roomWatchTimer: number | null = null;
+function watchForRoom(room: string): void {
+  stopRoomWatch();
+  roomWatchTimer = window.setInterval(() => {
+    if (normalizeRoomCode(codeEntry.value) !== room || !livePanel.hidden) {
+      stopRoomWatch();
+      return;
+    }
+    // A phone face-down in a pocket is not waiting to be told the service
+    // started; polling it would be an unauthenticated request a minute, all
+    // week, from every phone that ever scanned the sign.
+    if (document.visibilityState !== "visible") return;
+    void refreshLanguages(room);
+  }, ROOM_WATCH_MS);
+}
+
+function stopRoomWatch(): void {
+  if (roomWatchTimer !== null) {
+    clearInterval(roomWatchTimer);
+    roomWatchTimer = null;
+  }
 }
 
 /// Caption nodes by line id, so an open phrase grows in place instead of the
 /// pane being rebuilt under the reader's eyes every second.
 const captionNodes = new Map<number, HTMLElement>();
 
-function setCaptionPlaceholder(text: string): void {
+function setCaptionPlaceholder(key: CaptionKey): void {
+  captionKey = key;
+  const text = {
+    connecting: strings.capConnecting,
+    waiting: strings.capWaiting,
+    none: strings.capNone,
+  }[key];
   const existing = captionNodes.get(-1);
   if (existing) {
     if (existing.textContent !== text) existing.textContent = text;
@@ -284,13 +452,16 @@ function applyCaptions(data: unknown): void {
   }
 
   if (lines.length === 0) {
-    setCaptionPlaceholder("Waiting for the first words…");
+    setCaptionPlaceholder("waiting");
     return;
   }
   if (captionNodes.has(-1)) {
     captionNodes.clear();
     captionsEl.replaceChildren();
   }
+  // Real words are on screen now, so a later language change must re-typeset
+  // the chrome and leave the sermon alone.
+  captionKey = null;
 
   // Only follow the words when the reader is already at the bottom; yanking the
   // pane down while they are re-reading a line above would be its own bug.
@@ -321,54 +492,48 @@ function applyCaptions(data: unknown): void {
 /// sample counter keeps climbing and the stall watch keeps telling the truth —
 /// pausing would read as a dead stream within three seconds. It also means
 /// turning sound back on is instant and needs no fresh user gesture.
-let soundOn = true;
+///
+/// STARTS OFF, and every re-join starts off again. A congregant joins in the
+/// middle of a service, in a room where everyone else is silent, often before
+/// their earbuds are in — a page that begins playing out loud embarrasses them
+/// in front of the whole church and interrupts the thing they came for. Sound
+/// is one deliberate tap away, and the words are already readable without it.
+let soundOn = false;
 function setSound(on: boolean): void {
   soundOn = on;
   player.muted = !on;
-  soundToggle.textContent = on ? "Turn sound off" : "Turn sound on";
+  soundLabel.textContent = on ? strings.soundTurnOff : strings.soundTurnOn;
   soundToggle.className = on ? "sound-toggle" : "sound-toggle muted";
-  liveNote.textContent = on
-    ? "You can lock your phone or put it in your pocket — the audio keeps playing."
-    : "Sound is off — the words below keep coming. Keep this screen open to read along.";
-  log(`sound ${on ? "on" : "off"}`);
+  soundToggle.setAttribute("aria-pressed", on ? "true" : "false");
+  soundIconEl.replaceChildren(soundIcon(on));
+  liveNote.textContent = on ? strings.noteSoundOn : strings.noteSoundOff;
 }
-soundToggle.addEventListener("click", () => setSound(!soundOn));
+soundToggle.addEventListener("click", () => {
+  setSound(!soundOn);
+  log(`sound ${soundOn ? "on" : "off"}`);
+  // Belt and braces on iOS: this is a real user gesture, so if anything ever
+  // cost the element its playback privilege, turning sound on is the moment to
+  // take it back. A rejection here is only logged — the element is usually
+  // already playing and this call is a no-op.
+  if (soundOn) {
+    player.play().then(
+      () => {},
+      (e: unknown) => log(`player: play() on unmute REJECTED — ${String(e)}`),
+    );
+  }
+});
 
 /// Until a code is typed there is no room to ask, so the full list stands in.
-fillLanguages(LISTEN_LANGUAGES, "Enter the code above to see this service's languages.");
+fillLanguages(LISTEN_LANGUAGES, { kind: "enterCode" });
+setSound(false);
+
+// Choosing a language chooses the language of the page around it.
+langSelect.addEventListener("change", () => applyLanguage(langSelect.value));
 
 codeEntry.addEventListener("input", () => {
   const room = normalizeRoomCode(codeEntry.value);
   if (room) void refreshLanguages(room);
 });
-
-// The greeting speaks the phone's language first; the other scripts step
-// down to the alt line. A greeting is the one place the page talks — it
-// should talk to *this* person.
-const GREETINGS: Record<string, string> = {
-  en: "Welcome",
-  et: "Tere tulemast",
-  ru: "Добро пожаловать",
-  es: "Bienvenido",
-  pt: "Bem-vindo",
-  fr: "Bienvenue",
-  de: "Willkommen",
-  it: "Benvenuto",
-  zh: "欢迎",
-  ja: "ようこそ",
-  ko: "환영합니다",
-  hi: "स्वागत है",
-  id: "Selamat datang",
-  vi: "Chào mừng",
-};
-const greetLang = preferred?.code ?? "en";
-if (greetingEl && greetingAltEl && GREETINGS[greetLang] && greetLang !== "en") {
-  greetingEl.textContent = GREETINGS[greetLang];
-  const others = ["Welcome", "Tere tulemast", "Добро пожаловать"].filter(
-    (g) => g !== GREETINGS[greetLang],
-  );
-  greetingAltEl.textContent = others.join(" · ");
-}
 
 // Prefill from the join URL the console shows, so scanning or tapping the link
 // is a one-tap join.
@@ -378,6 +543,7 @@ if (fromUrl) codeEntry.value = fromUrl.toUpperCase();
 const langFromUrl = params.get("lang");
 if (langFromUrl && LISTEN_LANGUAGES.some((l) => l.code === langFromUrl)) {
   langSelect.value = langFromUrl;
+  applyLanguage(langFromUrl);
 }
 // A scanned QR carries the code, so the room can be asked immediately — the
 // congregant sees this service's languages without typing anything. Runs after
@@ -393,21 +559,27 @@ function el2(tag: "div", className: string, text: string): HTMLElement {
   return node;
 }
 
+/// Options are labelled in the language's OWN script and spelling, because the
+/// person hunting for their language in this list is by definition the person
+/// who may not read the one the list is written in. The console's English name
+/// is kept on the node for anywhere a fallback is needed.
 function el(tag: "option", value: string, label: string): HTMLOptionElement {
   const node = document.createElement(tag);
   node.value = value;
-  node.textContent = label;
+  node.textContent = nativeLanguageName(value, label);
+  node.dataset["englishName"] = label;
   return node;
 }
 
 async function join(): Promise<void> {
   const room = normalizeRoomCode(codeEntry.value);
   if (!room) {
-    setStatus("that code is not valid");
+    setStatus("badCode");
     return;
   }
   joinBtn.disabled = true;
   setStatus("connecting");
+  stopRoomWatch();
 
   const peer = generatePeerId();
   const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
@@ -435,19 +607,19 @@ async function join(): Promise<void> {
   };
   pc.onconnectionstatechange = () => {
     log(`connection ${pc.connectionState}`);
-    setStatus(pc.connectionState);
+    setStatusFromConnection(pc.connectionState);
     if (pc.connectionState === "connected") {
       beginBtn.disabled = false;
-      setTally("live", "Connected");
+      setTally("connected");
       showListening();
     }
     // "disconnected" is often transient in WebRTC — warn, don't evict; a
     // recovery flips the tally back via the connected branch.
     if (pc.connectionState === "disconnected" && !livePanel.hidden) {
-      setTally("warn", "Reconnecting");
+      setTally("reconnecting");
     }
     if ((pc.connectionState === "failed" || pc.connectionState === "closed") && !livePanel.hidden) {
-      setTally("danger", "Lost signal");
+      setTally("lost");
       window.setTimeout(() => {
         if (!livePanel.hidden) showJoin();
       }, 4000);
@@ -473,7 +645,7 @@ async function join(): Promise<void> {
   const captionChannel = pc.createDataChannel(CAPTION_CHANNEL);
   captionChannel.onopen = () => {
     log("captions: channel open");
-    setCaptionPlaceholder("Waiting for the first words…");
+    setCaptionPlaceholder("waiting");
   };
   captionChannel.onmessage = (event) => applyCaptions(event.data);
 
@@ -496,9 +668,7 @@ async function join(): Promise<void> {
   // "Connecting the words…" up forever — a reader with no earbuds needs to know
   // the words are not coming, not wait for them.
   window.setTimeout(() => {
-    if (captionChannel.readyState !== "open") {
-      setCaptionPlaceholder("This service isn't sending the words — audio only.");
-    }
+    if (captionChannel.readyState !== "open") setCaptionPlaceholder("none");
   }, CAPTION_WAIT_MS);
 
   await pc.setLocalDescription(await pc.createOffer());
@@ -520,7 +690,19 @@ async function join(): Promise<void> {
     }
     await new Promise((r) => setTimeout(r, ANSWER_POLL_MS));
   }
-  throw new Error("nobody answered — is the console broadcasting this code?");
+  // Nobody answered. With a permanent printed code this is the ordinary case —
+  // the sign is on the wall all week and the console is only live on Sunday —
+  // so it gets its own type rather than reading as a fault, and the room is
+  // watched from here so the page notices by itself when the desk goes live.
+  watchForRoom(room);
+  throw new NobodyAnswered();
+}
+
+class NobodyAnswered extends Error {
+  constructor() {
+    super("nobody answered — is the console broadcasting this code?");
+    this.name = "NobodyAnswered";
+  }
 }
 
 joinBtn.addEventListener("click", () => {
@@ -532,7 +714,7 @@ joinBtn.addEventListener("click", () => {
       e instanceof SignalError && e.code === "not_configured"
         ? "server has no signalling store yet"
         : String(e);
-    setStatus("failed");
+    setStatus(e instanceof NobodyAnswered ? "notStarted" : "failed");
     log(`join failed — ${message}`);
   });
 });
@@ -548,10 +730,13 @@ leaveBtn.addEventListener("click", () => {
   beginBtn.disabled = true;
   endBtn.disabled = true;
   // Back to looping silence: the tap renews the element's playback privilege,
-  // so a later re-join plays without a fresh unlock dance.
+  // so a later re-join plays without a fresh unlock dance. Unmuted for the
+  // length of the call, for the same reason as unlockPlayback — the privilege
+  // granted is the one that was asked for, and the source is silence.
   player.srcObject = null;
   player.src = silenceUrl(2);
   player.loop = true;
+  player.muted = false;
   player.play().then(
     () => log("player: re-armed with silence"),
     (e: unknown) => log(`player: re-arm rejected — ${String(e)}`),
@@ -570,7 +755,7 @@ beginBtn.addEventListener("click", () => {
     wallStart = Date.now();
     beginBtn.disabled = true;
     endBtn.disabled = false;
-    setStatus("window open — lock the phone now");
+    statusEl.textContent = "window open — lock the phone now";
     log("window OPEN");
   })();
 });
@@ -607,7 +792,7 @@ endBtn.addEventListener("click", () => {
     wallStart = null;
     beginBtn.disabled = false;
     endBtn.disabled = true;
-    setStatus("window closed");
+    statusEl.textContent = "window closed";
     log(`result: wall ${wall.toFixed(1)}s audio ${audio.toFixed(1)}s → ${result.text}`);
   })();
 });

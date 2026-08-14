@@ -23,6 +23,37 @@ describe("Settings", () => {
     expect(new Settings(storage).targetLanguage).toBe("ru");
   });
 
+  // The permanent room code is what a printed QR encodes, so it has to survive
+  // a reload exactly as typed-and-normalized — and it has to refuse anything
+  // the console could not actually open, rather than saving a code that would
+  // silently be ignored at Go Live.
+  it("has no permanent room code until one is set", () => {
+    expect(new Settings(fakeStorage()).fixedRoomCode).toBeNull();
+  });
+
+  it("normalizes a permanent room code as it is saved", () => {
+    const storage = fakeStorage();
+    new Settings(storage).fixedRoomCode = "j4k-7pq";
+    expect(new Settings(storage).fixedRoomCode).toBe("J4K7PQ");
+  });
+
+  it("refuses a room code the console could not open", () => {
+    const settings = new Settings(fakeStorage());
+    settings.fixedRoomCode = "J4K7PQ";
+    // Too short, and the confusable letters the code alphabet drops.
+    settings.fixedRoomCode = "J4K";
+    expect(settings.fixedRoomCode).toBeNull();
+    settings.fixedRoomCode = "IOSZUV";
+    expect(settings.fixedRoomCode).toBeNull();
+  });
+
+  it("clears the permanent room code when set to null", () => {
+    const settings = new Settings(fakeStorage());
+    settings.fixedRoomCode = "J4K7PQ";
+    settings.fixedRoomCode = null;
+    expect(settings.fixedRoomCode).toBeNull();
+  });
+
   it("has no token until one is saved", () => {
     const settings = new Settings(fakeStorage());
     expect(settings.token).toBeNull();

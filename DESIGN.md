@@ -130,18 +130,30 @@ Warm paper — a beautifully typeset page from the service bulletin, not a
 miniature control panel (`src/listener.css`; `spike.css` still serves the
 internal rigs). Mobile-first, controls ≥56px:
 
-- **The greeting speaks first:** enormous Piazzolla *Welcome*, with the
-  other scripts on the alt line (*Tere tulemast · Добро пожаловать*). JS
-  promotes the phone's own language to the big line.
+- **The page is written in the listener's language** (`src/lib/listenerStrings.ts`,
+  every language any engine can broadcast; English fills any gap). Choosing a
+  language to *hear* re-typesets everything around it — labels, buttons, status
+  words, notes — and language names are written the way their own speakers write
+  them (*Eesti keel*, never *Estonian*). Half-translating this surface fails the
+  only person who needs it. The `Diagnostics` rig stays English: it is the
+  volunteers' instrument, not a congregant's.
+- **The greeting speaks first:** enormous Piazzolla *Tere tulemast*, with the
+  other scripts on the alt line (*Welcome · Добро пожаловать*). The big line is
+  whichever language the page is currently speaking.
 - **Join:** room code (large mono, paper-recessed), language select, and
   the page's one lit action — a flame-filled **Start listening**. One
   reassurance line. Nothing else.
 - **Listening:** a candle-gold CONNECTED pill (pill radius — the one place
-  the system softens fully), "You're listening in *Русский*" in big serif,
+  the system softens fully), "Вы слушаете на языке *Русский*" in big serif,
   room tag in small mono, ghost **Leave quietly**. The stall watch polls
   the receiver's real sample counter every 3s: amber `No audio` /
   `Reconnecting`, red `Lost signal` — silence is as loud here as on the
   console.
+- **Sound starts off, and says so with a glyph.** A phone that joins mid-sermon
+  must never announce itself in a quiet room, so the page arrives silent with
+  the words already readable, and the sound control is lamp-lit — the state the
+  page is *in*, not a disabled thing. A speaker icon (waves / crossed out) sits
+  with the label so the state survives any language.
 - The volunteers' lock-screen test rig lives unchanged inside the dashed
   `Diagnostics` disclosure (unfolds via `interpolate-size`).
 
@@ -177,3 +189,4 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-08-11 | The Living Word, Ember | Three independent design voices converged: words-as-interface, paper listener, candlelight live states; chose Ember over Signal/Vesper in preview |
 | 2026-08-11 | Console ground neutralized | Warm-brown dark read as sepia at full scale; candlelight must be the only warm thing |
 | 2026-08-12 | Settings rebuilt on the Live rail's anatomy | The document treatment (big headings, datasheet numbering, 1100px single column) read as a different app; setup is the instrument's back panel, so it shares the chassis grid, stamps, and meter well |
+| 2026-08-14 | Listener page localized; sound joins off | The surface asked for a language and then kept talking English at the one person who couldn't read it. Sound-on-arrival made a phone announce itself in a silent room before the earbuds were in |

@@ -688,6 +688,33 @@ label.hint,
   margin-top: 6px;
 }
 
+/* A hint that is reporting a refusal rather than explaining a field. Empty
+   unless something was actually rejected, so it never adds noise. */
+.hint-warn:not(:empty) {
+  color: var(--warn);
+}
+
+/* The permanent room code is a code, so it is set in the Meter like every
+   other one on the console — never in prose type. */
+.room-code-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.room-code-row input {
+  flex: 1;
+  font-family: var(--font-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.room-code-row input::placeholder {
+  font-family: var(--font-sans);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
 /* MARK: - Live: status strip */
 
 .statusband {

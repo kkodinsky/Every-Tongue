@@ -594,7 +594,7 @@ export class AppStore {
         this.emit();
       },
     });
-    const room = this.broadcast.start();
+    const room = this.broadcast.start(this.settings.fixedRoomCode);
     this.errorLog.record(this.now(), "state", `listeners: room ${room} open`);
     this.emit();
   }

@@ -17,11 +17,32 @@ laptop does not tick it on another.
 3. The **Listeners** card shows the code, a QR, and a live count. **Show big**
    fills the screen for projecting.
 
-Congregants scan the QR, or open `/listen.html` and type the code. The code is
-new every time you go live, so no printed sign can carry it.
+Congregants scan the QR, or open `/listen.html` and type the code. By default
+the code is new every time you go live, so no printed sign can carry it — see
+below if you want one that can.
+
+A phone that joins starts **silent**: the listener reads along until they tap
+**Turn sound on**, so nobody's phone announces itself mid-sermon before their
+earbuds are in.
 
 A phone that won't connect is almost always the network: same wifi as the
 console, not cellular, not a guest SSID that stops devices seeing each other.
+
+### A printed QR (permanent room code)
+
+Settings → Preferences → **Permanent room code**. Set one (or hit **Suggest**)
+and the room opens on that code every week, so the QR never changes and can go
+on the bulletin, a sign by the door, or a card in the pew. The Live screen
+shows the code and its QR even before you go live, so **Show big** is where you
+photograph or screenshot the one to print.
+
+A phone that scans the sign before the service says so ("this service hasn't
+started yet") and starts listening by itself the moment you go live — no
+re-scan, no refresh.
+
+Leave the field blank to keep the old behaviour, a fresh code per service. The
+trade is yours to make: a permanent code is a permanent thing to guess, and
+what a guesser gets is the service you are already broadcasting to the room.
 
 > `/broadcast.html` is a **test rig**, not the service — it sends a blip tone,
 > not the translation. Use the console.

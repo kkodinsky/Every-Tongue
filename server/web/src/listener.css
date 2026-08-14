@@ -347,22 +347,36 @@ select:focus-visible {
 }
 
 /* The one control that changes how the page is used, so it reads as a choice
-   and not a setting. Full-width and ≥56px: found with a thumb, in a pew. */
+   and not a setting. Full-width and ≥56px: found with a thumb, in a pew.
+   The speaker glyph sits with the words so the state can be read without
+   reading — the page is translated, but a symbol needs no translation. */
 .sound-toggle {
   margin-top: 22px;
   width: 100%;
   min-height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
   background: var(--surface);
   color: var(--ink);
   border-color: var(--hairline-strong);
 }
 
 /* Sound off is a state the page is IN, not a disabled control — lamp-lit like
-   every other live state in the system. */
+   every other live state in the system. It is also where every listener
+   starts, so this is the button's resting face, not an exception. */
 .sound-toggle.muted {
   background: var(--lamp);
   color: var(--lamp-ink);
   border-color: transparent;
+}
+
+.sound-icon {
+  display: inline-flex;
+  /* Optically centred against the cap height of the label beside it. */
+  margin-top: -1px;
+  flex: none;
 }
 
 #leave {

@@ -1,4 +1,5 @@
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "./noiseGate";
+import { normalizeRoomCode } from "./signaling";
 
 /// Persisted operator setup: bearer token, device choices, target language.
 /// A church runs the same configuration most weeks, so remembering the last
@@ -34,6 +35,7 @@ const KEYS = {
   openaiKeys: "openaiApiKeys",
   openaiKeyId: "openaiApiKeyId",
   listenersEnabled: "listenersEnabled",
+  fixedRoomCode: "fixedRoomCode",
 } as const;
 
 /// One operator-supplied API key, remembered under a name the booth chooses.
@@ -215,6 +217,32 @@ export class Settings {
   set listenersEnabled(value: boolean) {
     if (value) this.storage.setItem(KEYS.listenersEnabled, "true");
     else this.storage.removeItem(KEYS.listenersEnabled);
+  }
+
+  /// A room code the church keeps, instead of a fresh random one each service.
+  ///
+  /// The whole reason listener streaming still needs explaining from the front
+  /// is that the code changes every time the console goes live, so the QR can
+  /// only ever live on the console's screen. A church that sets one code here
+  /// can print it — on the bulletin, on a sign by the door, on a card in the
+  /// pew — and the sign keeps working every week without anyone touching it.
+  ///
+  /// Null (the default) keeps the old behaviour: a random code per session.
+  /// The trade the church is making is real and belongs to them — a permanent
+  /// code is a permanent guess target, and the exposure if guessed is hearing
+  /// a service that is being broadcast to the room anyway.
+  ///
+  /// Stored normalized, so a code typed with lowercase or spaces is the same
+  /// code the QR encodes; anything that isn't a valid code is refused rather
+  /// than saved as something the console would silently ignore.
+  get fixedRoomCode(): string | null {
+    const raw = this.storage.getItem(KEYS.fixedRoomCode);
+    return raw === null ? null : normalizeRoomCode(raw);
+  }
+  set fixedRoomCode(code: string | null) {
+    const normalized = code === null ? null : normalizeRoomCode(code);
+    if (normalized === null) this.storage.removeItem(KEYS.fixedRoomCode);
+    else this.storage.setItem(KEYS.fixedRoomCode, normalized);
   }
 
   get inputDeviceId(): string | null {

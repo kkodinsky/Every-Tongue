@@ -140,6 +140,24 @@ describe("ListenerBroadcast", () => {
     broadcast.stop();
   });
 
+  // A printed QR is only worth printing if the code on it is the code the
+  // console actually opens.
+  it("opens the church's permanent code when one is given", () => {
+    const { broadcast } = harness();
+    expect(broadcast.start("j4k7pq")).toBe("J4K7PQ");
+    broadcast.stop();
+  });
+
+  // A saved code that can't be used must not take the room down with it: the
+  // service still needs listeners, just on a code nobody printed.
+  it("falls back to a random code when the given one is unusable", () => {
+    const { broadcast } = harness();
+    const room = broadcast.start("not a code");
+    expect(room).toMatch(/^[A-Z0-9]{6}$/);
+    broadcast.stop();
+    expect(harness().broadcast.start(null)).toMatch(/^[A-Z0-9]{6}$/);
+  });
+
   it("answers a joining listener and attaches the track WITH its stream", async () => {
     const { broadcast, peers, answers } = harness({ offers: [[offer("aaaaaaaa")]] });
     broadcast.start();

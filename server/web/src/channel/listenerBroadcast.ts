@@ -15,7 +15,14 @@
 /// One RTCPeerConnection per listener (a mesh, not an SFU). At the ~30 listeners
 /// this targets that is roughly 1 Mbps upstream and 30 Opus encoders, which
 /// WebRTC runs off the main thread.
-import { generateRoomCode, SignalError, type PendingOffer, type RoomFeed, type SignalClient } from "../lib/signaling";
+import {
+  generateRoomCode,
+  normalizeRoomCode,
+  SignalError,
+  type PendingOffer,
+  type RoomFeed,
+  type SignalClient,
+} from "../lib/signaling";
 import { iceGathered } from "../lib/signaling";
 import type { CaptionLine } from "../lib/captionBuffer";
 
@@ -114,9 +121,14 @@ export class ListenerBroadcast {
     }));
   }
 
-  start(): string {
+  /// `preferred` is the church's own permanent code, when it has set one — the
+  /// thing that makes a printed QR possible, because the code on the sign has
+  /// to be the code this session opens. Anything that isn't a valid code (or
+  /// nothing at all) falls back to a fresh random room, which is how every
+  /// console without a permanent code keeps behaving.
+  start(preferred?: string | null): string {
     if (this.roomCode) return this.roomCode;
-    this.roomCode = generateRoomCode();
+    this.roomCode = (preferred ? normalizeRoomCode(preferred) : null) ?? generateRoomCode();
     this.polling = true;
     void this.pollLoop();
     this.deps.onChange();
