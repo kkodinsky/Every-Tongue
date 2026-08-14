@@ -4,11 +4,12 @@
 /// part of getting a congregation listening: it has to be heard correctly,
 /// remembered, and typed. A QR turns that into pointing a camera.
 ///
-/// Note the room code changes every time the operator goes live, so a printed
-/// or pre-made slide cannot carry it — the code must come off the console
-/// screen. That is why the console can show the QR full-screen for projecting.
-/// A stable per-church code would fix it properly, but that needs the accounts
-/// and persistence this version deliberately leaves out.
+/// By default the room code changes every time the operator goes live, so a
+/// pre-made slide cannot carry it — hence the full-screen QR for projecting.
+/// A church that sets a permanent code in Settings gets a URL that never
+/// changes and can be printed once (bulletin, a sign by the door), which is
+/// what this encodes; the listener page handles being scanned days before
+/// anyone goes live.
 import encodeQR from "@paulmillr/qr";
 
 /// Built from the page's own location so it works on localhost, a preview

@@ -214,10 +214,12 @@ export class LiveScreen implements Screen {
       ]),
     ]);
 
-    // Projectable, because the room code changes every time the operator goes
-    // live — no pre-made slide can carry it. Dismissed by a click anywhere or
-    // Escape: an overlay that covered the console mid-service and could not be
-    // got rid of would be worse than no overlay.
+    // Projectable, because a console without a permanent code mints a new one
+    // every time it goes live and no pre-made slide can carry it. (With a
+    // permanent code set, this is also where the printable QR is read off the
+    // screen.) Dismissed by a click anywhere or Escape: an overlay that
+    // covered the console mid-service and could not be got rid of would be
+    // worse than no overlay.
     this.qrOverlayArt = el("div", { class: "qr-plate qr-plate-huge" });
     this.qrOverlayCode = el("div", { class: "qr-overlay-code" }, ["------"]);
     this.qrOverlay = el(
@@ -383,10 +385,17 @@ export class LiveScreen implements Screen {
 
     const room = this.store.listenerRoom;
     const count = this.store.listenerCount;
+    // A church with a permanent code can be shown its code and QR before it
+    // goes live — that is the whole point of a permanent code, and the
+    // operator has to be able to project or print the thing at any time. The
+    // code is shown; whether anyone is LISTENING still keys off the live room,
+    // so the card can never imply a service that isn't running.
+    const fixed = this.store.settings.fixedRoomCode;
+    const shown = room ?? fixed;
     // A glanceable copy on the strip; the full code + QR live in OUTPUT.
     this.bandListeners.textContent = room ? `${count} listening · ${room}` : "";
-    this.renderQr(room);
-    this.listenerCode.textContent = room ?? "------";
+    this.renderQr(shown);
+    this.listenerCode.textContent = shown ?? "------";
     this.listenerCode.className = `listener-code${room ? "" : " listener-code-idle"}`;
     this.listenerCount.textContent = room ? String(count) : "—";
     // Signal colour means something or isn't used: green here would read as
@@ -396,7 +405,9 @@ export class LiveScreen implements Screen {
       ? `${location.host}/listen.html — or scan, then enter ${room}`
       : active
         ? "opening…"
-        : "The room opens when you go live.";
+        : fixed
+          ? `Permanent code — the QR keeps working. The room opens when you go live.`
+          : "The room opens when you go live.";
   }
 
   /// Re-encodes only when the room actually changes; the update loop runs on

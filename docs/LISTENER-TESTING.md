@@ -36,23 +36,34 @@ be ticked on whichever laptop you use.
 The **Listeners** card now shows a six-character code and a QR. **Show big**
 fills the screen with the QR, which is handy when several people are joining.
 
-The code is new every time you go live, so don't write it down for next time.
+The code is new every time you go live, so don't write it down for next time —
+unless the console has a **Permanent room code** set in Settings → Preferences,
+in which case it is the same every week and the QR can be printed.
 
 ## Joining
 
 **Fastest way:** point your phone's camera at the **QR code** on the console's
 Live screen. That opens the page with the code already filled in — you only pick
-your language and tap **Join**.
+your language and tap **Start listening**.
 
 Or by hand:
 
 1. On your phone, open: **church-translate-token-nine.vercel.app/listen.html**
 2. Type the **six-character code** shown on the console's Live screen.
 3. Pick your **language**.
-4. Tap **Join**.
+4. Tap **Start listening**.
+
+The page speaks the language you picked, from the moment you pick it — buttons,
+notes and all. Report anything that reads wrong or awkward in your language;
+that is a real bug, not nitpicking.
+
+**Sound starts off.** Once you are connected, tap **Turn sound on** (the button
+with the speaker on it, lit amber) with your earbuds in. Until then the phone
+stays silent and shows the words.
 
 Status should reach `connected` within about five seconds. Now **talk into the
-laptop** — after a few seconds you should hear yourself translated, on the phone.
+laptop** — after a few seconds, with sound on, you should hear yourself
+translated on the phone.
 
 **If you don't hear anything, say so** — that's a real result, not you doing it
 wrong.
@@ -104,12 +115,13 @@ checking, since that is what the event actually needs.
 For anyone who forgot earbuds: the words appear on the page as they are spoken,
 and the sound can be turned off so the phone is silent while you read.
 
-1. Join and confirm you can hear the translation.
-2. Read the words appearing under **You're listening in** — they should follow
-   the speaker within a few seconds.
-3. Tap **Turn sound off**. The button lights amber and the phone goes silent.
+1. Join. **Without turning sound on**, read the words appearing under the
+   language name — they should follow the speaker within a few seconds.
+2. Tap **Turn sound on** and confirm you can hear the translation, with no
+   re-joining and no second tap.
+3. Tap **Turn sound off**. The button lights amber, the speaker icon crosses
+   out, and the phone goes silent.
 4. Keep talking into the console. **The words should keep coming.**
-5. Tap **Turn sound on** — audio should return immediately, with no re-joining.
 
 Two things worth reporting:
 
@@ -142,7 +154,9 @@ Not a problem, it's what testing is for. Useful things to note:
 - **Stuck on `connecting` or says `failed`** — almost always the wifi. Check the
   phone isn't on cellular, and that it's on the same network as the laptop, not
   a guest one.
-- **Says `connected` but silent** — the most valuable failure to report. Send
-  the log.
+- **Says "this service hasn't started yet"** — the console isn't on air yet. The
+  page keeps checking on its own; leave it open.
+- **Says `Connected` but silent** — check you tapped **Turn sound on** first. If
+  you did, this is the most valuable failure to report. Send the log.
 - **Was working, then stopped** — note roughly when, and what you'd just done
   (locked it, switched apps, a call came in).

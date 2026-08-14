@@ -19,7 +19,7 @@
     <!-- Join: the whole congregant job is three actions — code, language, join. -->
     <section id="joinPanel" class="chassis">
       <div class="chassis-section">
-        <label class="silkscreen" for="codeEntry">Room code</label>
+        <label class="silkscreen" for="codeEntry" id="codeLabel">Room code</label>
         <input
           id="codeEntry"
           class="code-entry"
@@ -31,7 +31,7 @@
           placeholder="CODE"
           aria-label="Room code"
         />
-        <label class="silkscreen" for="langSelect">Language</label>
+        <label class="silkscreen" for="langSelect" id="langLabel">Language</label>
         <select id="langSelect" class="lang-select"></select>
         <!-- Says where the list came from: this service's own languages, or
              everything the app knows because the room could not be read. A
@@ -39,8 +39,8 @@
              which of the two they are looking at. -->
         <p class="note" id="langNote"></p>
         <button id="join" class="transport">Start listening</button>
-        <div class="state">Status: <b id="status">not joined</b></div>
-        <p class="note">
+        <div class="state"><span id="statusLabel">Status</span>: <b id="status">not joined</b></div>
+        <p class="note" id="joinNote">
           The code is on the screen at the sound desk. Put your earbuds in — you can
           lock your phone, the audio keeps playing.
         </p>
@@ -51,18 +51,27 @@
     <section id="livePanel" class="chassis" hidden>
       <div class="chassis-section">
         <div id="liveTally" class="tally" role="status">Connected</div>
-        <div class="you-listen">You’re listening in</div>
+        <div class="you-listen" id="youListen">You’re listening in</div>
         <div id="liveLang" class="live-lang"></div>
         <div id="liveRoom" class="live-room"></div>
 
         <!-- Read along. The words are the point of this page, so they get the
              Voice at reading size — not a caption strip. Sound off turns this
-             into something you can follow without earbuds. -->
-        <button id="soundToggle" class="sound-toggle">Turn sound off</button>
+             into something you can follow without earbuds.
+
+             Sound starts OFF: a phone joined mid-sermon must never announce
+             itself to the pew. The speaker glyph carries the state alongside
+             the words, so the control is readable at a glance and in any
+             language. -->
+        <button id="soundToggle" class="sound-toggle muted" aria-pressed="false">
+          <span id="soundIcon" class="sound-icon" aria-hidden="true"></span>
+          <span id="soundToggleLabel">Turn sound on</span>
+        </button>
         <div id="captions" class="listen-captions" role="log" aria-live="polite"></div>
 
         <p class="note" id="liveNote">
-          You can lock your phone or put it in your pocket — the audio keeps playing.
+          Sound is off — tap Turn sound on once your earbuds are in. The words below
+          keep coming.
         </p>
         <button id="leave">Leave quietly</button>
       </div>

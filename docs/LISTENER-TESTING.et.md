@@ -39,24 +39,34 @@ seega tuleb see linnuke teha just selles sülearvutis, mida kasutad.
 Nüüd näitab **Listeners** kaart kuuemärgilist koodi ja QR-koodi. **Show big**
 teeb QR-koodi üle terve ekraani, mis on mugav, kui liitub mitu inimest.
 
-Kood on iga kord uus, seega ära kirjuta seda järgmiseks korraks üles.
+Kood on iga kord uus, seega ära kirjuta seda järgmiseks korraks üles — välja
+arvatud siis, kui puldis on Settings → Preferences all määratud **Permanent room
+code**. Siis on kood iga nädal sama ja QR-koodi saab välja printida.
 
 ## Liitumine
 
 **Kõige kiirem viis:** suuna telefoni kaamera puldi Live-vaates oleva
 **QR-koodi** peale. Nii avaneb leht koos juba sisestatud koodiga — sul tuleb
-ainult keel valida ja vajutada **Join**.
+ainult keel valida ja vajutada **Alusta kuulamist**.
 
 Või käsitsi:
 
 1. Ava telefonis: **church-translate-token-nine.vercel.app/listen.html**
 2. Sisesta **kuuemärgiline kood**, mis on puldi Live-vaates näha.
-3. Vali **Language** alt oma keel.
-4. Vajuta **Join**.
+3. Vali **Keel** alt oma keel.
+4. Vajuta **Alusta kuulamist**.
 
-Olek (Status) peaks umbes viie sekundi jooksul jõudma seisu `connected`. Räägi
-nüüd **sülearvutisse** — mõne sekundi pärast peaksid kuulma telefonist iseennast
-tõlgituna.
+Leht räägib nüüd selles keeles, mille valisid — nupud, märkused, kõik. Anna
+kindlasti teada, kui midagi on eesti keeles vale või kohmakas; see on päris
+viga, mitte norimine.
+
+**Heli on alguses väljas.** Kui oled ühendatud, pane kõrvaklapid kõrva ja vajuta
+**Lülita heli sisse** (kollaselt helendav nupp, millel on kõlari märk). Seni on
+telefon vaikne ja näitab ainult sõnu.
+
+Olek peaks umbes viie sekundi jooksul jõudma seisu `Ühendatud`. Räägi nüüd
+**sülearvutisse** — kui heli on sisse lülitatud, peaksid mõne sekundi pärast
+kuulma telefonist iseennast tõlgituna.
 
 **Kui sa midagi ei kuule, anna sellest kindlasti teada** — see on päris tulemus,
 mitte sinu viga.
@@ -122,10 +132,13 @@ seega on just tavaline, ajakohane telefon see, mille kohta andmed puuduvad.
 
 Pole midagi hullu, testimine on täpselt selle jaoks. Kasulik on ära märkida:
 
-- **Jääb olekusse `connecting` või näitab `failed`** — peaaegu alati on asi
+- **Jääb olekusse `ühendan` või näitab `ebaõnnestus`** — peaaegu alati on asi
   wifis. Kontrolli, et telefon ei kasutaks mobiilset andmesidet ja et see on
   samas võrgus kui sülearvuti, mitte külalisvõrgus.
-- **Näitab `connected`, aga heli ei ole** — kõige väärtuslikum viga, millest
+- **Näitab „teenistus pole veel alanud"** — pult ei ole veel eetris. Leht
+  kontrollib ise edasi; jäta see lahti.
+- **Näitab `Ühendatud`, aga heli ei ole** — kontrolli kõigepealt, kas vajutasid
+  **Lülita heli sisse**. Kui vajutasid, on see kõige väärtuslikum viga, millest
   teada anda. Saada kindlasti logi.
 - **Töötas ja jäi siis vait** — märgi umbkaudu, millal see juhtus ja mida sa
   vahetult enne tegid (lukustasid telefoni, vahetasid rakendust, tuli kõne).
