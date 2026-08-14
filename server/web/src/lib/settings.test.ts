@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Settings } from "./settings";
+import { BUILT_IN_KEY_NAME, Settings } from "./settings";
 
 // Port of Tests/LanguageTests.swift's LanguageStore round-trip tests, widened
 // to the console's whole persisted operator setup.
@@ -224,5 +224,91 @@ describe("Settings", () => {
     const storage = fakeStorage();
     storage.setItem("inputFloorDb", "not-a-number");
     expect(new Settings(storage).inputFloorDb).toBeNull();
+  });
+});
+
+describe("named API keys", () => {
+  it("runs on the built-in server key until one is selected", () => {
+    const keys = new Settings(fakeStorage()).geminiKeys;
+    expect(keys.list()).toEqual([]);
+    expect(keys.active()).toBeNull();
+    expect(keys.activeName()).toBe(BUILT_IN_KEY_NAME);
+  });
+
+  it("selects a key by name and reports whose it is", () => {
+    const storage = fakeStorage();
+    const keys = new Settings(storage).geminiKeys;
+    keys.selectedId = keys.add("an operator's key", "AIza-ada").id;
+    const reloaded = new Settings(storage).geminiKeys;
+    expect(reloaded.active()).toBe("AIza-ada");
+    expect(reloaded.activeName()).toBe("an operator's key");
+  });
+
+  it("keeps each provider's keys apart", () => {
+    const settings = new Settings(fakeStorage());
+    settings.geminiKeys.selectedId = settings.geminiKeys.add("Google", "AIza-x").id;
+    expect(settings.openaiKeys.list()).toEqual([]);
+    // A Gemini key must never be offered to OpenAI — it could only ever 401.
+    expect(settings.openaiKeys.active()).toBeNull();
+  });
+
+  it("falls back to the built-in key when the selected one is removed", () => {
+    const settings = new Settings(fakeStorage());
+    const added = settings.geminiKeys.add("an operator's key", "AIza-ada");
+    settings.geminiKeys.selectedId = added.id;
+    settings.geminiKeys.remove(added.id);
+    expect(settings.geminiKeys.active()).toBeNull();
+    expect(settings.geminiKeys.activeName()).toBe(BUILT_IN_KEY_NAME);
+  });
+
+  it("leaves the other keys alone when one is removed", () => {
+    const settings = new Settings(fakeStorage());
+    const mine = settings.geminiKeys.add("Kyler", "AIza-k");
+    const theirs = settings.geminiKeys.add("an operator", "AIza-i");
+    settings.geminiKeys.selectedId = mine.id;
+    settings.geminiKeys.remove(theirs.id);
+    expect(settings.geminiKeys.list()).toEqual([{ id: mine.id, name: "Kyler", key: "AIza-k" }]);
+    expect(settings.geminiKeys.active()).toBe("AIza-k"); // selection survives
+  });
+
+  it("never reuses the id of a removed key", () => {
+    const settings = new Settings(fakeStorage());
+    const first = settings.geminiKeys.add("One", "a");
+    settings.geminiKeys.add("Two", "b");
+    settings.geminiKeys.remove(first.id);
+    // Counting from the list length would hand "2" out twice.
+    expect(settings.geminiKeys.add("Three", "c").id).toBe("3");
+  });
+
+  it("reads a dangling selection as the built-in key", () => {
+    const storage = fakeStorage();
+    storage.setItem("geminiApiKeyId", "17"); // removed in another tab
+    expect(new Settings(storage).geminiKeys.active()).toBeNull();
+  });
+
+  it("survives a corrupted key list", () => {
+    const storage = fakeStorage();
+    storage.setItem("geminiApiKeys", "{not json");
+    expect(new Settings(storage).geminiKeys.list()).toEqual([]);
+  });
+
+  it("adopts a pre-naming pasted key and keeps billing it", () => {
+    // The upgrade must not quietly move a live church's usage onto someone
+    // else's account, so the migrated key stays selected.
+    const storage = fakeStorage();
+    storage.setItem("geminiApiKey", "AIza-legacy");
+    const keys = new Settings(storage).geminiKeys;
+    expect(keys.active()).toBe("AIza-legacy");
+    expect(keys.list()).toHaveLength(1);
+    expect(storage.getItem("geminiApiKey")).toBeNull(); // migrated once, not re-added
+    expect(new Settings(storage).geminiKeys.list()).toHaveLength(1);
+  });
+
+  it("ignores an empty legacy key", () => {
+    const storage = fakeStorage();
+    storage.setItem("openaiApiKey", "");
+    const keys = new Settings(storage).openaiKeys;
+    expect(keys.list()).toEqual([]);
+    expect(keys.active()).toBeNull();
   });
 });

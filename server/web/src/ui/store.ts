@@ -272,7 +272,7 @@ export class AppStore {
             fetchAccess: () =>
               fetchGeminiAccess({
                 operatorToken: this.settings.token ?? "",
-                localKey: this.settings.geminiKey,
+                localKey: this.settings.geminiKeys.active(),
               }),
             inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []).deviceId,
             inputChannel: this.settings.inputChannel,
@@ -613,7 +613,7 @@ export class AppStore {
       fetchAccess: () =>
         fetchGeminiAccess({
           operatorToken: this.settings.token ?? "",
-          localKey: this.settings.geminiKey,
+          localKey: this.settings.geminiKeys.active(),
         }),
       inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []).deviceId,
       inputChannel: this.settings.inputChannel,
@@ -747,7 +747,7 @@ export class AppStore {
     // secret directly from OpenAI and wins over the server flow. No silent
     // fallback — a broken personal key should fail loudly, not quietly bill
     // the church's account.
-    const ownKey = this.settings.openaiKey;
+    const ownKey = this.settings.openaiKeys.active();
     if (ownKey) {
       try {
         return await mintClientSecretDirect({ apiKey: ownKey, targetLanguage });

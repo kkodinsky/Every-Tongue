@@ -44,6 +44,7 @@ export class LiveScreen implements Screen {
   private bandListeners!: HTMLElement;
   private inputLine!: HTMLElement;
   private engineLine!: HTMLElement;
+  private keyLine!: HTMLElement;
   private elapsed!: HTMLElement;
   private routeSummary!: HTMLElement;
   private bandError!: HTMLElement;
@@ -182,6 +183,10 @@ export class LiveScreen implements Screen {
     this.captions = el("div", { class: "captions" });
     this.inputLine = el("div", { class: "mono-line" }, [""]);
     this.engineLine = el("div", { class: "engine-line" }, [""]);
+    // Whose account this session bills to. Reporting, not configuration — the
+    // booth can read it mid-service without opening Settings, and a console two
+    // people set up can't quietly run on the wrong one.
+    this.keyLine = el("div", { class: "key-line" }, [""]);
 
     // Listener streaming. Reporting, not configuration — enabling it lives in
     // Settings, because a control that can cut phones off mid-service does not
@@ -272,6 +277,7 @@ export class LiveScreen implements Screen {
     const engineSection = el("div", { class: "chassis-section sec-engine" }, [
       el("span", { class: "silkscreen" }, ["Engine"]),
       this.engineLine,
+      this.keyLine,
       this.feedList,
     ]);
 
@@ -458,6 +464,17 @@ export class LiveScreen implements Screen {
       gemini: "Gemini Live",
     };
     this.engineLine.textContent = engineNames[settings.engine] ?? settings.engine;
+
+    // Azure has no bring-your-own-key path, so claiming a key source there
+    // would be a readout that reports nothing.
+    const keyStore =
+      settings.engine === "gemini"
+        ? settings.geminiKeys
+        : settings.engine === "openai"
+          ? settings.openaiKeys
+          : null;
+    this.keyLine.style.display = keyStore ? "" : "none";
+    if (keyStore) this.keyLine.textContent = `KEY · ${keyStore.activeName()}`;
 
     this.routeSummary.replaceChildren(
       el("span", {}, [`source `, el("b", {}, [this.sourceLabel()])]),

@@ -7,6 +7,7 @@ import { OUTPUT_LANGUAGES } from "../../lib/languages";
 import { outputChannelOptions } from "../../lib/outputChannels";
 import { SLOT_COUNT, type ChannelSlot } from "../../lib/settings";
 import { el } from "../dom";
+import { KeyPicker } from "../keyPicker";
 import type { AppStore } from "../store";
 import { VuMeter } from "../vuMeter";
 import type { Screen } from "./screen";
@@ -54,8 +55,7 @@ export class SettingsScreen implements Screen {
   private openaiLangField!: HTMLElement;
   private openaiLangSelect!: HTMLSelectElement;
   private openaiKeySection!: HTMLElement;
-  private openaiKeyInput!: HTMLInputElement;
-  private openaiKeyState!: HTMLElement;
+  private openaiKeyPicker!: KeyPicker;
   private geminiSection!: HTMLElement;
   private glossaryFileInput!: HTMLInputElement;
   private glossaryDrop!: HTMLButtonElement;
@@ -65,8 +65,7 @@ export class SettingsScreen implements Screen {
   /// A rejected drop's message, shown until the next successful load. Held
   /// here (not in settings) — it's screen state, not configuration.
   private glossaryError: string | null = null;
-  private geminiKeyInput!: HTMLInputElement;
-  private geminiKeyState!: HTMLElement;
+  private geminiKeyPicker!: KeyPicker;
   private feedsSection!: HTMLElement;
   private slots: SlotControls[] = [];
   private tokenValue!: HTMLElement;
@@ -202,53 +201,17 @@ export class SettingsScreen implements Screen {
       el("label", { class: "hint" }, ["Speaker's language is detected automatically."]),
     ]);
 
-    // Bring-your-own-billing for the OpenAI engine: a pasted key mints the
+    // Bring-your-own-billing for the OpenAI engine: the selected key mints the
     // session credential straight from OpenAI and wins over the server flow —
-    // usage lands on the operator's own account. Same storage contract as the
-    // operator token: this browser only.
-    this.openaiKeyInput = el("input", {
-      type: "password",
-      autocomplete: "off",
+    // usage lands on that account. Same storage contract as the operator token:
+    // this browser only.
+    this.openaiKeyPicker = new KeyPicker({
+      keys: s.openaiKeys,
+      provider: "OpenAI",
       placeholder: "OpenAI API key (sk-…)",
+      onChange: () => this.store.emit(),
     });
-    this.openaiKeyState = el("span", {}, []);
-    this.openaiKeySection = el("div", {}, [
-      el("div", { class: "field" }, [
-        el("label", {}, ["OpenAI API key (optional)"]),
-        this.openaiKeyInput,
-        el("label", { class: "hint" }, [
-          "Paste your own key to run on your own OpenAI billing — it wins over the church's server key. " +
-            "Stored in this browser only, sent straight to OpenAI.",
-        ]),
-      ]),
-      el("div", { class: "row" }, [
-        el("div", { class: "sub" }, ["Current: ", this.openaiKeyState]),
-        el(
-          "button",
-          {
-            onclick: () => {
-              const value = this.openaiKeyInput.value.trim();
-              if (!value) return;
-              s.openaiKey = value;
-              this.openaiKeyInput.value = "";
-              this.store.emit();
-            },
-          },
-          ["Save key"],
-        ),
-        el(
-          "button",
-          {
-            class: "subtle",
-            onclick: () => {
-              s.openaiKey = null;
-              this.store.emit();
-            },
-          },
-          ["Clear"],
-        ),
-      ]),
-    ]);
+    this.openaiKeySection = this.openaiKeyPicker.element;
 
     // Gemini: languages live in the per-feed blocks (it multi-feeds like
     // Azure). Its own pieces here are the terminology glossary (a dropped
@@ -301,12 +264,12 @@ export class SettingsScreen implements Screen {
     const templateLink = el("a", { href: "/glossary-template.md", download: "glossary.md" }, [
       "glossary-template.md",
     ]);
-    this.geminiKeyInput = el("input", {
-      type: "password",
-      autocomplete: "off",
+    this.geminiKeyPicker = new KeyPicker({
+      keys: s.geminiKeys,
+      provider: "Google",
       placeholder: "Gemini API key (AIza… or 53-char key)",
+      onChange: () => this.store.emit(),
     });
-    this.geminiKeyState = el("span", {}, []);
     this.geminiSection = el("div", {}, [
       el("div", { class: "field" }, [
         el("label", {}, ["Translation glossary (optional)"]),
@@ -322,41 +285,7 @@ export class SettingsScreen implements Screen {
           " — edit it in any text editor and drop it back here.",
         ]),
       ]),
-      el("div", { class: "field" }, [
-        el("label", {}, ["Gemini API key (optional)"]),
-        this.geminiKeyInput,
-        el("label", { class: "hint" }, [
-          "Paste your own key to run on your own Google billing — it wins over the church's server key. " +
-            "Stored in this browser only, sent straight to Google.",
-        ]),
-      ]),
-      el("div", { class: "row" }, [
-        el("div", { class: "sub" }, ["Current: ", this.geminiKeyState]),
-        el(
-          "button",
-          {
-            onclick: () => {
-              const value = this.geminiKeyInput.value.trim();
-              if (!value) return;
-              s.geminiKey = value;
-              this.geminiKeyInput.value = "";
-              this.store.emit();
-            },
-          },
-          ["Save key"],
-        ),
-        el(
-          "button",
-          {
-            class: "subtle",
-            onclick: () => {
-              s.geminiKey = null;
-              this.store.emit();
-            },
-          },
-          ["Clear"],
-        ),
-      ]),
+      this.geminiKeyPicker.element,
     ]);
 
     this.slots = Array.from({ length: SLOT_COUNT }, (_, i) => this.buildSlot(i));
@@ -604,8 +533,7 @@ export class SettingsScreen implements Screen {
     // per-feed blocks; Gemini adds translation notes + key.
     this.openaiLangField.style.display = multiFeed ? "none" : "";
     this.openaiKeySection.style.display = multiFeed ? "none" : "";
-    this.openaiKeyInput.disabled = active;
-    this.openaiKeyState.textContent = s.openaiKey ? "set ✓" : "not set";
+    this.openaiKeyPicker.update(active);
     this.geminiSection.style.display = gemini ? "" : "none";
     this.sourceField.style.display = azure ? "" : "none";
     this.feedsSection.style.display = multiFeed ? "" : "none";
@@ -626,8 +554,7 @@ export class SettingsScreen implements Screen {
     this.glossaryDownload.style.display = glossary ? "" : "none";
     this.glossaryClear.style.display = glossary ? "" : "none";
     this.glossaryClear.disabled = active;
-    this.geminiKeyInput.disabled = active;
-    this.geminiKeyState.textContent = s.geminiKey ? "set ✓" : "not set";
+    this.geminiKeyPicker.update(active);
     this.sourceSelect.value = s.azureSource;
     this.sourceSelect.disabled = active;
 

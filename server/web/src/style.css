@@ -657,6 +657,22 @@ button.subtle:hover {
   flex: 0 0 auto;
 }
 
+/* Adding an API key is a sub-step of choosing one, so the form sits recessed
+   inside the field it serves rather than reading as another section. Same well
+   treatment as the meter, materializing on the surface duration. */
+.key-form {
+  margin: 10px 0 12px;
+  padding: 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--hairline);
+  background: var(--well);
+  animation: surface-in var(--t-surface) var(--ease-out);
+}
+
+.key-form .field:last-of-type {
+  margin-bottom: 0;
+}
+
 /* Hints are prose, not labels. They live inside `.field` and would otherwise
    inherit its uppercase micro-label treatment, which turns a helpful sentence
    into shouting. */
@@ -848,6 +864,16 @@ label.hint,
   font-size: 13px;
   color: var(--muted);
   margin-bottom: 10px;
+}
+
+/* Which account the session bills to — telemetry, so it sits a step below the
+   engine name in the silkscreen register rather than competing with it. */
+.key-line {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--dim);
+  margin: -6px 0 10px;
 }
 
 .fader-row {

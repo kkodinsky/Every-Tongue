@@ -25,12 +25,120 @@ const KEYS = {
   channelSlots: "channelSlots",
   inputFloorDb: "inputFloorDb",
   geminiKey: "geminiApiKey",
+  geminiKeys: "geminiApiKeys",
+  geminiKeyId: "geminiApiKeyId",
   geminiTarget: "geminiTargetLanguage",
   geminiGlossary: "geminiGlossary",
   geminiGlossaryName: "geminiGlossaryName",
   openaiKey: "openaiApiKey",
+  openaiKeys: "openaiApiKeys",
+  openaiKeyId: "openaiApiKeyId",
   listenersEnabled: "listenersEnabled",
 } as const;
+
+/// One operator-supplied API key, remembered under a name the booth chooses.
+/// Names exist so a console two people set up can answer "whose account is
+/// this billing?" at a glance instead of by digging through localStorage.
+export interface NamedKey {
+  id: string;
+  name: string;
+  key: string;
+}
+
+/// Shown for the deployment's own server-side credential — the fallback when
+/// no named key is selected. Deliberately generic: this console ships to other
+/// churches, and each one's built-in key is their own.
+export const BUILT_IN_KEY_NAME = "Built-in key";
+
+function isNamedKey(value: unknown): value is NamedKey {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return typeof v.id === "string" && typeof v.name === "string" && typeof v.key === "string";
+}
+
+/// The operator's own API keys for one provider, plus which one is selected.
+/// Browser-local exactly like the operator token — a key here is never sent to
+/// our server, it goes straight to the provider, and usage lands on that
+/// account. No selection (null) means the built-in server key.
+///
+/// One store per provider, never shared: a Gemini key is not an OpenAI key, and
+/// letting the two lists mix would offer a credential that can only 401.
+export class NamedKeyStore {
+  constructor(
+    private readonly storage: KeyValueStorage,
+    private readonly listKey: string,
+    private readonly selectionKey: string,
+    private readonly legacyKey: string,
+  ) {}
+
+  /// Folds the pre-naming single pasted key into the named list, once, and
+  /// leaves the operator selected on it. Their sessions were already billing
+  /// to that key; quietly reverting them to the built-in key on upgrade would
+  /// move real money to someone else's account.
+  migrate(): void {
+    const legacy = this.storage.getItem(this.legacyKey);
+    if (legacy === null) return;
+    this.storage.removeItem(this.legacyKey);
+    if (legacy.trim() === "" || this.list().length > 0) return;
+    this.selectedId = this.add("My key", legacy).id;
+  }
+
+  list(): NamedKey[] {
+    const raw = this.storage.getItem(this.listKey);
+    if (raw === null) return [];
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return []; // a corrupted list must not wedge the console before a service
+    }
+    return Array.isArray(parsed) ? parsed.filter(isNamedKey) : [];
+  }
+
+  /// Which key is selected, or null for the built-in one. A dangling id (the
+  /// key was removed in another tab) reads as built-in rather than as a key
+  /// that no longer exists.
+  get selectedId(): string | null {
+    const id = this.storage.getItem(this.selectionKey);
+    if (id === null) return null;
+    return this.list().some((k) => k.id === id) ? id : null;
+  }
+  set selectedId(id: string | null) {
+    if (id === null) this.storage.removeItem(this.selectionKey);
+    else this.storage.setItem(this.selectionKey, id);
+  }
+
+  /// The selected key's secret, or null to use the built-in server key. This is
+  /// the only accessor the channel code should reach for.
+  active(): string | null {
+    const id = this.selectedId;
+    return id === null ? null : (this.list().find((k) => k.id === id)?.key ?? null);
+  }
+
+  /// The selected key's name, for anywhere the console reports whose billing a
+  /// session lands on.
+  activeName(): string {
+    const id = this.selectedId;
+    return (id === null ? null : this.list().find((k) => k.id === id)?.name) ?? BUILT_IN_KEY_NAME;
+  }
+
+  add(name: string, key: string): NamedKey {
+    const list = this.list();
+    // Ids count up from the highest in use rather than from the length, so
+    // adding after a removal can never collide with a surviving key.
+    const nextId = list.reduce((max, k) => Math.max(max, Number(k.id) || 0), 0) + 1;
+    const added: NamedKey = { id: String(nextId), name, key };
+    this.storage.setItem(this.listKey, JSON.stringify([...list, added]));
+    return added;
+  }
+
+  remove(id: string): void {
+    this.storage.setItem(this.listKey, JSON.stringify(this.list().filter((k) => k.id !== id)));
+    // Falls back to the built-in key rather than to another operator's key:
+    // never silently start billing an account nobody chose.
+    if (this.storage.getItem(this.selectionKey) === id) this.selectedId = null;
+  }
+}
 
 /// One simultaneous translation feed: a target language spoken by a fixed voice
 /// onto a chosen output channel. The church runs two of these today (e.g.
@@ -67,7 +175,20 @@ const clampFloor = (value: number) =>
   Math.max(GATE_FLOOR_MIN_DB, Math.min(Math.round(value), GATE_FLOOR_MAX_DB));
 
 export class Settings {
-  constructor(private readonly storage: KeyValueStorage) {}
+  /// The operator's own named Gemini keys, and which one is selected. Selecting
+  /// one WINS over the server's key — bring-your-own-billing.
+  readonly geminiKeys: NamedKeyStore;
+  /// The operator's own named OpenAI keys, same contract as geminiKeys.
+  readonly openaiKeys: NamedKeyStore;
+
+  // Built from the constructor parameter, not a field initializer: a field
+  // initializer can run before the `storage` parameter property is assigned.
+  constructor(private readonly storage: KeyValueStorage) {
+    this.geminiKeys = new NamedKeyStore(storage, KEYS.geminiKeys, KEYS.geminiKeyId, KEYS.geminiKey);
+    this.openaiKeys = new NamedKeyStore(storage, KEYS.openaiKeys, KEYS.openaiKeyId, KEYS.openaiKey);
+    this.geminiKeys.migrate();
+    this.openaiKeys.migrate();
+  }
 
   get token(): string | null {
     return this.storage.getItem(KEYS.token);
@@ -158,27 +279,6 @@ export class Settings {
     this.storage.setItem(KEYS.engine, value);
   }
 
-  /// The operator's own Gemini API key. Stored in this browser exactly like
-  /// the operator token; never sent to our server. When set it WINS over the
-  /// server's key — bring-your-own-billing.
-  get geminiKey(): string | null {
-    return this.storage.getItem(KEYS.geminiKey);
-  }
-  set geminiKey(value: string | null) {
-    if (value === null) this.storage.removeItem(KEYS.geminiKey);
-    else this.storage.setItem(KEYS.geminiKey, value);
-  }
-
-  /// The operator's own OpenAI API key, same contract as geminiKey: browser-
-  /// local, straight to OpenAI, and it wins over the server flow when set so
-  /// usage lands on the operator's own account.
-  get openaiKey(): string | null {
-    return this.storage.getItem(KEYS.openaiKey);
-  }
-  set openaiKey(value: string | null) {
-    if (value === null) this.storage.removeItem(KEYS.openaiKey);
-    else this.storage.setItem(KEYS.openaiKey, value);
-  }
 
   /// Target language for the experimental Gemini engine. Its own key, not
   /// `targetLanguage`: Gemini can output languages OpenAI can't (et, uk…),
