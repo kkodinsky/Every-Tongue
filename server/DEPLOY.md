@@ -1,5 +1,24 @@
 # Deployment
 
+- **Routes:** the landing page is the site root (`web/index.html`); the operator
+  console is `web/console/index.html`, served at `/console`. The console being a
+  directory means a bare `/console` has no trailing slash to resolve and would
+  fall through to the landing page — the `rewrites` entry in `vercel.json` is
+  what stops a volunteer typing the URL an operator read them over the phone and
+  quietly getting the marketing site. `vercel.json` is schema-validated, so that
+  file takes no comment keys; explanations live here.
+- **Church accounts (optional):** set `VITE_SUPABASE_URL` and
+  `VITE_SUPABASE_PUBLISHABLE_KEY` (Production) to switch accounts on. Unset,
+  the console behaves exactly as it always has — local settings, operator
+  passphrase — and the sign-in door never appears. These are build-time Vite
+  variables, so changing them needs a redeploy, and both are safe to expose:
+  every table the publishable key reaches is behind row-level security.
+  Supabase project `church-live-translate` (`your-project-ref`, eu-north-1)
+  lives in Kyler's **personal** Supabase org, never the Serve Funding one.
+  Schema is `supabase/migrations/`; onboard a church with
+  `server/scripts/new-church.mjs` and the `sb_secret_` key (never in the repo,
+  never in Vercel).
+
 - Vercel project: `church-translate-token` on Kyler's **personal** Vercel account (`your-account`, team `your-team`). Never the Serve Funding team.
 - The project now ships two things in one deploy: the **operator console** (static Vite build from `web/`, served at the site root — see `vercel.json`) and the **token function** (`api/client-secret`). `npm install` before deploying so the build has Vite.
 - Local console dev: `npm run dev` (Vite on :5173; `/api/*` is proxied to the production token endpoint, so a valid operator token works locally).

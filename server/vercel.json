@@ -3,11 +3,5 @@
   "buildCommand": "npm run build",
   "outputDirectory": "web/dist",
   "regions": ["arn1"],
-  "rewrites": [
-    {
-      "comment": "The console is a directory (web/console/index.html), so a bare /console has no trailing slash to resolve. Without this it falls through to the landing page — the same silent wrong-page a volunteer would get from typing the URL an operator read to them over the phone.",
-      "source": "/console",
-      "destination": "/console/index.html"
-    }
-  ]
+  "rewrites": [{ "source": "/console", "destination": "/console/index.html" }]
 }
