@@ -48,6 +48,26 @@ Two grounds, one world. Ember is the temperature of *light*, never of walls.
 surface `#fffdf6`, ink `#201c16`, muted `#7a7263`, hairlines
 `#e6dcc7`/`#d5c9ae`.
 
+**The listener page follows the phone.** It is the only surface read in
+lighting we do not control, so it carries both grounds and switches on
+`prefers-color-scheme` — no toggle to hunt for mid-service. Dark ground
+`#121317→#0e0f11`, surface `#1a1c20`, ink `#eae7de` (softened off the
+console's `#f0efe9`: long serif lines halo against pure white on black).
+Signals become the console's own — lamp `#ffc875`, amber `#f0b429` — because
+one world means the light means the same thing wherever it lands; failure
+lifts to `#e0654e`, since the console's `#d9553f` only reaches 4.32:1 here.
+A dim sanctuary makes a paper-white phone light up the faces around it; a
+bright morning service makes a dark one unreadable. Both are real, so the
+page answers to the device rather than to us. **The console does not follow
+suit** — its whole state language is light against neutral (lit lamps, glow,
+unlit dots), and on a white ground lamp gold reads at about 1.5:1 and stops
+meaning "lit" at all.
+
+**Filled controls carrying white text use `--flame-strong` `#c9451f`**, not
+the accent: `#e4572e` under white is 3.68:1, below the 4.5 this document
+promises, on the one control a congregant must press. The bright accent stays
+wherever it carries no text — focus rings, the ember caret, rules.
+
 **Graphite (console + landing dark side):** ground `#0e0f11`, panels
 `#16181b`/`#1d2024`, hairlines `#262a2f`/`#363b42`, ink `#f0efe9`, muted
 `#97948b`, dim `#686459`, wells `#08090b`. Deliberately neutral — an early
@@ -237,6 +257,9 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-08-12 | Settings rebuilt on the Live rail's anatomy | The document treatment (big headings, datasheet numbering, 1100px single column) read as a different app; setup is the instrument's back panel, so it shares the chassis grid, stamps, and meter well |
 | 2026-08-14 | Listener page localized; sound joins off | The surface asked for a language and then kept talking English at the one person who couldn't read it. Sound-on-arrival made a phone announce itself in a silent room before the earbuds were in |
 | 2026-08-16 | Setup screen; Live is the only gated screen | The console is going to churches nobody has walked through it. A checklist derived from real state (never a remembered wizard step) explains itself to a stranger and re-checks itself every Sunday. The old guard locked everything behind the shared passphrase, which held a church with its own API key at the door of a product it was already paying for |
+| 2026-08-16 | Listener page follows the phone; console stays dark | The one surface read in lighting we don't control gets both grounds. The console keeps only the dark one, because its state language *is* light against neutral — a light console would need a second way to say "lit" and double the cost of every future state |
+| 2026-08-16 | Landing's dark world recurs instead of appearing once | The console showed up in the hero and the page then described it on paper for the rest of the scroll — a light marketing page with a screenshot, not a threshold. The route section (which *is* the signal path) now wears the console's skin, and the close hands over in the dark so clicking into a black sign-in is prepared rather than a jolt |
+| 2026-08-16 | `--flame-strong` for filled controls | The accent under white is 3.68:1, on the one button a congregant must press, while this document claimed ≥4.5:1 |
 | 2026-08-16 | Landing takes `/`, console moves to `/console` | The page meant to be found by searching sat at a URL you had to already know, and its only call to action was a mailto that made onboarding wait on one person's inbox. The CTA now opens the console, which asks who you are |
 | 2026-08-16 | Auth is a door, not a wall | Identity belongs before the instrument, not on a settings tab — but every church brings its own key, so nothing about running a service needs an account. An unconditional login would trade a Sunday-morning outage for no capability |
 | 2026-08-16 | Setup rebuilt on the Live rail's anatomy | The first version borrowed the silkscreen stamps but laid its content out as paragraphs — two lines of prose per row, five rows — and read as a document *about* the console rather than the console itself. Status band, feed tiles, and lit-versus-unlit state dots put it back in the instrument's own language; the permanent "why" prose became an instruction shown only while a step is unsatisfied |

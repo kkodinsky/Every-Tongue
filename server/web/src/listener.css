@@ -22,6 +22,35 @@
   --warn: #b97f14;
   --danger: #bb342f;
 
+  --ok: #266d43;
+  --flame-hover: #d94e26;
+  /* A deeper flame for anything FILLED that carries white text. The accent
+     itself (#e4572e) is 3.68:1 under white — under the 4.5 this page's own
+     rules promise, on the one control a congregant has to press. Rings and
+     the caret keep the bright hue: they carry no text, so nothing is read
+     off them. */
+  --flame-strong: #c9451f;
+  --flame-strong-hover: #b73a16;
+  --on-signal: #fff;
+  /* The warn pill is its own pair: amber ink on an amber wash, which needs
+     different values on paper than in the dark. */
+  --warn-wash: #f3dfae;
+  --warn-ink: #6b4a04;
+  --warn-ring: rgba(185, 127, 20, 0.35);
+
+  /* Depth is warm shadow on paper and edge-light in the dark — the same
+     surface lit from a different side, not a different surface. */
+  --chassis-shadow:
+    0 1px 2px rgba(32, 28, 22, 0.05),
+    0 12px 32px rgba(32, 28, 22, 0.07);
+  --flame-glow:
+    0 2px 6px rgba(228, 87, 46, 0.25),
+    0 10px 28px rgba(228, 87, 46, 0.22);
+  --lamp-glow:
+    0 0 0 1px rgba(184, 138, 40, 0.25),
+    0 2px 14px rgba(245, 201, 120, 0.55);
+  --danger-glow: 0 2px 14px rgba(187, 52, 47, 0.35);
+
   --radius: 12px;
   --radius-lg: 16px;
 
@@ -35,6 +64,57 @@
   --t-press: 70ms;
   --t-state: 200ms;
   --t-surface: 260ms;
+}
+
+/* The same page, lit from the other side.
+   A congregant holds this in a dim sanctuary, and a paper-white phone at full
+   brightness lights up the faces of everyone around them — so when their phone
+   says dark, this page says dark. Not the console's graphite: this is still a
+   page to read, so the ink is softened off pure white to keep long serif lines
+   from haloing. The signals are the console's own — lamp #ffc875, flame,
+   amber, warm red — because "two grounds, one world" means the light means
+   the same thing wherever it lands.
+   Nothing here is a preference the listener has to find: it follows the phone
+   they are already holding, which is already dark by evening. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --paper: #121317;
+    --paper-deep: #0e0f11;
+    --surface: #1a1c20;
+    --ink: #eae7de;
+    --muted: #9a968c;
+    --dim: #6e6a5f;
+    --hairline: #2a2e34;
+    --hairline-strong: #3a3f47;
+
+    --flame: #e4572e;
+    --flame-hover: #ef6237;
+    --flame-strong: #c9451f;
+    --flame-strong-hover: #b73a16;
+    --lamp: #ffc875;
+    --lamp-ink: #2a1d07;
+    --warn: #f0b429;
+    /* Lifted off the console's #d9553f: on this page's lighter dark
+       surface that lands at 4.32:1, under the 4.5 body-text floor, and
+       "Lost signal" is precisely the line a listener must be able to read. */
+    --danger: #e0654e;
+    --ok: #5fbe86;
+    --on-signal: #fff;
+
+    --warn-wash: #3a2f14;
+    --warn-ink: #f0b429;
+    --warn-ring: rgba(240, 180, 41, 0.4);
+
+    /* Depth stops being a cast shadow and becomes a machined edge catching
+       the light, the way the console's chassis does. */
+    --chassis-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    --flame-glow: 0 2px 16px rgba(228, 87, 46, 0.3);
+    --lamp-glow:
+      0 0 22px rgba(255, 200, 117, 0.28),
+      0 0 3px rgba(255, 200, 117, 0.5);
+    --danger-glow: 0 2px 16px rgba(217, 85, 63, 0.35);
+  }
 }
 
 * {
@@ -89,9 +169,7 @@ body {
   background: var(--surface);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-lg);
-  box-shadow:
-    0 1px 2px rgba(32, 28, 22, 0.05),
-    0 12px 32px rgba(32, 28, 22, 0.07);
+  box-shadow: var(--chassis-shadow);
   margin-bottom: 14px;
 }
 
@@ -187,18 +265,16 @@ button:disabled {
 /* The one primary action on the page: a lit flame, not an outline. */
 .transport {
   width: 100%;
-  background: var(--flame);
-  border-color: var(--flame);
-  color: #fff;
+  background: var(--flame-strong);
+  border-color: var(--flame-strong);
+  color: var(--on-signal);
   font-weight: 600;
   font-size: 17px;
-  box-shadow:
-    0 2px 6px rgba(228, 87, 46, 0.25),
-    0 10px 28px rgba(228, 87, 46, 0.22);
+  box-shadow: var(--flame-glow);
 }
 
 .transport:hover {
-  background: #d94e26;
+  background: var(--flame-strong-hover);
 }
 
 .transport:disabled {
@@ -250,9 +326,7 @@ select:focus-visible {
   border: 1px solid transparent;
   background: var(--lamp);
   color: var(--lamp-ink);
-  box-shadow:
-    0 0 0 1px rgba(184, 138, 40, 0.25),
-    0 2px 14px rgba(245, 201, 120, 0.55);
+  box-shadow: var(--lamp-glow);
   transition:
     background-color var(--t-state) var(--ease-out),
     color var(--t-state) var(--ease-out),
@@ -260,15 +334,15 @@ select:focus-visible {
 }
 
 .tally.warn {
-  background: #f3dfae;
-  color: #6b4a04;
-  box-shadow: 0 0 0 1px rgba(185, 127, 20, 0.35);
+  background: var(--warn-wash);
+  color: var(--warn-ink);
+  box-shadow: 0 0 0 1px var(--warn-ring);
 }
 
 .tally.danger {
   background: var(--danger);
-  color: #fff;
-  box-shadow: 0 2px 14px rgba(187, 52, 47, 0.35);
+  color: var(--on-signal);
+  box-shadow: var(--danger-glow);
 }
 
 .you-listen {
@@ -502,7 +576,7 @@ td {
 }
 
 .v-ok {
-  color: #266d43;
+  color: var(--ok);
 }
 
 .v-bad {

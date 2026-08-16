@@ -1492,8 +1492,24 @@ input[type="checkbox"] {
    same machine, seen from the back. An earlier version borrowed only the
    silkscreen stamps and laid the content out as paragraphs; it read as a
    document ABOUT the console rather than the console itself. */
-.setup-chassis {
-  max-width: 980px;
+/* Setup shares the Live rail's frame — full width, same band — because it is
+   the same instrument seen from the back, and tabbing between them should not
+   relayout the window. (It briefly did: the band ran full width while the
+   chassis under it stopped at 980, which read as a mis-set page.) */
+.setup-list {
+  display: grid;
+  gap: 8px;
+}
+
+/* Wide enough for the rail treatment, the steps sit side by side the way
+   INPUT · ENGINE · OUTPUT do on the Live screen — still signal order, read
+   left to right and wrapping, rather than one column of tiles stretched
+   across 1400px with a dead gap in the middle of every row. */
+@media (min-width: 1100px) {
+  .setup-list {
+    grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+    align-items: start;
+  }
 }
 
 /* The count sits where the Live band's clock sits, and lights the same way
@@ -1528,12 +1544,6 @@ input[type="checkbox"] {
 
 .statusband:not(.state-idle) .setup-band-note {
   color: var(--signal);
-}
-
-.setup-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
 }
 
 /* A step is a Live feed tile: value in ink, stamp in silkscreen, state as a

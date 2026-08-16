@@ -44,6 +44,9 @@ captions from a real service, labeled Replay.
         --hairline-strong: #d5c9ae;
 
         --flame: #e4572e;
+        /* Filled buttons carrying white text take a deeper flame: the accent
+           itself is 3.68:1 under white. Rings and rules keep the bright hue. */
+        --flame-strong: #c9451f;
         --lamp: #ffc875;
         --lamp-ink: #2a1d07;
 
@@ -286,8 +289,8 @@ captions from a real service, labeled Replay.
       }
 
       .button.primary {
-        background: var(--flame);
-        border: 1.5px solid var(--flame);
+        background: var(--flame-strong);
+        border: 1.5px solid var(--flame-strong);
         color: #fff;
         flex: 1 1 220px;
         box-shadow:
@@ -296,7 +299,7 @@ captions from a real service, labeled Replay.
       }
 
       .button.primary:hover {
-        background: #d94e26;
+        background: #b73a16;
       }
 
       .button.quiet {
@@ -345,12 +348,21 @@ captions from a real service, labeled Replay.
 
       /* MARK: Route table */
 
+      /* The route IS the console's signal path — the same in / engine / out
+         the operator reads on the Live rail. Describing it on paper cards told
+         a visitor about the instrument in a language the instrument does not
+         speak, and left the dark world a one-off in the hero. Here the section
+         is the instrument: booth panel, silkscreen keys, hairline divisions. */
       .routetable {
-        border: 1px solid var(--hairline);
+        border: 1px solid var(--booth-hairline);
         border-radius: var(--radius-lg);
-        background: var(--surface);
+        background: linear-gradient(180deg, #1b1e21 0%, var(--booth) 60%);
+        color: var(--booth-ink);
         overflow: hidden;
-        box-shadow: 0 12px 32px rgba(32, 28, 22, 0.06);
+        box-shadow:
+          inset 0 1px 0 rgba(255, 255, 255, 0.05),
+          0 2px 6px rgba(32, 28, 22, 0.14),
+          0 24px 60px rgba(32, 28, 22, 0.22);
       }
 
       .routetable .r {
@@ -361,14 +373,14 @@ captions from a real service, labeled Replay.
       }
 
       .routetable .r + .r {
-        border-top: 1px solid var(--hairline);
+        border-top: 1px solid var(--booth-hairline);
       }
 
       .routetable .k {
         font: 600 11px/1.6 var(--mono);
         letter-spacing: 0.1em;
         text-transform: uppercase;
-        color: #a3491f;
+        color: var(--booth-dim);
       }
 
       .routetable .v {
@@ -379,7 +391,7 @@ captions from a real service, labeled Replay.
         display: block;
         font-size: 14.5px;
         font-weight: 400;
-        color: var(--muted);
+        color: var(--booth-muted);
         margin-top: 3px;
         line-height: 1.6;
       }
@@ -464,6 +476,10 @@ captions from a real service, labeled Replay.
 
       /* MARK: Close */
 
+      /* The last thing before the console, so it is already the console's
+         world: click "Set up your church" from warm paper and you land on a
+         black sign-in, and that jolt is the seam a visitor feels as two
+         different products. Ending in the dark prepares the handover. */
       .close {
         margin-top: 120px;
         text-align: center;
@@ -471,6 +487,26 @@ captions from a real service, labeled Replay.
         flex-direction: column;
         align-items: center;
         gap: 6px;
+        background: linear-gradient(180deg, #1b1e21 0%, var(--booth) 60%);
+        color: var(--booth-ink);
+        border: 1px solid var(--booth-hairline);
+        border-radius: var(--radius-lg);
+        padding: 56px 32px 48px;
+        box-shadow:
+          inset 0 1px 0 rgba(255, 255, 255, 0.05),
+          0 24px 60px rgba(32, 28, 22, 0.22);
+      }
+
+      .close .microlabel {
+        color: var(--booth-dim);
+      }
+
+      .close .fine {
+        color: var(--booth-dim);
+      }
+
+      .close .fine a {
+        color: var(--booth-muted);
       }
 
       .close h2 {
@@ -479,6 +515,10 @@ captions from a real service, labeled Replay.
 
       .close .button {
         margin-top: 14px;
+        /* The primary button carries `flex: 1 1 220px` for the hero's ROW of
+           actions. This close is a flex column, where that basis becomes a
+           220px minimum height and the button inflates into a slab. */
+        flex: 0 0 auto;
       }
 
       .fine {

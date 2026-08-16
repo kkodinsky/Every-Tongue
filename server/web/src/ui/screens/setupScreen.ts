@@ -68,12 +68,14 @@ export class SetupScreen implements Screen {
     this.bandTally = el("div", { class: "tally idle" }, ["SETUP"]);
     this.bandCount = el("div", { class: "setup-count mono" }, ["0/0"]);
     this.bandNote = el("div", { class: "setup-band-note" });
-    this.goLiveButton = el(
-      "button",
-      { class: "transport", onclick: () => this.store.navigate("live") },
-      ["GO TO LIVE"],
-    );
-    this.band = el("div", { class: "statusband state-idle" }, [
+    // Deliberately NOT `.transport`. That treatment is the armed switch that
+    // starts or ends a service, and this only changes screens — dressing a
+    // navigation control as the thing that puts a church on air teaches the
+    // wrong vocabulary on the screen a stranger reads first.
+    this.goLiveButton = el("button", { onclick: () => this.store.navigate("live") }, [
+      "Go to Live",
+    ]);
+    this.band = el("div", { class: "statusband setup-band state-idle" }, [
       this.bandTally,
       this.bandCount,
       this.bandNote,
@@ -246,7 +248,7 @@ export class SetupScreen implements Screen {
     this.bandCount.textContent = `${done}/${total}`;
     this.bandTally.className = `tally ${ready ? "live" : "idle"}`;
     this.bandTally.textContent = ready ? "READY" : "SETUP";
-    this.band.className = `statusband${ready ? "" : " state-idle"}`;
+    this.band.className = `statusband setup-band${ready ? "" : " state-idle"}`;
     this.bandNote.textContent = ready
       ? "ready to carry a service"
       : `still needed · ${remainingStamps(steps).join(" · ")}`;
