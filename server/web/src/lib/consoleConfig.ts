@@ -1,0 +1,88 @@
+/// The part of a console's setup that belongs to the CHURCH rather than to the
+/// laptop it was typed into.
+///
+/// PRODUCT.md's operator "is sometimes not the same person two weeks running",
+/// and every setting today lives in one browser's localStorage — so a new
+/// volunteer on a new machine starts from an empty console an hour before a
+/// service. Signing in should hand them the desk as the last person left it.
+///
+/// Three things are deliberately NOT synced:
+///
+/// - **Secrets.** The operator passphrase and the church's provider API keys
+///   stay in the browser that typed them. They are the credentials this table
+///   would otherwise let anyone with read access collect, and holding them
+///   server-side is its own piece of work (encryption at rest, key rotation)
+///   that has not been done yet. A key still goes straight from the browser to
+///   the provider.
+/// - **Device ids.** `inputDeviceId` is a browser-scoped identifier: the same
+///   interface has a different id in a different browser, and on a different
+///   laptop it names nothing at all. Syncing it would point a fresh machine at
+///   a device that does not exist and call it configured.
+/// - **Anything the console derives.** Probed channel counts and the like are
+///   re-measured on the machine that will use them.
+
+import type { KeyValueStorage } from "./settings";
+
+/// Storage keys that describe how this church runs a service, and mean the same
+/// thing on any machine. Listed explicitly rather than derived by excluding
+/// secrets: a future setting that happens to hold a credential should have to
+/// be added here on purpose, not synced because nobody remembered to exclude it.
+export const SYNCED_KEYS = [
+  "translationEngine",
+  "targetLanguageCode",
+  "azureSourceLanguage",
+  "azureVoiceId",
+  "channelSlots",
+  "geminiTargetLanguage",
+  "geminiGlossary",
+  "geminiGlossaryName",
+  "listenersEnabled",
+  "fixedRoomCode",
+  "captionLineCount",
+  "defaultVolume",
+  "inputFloorDb",
+  // Which channel of the interface carries the desk's send. Kept because the
+  // wiring is the church's, not the laptop's — and Setup's sound-in step
+  // demands meter proof before it calls the input done, so a machine with a
+  // different interface cannot quietly inherit a wrong channel.
+  "inputChannel",
+] as const;
+
+export type ConsoleConfig = Record<string, string>;
+
+/// Everything syncable that this browser currently holds. Absent keys are
+/// omitted rather than written as null, so a console that has never set a
+/// value cannot overwrite one another machine did set.
+export function snapshotConfig(storage: KeyValueStorage): ConsoleConfig {
+  const config: ConsoleConfig = {};
+  for (const key of SYNCED_KEYS) {
+    const value = storage.getItem(key);
+    if (value !== null) config[key] = value;
+  }
+  return config;
+}
+
+/// Write a church's stored configuration into this browser.
+///
+/// Only keys in the allowlist are applied, and only string values: this data
+/// arrives from the network, and the console must not be steerable into
+/// writing arbitrary localStorage keys by a malformed or hostile row. A key
+/// missing from the config is REMOVED locally, so the church's setup is what
+/// the browser ends up with — not the church's setup layered over whatever the
+/// last volunteer left behind.
+export function applyConfig(storage: KeyValueStorage, config: unknown): void {
+  const record = typeof config === "object" && config !== null ? (config as Record<string, unknown>) : {};
+  for (const key of SYNCED_KEYS) {
+    const value = record[key];
+    if (typeof value === "string") storage.setItem(key, value);
+    else storage.removeItem(key);
+  }
+}
+
+/// Whether two snapshots describe the same setup — the guard that keeps an
+/// idle console from writing to the server on every store update. Key order is
+/// fixed by SYNCED_KEYS, so this is an honest comparison rather than a
+/// stringify that could differ on ordering alone.
+export function configsEqual(a: ConsoleConfig, b: ConsoleConfig): boolean {
+  return SYNCED_KEYS.every((key) => a[key] === b[key]);
+}

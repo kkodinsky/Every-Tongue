@@ -688,6 +688,10 @@ export class SettingsScreen implements Screen {
 
     // An unlit scale, not a blank rectangle, when there's nothing to meter —
     // the same idle face the Live rail shows.
+    // Levels seen here count as Setup's proof too: an operator who lines the
+    // input up on this screen has already answered the question Setup asks,
+    // and being made to answer it twice on another screen would be silly.
+    this.meter.onLevel = (dbfs) => this.store.noteInputLevel(dbfs);
     if (this.store.inputStream && !active) this.meter.attach(this.store.inputStream, this.canvas);
     else this.meter.idle(this.canvas);
   }
@@ -714,6 +718,7 @@ export class SettingsScreen implements Screen {
   }
 
   unmount(): void {
+    this.meter.onLevel = null;
     this.meter.detach();
     this.root.replaceChildren();
   }

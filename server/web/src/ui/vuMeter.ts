@@ -13,6 +13,10 @@ const segmentColor = (i: number) => (i >= 8 ? "#d9553f" : i >= 6 ? "#f0b429" : "
 const segmentUnlit = (i: number) => (i >= 8 ? "#261b18" : i >= 6 ? "#262218" : "#232119");
 
 export class VuMeter {
+  /// Reports every measured level to whoever is watching. Setup uses it to
+  /// answer "is the desk send actually reaching this laptop?" with evidence
+  /// instead of with the fact that a device is selected in a dropdown.
+  onLevel: ((dbfs: number) => void) | null = null;
   private context: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
@@ -92,6 +96,7 @@ export class VuMeter {
     let sumSquares = 0;
     for (const sample of samples) sumSquares += sample * sample;
     const dbfs = rmsToDbfs(Math.sqrt(sumSquares / samples.length));
+    this.onLevel?.(dbfs);
     this.peakDbfs = Math.max(dbfs, this.peakDbfs - PEAK_DECAY_DB_PER_FRAME);
 
     this.draw(canvas, dbfs, this.peakDbfs);

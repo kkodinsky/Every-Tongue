@@ -185,7 +185,11 @@ export class Settings {
 
   // Built from the constructor parameter, not a field initializer: a field
   // initializer can run before the `storage` parameter property is assigned.
-  constructor(private readonly storage: KeyValueStorage) {
+  //
+  // `storage` is public because church accounts sync a subset of these keys
+  // wholesale (see consoleConfig.ts), and enumerating them through forty typed
+  // accessors would be a worse contract than naming the keys once.
+  constructor(readonly storage: KeyValueStorage) {
     this.geminiKeys = new NamedKeyStore(storage, KEYS.geminiKeys, KEYS.geminiKeyId, KEYS.geminiKey);
     this.openaiKeys = new NamedKeyStore(storage, KEYS.openaiKeys, KEYS.openaiKeyId, KEYS.openaiKey);
     this.geminiKeys.migrate();

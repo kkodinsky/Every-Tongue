@@ -1,16 +1,26 @@
-/// The two console screens and the tiny rules for moving between them.
+/// The console screens and the tiny rules for moving between them.
 /// Pure so the first-run guard is unit-tested rather than discovered live.
-export type ScreenId = "live" | "settings";
+export type ScreenId = "live" | "setup" | "settings";
 
-/// Where the app opens: Settings on first run (no operator token yet), so the
-/// operator is guided straight to the one thing they must do before anything
-/// else works; Live once they're set up.
-export function initialScreen(hasToken: boolean): ScreenId {
-  return hasToken ? "live" : "settings";
+/// Where the app opens: Setup when the console has no credential yet, so a
+/// volunteer who has never seen this lands on the list of what it needs rather
+/// than on a control surface that cannot do anything. Live once it can run.
+///
+/// The gate is a credential, not the operator passphrase specifically — a
+/// church running on its own API key owes us nothing and must not be held at
+/// the door by a password that only unlocks somebody else's billing.
+export function initialScreen(canOperate: boolean): ScreenId {
+  return canOperate ? "live" : "setup";
 }
 
-/// Guard applied to every navigation: without a token, all roads lead to
-/// Settings (Live is useless until the token is entered).
-export function resolveScreen(requested: ScreenId, hasToken: boolean): ScreenId {
-  return hasToken ? requested : "settings";
+/// Guard applied to every navigation. Only Live is gated: it is useless until
+/// the console can reach a translator, and an operator standing in front of an
+/// armed transport that cannot arm has been told a lie.
+///
+/// Settings is never gated, and that is not a detail — it is where the key and
+/// the passphrase are entered, so locking it behind having a credential would
+/// leave a new church with no way to acquire one. Setup is never gated either;
+/// it is the screen that explains the lock.
+export function resolveScreen(requested: ScreenId, canOperate: boolean): ScreenId {
+  return requested === "live" && !canOperate ? "setup" : requested;
 }

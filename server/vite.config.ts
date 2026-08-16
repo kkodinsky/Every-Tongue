@@ -14,13 +14,24 @@ import { defineConfig } from "vite";
 // than living in docs/.
 export default defineConfig({
   root: "web",
+  // Env files live beside package.json, not inside web/, so the one gitignored
+  // secrets file this project has (server/.env.local, per DEPLOY.md) is also
+  // the one Vite reads. Absolute, because a relative envDir resolves against
+  // `root` (web/) and would quietly find nothing. Only VITE_-prefixed values
+  // reach the browser.
+  envDir: __dirname,
   build: {
     outDir: "dist",
     emptyOutDir: true,
     rollupOptions: {
       input: {
-        console: resolve(__dirname, "web/index.html"),
-        landing: resolve(__dirname, "web/landing.html"),
+        // The landing page is the front door — what a church finds by
+        // searching — so it holds `/`, and the console it sells sits one door
+        // in at `/console`. Before 2026-08-16 these were the other way round,
+        // which left the page meant to be discovered at a URL you had to
+        // already know.
+        landing: resolve(__dirname, "web/index.html"),
+        console: resolve(__dirname, "web/console/index.html"),
         backgroundAudioTest: resolve(__dirname, "web/background-audio-test.html"),
         broadcast: resolve(__dirname, "web/broadcast.html"),
         listen: resolve(__dirname, "web/listen.html"),

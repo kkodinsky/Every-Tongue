@@ -487,6 +487,10 @@ header.console h1 {
 .field select,
 .field input[type="password"],
 .field input[type="text"],
+/* email arrived with the church sign-in form; without it here the field fell
+   back to raw browser chrome and sat half the width of the password box
+   directly above it. */
+.field input[type="email"],
 input[type="number"] {
   width: 100%;
   max-width: 420px;
@@ -1457,10 +1461,18 @@ input[type="checkbox"] {
   font-size: 13px;
 }
 
-/* First-run setup path. Numbered because the order is the information. */
+/* The backstop card on Live when the console has no credential. The list that
+   teaches the order lives on the Setup screen. */
 .setup-card {
   max-width: 560px;
   margin: 48px auto 0;
+}
+
+.setup-card p {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted);
+  margin: 0 0 18px;
 }
 
 .setup-card h2 {
@@ -1473,25 +1485,210 @@ input[type="checkbox"] {
   border-bottom: 1px solid var(--hairline-strong);
 }
 
-.setup-steps {
-  margin: 0 0 18px;
-  padding-left: 22px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  font-size: 13px;
-  line-height: 1.55;
+/* MARK: - Setup screen
+
+   The console reading its own readiness back. It wears the Live rail's
+   anatomy on purpose — status band, tally lamp, tiles — because it is the
+   same machine, seen from the back. An earlier version borrowed only the
+   silkscreen stamps and laid the content out as paragraphs; it read as a
+   document ABOUT the console rather than the console itself. */
+.setup-chassis {
+  max-width: 980px;
+}
+
+/* The count sits where the Live band's clock sits, and lights the same way
+   when the state it reports is good. */
+.setup-count {
+  font-size: 38px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--dim);
+  transition:
+    color var(--t-state) var(--ease-out),
+    text-shadow var(--t-surface) var(--ease-out);
+}
+
+.statusband:not(.state-idle) .setup-count {
+  color: var(--text);
+  text-shadow: 0 0 16px rgba(255, 220, 170, 0.28);
+}
+
+.setup-band-note {
+  flex: 1;
+  /* Wide enough that the summary stays on one line beside the transport —
+     a band that breaks mid-phrase reads as a layout accident. */
+  min-width: 240px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.6;
+  letter-spacing: 0.06em;
   color: var(--muted);
 }
 
-.setup-steps li::marker {
-  font-family: var(--font-mono);
+.statusband:not(.state-idle) .setup-band-note {
+  color: var(--signal);
+}
+
+.setup-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* A step is a Live feed tile: value in ink, stamp in silkscreen, state as a
+   lit dot and a word. */
+.setup-row .feed-name {
+  font-size: 14px;
+}
+
+/* A step that is not done is UNLIT, not amber — the same way standby reads as
+   absence of signal rather than as a dim warning. Lamp gold and caution amber
+   sit a few degrees apart, and side by side down a list they were impossible
+   to tell apart at a glance, which defeats the one thing this list is for:
+   seeing what is left without reading it. Filled-and-glowing versus a hollow
+   ring separates them instantly, and the word still carries the meaning. */
+.setup-row.warn .feed-state {
+  color: var(--muted);
+}
+
+.setup-row.warn .feed-state .dot {
+  background: transparent;
+  border: 1.5px solid var(--hairline-strong);
+  box-shadow: none;
+}
+
+/* The instruction exists only while something is wrong, so the screen empties
+   as the console gets ready and what is left is what still needs a hand. */
+.setup-fix {
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid var(--hairline);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+/* MARK: - The gate
+
+   The door, shown instead of the console until identity is settled. One card,
+   centred, no masthead behind it — an operator who is not through yet should
+   not be looking at the nav of an instrument they cannot reach. Still the
+   console's own material: chassis, silkscreen, the same controls. */
+.gate {
+  display: flex;
+  justify-content: center;
+  padding: 8vh 0 40px;
+}
+
+.gate-card {
+  width: 100%;
+  max-width: 460px;
+}
+
+.gate-title {
+  font-size: 21px;
+  font-weight: 600;
+  margin: 2px 0 8px;
+}
+
+.gate-blurb {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+  margin: 0 0 18px;
+}
+
+.gate-error {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--danger);
+  margin-bottom: 14px;
+}
+
+/* The local path is quiet but never hidden: a church whose session cannot
+   refresh on a Sunday morning has to be able to find it without help. */
+.gate-foot {
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.gate-skip .linklike {
+  display: block;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.gate-skip .linklike:hover {
+  color: var(--text);
+}
+
+.gate-skip-note {
+  display: block;
+  margin-top: 5px;
+  font-size: 12px;
+  line-height: 1.5;
   color: var(--dim);
 }
 
-.setup-steps b {
-  color: var(--text);
+/* MARK: - Church nameplate */
+
+.church-plate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.church-name {
+  font-size: 17px;
   font-weight: 600;
+  color: var(--text);
+  transition: color var(--t-state) var(--ease-out);
+}
+
+.church-name.dim {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.church-sub {
+  margin-top: 3px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--dim);
+}
+
+.church-sub.bad {
+  color: var(--danger);
+}
+
+.church-actions {
+  margin: 0;
+}
+
+/* Credential and name fields stay narrow: this is a form on an instrument,
+   not a sign-up page. */
+.church-form {
+  margin-top: 12px;
+  max-width: 420px;
+}
+
+.church-form .field:last-of-type {
+  margin-bottom: 12px;
+}
+
+@media (max-width: 560px) {
+  .church-plate {
+    align-items: flex-start;
+  }
 }
 
 .test-result {
