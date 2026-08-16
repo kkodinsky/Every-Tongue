@@ -7,6 +7,21 @@
   what stops a volunteer typing the URL an operator read them over the phone and
   quietly getting the marketing site. `vercel.json` is schema-validated, so that
   file takes no comment keys; explanations live here.
+- **Who may use the built-in provider keys.** The three token routes
+  (`client-secret`, `speech-token`, `gemini-token`) mint credentials against
+  *this deployment's* OpenAI / Azure / Gemini accounts, so the gate is now a
+  church account plus `churches.uses_builtin_keys` — a column only the service
+  role can write. Grant it with SQL for a church you intend to pay for; every
+  other church gets `403 bring_your_own_key` and the console tells them to add
+  their own key. Shared logic lives in `lib/churchAuth.ts` (outside `api/`,
+  because each file there builds as its own function).
+- **Retiring the passphrase.** `CONSOLE_PASSWORD` and `APP_BEARER_TOKEN` are
+  still accepted, checked first and without a round trip, so a console that has
+  not signed in behaves exactly as before. Once every console has signed in:
+  `vercel env rm CONSOLE_PASSWORD production`, redeploy, and confirm a service
+  starts. Keep `APP_BEARER_TOKEN` while any iOS build is still in use. Do not
+  remove both in the same change as introducing sign-in — a live service should
+  never depend on two migrations landing together.
 - **Church accounts (optional):** set `VITE_SUPABASE_URL` and
   `VITE_SUPABASE_PUBLISHABLE_KEY` (Production) to switch accounts on. Unset,
   the console behaves exactly as it always has — local settings, operator

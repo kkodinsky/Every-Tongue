@@ -38,7 +38,12 @@ export interface AzureDeps {
   targetLanguage: string;
   sourceLanguage: string;
   voice: string;
-  token: string; // operator token for /api/speech-token
+  /// Read at request time, not captured: the console's credential is now a
+  /// church session token that supabase-js refreshes about hourly, and Azure
+  /// re-fetches its speech token on every session start and reconnect. A
+  /// string frozen at construction would go stale mid-service and 401 on a
+  /// reconnect — silence, an hour in, with nothing on screen to explain it.
+  token: () => string;
   tokenUrl?: string;
   inputDeviceId: string | null;
   /// 0-based channel to isolate, or null for the device's default down-mix.
@@ -128,7 +133,7 @@ export class AzureChannel implements ChannelHandle {
     try {
       const res = await fetch(this.deps.tokenUrl ?? "/api/speech-token", {
         method: "POST",
-        headers: { Authorization: `Bearer ${this.deps.token}` },
+        headers: { Authorization: `Bearer ${this.deps.token()}` },
       });
       if (!res.ok) throw new Error(`token ${res.status}`);
       const { token, region } = (await res.json()) as { token: string; region: string };

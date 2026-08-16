@@ -8,6 +8,15 @@ const req = (auth?: string) =>
   });
 
 beforeEach(() => {
+  // Accounts are switched OFF for these cases on purpose. Vitest inherits
+  // server/.env.local, which carries the Supabase variables on a developer's
+  // machine and not in CI — so without this the same test exercises the church
+  // path locally and the legacy path on a build server. The church path has
+  // its own file (lib/churchAuth.test.ts).
+  delete process.env.SUPABASE_URL;
+  delete process.env.SUPABASE_PUBLISHABLE_KEY;
+  delete process.env.VITE_SUPABASE_URL;
+  delete process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
   process.env.CONSOLE_PASSWORD = "pass";
   process.env.AZURE_SPEECH_KEY = "az-key";
   process.env.AZURE_SPEECH_REGION = "swedencentral";

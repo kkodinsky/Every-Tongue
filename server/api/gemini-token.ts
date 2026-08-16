@@ -1,16 +1,7 @@
+import { authorizeBuiltinKeys } from "../lib/churchAuth";
+
 const GOOGLE_URL = "https://generativelanguage.googleapis.com/v1alpha/auth_tokens";
 
-// Accepts either the iOS app's baked token or the web console passphrase.
-// Inlined (not shared) because every file under api/ is built as its own
-// function — a shared helper with no handler breaks the whole bundle.
-function authorize(request: Request): boolean {
-  const accepted = [process.env.APP_BEARER_TOKEN, process.env.CONSOLE_PASSWORD].filter(
-    (v): v is string => typeof v === "string" && v.length > 0,
-  );
-  const auth = request.headers.get("authorization");
-  const presented = auth?.startsWith("Bearer ") ? auth.slice("Bearer ".length) : null;
-  return presented !== null && accepted.includes(presented);
-}
 
 /// Mints a short-lived Gemini Live ephemeral token for the experimental
 /// engine — the Google analogue of /api/client-secret, so the console never
@@ -18,9 +9,8 @@ function authorize(request: Request): boolean {
 /// sessions for 1 minute and carries an open session for 30; `uses: 1` keeps
 /// a leaked token single-session.
 export async function POST(request: Request): Promise<Response> {
-  if (!authorize(request)) {
-    return Response.json({ error: "unauthorized" }, { status: 401 });
-  }
+  const auth = await authorizeBuiltinKeys(request);
+  if (!auth.ok) return Response.json({ error: auth.error }, { status: auth.status });
 
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
