@@ -84,7 +84,23 @@ carries it. `prefers-reduced-motion` collapses every duration to instant
 (state still lands through color, words, light); `prefers-reduced-transparency`
 solidifies the console masthead.
 
-## Operator console (`server/web/index.html`, Operate)
+## The gate (`src/ui/screens/gateScreen.ts`, Enter)
+
+The door the console opens behind, once a deployment has accounts configured:
+one centred chassis card on the graphite ground, masthead and footer hidden —
+an operator who is not through yet should not be reading the nav of an
+instrument they cannot reach. Sign in / create an account, or, for an account
+that has none, name the church.
+
+It is a **door, not a wall.** Below a hairline sits the quiet local path,
+*"Use this console without an account"*. Nothing about carrying a service
+technically needs an account — every church brings its own API key — so an
+unconditional login would add a Sunday-morning failure mode (expired session,
+our servers down, church wifi flaky at 10:55) in exchange for no capability.
+The account path is the obvious one; the local one is quiet, never hidden, and
+remembered for the session only, so a new tab asks again.
+
+## Operator console (`server/web/console/index.html`, Operate)
 
 Neutral graphite, max 1600px, sticky translucent masthead (blur chrome the
 instrument scrolls under, hairline fading at its ends). The Live screen is
@@ -110,6 +126,36 @@ a transmission map, top to bottom:
    a dashed disclosure. Pre-service reading, not mid-service operating;
    editable routing lives only in Settings.
 5. **Event log** — recessed well, bottom.
+
+**Setup** is the console reading its own readiness back, for the church that
+has nobody in the room who has seen this before. It wears the **Live rail's
+anatomy**, because it is the same machine seen from the back:
+
+1. **Status band** — the same field Live opens with: tally lamp (`SETUP`
+   unlit / `READY` lamp gold), a 38px mono `2/4` count in the clock's slot
+   that lights when the count is full, the remaining stamps on one mono line,
+   and the transport slot holding **GO TO LIVE**, shown only when ready.
+2. **Church** — the nameplate: church name in ink, account beneath in dim
+   mono, Rename / Sign out as controls. Signed out it becomes the credential
+   form; an account with no church gets the name field. Absent entirely when
+   the deployment has no accounts configured.
+3. **Signal path** — the five steps as Live's own feed tiles: the VALUE in ink
+   ("Dante Virtual Soundcard"), the stamp in silkscreen, and the state as a
+   lit dot plus a word. `SET` is a filled, glowing lamp; `NEEDED` is a hollow
+   ring, because a step not yet done is *unlit*, not a caution — lamp gold and
+   caution amber are too close to separate down a list, and scanning what is
+   left is the one thing this list exists for.
+4. **Input level** — the meter in the same well the Live rail uses.
+
+An instruction line appears under a tile only while that step is unsatisfied,
+so the screen empties as the console gets ready and what remains is what still
+needs a hand. Nothing is remembered: every row is recomputed from the real
+settings and the real devices, so an unplugged interface un-ticks itself. Two
+rows demand evidence rather than configuration — sound in completes when the
+meter sees the desk send, sound out when the test tone runs — and the tone's
+row says *sent*, never *heard*. It is where an uncredentialed console lands,
+and stays reachable afterwards as the pre-service check. Live is the only
+gated screen; Settings never is, because that is where the key is entered.
 
 **Settings** is the same machine face, not a separate document: one chassis
 in a 2×2 grid (Translation | Audio over Preferences | Operator token),
@@ -157,7 +203,7 @@ internal rigs). Mobile-first, controls ≥56px:
 - The volunteers' lock-screen test rig lives unchanged inside the dashed
   `Diagnostics` disclosure (unfolds via `interpolate-size`).
 
-## Landing page (`server/web/landing.html`, Persuade)
+## Landing page (`server/web/index.html`, Persuade)
 
 **The threshold:** self-contained single file, warm paper ground; the hero
 is a 5/6 grid — serif headline at poster scale + flame CTA on the light
@@ -190,3 +236,7 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-08-11 | Console ground neutralized | Warm-brown dark read as sepia at full scale; candlelight must be the only warm thing |
 | 2026-08-12 | Settings rebuilt on the Live rail's anatomy | The document treatment (big headings, datasheet numbering, 1100px single column) read as a different app; setup is the instrument's back panel, so it shares the chassis grid, stamps, and meter well |
 | 2026-08-14 | Listener page localized; sound joins off | The surface asked for a language and then kept talking English at the one person who couldn't read it. Sound-on-arrival made a phone announce itself in a silent room before the earbuds were in |
+| 2026-08-16 | Setup screen; Live is the only gated screen | The console is going to churches nobody has walked through it. A checklist derived from real state (never a remembered wizard step) explains itself to a stranger and re-checks itself every Sunday. The old guard locked everything behind the shared passphrase, which held a church with its own API key at the door of a product it was already paying for |
+| 2026-08-16 | Landing takes `/`, console moves to `/console` | The page meant to be found by searching sat at a URL you had to already know, and its only call to action was a mailto that made onboarding wait on one person's inbox. The CTA now opens the console, which asks who you are |
+| 2026-08-16 | Auth is a door, not a wall | Identity belongs before the instrument, not on a settings tab — but every church brings its own key, so nothing about running a service needs an account. An unconditional login would trade a Sunday-morning outage for no capability |
+| 2026-08-16 | Setup rebuilt on the Live rail's anatomy | The first version borrowed the silkscreen stamps but laid its content out as paragraphs — two lines of prose per row, five rows — and read as a document *about* the console rather than the console itself. Status band, feed tiles, and lit-versus-unlit state dots put it back in the instrument's own language; the permanent "why" prose became an instruction shown only while a step is unsatisfied |

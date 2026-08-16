@@ -1,0 +1,269 @@
+import {
+  isReady,
+  remainingStamps,
+  requiredProgress,
+  setupSteps,
+  type SetupStep,
+} from "../../lib/setup";
+import { el } from "../dom";
+import type { AppStore } from "../store";
+import { VuMeter } from "../vuMeter";
+import type { Screen } from "./screen";
+
+/// The console explaining itself to someone who has never run a service on it.
+///
+/// This is the screen a church in another country opens first, with nobody in
+/// the room who has seen the product before. It is deliberately not a wizard:
+/// PRODUCT.md's operator is an AV professional and "density is respect", so
+/// this is the machine's own status list — every step in signal order, each
+/// saying what is true right now — not a sequence of pages that hides the
+/// instrument until the end.
+///
+/// It wears the Live rail's anatomy on purpose, because it IS the same machine:
+/// a status band with a tally lamp and a readout that lights when the console
+/// is ready, then the signal path as tiles. An earlier version borrowed the
+/// silkscreen stamps but laid the content out as paragraphs, and it read as a
+/// document about the console rather than the console itself.
+///
+/// Two of the steps prove themselves rather than asking to be believed: sound
+/// in completes when the meter actually sees the desk send, sound out when the
+/// test tone comes back. That is the same standard the Live screen holds
+/// itself to — answer "is it working?" without being asked.
+export class SetupScreen implements Screen {
+  private readonly meter = new VuMeter();
+  private root!: HTMLElement;
+  private band!: HTMLElement;
+  private bandTally!: HTMLElement;
+  private bandCount!: HTMLElement;
+  private bandNote!: HTMLElement;
+  private goLiveButton!: HTMLButtonElement;
+  private canvas!: HTMLCanvasElement;
+  private stepList!: HTMLElement;
+
+  private churchSection!: HTMLElement;
+  private churchName!: HTMLElement;
+  private churchSub!: HTMLElement;
+  private signOutButton!: HTMLButtonElement;
+  private churchNameForm!: HTMLElement;
+  private churchNameInput!: HTMLInputElement;
+  private saveNameButton!: HTMLButtonElement;
+  private cancelRenameButton!: HTMLButtonElement;
+  private renameButton!: HTMLButtonElement;
+  /// Screen state, not account state: whether the operator has opened the name
+  /// field on a church that already has one.
+  private renaming = false;
+
+  private readonly rows = new Map<
+    string,
+    { row: HTMLElement; value: HTMLElement; state: HTMLElement; fix: HTMLElement }
+  >();
+
+  constructor(private readonly store: AppStore) {}
+
+  mount(root: HTMLElement): void {
+    this.root = root;
+
+    // MARK: Status band — the same commanding field the Live screen opens with.
+
+    this.bandTally = el("div", { class: "tally idle" }, ["SETUP"]);
+    this.bandCount = el("div", { class: "setup-count mono" }, ["0/0"]);
+    this.bandNote = el("div", { class: "setup-band-note" });
+    this.goLiveButton = el(
+      "button",
+      { class: "transport", onclick: () => this.store.navigate("live") },
+      ["GO TO LIVE"],
+    );
+    this.band = el("div", { class: "statusband state-idle" }, [
+      this.bandTally,
+      this.bandCount,
+      this.bandNote,
+      el("div", { class: "band-transport" }, [this.goLiveButton]),
+    ]);
+
+    // MARK: Church
+
+    // Signing in and creating an account live at the door (gateScreen), not
+    // here: identity is settled before the console opens, so this panel only
+    // ever reports who the desk belongs to and lets them correct the name.
+    this.churchNameInput = el("input", {
+      type: "text",
+      placeholder: "e.g. Example Church Kogudus",
+      onkeydown: (e) => {
+        if ((e as KeyboardEvent).key === "Enter") void this.submitChurchName();
+      },
+    });
+    this.saveNameButton = el("button", { onclick: () => void this.submitChurchName() }, [
+      "Create church",
+    ]);
+    this.cancelRenameButton = el(
+      "button",
+      { class: "subtle", onclick: () => this.setRenaming(false) },
+      ["Cancel"],
+    );
+    this.churchNameForm = el("div", { class: "church-form" }, [
+      el("div", { class: "field" }, [el("label", {}, ["Church name"]), this.churchNameInput]),
+      el("div", { class: "row" }, [this.saveNameButton, this.cancelRenameButton]),
+    ]);
+
+    // The nameplate: whose desk this is, read the way the Live rail reads a
+    // feed — the name in ink, the account under it in dim mono.
+    this.churchName = el("div", { class: "church-name" });
+    this.churchSub = el("div", { class: "church-sub mono" });
+    this.renameButton = el("button", { class: "subtle", onclick: () => this.setRenaming(true) }, [
+      "Rename",
+    ]);
+    this.signOutButton = el(
+      "button",
+      { class: "subtle", onclick: () => void this.store.account.signOut() },
+      ["Sign out"],
+    );
+
+    this.churchSection = el("div", { class: "chassis-section" }, [
+      el("span", { class: "silkscreen" }, ["Church"]),
+      el("div", { class: "church-plate" }, [
+        el("div", {}, [this.churchName, this.churchSub]),
+        el("div", { class: "row church-actions" }, [this.renameButton, this.signOutButton]),
+      ]),
+      this.churchNameForm,
+    ]);
+
+    // MARK: Steps + meter
+
+    this.stepList = el(
+      "div",
+      { class: "setup-list" },
+      setupSteps(this.store.setupSnapshot).map((step) => this.buildRow(step)),
+    );
+    this.canvas = el("canvas", { class: "vu", width: 600, height: 44 });
+    this.meter.onLevel = (dbfs) => this.store.noteInputLevel(dbfs);
+
+    this.root.replaceChildren(
+      this.band,
+      el("div", { class: "chassis setup-chassis" }, [
+        this.churchSection,
+        el("div", { class: "chassis-section" }, [
+          el("span", { class: "silkscreen" }, ["Signal path"]),
+          this.stepList,
+        ]),
+        el("div", { class: "chassis-section" }, [
+          el("span", { class: "silkscreen" }, ["Input level"]),
+          el("div", { class: "well meter-well" }, [this.canvas]),
+          el("div", { class: "row" }, [
+            el("button", { class: "subtle", onclick: () => void this.store.loadDevices() }, [
+              "↻ Refresh devices",
+            ]),
+            el("button", { class: "subtle", onclick: () => this.store.navigate("settings") }, [
+              "Open Settings",
+            ]),
+          ]),
+        ]),
+      ]),
+    );
+
+    this.update();
+  }
+
+  /// One step, built like a Live feed tile: the stamp above, the value in ink,
+  /// the state as a lit dot and a word — and an instruction line that exists
+  /// only while something is actually wrong.
+  private buildRow(step: SetupStep): HTMLElement {
+    const value = el("div", { class: "feed-name" });
+    const state = el("div", { class: "feed-state" }, [el("span", { class: "dot" }), el("span", {})]);
+    const fix = el("div", { class: "setup-fix" });
+    const row = el("div", { class: "feed-row setup-row" }, [
+      el("div", { class: "feed-head" }, [value, el("div", { class: "feed-chan" }, [step.stamp])]),
+      el("div", { class: "feed-foot" }, [state]),
+      fix,
+    ]);
+    this.rows.set(step.id, { row, value, state, fix });
+    return row;
+  }
+
+  /// Open or close the name field on a church that already has a name. Seeded
+  /// with the current name so a correction is an edit, not a retype.
+  private setRenaming(renaming: boolean): void {
+    this.renaming = renaming;
+    const state = this.store.account.state;
+    if (renaming && state.kind === "signed-in") this.churchNameInput.value = state.church.name;
+    this.updateChurch();
+    if (renaming) this.churchNameInput.focus();
+  }
+
+  /// Correct the church's name in place.
+  private async submitChurchName(): Promise<void> {
+    const name = this.churchNameInput.value.trim();
+    if (!name) return;
+    this.saveNameButton.disabled = true;
+    try {
+      await this.store.account.renameChurch(name);
+      this.renaming = false;
+    } finally {
+      this.saveNameButton.disabled = false;
+    }
+  }
+
+  /// The nameplate: whose desk this is. The gate has already settled identity,
+  /// so the only states that reach here are signed in — or an operator who
+  /// chose the local path, for whom this panel says exactly that.
+  private updateChurch(): void {
+    const state = this.store.account.state;
+    this.churchSection.style.display = state.kind === "unconfigured" ? "none" : "";
+    if (state.kind === "unconfigured") return;
+
+    const signedIn = state.kind === "signed-in";
+    this.churchNameForm.style.display = signedIn && this.renaming ? "" : "none";
+    this.renameButton.style.display = signedIn && !this.renaming ? "" : "none";
+    this.cancelRenameButton.style.display = signedIn && this.renaming ? "" : "none";
+    this.signOutButton.style.display = signedIn ? "" : "none";
+    this.saveNameButton.textContent = "Save name";
+
+    this.churchName.textContent = signedIn ? state.church.name : "No church signed in";
+    this.churchName.classList.toggle("dim", !signedIn);
+    this.churchSub.textContent = signedIn
+      ? state.email
+      : "Settings are saved in this browser only · reload to sign in";
+  }
+
+  update(): void {
+    this.updateChurch();
+
+    const steps = setupSteps(this.store.setupSnapshot);
+    for (const step of steps) {
+      const row = this.rows.get(step.id);
+      if (!row) continue;
+      // ok / warn map onto the Live rail's own tile states, so a step reads the
+      // same way a running feed does.
+      row.row.className = `feed-row setup-row ${step.state === "done" ? "ok" : step.state === "todo" ? "warn" : ""}`;
+      row.value.textContent = step.value;
+      row.state.lastElementChild!.textContent =
+        step.state === "done" ? "SET" : step.state === "todo" ? "NEEDED" : "OPTIONAL";
+      row.fix.textContent = step.fix ?? "";
+      row.fix.style.display = step.fix ? "" : "none";
+    }
+
+    const { done, total } = requiredProgress(steps);
+    const ready = isReady(steps);
+    this.bandCount.textContent = `${done}/${total}`;
+    this.bandTally.className = `tally ${ready ? "live" : "idle"}`;
+    this.bandTally.textContent = ready ? "READY" : "SETUP";
+    this.band.className = `statusband${ready ? "" : " state-idle"}`;
+    this.bandNote.textContent = ready
+      ? "ready to carry a service"
+      : `still needed · ${remainingStamps(steps).join(" · ")}`;
+    this.goLiveButton.style.display = ready ? "" : "none";
+
+    // The meter follows whatever capture is running — the idle preview before a
+    // service, the live capture during one.
+    const stream = this.store.inputStream;
+    if (stream) this.meter.attach(stream, this.canvas);
+    else this.meter.idle(this.canvas);
+    this.meter.setFloor(this.store.settings.inputFloorDb);
+  }
+
+  unmount(): void {
+    this.meter.onLevel = null;
+    this.meter.detach();
+    this.rows.clear();
+    this.root.replaceChildren();
+  }
+}

@@ -345,28 +345,16 @@ export class LiveScreen implements Screen {
       logBlock,
     ]);
 
-    // First run teaches the setup order instead of just pointing at Settings.
-    // The steps are numbered because the order matters: nothing works without
-    // the token, and the test tone is only meaningful once devices are picked.
+    // A backstop, not a second teaching surface: the guard sends an
+    // uncredentialed console to Setup before this screen can be reached, and
+    // the checklist that explains the order lives there. Two copies of the
+    // first-run instructions would drift apart.
     this.unconfiguredView = el("div", { class: "chassis chassis-section setup-card" }, [
       el("h2", {}, ["Not set up yet"]),
-      el("ol", { class: "setup-steps" }, [
-        el("li", {}, [
-          el("b", {}, ["Save the operator token"]),
-          " — get it from whoever runs the server. Nothing connects without it.",
-        ]),
-        el("li", {}, [
-          el("b", {}, ["Choose engine and languages"]),
-          " — what the speaker speaks, what the listeners hear.",
-        ]),
-        el("li", {}, [
-          el("b", {}, ["Pick audio devices and run the test tone"]),
-          " — the soundboard feed in, the transmitter out.",
-        ]),
+      el("p", {}, [
+        "This console has no key and no operator passphrase, so it cannot reach a translator.",
       ]),
-      el("button", { onclick: () => this.store.navigate("settings") }, [
-        "Open Settings →",
-      ]),
+      el("button", { onclick: () => this.store.navigate("setup") }, ["Open Setup →"]),
     ]);
 
     root.append(this.configuredView, this.unconfiguredView);
@@ -447,7 +435,7 @@ export class LiveScreen implements Screen {
 
   update(): void {
     const { channel, settings } = this.store;
-    const configured = settings.token !== null;
+    const configured = this.store.canOperate;
     this.unconfiguredView.style.display = configured ? "none" : "";
     this.configuredView.style.display = configured ? "" : "none";
     if (!configured) return;

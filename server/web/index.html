@@ -1,16 +1,824 @@
 <!doctype html>
+<!--
+THESIS: the product sells itself by being seen working — and what's working
+is language, alive. "The Living Word", Ember temperature (2026-08-11).
+OWN-WORLD: the threshold. Warm sanctuary paper on the light side (copy,
+Piazzolla headlines), the lamplit console on the dark side, and a real
+recorded sermon visibly becoming other languages across the seam. The live
+state is candlelight (gold lamp), the accent is flame; spoken language is
+serif, UI is Golos Text, telemetry is JetBrains Mono.
+STORY: a church tech volunteer watches a sermon become three languages in
+real time, believes it because nothing on the page decorates or invents,
+and writes to us.
+FIRST VIEWPORT: paper masthead; a serif headline at poster scale beside the
+running console — ON AIR lamp, ticking tabular clock, typing trilingual
+captions from a real service, labeled Replay.
+-->
+
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Church Live Translate — Operator Console</title>
+    <title>Church Live Translate — live translation for multilingual congregations</title>
+    <meta
+      name="description"
+      content="Real-time sermon translation from your own sound desk: translated audio on your house channels and live captions, in each listener's language."
+    />
     <link rel="stylesheet" href="/fonts/fonts.css" />
-    <link rel="stylesheet" href="/src/style.css" />
+    <style>
+      /* The Living Word, Ember temperature. The landing page is the
+         threshold: warm sanctuary paper on the light side, the lamplit
+         console on the dark side, and the product carrying language across
+         the seam. Spoken language is Piazzolla; prose and UI are Golos Text;
+         JetBrains Mono is telemetry only. Nothing here is a stock photo —
+         the hero object is the console itself, replaying a real service. */
+      :root {
+        color-scheme: light;
+        --paper: #fbf7ee;
+        --paper-deep: #f3ebd9;
+        --surface: #fffdf6;
+        --ink: #201c16;
+        --muted: #7a7263;
+        --dim: #a39a87;
+        --hairline: #e6dcc7;
+        --hairline-strong: #d5c9ae;
+
+        --flame: #e4572e;
+        --lamp: #ffc875;
+        --lamp-ink: #2a1d07;
+
+        /* The dark half: the console's own world — neutral graphite, so the
+           candlelight (lamp, clock glow) is the only warm thing on it. */
+        --booth: #0e0f11;
+        --booth-panel: #16181b;
+        --booth-hairline: #262a2f;
+        --booth-ink: #f0efe9;
+        --booth-muted: #97948b;
+        --booth-dim: #686459;
+
+        --radius: 12px;
+        --radius-lg: 18px;
+
+        --serif: "Piazzolla", Georgia, serif;
+        --sans: "Golos Text", system-ui, sans-serif;
+        --mono: "JetBrains Mono", ui-monospace, monospace;
+
+        --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+        --t-press: 70ms;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+      }
+
+      body {
+        margin: 0;
+        background: linear-gradient(180deg, var(--paper) 0%, var(--paper-deep) 100%) fixed;
+        color: var(--ink);
+        font-family: var(--sans);
+        font-size: 16.5px;
+        line-height: 1.65;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .rack {
+        max-width: 1080px;
+        margin: 0 auto;
+        padding: 0 24px 96px;
+      }
+
+      a {
+        color: var(--ink);
+      }
+
+      .mono {
+        font-family: var(--mono);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .microlabel {
+        font: 500 11.5px/1.4 var(--sans);
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+
+      /* MARK: Masthead */
+
+      .masthead {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 22px 0 0;
+      }
+
+      .masthead a {
+        font: 500 13.5px/1 var(--sans);
+        color: var(--ink);
+        text-decoration: none;
+        border: 1.5px solid var(--hairline-strong);
+        border-radius: 999px;
+        padding: 10px 18px;
+        transition:
+          border-color 140ms var(--ease-out),
+          color 140ms var(--ease-out);
+      }
+
+      .masthead a:hover {
+        border-color: var(--ink);
+      }
+
+      /* MARK: Hero — the threshold */
+
+      .hero {
+        display: grid;
+        grid-template-columns: 5fr 6fr;
+        gap: 40px;
+        align-items: center;
+        margin-top: 64px;
+      }
+
+      .hero-copy > .microlabel {
+        color: #a3491f;
+      }
+
+      h1 {
+        font: 700 clamp(40px, 5.6vw, 62px)/1.04 var(--serif);
+        font-optical-sizing: auto;
+        letter-spacing: -0.018em;
+        margin: 18px 0 20px;
+      }
+
+      .lede {
+        font-size: 17px;
+        line-height: 1.65;
+        color: var(--muted);
+        margin: 0 0 30px;
+      }
+
+      .lede b {
+        color: var(--ink);
+        font-weight: 600;
+      }
+
+      /* MARK: The demo console (the dark half) */
+
+      .console {
+        background: linear-gradient(180deg, #1b1e21 0%, var(--booth) 70%);
+        border: 1px solid var(--booth-hairline);
+        border-radius: var(--radius-lg);
+        overflow: hidden;
+        color: var(--booth-ink);
+        box-shadow:
+          0 2px 6px rgba(32, 28, 22, 0.14),
+          0 32px 80px rgba(32, 28, 22, 0.28);
+      }
+
+      .statusband {
+        display: flex;
+        align-items: center;
+        gap: 20px;
+        flex-wrap: wrap;
+        padding: 18px 22px;
+        border-bottom: 1px solid var(--booth-hairline);
+      }
+
+      /* The lamp: live is candlelight, never broadcast green. */
+      .tally {
+        font: 600 12px/1 var(--sans);
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+        padding: 9px 14px;
+        border-radius: 6px;
+        background: var(--lamp);
+        color: var(--lamp-ink);
+        box-shadow:
+          0 0 22px rgba(255, 200, 117, 0.3),
+          0 0 3px rgba(255, 200, 117, 0.55);
+        white-space: nowrap;
+      }
+
+      .elapsed {
+        font: 600 30px/1 var(--mono);
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.02em;
+        text-shadow: 0 0 16px rgba(255, 220, 170, 0.3);
+      }
+
+      .routes {
+        font: 400 11px/1.55 var(--mono);
+        color: var(--booth-dim);
+      }
+
+      .routes b {
+        color: var(--booth-muted);
+        font-weight: 400;
+      }
+
+      .demo-note {
+        margin-left: auto;
+        color: var(--booth-dim);
+      }
+
+      /* The captions: the words are the product. Serif, alive. */
+      .captions {
+        padding: 20px 22px 22px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        min-height: 240px;
+      }
+
+      .cap-row .tag {
+        display: block;
+        font: 600 9.5px/1 var(--mono);
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--booth-dim);
+        margin-bottom: 6px;
+      }
+
+      .cap-row .text {
+        font: 500 19px/1.5 var(--serif);
+        font-optical-sizing: auto;
+        color: var(--booth-ink);
+        min-height: 1.5em;
+        display: block;
+      }
+
+      .cap-row.render .text {
+        font-weight: 400;
+        color: #d8d0bf;
+      }
+
+      /* MARK: CTAs — the primary is a lit flame. */
+
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+      }
+
+      .button {
+        display: inline-block;
+        font: 600 15px/1 var(--sans);
+        letter-spacing: 0.01em;
+        text-decoration: none;
+        text-align: center;
+        padding: 16px 26px;
+        border-radius: var(--radius);
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+        transition:
+          border-color 140ms var(--ease-out),
+          background-color 140ms var(--ease-out),
+          color 140ms var(--ease-out),
+          transform 180ms var(--ease-out);
+      }
+
+      .button:active {
+        transform: scale(0.98);
+        transition-duration: var(--t-press);
+      }
+
+      .button.primary {
+        background: var(--flame);
+        border: 1.5px solid var(--flame);
+        color: #fff;
+        flex: 1 1 220px;
+        box-shadow:
+          0 2px 6px rgba(228, 87, 46, 0.25),
+          0 12px 30px rgba(228, 87, 46, 0.22);
+      }
+
+      .button.primary:hover {
+        background: #d94e26;
+      }
+
+      .button.quiet {
+        color: var(--ink);
+        border: 1.5px solid var(--hairline-strong);
+        background: transparent;
+      }
+
+      .button.quiet:hover {
+        border-color: var(--ink);
+      }
+
+      /* MARK: Sections */
+
+      section {
+        margin-top: 110px;
+      }
+
+      section > .microlabel {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        margin-bottom: 14px;
+      }
+
+      section > .microlabel::after {
+        content: "";
+        flex: 1;
+        height: 1px;
+        background: var(--hairline);
+      }
+
+      h2 {
+        font: 600 clamp(28px, 3.4vw, 38px)/1.12 var(--serif);
+        font-optical-sizing: auto;
+        letter-spacing: -0.014em;
+        margin: 0 0 14px;
+        max-width: 640px;
+      }
+
+      .body {
+        max-width: 620px;
+        color: var(--muted);
+        margin: 0 0 30px;
+      }
+
+      /* MARK: Route table */
+
+      .routetable {
+        border: 1px solid var(--hairline);
+        border-radius: var(--radius-lg);
+        background: var(--surface);
+        overflow: hidden;
+        box-shadow: 0 12px 32px rgba(32, 28, 22, 0.06);
+      }
+
+      .routetable .r {
+        display: grid;
+        grid-template-columns: 150px 1fr;
+        gap: 18px;
+        padding: 20px 24px;
+      }
+
+      .routetable .r + .r {
+        border-top: 1px solid var(--hairline);
+      }
+
+      .routetable .k {
+        font: 600 11px/1.6 var(--mono);
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: #a3491f;
+      }
+
+      .routetable .v {
+        font-weight: 600;
+      }
+
+      .routetable .v small {
+        display: block;
+        font-size: 14.5px;
+        font-weight: 400;
+        color: var(--muted);
+        margin-top: 3px;
+        line-height: 1.6;
+      }
+
+      /* MARK: Evidence + language tiles */
+
+      .evidence {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        border: 1px solid var(--hairline);
+        border-radius: var(--radius-lg);
+        background: var(--surface);
+        overflow: hidden;
+        box-shadow: 0 12px 32px rgba(32, 28, 22, 0.06);
+      }
+
+      .evidence .tile + .tile {
+        border-left: 1px solid var(--hairline);
+      }
+
+      .tile {
+        padding: 24px;
+      }
+
+      .tile h3 {
+        font: 600 19px/1.3 var(--serif);
+        margin: 10px 0 8px;
+      }
+
+      .tile p {
+        font-size: 14.5px;
+        line-height: 1.65;
+        color: var(--muted);
+        margin: 0;
+      }
+
+      .state {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font: 600 11px/1 var(--sans);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .state.ok {
+        color: #8a5a10;
+      }
+
+      .state .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--lamp);
+        box-shadow: 0 0 8px rgba(255, 200, 117, 0.8);
+      }
+
+      .langs {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        border: 1px solid var(--hairline);
+        border-radius: var(--radius-lg);
+        background: var(--surface);
+        overflow: hidden;
+        box-shadow: 0 12px 32px rgba(32, 28, 22, 0.06);
+      }
+
+      .langs .tile + .tile {
+        border-left: 1px solid var(--hairline);
+      }
+
+      .langs .list {
+        font: 500 18px/1.6 var(--serif);
+        margin: 10px 0 6px;
+      }
+
+      .langs .note {
+        font-size: 13.5px;
+        color: var(--muted);
+        margin: 0;
+      }
+
+      /* MARK: Close */
+
+      .close {
+        margin-top: 120px;
+        text-align: center;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .close h2 {
+        max-width: 560px;
+      }
+
+      .close .button {
+        margin-top: 14px;
+      }
+
+      .fine {
+        font-size: 13px;
+        color: var(--dim);
+        margin-top: 22px;
+      }
+
+      /* MARK: Responsive */
+
+      @media (max-width: 900px) {
+        .hero {
+          grid-template-columns: 1fr;
+          gap: 30px;
+          margin-top: 40px;
+        }
+
+        .evidence {
+          grid-template-columns: 1fr;
+        }
+
+        .evidence .tile + .tile {
+          border-left: none;
+          border-top: 1px solid var(--hairline);
+        }
+
+        .langs {
+          grid-template-columns: 1fr;
+        }
+
+        .langs .tile + .tile {
+          border-left: none;
+          border-top: 1px solid var(--hairline);
+        }
+
+        .routetable .r {
+          grid-template-columns: 1fr;
+          gap: 4px;
+        }
+
+        .demo-note {
+          margin-left: 0;
+          flex-basis: 100%;
+        }
+      }
+
+      /* Reduced motion: the demo goes static via JS; this removes the rest. */
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+        *,
+        *::before,
+        *::after {
+          animation-duration: 0.01ms !important;
+          transition-duration: 0.01ms !important;
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="app"></div>
-    <!-- Persistent sink for translated audio; survives UI re-renders. -->
-    <audio id="translated-audio" autoplay></audio>
-    <script type="module" src="/src/main.ts"></script>
+    <div class="rack">
+      <header class="masthead">
+        <span class="microlabel">Church Live Translate</span>
+        <a href="/console/">Open the console</a>
+      </header>
+
+      <!-- The threshold: warm paper copy on the left, the lamplit console on
+           the right, the product carrying language across the seam. -->
+      <div class="hero">
+        <div class="hero-copy">
+          <span class="microlabel">CLT-1 · Live translation console · For multilingual congregations</span>
+          <h1>One sermon, in every listener&rsquo;s language.</h1>
+          <p class="lede">
+            Live translation that runs from <b>your own sound desk</b>: the preacher&rsquo;s words
+            become translated audio on your house channels and live captions on a screen — each
+            language on its own feed, while the service simply carries on.
+          </p>
+          <div class="actions">
+            <a class="button primary" href="/console/">Set up your church</a>
+            <a class="button quiet" href="#route">How it works</a>
+          </div>
+          <!-- The first question a church asks, answered before they have to
+               write and wait for a reply. Stated plainly because it is plainly
+               true: the translation is billed by the provider, to them. -->
+          <p class="fine">
+            Free to use. Your church brings its own API key, so the translation bills to your
+            account and nobody stands between you and it.
+          </p>
+        </div>
+
+        <!-- The hero object is the product: the console's own status band and
+             caption surface, running lines from a real recorded service. The
+             clock and typing captions are the page's one orchestrated motion —
+             they report the (labeled) demo's state, matching the console's
+             rule that nothing moves decoratively. -->
+        <div class="console" aria-label="The operator console running a demonstration service">
+          <div class="statusband">
+            <span class="tally">On air</span>
+            <span class="elapsed" id="clock">47:12</span>
+            <span class="routes">
+              source <b>Estonian</b><br />
+              targets <b id="targets">English + Русский</b>
+            </span>
+            <span class="microlabel demo-note">Replay · real recorded service</span>
+          </div>
+          <div class="captions">
+            <div class="cap-row source">
+              <span class="tag">Eesti</span>
+              <span class="text" id="cap-et"></span>
+            </div>
+            <div class="cap-row render">
+              <span class="tag" id="tag-1">English · ch 1</span>
+              <span class="text" id="cap-1"></span>
+            </div>
+            <div class="cap-row render">
+              <span class="tag" id="tag-2">Русский · ch 2</span>
+              <span class="text" id="cap-2"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <section id="route">
+        <span class="microlabel">01 · Route</span>
+        <h2>It sits at the sound desk, next to everything you already run.</h2>
+        <p class="body">
+          No new stage gear and no app the congregation must fight with. A laptop at the sound
+          position takes a feed from the board and gives you back translated audio, routed
+          wherever your room needs it.
+        </p>
+        <div class="routetable">
+          <div class="r">
+            <span class="k">In</span>
+            <span class="v">Pulpit microphone
+              <small>The same mic and board you use every Sunday — an aux send feeds the console.</small>
+            </span>
+          </div>
+          <div class="r">
+            <span class="k">Engine</span>
+            <span class="v">Real-time translation
+              <small>A laptop in the booth transcribes and translates as the speaker talks, with a
+              meter, an input gate, and an event log so the operator always knows it&rsquo;s working.</small>
+            </span>
+          </div>
+          <div class="r">
+            <span class="k">Out · ch 1</span>
+            <span class="v">First language
+              <small>To headset transmitters, a stream mix, or the hall — any channel of your interface.</small>
+            </span>
+          </div>
+          <div class="r">
+            <span class="k">Out · ch 2</span>
+            <span class="v">Second language, simultaneously
+              <small>Two feeds run at once, each with its own fixed voice and its own output channel.</small>
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <span class="microlabel">02 · Tested on real services</span>
+        <h2>Built for how services actually sound.</h2>
+        <div class="evidence">
+          <div class="tile">
+            <span class="state ok"><span class="dot"></span>Handled</span>
+            <h3>Two languages at the same mic</h3>
+            <p>
+              Many congregations already interpret in the room — preacher and interpreter sharing
+              one microphone. We test against recordings of real services like this, and choose
+              engines that survive the switching instead of guessing wrong.
+            </p>
+          </div>
+          <div class="tile">
+            <span class="state ok"><span class="dot"></span>Watched</span>
+            <h3>Silence gets noticed</h3>
+            <p>
+              The console&rsquo;s job is to make an unnoticed failure impossible: output telemetry,
+              per-feed state, and an event log answer &ldquo;is it still working?&rdquo; at a
+              glance, before anyone in the pews wonders.
+            </p>
+          </div>
+          <div class="tile">
+            <span class="state ok"><span class="dot"></span>Yours</span>
+            <h3>Your room, your routing</h3>
+            <p>
+              Every feed goes to the channel you choose on your own interface. The operator sets an
+              input gate against a live meter, runs a test tone, and confirms routing before the
+              first hymn.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <span class="microlabel">03 · Languages</span>
+        <h2>Whatever your congregation speaks.</h2>
+        <div class="langs">
+          <div class="tile">
+            <span class="microlabel">The speaker speaks</span>
+            <p class="list">Eesti · Русский · Українська · English · Latviešu · Lietuvių</p>
+            <p class="note">Or let the engine detect the language automatically.</p>
+          </div>
+          <div class="tile">
+            <span class="microlabel">Listeners hear</span>
+            <p class="list">English · Русский · Українська · Eesti · Deutsch · Suomi · Svenska · Español · Français · and more</p>
+            <p class="note">Two simultaneous languages, each on its own output channel.</p>
+          </div>
+        </div>
+      </section>
+
+      <footer class="close">
+        <span class="microlabel">Ready when you are</span>
+        <h2>Bring every listener into the same service.</h2>
+        <a class="button primary" href="/console/">Set up your church</a>
+        <p class="fine">
+          Runs in Chrome or Edge alongside your existing AV setup · audio is never recorded or
+          stored. Questions first?
+          <a href="mailto:REDACTED?subject=Church%20Live%20Translate">Write to us</a>.
+        </p>
+      </footer>
+    </div>
+
+    <script>
+      // The one orchestrated moment: the console replays lines from a real
+      // recorded service (labeled on the band). Clock ticks, the Estonian
+      // source types in, and the two output feeds rotate through the language
+      // roster each pass — tags, routing line, and renderings swap together,
+      // as if the operator reconfigured the feeds. Lines condensed for
+      // reading; renderings authored per language.
+      const LINES = [
+        {
+          et: \"Welcome. Today you will hear this in your own language.\",
+          en: \"Welcome. Today you will hear this in your own language.\",
+          ru: \"Welcome. Today you will hear this in your own language.\",
+          uk: \"Welcome. Today you will hear this in your own language.\",
+          de: \"Welcome. Today you will hear this in your own language.\",
+          fi: \"Welcome. Today you will hear this in your own language.\",
+          sv: \"Welcome. Today you will hear this in your own language.\",
+          es: \"Welcome. Today you will hear this in your own language.\",
+          fr: \"Welcome. Today you will hear this in your own language.\",
+        },
+        {
+          et: \"Welcome. Today you will hear this in your own language.\",
+          en: \"Welcome. Today you will hear this in your own language.\",
+          ru: \"Welcome. Today you will hear this in your own language.\",
+          uk: \"Welcome. Today you will hear this in your own language.\",
+          de: \"Welcome. Today you will hear this in your own language.\",
+          fi: \"Welcome. Today you will hear this in your own language.\",
+          sv: \"Welcome. Today you will hear this in your own language.\",
+          es: \"Welcome. Today you will hear this in your own language.\",
+          fr: \"Welcome. Today you will hear this in your own language.\",
+        },
+        {
+          et: \"Welcome. Today you will hear this in your own language.\",
+          en: \"Welcome. Today you will hear this in your own language.\",
+          ru: \"Welcome. Today you will hear this in your own language.\",
+          uk: \"Welcome. Today you will hear this in your own language.\",
+          de: \"Welcome. Today you will hear this in your own language.\",
+          fi: \"Welcome. Today you will hear this in your own language.\",
+          sv: \"Welcome. Today you will hear this in your own language.\",
+          es: \"Welcome. Today you will hear this in your own language.\",
+          fr: \"Welcome. Today you will hear this in your own language.\",
+        },
+      ];
+
+      // Native names, like a listener would pick them.
+      const LANGS = {
+        en: \"Welcome. Today you will hear this in your own language.\",
+        ru: \"Welcome. Today you will hear this in your own language.\",
+        uk: \"Welcome. Today you will hear this in your own language.\",
+        de: \"Welcome. Today you will hear this in your own language.\",
+        fi: \"Welcome. Today you will hear this in your own language.\",
+        sv: \"Welcome. Today you will hear this in your own language.\",
+        es: \"Welcome. Today you will hear this in your own language.\",
+        fr: \"Welcome. Today you will hear this in your own language.\",
+      };
+      const PAIRS = [
+        ["en", "ru"],
+        ["de", "fi"],
+        ["uk", "sv"],
+        ["es", "fr"],
+      ];
+
+      const et = document.getElementById("cap-et");
+      const out1 = document.getElementById("cap-1");
+      const out2 = document.getElementById("cap-2");
+      const tag1 = document.getElementById("tag-1");
+      const tag2 = document.getElementById("tag-2");
+      const targets = document.getElementById("targets");
+      const clock = document.getElementById("clock");
+      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      const setPair = ([a, b]) => {
+        tag1.textContent = `${LANGS[a]} · ch 1`;
+        tag2.textContent = `${LANGS[b]} · ch 2`;
+        targets.textContent = `${LANGS[a]} + ${LANGS[b]}`;
+      };
+
+      if (reduced) {
+        setPair(PAIRS[0]);
+        et.textContent = LINES[0].et;
+        out1.textContent = LINES[0].en;
+        out2.textContent = LINES[0].ru;
+      } else {
+        // Elapsed clock, like the console's: tabular digits, no jitter.
+        let seconds = 47 * 60 + 12;
+        setInterval(() => {
+          seconds += 1;
+          const m = String(Math.floor(seconds / 60)).padStart(2, "0");
+          const s = String(seconds % 60).padStart(2, "0");
+          clock.textContent = `${m}:${s}`;
+        }, 1000);
+
+        let i = 0;
+        const type = (node, text, done) => {
+          let n = 0;
+          node.textContent = "";
+          const tick = () => {
+            n += 2;
+            node.textContent = text.slice(0, n);
+            if (n < text.length) setTimeout(tick, 34);
+            else done && done();
+          };
+          tick();
+        };
+        const cycle = () => {
+          const line = LINES[i % LINES.length];
+          const pair = PAIRS[i % PAIRS.length];
+          i += 1;
+          setPair(pair);
+          out1.textContent = "";
+          out2.textContent = "";
+          type(et, line.et, () => {
+            setTimeout(() => type(out1, line[pair[0]]), 420);
+            setTimeout(() => type(out2, line[pair[1]], () => setTimeout(cycle, 4200)), 980);
+          });
+        };
+        cycle();
+      }
+    </script>
   </body>
 </html>

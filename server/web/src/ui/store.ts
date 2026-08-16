@@ -35,7 +35,15 @@ import { makeToneWav, TEST_TONE_SECONDS } from "../lib/testTone";
 import type { NoiseGate } from "../lib/noiseGate";
 import { makeWebRTCCoreFactory } from "../channel/webrtcCore";
 import type { CaptionBuffer, CaptionLine } from "../lib/captionBuffer";
+import { Account } from "../lib/account";
 import { Settings, type ChannelSlot } from "../lib/settings";
+import {
+  canOperate,
+  credentialFor,
+  SPEECH_LEVEL_DBFS,
+  type Credential,
+  type SetupSnapshot,
+} from "../lib/setup";
 import type { TranslationState } from "../lib/stateMachine";
 import { ErrorLog } from "./errorLog";
 import { initialScreen, resolveScreen, type ScreenId } from "./router";
@@ -72,6 +80,10 @@ export interface StoreDeps {
   settings: Settings;
   audioElement: HTMLAudioElement | null;
   now?: () => number;
+  /// The church this console belongs to. Injected so tests can pass a stub (or
+  /// nothing); the default builds one that reports "unconfigured" whenever the
+  /// deployment has no Supabase set, which is what keeps accounts optional.
+  account?: Account;
   /// Injected so the store can be tested without a real WebRTC channel; the
   /// default builds the production TranslationChannel.
   createChannel?: (targetLanguage: string, onChange: () => void) => ChannelHandle;
@@ -82,6 +94,7 @@ export interface StoreDeps {
 /// Settings / Diagnostics during a service never tears down translation.
 export class AppStore {
   readonly settings: Settings;
+  readonly account: Account;
   readonly errorLog = new ErrorLog();
   /// Every running translation feed. One for OpenAI (or a single Azure slot);
   /// two when the church runs simultaneous languages on separate Dante
@@ -94,13 +107,17 @@ export class AppStore {
   /// Output channels the selected output device exposes; drives the per-feed
   /// output picker (mono channel vs stereo pair).
   outputChannelCount = 2;
-  screen: ScreenId;
   volume = 1;
   tokenRejected = false;
   liveSinceMs: number | null = null;
   /// The current input MediaStream (preview while idle, live capture while
   /// running) so a screen's VU meter can attach without owning capture.
   inputStream: MediaStream | null = null;
+  /// Loudest level the meter has reported since this input was selected. Setup
+  /// reads it as proof the desk send is reaching the laptop; it resets with the
+  /// device, because a peak measured on the interface says nothing about the
+  /// laptop mic someone just switched to.
+  inputPeakDbfs: number | null = null;
 
   private readonly audioElement: HTMLAudioElement | null;
   private readonly now: () => number;
@@ -133,6 +150,86 @@ export class AppStore {
   /// kept as a getter so single-channel screens work unchanged.
   get channel(): ChannelHandle | null {
     return this.channels[0] ?? null;
+  }
+
+  // MARK: - Readiness
+
+  /// Whether this console can reach a translator at all — its own provider key
+  /// or the shared passphrase. The gate on Go Live and on navigation.
+  get canOperate(): boolean {
+    return canOperate(this.credentialInputs);
+  }
+
+  /// Which account a session bills to, for anywhere the console reports it.
+  get credential(): Credential {
+    return credentialFor(this.credentialInputs);
+  }
+
+  private get credentialInputs() {
+    const engine = this.settings.engine;
+    const keys = engine === "gemini" ? this.settings.geminiKeys : this.settings.openaiKeys;
+    return {
+      engine,
+      hasOwnKey: keys.active() !== null,
+      hasToken: this.settings.token !== null,
+    };
+  }
+
+  /// A screen's VU meter reporting what it just measured. Only the peak is
+  /// kept: setup asks whether signal has EVER arrived, and a question about
+  /// "ever" cannot be answered by the level in this animation frame.
+  noteInputLevel(dbfs: number): void {
+    if (this.inputPeakDbfs !== null && dbfs <= this.inputPeakDbfs) return;
+    const wasBelow = (this.inputPeakDbfs ?? -Infinity) < SPEECH_LEVEL_DBFS;
+    this.inputPeakDbfs = dbfs;
+    // Only redraw when the answer changed. The meter reports 60 times a
+    // second, and re-rendering the console at that rate would make the setup
+    // list the most expensive screen in the app.
+    if (wasBelow && dbfs >= SPEECH_LEVEL_DBFS) this.emit();
+  }
+
+  /// Everything the setup checklist reads, flattened. Built here because only
+  /// the store knows both the saved settings and the probed devices; the rules
+  /// themselves live in lib/setup.ts, where they can be tested without a
+  /// browser.
+  get setupSnapshot(): SetupSnapshot {
+    const engine = this.settings.engine;
+    const label = (id: string | null, list: AudioDeviceList["inputs"] | undefined) =>
+      id === null ? null : (list?.find((d) => d.deviceId === id)?.label ?? null);
+    const result = this.audioTestResult;
+    return {
+      ...this.credentialInputs,
+      languages: this.configuredLanguages(),
+      inputDeviceLabel: label(this.settings.inputDeviceId, this.devices?.inputs),
+      outputDeviceLabel: label(this.settings.outputDeviceId, this.devices?.outputs),
+      inputHasSignal: (this.inputPeakDbfs ?? -Infinity) >= SPEECH_LEVEL_DBFS,
+      outputTest:
+        result === null || result === "testing…"
+          ? null
+          : result.startsWith("✓")
+            ? "pass"
+            : "fail",
+      listenersEnabled: this.settings.listenersEnabled,
+      fixedRoomCode: this.settings.fixedRoomCode,
+      engine,
+    };
+  }
+
+  /// The languages a Go Live right now would actually speak, named as the
+  /// operator reads them. Mirrors goLive's own choice exactly — enabled slots
+  /// on the multi-feed engines, otherwise the single target — because a
+  /// checklist that predicts a different service than the transport starts is
+  /// worse than no checklist.
+  private configuredLanguages(): string[] {
+    const engine = this.settings.engine;
+    const name =
+      engine === "azure" ? azureTargetName : engine === "gemini" ? geminiTargetName : outputName;
+    const enabled =
+      engine === "openai" ? [] : this.settings.channelSlots.filter((slot) => slot.enabled);
+    if (enabled.length > 0) return [...new Set(enabled.map((slot) => name(slot.targetLanguage)))];
+    const single =
+      engine === "gemini" ? this.settings.geminiTarget : this.settings.targetLanguage;
+    return [name(single)];
   }
 
   /// Audio-output state for Diagnostics: "running" when channel routing can
@@ -233,10 +330,12 @@ export class AppStore {
 
   constructor(deps: StoreDeps) {
     this.settings = deps.settings;
+    this.account = deps.account ?? new Account({ storage: deps.settings.storage });
+    this.account.onChange = () => this.emit();
     this.audioElement = deps.audioElement;
     this.now = deps.now ?? (() => Date.now());
     this.volume = deps.settings.defaultVolume;
-    this.screen = initialScreen(this.settings.token !== null);
+    this.requestedScreen = initialScreen(this.canOperate);
     this.createChannel =
       deps.createChannel ??
       ((targetLanguage, onChange) => {
@@ -329,11 +428,25 @@ export class AppStore {
   }
 
   emit(): void {
+    // Any store change may have been a settings change, so this is where the
+    // church's copy is kept in step. Debounced and diffed inside the account,
+    // so an idle console never writes and a dragged fader writes once.
+    this.account.scheduleSync();
     for (const fn of this.subscribers) fn();
   }
 
+  /// Where the operator asked to be. What they actually get is `screen`, which
+  /// re-applies the guard on every read — so deleting the last credential in
+  /// Settings drops the console back to Setup instead of leaving a Live screen
+  /// standing that can no longer go live.
+  private requestedScreen: ScreenId;
+
+  get screen(): ScreenId {
+    return resolveScreen(this.requestedScreen, this.canOperate);
+  }
+
   navigate(screen: ScreenId): void {
-    this.screen = resolveScreen(screen, this.settings.token !== null);
+    this.requestedScreen = screen;
     this.emit();
   }
 
@@ -386,6 +499,8 @@ export class AppStore {
   async setInputDevice(deviceId: string | null): Promise<void> {
     this.settings.inputDeviceId = deviceId;
     this.settings.inputChannel = null;
+    // Evidence belongs to the device that produced it.
+    this.inputPeakDbfs = null;
     await this.refreshChannelCount();
     await this.startPreview();
     this.emit();
@@ -393,6 +508,8 @@ export class AppStore {
 
   setInputChannel(index: number | null): void {
     this.settings.inputChannel = index;
+    // A different channel of the same interface is a different signal path.
+    this.inputPeakDbfs = null;
     void this.startPreview();
     this.emit();
   }
@@ -444,7 +561,10 @@ export class AppStore {
   // MARK: - Session lifecycle
 
   goLive(): void {
-    if (!this.settings.token || this.channels.length > 0) return;
+    // A credential, not the passphrase specifically: a church running on its
+    // own OpenAI or Gemini key never needs ours, and holding them at this line
+    // was what made bring-your-own-billing unreachable for a new church.
+    if (!this.canOperate || this.channels.length > 0) return;
     this.stopPreview();
     this.tokenRejected = false;
     this.lastLoggedStateKind = null;

@@ -3,6 +3,45 @@
 Field recipes for the sound team. Everything uses controls already in the
 console — no special builds.
 
+## Setting up a console for the first time
+
+**The console moved to `/console`.** The site root is now the public page a
+church finds by searching; its "Set up your church" button opens the console.
+Update the booth laptop's bookmark — the old root URL now shows the public page,
+not the desk.
+
+The console asks who you are first: sign in, or create an account, or take the
+quiet **"Use this console without an account"** link, which keeps the old
+behaviour of settings living in that browser. A church that signs in gets its
+setup on any laptop at the desk; a church that never signs in loses nothing it
+had before.
+
+Then it lands on **Setup** — the list of everything it still
+needs, in signal order. Work down it; each row says what is true right now, and
+flips to `SET` on its own when it is satisfied. Nothing is remembered, so the
+list is as honest on the fiftieth Sunday as on the first — a row that goes back
+to `NEEDED` is telling you something changed.
+
+1. **Account** — how translation gets paid for. Either your own provider key
+   (Settings → API key → *Add a key*; usage bills to your church's account and
+   the key never leaves this browser) or the operator passphrase from whoever
+   runs the server. On Azure the passphrase is the only option.
+2. **Languages** — Settings → Translation. Which engine, and what it speaks.
+3. **Sound in** — pick the desk's send in Settings → Audio, then talk into the
+   speaker's mic. This row only completes when the meter actually moves: a
+   correctly chosen device carrying nothing is the failure nobody notices.
+4. **Sound out** — pick the output, then **Test audio output** and listen. The
+   console can only tell you it sent the beep; whether it reached the room is
+   your ears' job.
+5. **Phones** — optional, see below.
+
+**Live is the only screen that locks.** Until the console has a key or a
+passphrase it cannot reach a translator, so Go Live would be a lie. Settings
+always opens, because that is where the credential is entered.
+
+Settings live in *this browser on this laptop*. A different machine — or a
+cleared browser — starts from an empty list.
+
 ## Listeners on their phones
 
 Congregants hear the translation on their own phone and earbuds instead of a

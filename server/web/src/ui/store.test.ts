@@ -119,12 +119,33 @@ describe("AppStore", () => {
     expect(await store.listenerFeeds()).toEqual([]);
   });
 
-  it("navigate is guarded by the token (settings-only without one)", () => {
+  it("navigate is guarded by having a credential (setup-only without one)", () => {
     store.settings.token = null;
     store.navigate("live");
-    expect(store.screen).toBe("settings");
+    expect(store.screen).toBe("setup");
     store.settings.token = "pass";
     store.navigate("live");
     expect(store.screen).toBe("live");
+  });
+
+  // Losing the credential mid-session must not leave a Live screen standing
+  // that can no longer go live: the guard is re-applied on every read, not
+  // only at the moment someone clicks a nav button.
+  it("falls back to setup when the credential is removed without navigating", () => {
+    store.settings.token = "pass";
+    store.navigate("live");
+    expect(store.screen).toBe("live");
+    store.settings.token = null;
+    expect(store.screen).toBe("setup");
+  });
+
+  // The bring-your-own-billing path end to end: a church with its own OpenAI
+  // key owes us no passphrase, and Go Live used to refuse them anyway.
+  it("goes live on the church's own key with no operator passphrase", () => {
+    store.settings.token = null;
+    store.settings.openaiKeys.selectedId = store.settings.openaiKeys.add("Munich", "sk-test").id;
+    expect(store.canOperate).toBe(true);
+    store.goLive();
+    expect(store.channels).toHaveLength(1);
   });
 });
