@@ -18,10 +18,13 @@ function fakeRedis(results: unknown[] = []) {
   return { commands, fetcher };
 }
 
-const request = (body: unknown) =>
+const request = (body: unknown, address?: string) =>
   new Request("https://example.com/api/signal", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(address ? { "x-forwarded-for": address } : {}),
+    },
     body: JSON.stringify(body),
   });
 
@@ -259,5 +262,78 @@ describe("POST /api/signal", () => {
     );
     const res = await POST(request({ action: "pull-offers", room: ROOM }));
     expect(res.status).toBe(502);
+  });
+});
+
+/// An entire congregation shares one address, so this limit is the one number
+/// here that can silence a church. These pin the behaviour that keeps it from
+/// doing that.
+describe("rate limiting", () => {
+  const offer = { action: "offer", room: ROOM, peer: PEER, sdp: "v=0" };
+
+  it("counts per address, in a window that expires itself", async () => {
+    const { commands, fetcher } = fakeRedis([1]);
+    vi.stubGlobal("fetch", fetcher);
+
+    await POST(request(offer, "203.0.113.7"));
+
+    expect(commands[0]?.[0]).toBe("INCR");
+    expect(String(commands[0]?.[1])).toContain("sig:rl:203.0.113.7:");
+    // Only the request that created the counter sets its lifetime.
+    expect(commands[1]?.[0]).toBe("EXPIRE");
+  });
+
+  it("takes the client from the left of x-forwarded-for, not a proxy", async () => {
+    const { commands, fetcher } = fakeRedis([2]);
+    vi.stubGlobal("fetch", fetcher);
+
+    await POST(request(offer, "198.51.100.4, 203.0.113.9"));
+
+    expect(String(commands[0]?.[1])).toContain("198.51.100.4");
+    expect(String(commands[0]?.[1])).not.toContain("203.0.113.9");
+  });
+
+  it("refuses past the ceiling and says when to come back", async () => {
+    const { fetcher } = fakeRedis([9999]);
+    vi.stubGlobal("fetch", fetcher);
+
+    const res = await POST(request(offer, "203.0.113.7"));
+
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toBe("60");
+    expect(await res.json()).toEqual({ error: "rate_limited" });
+  });
+
+  // A whole congregation behind one address must not be throttled on a normal
+  // Sunday: waiting phones alone poll the room every five seconds.
+  it("lets a busy church through", async () => {
+    const { fetcher } = fakeRedis([1100]);
+    vi.stubGlobal("fetch", fetcher);
+
+    expect((await POST(request(offer, "203.0.113.7"))).status).toBe(200);
+  });
+
+  // The limit protects a bill. No bill is worth a congregation losing the
+  // sermon because a counter could not be reached.
+  it("fails open when the store is unreachable", async () => {
+    const fetcher = vi.fn(async (_url: string, init?: RequestInit) => {
+      const command = JSON.parse(String(init?.body)) as unknown[];
+      if (command[0] === "INCR") return new Response("nope", { status: 500 });
+      return new Response(JSON.stringify({ result: "OK" }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetcher);
+
+    expect((await POST(request(offer, "203.0.113.7"))).status).toBe(200);
+  });
+
+  // Nothing to key on: a missing address must not become a shared bucket that
+  // every caller collides in.
+  it("does not count a request with no address at all", async () => {
+    const { commands, fetcher } = fakeRedis();
+    vi.stubGlobal("fetch", fetcher);
+
+    await POST(request(offer));
+
+    expect(commands.every((c) => c[0] !== "INCR")).toBe(true);
   });
 });

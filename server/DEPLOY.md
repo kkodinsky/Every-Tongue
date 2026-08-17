@@ -43,6 +43,7 @@
 - A `Bearer` value is accepted if it is the passphrase, or a session token for a church whose `uses_builtin_keys` is true (see `lib/churchAuth.ts`). Empty env values are ignored, so an unset var can't authorize a blank `Bearer `.
 - Request body (optional JSON): `{ "targetLanguage": "<code>" }` — the language the listener hears; one of the 13 gpt-realtime-translate outputs (en, es, pt, fr, de, it, ru, zh, ja, ko, hi, id, vi). Unknown → 400 `bad_target_language`; absent → English. The speaker's language is auto-detected and CANNOT be set: both `audio.input.language` and `audio.input.transcription.language` return `unknown_parameter` from OpenAI (verified 2026-07-19), so any `sourceLanguage` field is ignored.
 - Abuse containment: Vercel Firewall limits `POST /api/client-secret` to 12 requests per five minutes per IP. Keep that rule enabled when changing the endpoint.
+- `POST /api/signal` rate-limits itself in code (2400 requests per address per minute, fails open), rather than through a Firewall rule. The number has to be read next to the polling rates it governs — **an entire congregation is one address**, so a limit tuned for a single visitor would silence listener audio for a whole church. Do not lower it without re-reading the arithmetic in `api/signal.ts`.
 - **Root Directory must be `server`** (Vercel → Settings → Build & Deployment).
   The app is not at the repo root, and CLI deploys run from `server/` made that
   implicit. Connecting the Git integration on 2026-08-03 introduced a second
