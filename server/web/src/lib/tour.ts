@@ -64,6 +64,14 @@ export const TOUR_STEPS: readonly TourStep[] = [
     satisfied: () => false,
   },
   {
+    id: "mic",
+    screen: "settings",
+    target: "device-access",
+    title: "Let the browser hear your desk",
+    body: "Press Refresh devices and accept the prompt. Browsers will not even list audio hardware until a page has been allowed to use it — so until you do, the device pickers below stay empty and nothing here can find your interface.",
+    satisfied: (s) => s.devicesAvailable,
+  },
+  {
     id: "input",
     screen: "settings",
     target: "input",

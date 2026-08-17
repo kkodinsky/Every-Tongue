@@ -149,9 +149,15 @@ export class SettingsScreen implements Screen {
       this.liveNote,
       this.deviceFields,
       el("div", { class: "row" }, [
-        el("button", { class: "subtle", onclick: () => void this.store.loadDevices() }, [
-          "↻ Refresh devices",
-        ]),
+        el(
+          "button",
+          {
+            class: "subtle",
+            "data-tour": "device-access",
+            onclick: () => void this.store.loadDevices(),
+          },
+          ["↻ Refresh devices"],
+        ),
         (this.audioTestButton = el(
           "button",
           {

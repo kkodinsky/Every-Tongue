@@ -212,6 +212,7 @@ export class AppStore {
     return {
       ...this.credentialInputs,
       languages: this.configuredLanguages(),
+      devicesAvailable: this.devices !== null,
       inputDeviceLabel: label(this.settings.inputDeviceId, this.devices?.inputs),
       outputDeviceLabel: label(this.settings.outputDeviceId, this.devices?.outputs),
       inputHasSignal: (this.inputPeakDbfs ?? -Infinity) >= SPEECH_LEVEL_DBFS,

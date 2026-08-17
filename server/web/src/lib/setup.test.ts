@@ -13,6 +13,7 @@ const snapshot = (overrides: Partial<SetupSnapshot> = {}): SetupSnapshot => ({
   hasOwnKey: false,
   hasToken: true,
   languages: ["Russian"],
+  devicesAvailable: true,
   inputDeviceLabel: "Dante Virtual Soundcard",
   outputDeviceLabel: "Dante Virtual Soundcard",
   inputHasSignal: true,
@@ -86,6 +87,15 @@ describe("setup steps", () => {
   it("reports the devices by the name the picker shows", () => {
     expect(step(snapshot(), "input").value).toContain("Dante Virtual Soundcard");
     expect(step(snapshot({ inputDeviceLabel: null }), "input").value).toContain("default input");
+  });
+
+  // Telling someone to talk into a microphone the browser has not been allowed
+  // to SEE sends them to check cabling over a permission dialog.
+  it("blames the permission, not the wiring, when no devices are listed", () => {
+    const s = snapshot({ devicesAvailable: false, inputHasSignal: false });
+    expect(step(s, "input").fix).toContain("not been allowed");
+    expect(step(s, "input").fix).not.toContain("Talk into");
+    expect(step(s, "input").value).toBe("No audio devices yet");
   });
 
   // Phones are a choice, not a requirement — a church on headsets is fully set

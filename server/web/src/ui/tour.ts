@@ -17,6 +17,9 @@ export class Tour {
   private index = 0;
   private running = false;
   private host: HTMLElement | null = null;
+  /// Bound once so the same reference can be removed again.
+  private readonly reposition = () => this.placeCurrent();
+  private repositionQueued = false;
 
   private scrim!: HTMLElement;
   private ring!: HTMLElement;
@@ -45,6 +48,8 @@ export class Tour {
   stop(): void {
     if (!this.running) return;
     this.running = false;
+    window.removeEventListener("scroll", this.reposition, { capture: true });
+    window.removeEventListener("resize", this.reposition);
     this.host?.remove();
     this.host = null;
     this.store.settings.tourSeen = true;
@@ -73,6 +78,14 @@ export class Tour {
     ]);
     this.host = el("div", { class: "tour" }, [this.scrim, this.ring, this.card]);
     document.body.append(this.host);
+    // The ring lives in a fixed layer and is positioned from viewport
+    // coordinates, so it holds its place on screen while the page scrolls out
+    // from under it. Following scroll and resize is what keeps it on the
+    // control instead of hovering over whatever slid into that spot.
+    // Capture, because the scroll may happen in a container rather than the
+    // window, and passive because this only ever reads layout.
+    window.addEventListener("scroll", this.reposition, { capture: true, passive: true });
+    window.addEventListener("resize", this.reposition, { passive: true });
     this.render();
   }
 
@@ -93,10 +106,23 @@ export class Tour {
     this.render();
   }
 
+  /// Re-place the current step against wherever its target now sits. Coalesced
+  /// to one measurement per frame: scroll fires far faster than the layout can
+  /// meaningfully change, and this reads geometry.
+  private placeCurrent(): void {
+    if (!this.running || this.repositionQueued) return;
+    this.repositionQueued = true;
+    requestAnimationFrame(() => {
+      this.repositionQueued = false;
+      const step = this.steps[this.index];
+      if (this.running && step) this.place(step, { scroll: false });
+    });
+  }
+
   /// Position the cutout and the card against the live layout. Called on every
   /// step and on resize, because the thing being pointed at is a real element
   /// whose position depends on the window.
-  private place(step: TourStep): void {
+  private place(step: TourStep, options: { scroll: boolean } = { scroll: true }): void {
     const found = step.target
       ? document.querySelector<HTMLElement>(`[data-tour="${step.target}"]`)
       : null;
@@ -119,7 +145,9 @@ export class Tour {
       return;
     }
 
-    target.scrollIntoView({ block: "center", behavior: "smooth" });
+    // Only when arriving at a step. Doing it on every scroll event would
+    // fight the operator for control of the page.
+    if (options.scroll) target.scrollIntoView({ block: "center", behavior: "smooth" });
     const r = target.getBoundingClientRect();
     const pad = 8;
     this.ring.style.display = "";

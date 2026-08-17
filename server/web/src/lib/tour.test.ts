@@ -7,6 +7,7 @@ const snapshot = (overrides: Partial<SetupSnapshot> = {}): SetupSnapshot => ({
   hasOwnKey: false,
   hasToken: false,
   languages: ["English"],
+  devicesAvailable: true,
   inputDeviceLabel: null,
   outputDeviceLabel: null,
   inputHasSignal: false,
@@ -37,6 +38,7 @@ describe("what a fresh console is walked through", () => {
   it("only points at controls the console actually tags", () => {
     const tagged = new Set([
       "key",
+      "device-access",
       "languages",
       "input",
       "meter",
@@ -47,6 +49,21 @@ describe("what a fresh console is walked through", () => {
     for (const step of TOUR_STEPS) {
       if (step.target !== null) expect(tagged.has(step.target)).toBe(true);
     }
+  });
+});
+
+describe("microphone access", () => {
+  // A browser lists no audio hardware until a page has been allowed to use
+  // it, which is the state every fresh console is in — so this comes before
+  // the device pickers it would otherwise be pointing at empty.
+  it("walks through granting access, before the device steps", () => {
+    const order = ids(snapshot({ devicesAvailable: false }));
+    expect(order).toContain("mic");
+    expect(order.indexOf("mic")).toBeLessThan(order.indexOf("input"));
+  });
+
+  it("skips it once the browser has listed devices", () => {
+    expect(ids(snapshot({ devicesAvailable: true }))).not.toContain("mic");
   });
 });
 
