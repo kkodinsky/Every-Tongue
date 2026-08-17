@@ -1,0 +1,115 @@
+# Church Live Translate
+
+Real-time sermon translation, run from a church's own sound desk.
+
+A laptop at the sound position takes an aux send from the mixing desk, and the
+preacher's words come back as translated speech on the house channels, as live
+captions on a screen, and — if the church wants it — as audio on congregants'
+own phones. Two languages can run at once, each on its own output channel.
+
+It is in use in a church in Tallinn, translating Estonian services into Russian
+and English most Sundays. It was built for that room first and generalised
+afterwards, which is worth knowing when you read the rest of this.
+
+## What it actually is
+
+Three web surfaces and no native app:
+
+| | |
+|---|---|
+| **Console** — `/console` | The operator's instrument, run on the booth laptop in Chrome or Edge. Meters, gate, routing, captions, event log. |
+| **Listener page** — `/listen.html` | What a congregant opens on their phone. Types a room code, picks a language, listens. Written in the listener's own language. |
+| **Landing page** — `/` | The public page, for a church deciding whether to try it. |
+
+## How the audio moves
+
+```
+pulpit mic → mixing desk → aux send → laptop (console)
+                                         │
+                            engine (OpenAI or Gemini)
+                                         │
+                    ┌────────────────────┴────────────────────┐
+              house channels                          congregants' phones
+        (headset transmitters, hall,                (WebRTC, direct over the
+         a channel of your interface)                church's own network)
+```
+
+Listener audio is peer-to-peer. Once a phone and the console have swapped a
+connection offer through the server, the audio goes straight across the
+church's LAN and never touches our infrastructure — which is why the phone
+feature costs nothing to run and why it works on a church wifi with no
+internet to spare.
+
+## Translation engines
+
+| Engine | Voice | Languages | Simultaneous feeds |
+|---|---|---|---|
+| **OpenAI Realtime** | Mimics the speaker, can gender-flip | 13, **no Estonian** | One |
+| **Gemini Live** | Mimics the speaker | Wider, includes Estonian | Two, on separate output channels |
+
+Both take your own API key, and the translation is billed by the provider
+directly to you — [how to get one](docs/API-KEYS.md), including the privacy
+difference between Google's free and paid tiers, which matters more for a
+sermon than for most things. Azure was supported until 2026-08-17; the head-to-head in
+[`docs/asr-benchmark-2026-07-30`](docs/asr-benchmark-2026-07-30) is why it was
+dropped.
+
+## Running your own
+
+You need a Vercel project, an Upstash Redis store (for the few hundred bytes of
+connection setup each phone needs), and an API key from OpenAI or Google.
+
+```bash
+git clone https://github.com/kkodinsky/ChurchLiveTranslate
+cd ChurchLiveTranslate/server
+npm install
+npm run dev          # console at http://localhost:5173/console/
+```
+
+Deployment, environment variables, and the optional church-accounts layer are
+documented in [`server/DEPLOY.md`](server/DEPLOY.md). The console's Setup tab
+walks a new operator through the rest, pointing at each real control in turn.
+
+**Nothing here requires an account with us.** A church can run the whole thing
+on its own key, with its settings in its own browser, and never sign in.
+Accounts exist only so a church's configuration follows it to whatever laptop
+is at the desk that week.
+
+## Things worth knowing before you rely on it
+
+- **Chrome or Edge.** It leans on `setSinkId` and multi-channel WebAudio, which
+  Safari and Firefox do not implement compatibly.
+- **Gemini Live is a preview API.** It has changed under us before — sessions
+  that expire on a fixed clock, and a socket that closes on any field it does
+  not recognise. Read `server/web/src/lib/geminiLive.ts` before trusting it
+  with something that matters.
+- **Audio is never recorded or stored.** It passes through and is gone.
+- **The failure this is designed around is silence nobody notices.** That is
+  why the console shows a meter, a gate, spoken-utterance counts and an event
+  log rather than a green tick, and why the Setup checklist refuses to call an
+  input working until the meter has actually seen signal.
+
+## Repository layout
+
+```
+server/web/        the three web surfaces (Vite, TypeScript, no framework)
+server/api/        Vercel functions: token minting, WebRTC signalling
+server/lib/        code the functions share
+supabase/          schema for the optional church-accounts layer
+Sources/, Tests/   a sunset iOS client, kept for reference
+docs/              benchmarks, operator notes, testing procedures
+DESIGN.md          the design system, and why each surface looks as it does
+PRODUCT.md         who the operator is and what failure means to them
+```
+
+`DESIGN.md` and `PRODUCT.md` are the two worth reading if you plan to change
+anything: most of what looks like an arbitrary choice in this codebase is
+answered in one of them.
+
+## Contributing
+
+Issues and pull requests are welcome. The code is commented heavily and on
+purpose — the comments explain *why*, especially where something looks odd, and
+a change that invalidates one should update it.
+
+Tests: `npm test` in `server/`. Types: `npm run typecheck`.
