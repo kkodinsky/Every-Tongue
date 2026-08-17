@@ -48,6 +48,11 @@ export type AccountState =
 /// keeping the church's configuration and this browser's in step.
 export class Account {
   state: AccountState;
+  /// The signed-in session's access token, or null. Kept current rather than
+  /// fetched on demand because the channels need it synchronously, and
+  /// supabase-js re-fires onAuthStateChange on every refresh — so this is the
+  /// freshest value without anyone awaiting anything mid-service.
+  accessToken: string | null = null;
   onChange: (() => void) | null = null;
   /// Created in init(), not the constructor: the Supabase library is a third
   /// of the console's bundle, and a deployment with no accounts configured —
@@ -181,6 +186,7 @@ export class Account {
   }
 
   private async adopt(session: Session | null): Promise<void> {
+    this.accessToken = session?.access_token ?? null;
     if (!session) {
       this.pushed = null;
       this.set({ kind: "signed-out" });

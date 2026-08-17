@@ -1,16 +1,7 @@
+import { authorizeBuiltinKeys } from "../lib/churchAuth";
+
 const OPENAI_URL = "https://api.openai.com/v1/realtime/translations/client_secrets";
 
-// Accepts either the iOS app's baked token or the web console passphrase.
-// Inlined (not shared) because every file under api/ is built as its own
-// function — a shared helper with no handler breaks the whole bundle.
-function authorize(request: Request): boolean {
-  const accepted = [process.env.APP_BEARER_TOKEN, process.env.CONSOLE_PASSWORD].filter(
-    (v): v is string => typeof v === "string" && v.length > 0,
-  );
-  const auth = request.headers.get("authorization");
-  const presented = auth?.startsWith("Bearer ") ? auth.slice("Bearer ".length) : null;
-  return presented !== null && accepted.includes(presented);
-}
 
 // The 13 output languages gpt-realtime-translate supports (docs verified
 // 2026-07-19). A bad target would make OpenAI reject the whole session, so
@@ -38,10 +29,8 @@ function buildSessionConfig(targetLanguage: string) {
 }
 
 export async function POST(request: Request): Promise<Response> {
-  // Accepts either the iOS app's baked token or the web console passphrase.
-  if (!authorize(request)) {
-    return Response.json({ error: "unauthorized" }, { status: 401 });
-  }
+  const auth = await authorizeBuiltinKeys(request);
+  if (!auth.ok) return Response.json({ error: auth.error }, { status: auth.status });
 
   let payload: Record<string, unknown> = {};
   try {

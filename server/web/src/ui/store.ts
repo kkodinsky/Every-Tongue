@@ -165,6 +165,14 @@ export class AppStore {
     return credentialFor(this.credentialInputs);
   }
 
+  /// What the token routes are asked with. A signed-in church presents its own
+  /// session, which the server checks against that church's entitlement; the
+  /// shared passphrase is the fallback until every console has signed in, and
+  /// is the thing all of this exists to retire.
+  get operatorCredential(): string {
+    return this.account.accessToken ?? this.settings.token ?? "";
+  }
+
   private get credentialInputs() {
     const engine = this.settings.engine;
     const keys = engine === "gemini" ? this.settings.geminiKeys : this.settings.openaiKeys;
@@ -344,7 +352,7 @@ export class AppStore {
             targetLanguage,
             sourceLanguage: this.settings.azureSource,
             voice: resolveAzureVoice(targetLanguage, this.settings.azureVoice),
-            token: this.settings.token ?? "",
+            token: () => this.operatorCredential,
             inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []).deviceId,
             inputChannel: this.settings.inputChannel,
             inputChannelCount: this.inputChannelCount,
@@ -370,7 +378,7 @@ export class AppStore {
             targetLanguage,
             fetchAccess: () =>
               fetchGeminiAccess({
-                operatorToken: this.settings.token ?? "",
+                operatorToken: this.operatorCredential,
                 localKey: this.settings.geminiKeys.active(),
               }),
             inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []).deviceId,
@@ -732,7 +740,7 @@ export class AppStore {
       targetLanguage: slot.targetLanguage,
       fetchAccess: () =>
         fetchGeminiAccess({
-          operatorToken: this.settings.token ?? "",
+          operatorToken: this.operatorCredential,
           localKey: this.settings.geminiKeys.active(),
         }),
       inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []).deviceId,
@@ -762,7 +770,7 @@ export class AppStore {
       targetLanguage: slot.targetLanguage,
       sourceLanguage: this.settings.azureSource,
       voice: resolveAzureVoice(slot.targetLanguage, slot.voiceId),
-      token: this.settings.token ?? "",
+      token: () => this.operatorCredential,
       inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []).deviceId,
       inputChannel: this.settings.inputChannel,
       inputChannelCount: this.inputChannelCount,
@@ -879,12 +887,39 @@ export class AppStore {
       }
     }
     try {
-      return await fetchClientSecret({ token: this.settings.token ?? "", targetLanguage });
+      return await fetchClientSecret({ token: this.operatorCredential, targetLanguage });
     } catch (error) {
-      if (error instanceof ClientSecretError && error.status === 401) {
-        this.tokenRejected = true;
-      }
+      if (error instanceof ClientSecretError) this.recordCredentialRefusal(error.status);
       throw error;
+    }
+  }
+
+  /// Turn the token routes' refusals into something an operator can act on.
+  ///
+  /// 403 is the one that would otherwise baffle: it means the church is signed
+  /// in and real, and simply is not on the deployment's own provider keys —
+  /// which is the ordinary arrangement, not a fault. Saying "unauthorized"
+  /// there would send someone hunting for a broken password that does not
+  /// exist.
+  private recordCredentialRefusal(status: number | undefined): void {
+    if (status === 401) {
+      this.tokenRejected = true;
+      return;
+    }
+    if (status === 403) {
+      this.errorLog.record(
+        this.now(),
+        "error",
+        "this church runs on its own API key — add one in Settings → API key",
+      );
+      return;
+    }
+    if (status === 503) {
+      this.errorLog.record(
+        this.now(),
+        "error",
+        "sign-in server unreachable — your key and settings are fine; retry, or add your own API key",
+      );
     }
   }
 }

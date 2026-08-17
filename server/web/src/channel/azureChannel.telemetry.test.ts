@@ -18,7 +18,7 @@ const make = () =>
     targetLanguage: "en",
     sourceLanguage: "et-EE",
     voice: "en-US-JennyNeural",
-    token: "t",
+    token: () => "t",
     inputDeviceId: null,
     inputChannel: null,
     inputChannelCount: 1,
