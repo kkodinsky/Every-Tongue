@@ -113,3 +113,15 @@ purpose — the comments explain *why*, especially where something looks odd, an
 a change that invalidates one should update it.
 
 Tests: `npm test` in `server/`. Types: `npm run typecheck`.
+
+## Licence
+
+[GNU Affero General Public License v3.0](LICENSE). Copyright © 2026 Kyler
+Kodinsky.
+
+In plain terms: **a church can run this, change it, and self-host it freely,
+and owes nobody anything.** What the AGPL adds over an ordinary GPL is section
+13 — if you run a *modified* version as a service other people use over a
+network, you have to make your source available to those users. That is
+deliberate. It keeps the thing usable by any congregation that wants it while
+stopping it from being quietly turned into somebody's closed product.
