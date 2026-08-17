@@ -95,6 +95,10 @@ export interface StoreDeps {
 export class AppStore {
   readonly settings: Settings;
   readonly account: Account;
+  /// The first-run walkthrough, set by the app shell. Held here so a screen can
+  /// offer to re-run it without reaching for the shell — and optional, because
+  /// tests build a store with no UI around it at all.
+  tour: { start(): void; readonly isRunning: boolean } | null = null;
   readonly errorLog = new ErrorLog();
   /// Every running translation feed. One for OpenAI (or a single Azure slot);
   /// two when the church runs simultaneous languages on separate Dante
@@ -208,6 +212,7 @@ export class AppStore {
     return {
       ...this.credentialInputs,
       languages: this.configuredLanguages(),
+      devicesAvailable: this.devices !== null,
       inputDeviceLabel: label(this.settings.inputDeviceId, this.devices?.inputs),
       outputDeviceLabel: label(this.settings.outputDeviceId, this.devices?.outputs),
       inputHasSignal: (this.inputPeakDbfs ?? -Infinity) >= SPEECH_LEVEL_DBFS,

@@ -1579,6 +1579,124 @@ input[type="checkbox"] {
   color: var(--muted);
 }
 
+/* MARK: - The walkthrough
+
+   Dims the console, cuts a ring around one REAL control, and puts a card
+   beside it. The control underneath stays live and clickable: the point is
+   that an operator sets the thing where they will set it again next month,
+   not in a wizard's copy of it. Only the scrim intercepts clicks, and doing
+   so dismisses — nobody should feel trapped in a tutorial. */
+.tour {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  /* The layer itself is inert; its children opt back in. */
+  pointer-events: none;
+}
+
+.tour-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(6, 7, 9, 0.62);
+  pointer-events: auto;
+  animation: surface-in var(--t-surface) var(--ease-out);
+}
+
+/* Lamp gold, because this is the console pointing at itself — the same light
+   every other "look here" in the instrument uses. The hole is punched with a
+   huge spread shadow rather than a clip-path so the control stays fully
+   interactive underneath. */
+.tour-ring {
+  position: absolute;
+  border-radius: var(--radius);
+  border: 2px solid var(--signal);
+  box-shadow:
+    0 0 0 9999px rgba(6, 7, 9, 0.62),
+    0 0 24px rgba(255, 200, 117, 0.35);
+  pointer-events: none;
+  transition:
+    top var(--t-surface) var(--ease-out),
+    left var(--t-surface) var(--ease-out),
+    width var(--t-surface) var(--ease-out),
+    height var(--t-surface) var(--ease-out);
+}
+
+/* With a ring drawn, the ring's own 9999px shadow IS the dimming — a second
+   one would double it and darken the control the ring exists to reveal. The
+   scrim also stops intercepting clicks entirely, which is the whole point of
+   pointing at the real console: the highlighted control has to be usable, in
+   the place the operator will use it again. Dismissal is the always-visible
+   Skip, not a click into the dark. */
+.tour.has-ring .tour-scrim {
+  background: transparent;
+  pointer-events: none;
+}
+
+.tour-card {
+  position: absolute;
+  width: min(360px, calc(100vw - 24px));
+  background: linear-gradient(180deg, #1b1e21 0%, var(--panel) 60%);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-card);
+  box-shadow:
+    inset 0 1px 0 var(--edge-light),
+    0 24px 60px rgba(0, 0, 0, 0.5);
+  padding: 16px 18px 14px;
+  pointer-events: auto;
+  animation: surface-in var(--t-surface) var(--ease-out);
+}
+
+/* No control to point at — the welcome and the closing step, which are about
+   the console rather than one field. */
+.tour-card-centre {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.tour-title {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0 0 7px;
+}
+
+.tour-body {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted);
+  margin: 0 0 14px;
+}
+
+.tour-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tour-progress {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+}
+
+.tour-actions {
+  margin: 0;
+}
+
+.linklike {
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.linklike:hover {
+  color: var(--text);
+}
+
 /* MARK: - The gate
 
    The door, shown instead of the console until identity is settled. One card,

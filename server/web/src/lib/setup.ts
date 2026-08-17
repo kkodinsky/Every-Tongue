@@ -64,6 +64,10 @@ export interface SetupSnapshot {
   hasToken: boolean;
   /// The languages this console will actually speak on Go Live.
   languages: string[];
+  /// Whether the browser has let us enumerate audio devices yet. False on a
+  /// console where nobody has granted microphone access — the state every
+  /// fresh install is in, and the reason the device pickers are not on screen.
+  devicesAvailable: boolean;
   /// Device labels as the picker shows them; null when nothing is chosen and
   /// the browser's default would be used.
   inputDeviceLabel: string | null;
@@ -157,10 +161,17 @@ function inputStep(snapshot: SetupSnapshot): SetupStep {
   return {
     id: "input",
     stamp: "Sound in",
-    value: snapshot.inputDeviceLabel ?? DEFAULT_INPUT,
-    fix: snapshot.inputHasSignal
-      ? null
-      : "No signal yet. Talk into the microphone the desk is sending and watch the meter below.",
+    value: snapshot.devicesAvailable
+      ? (snapshot.inputDeviceLabel ?? DEFAULT_INPUT)
+      : "No audio devices yet",
+    // Saying "no signal, talk into the microphone" to a console that has not
+    // been allowed to SEE a microphone sends someone to check their cabling
+    // over a browser permission.
+    fix: !snapshot.devicesAvailable
+      ? "The browser has not been allowed to use audio devices. Press Refresh devices and accept the prompt."
+      : snapshot.inputHasSignal
+        ? null
+        : "No signal yet. Talk into the microphone the desk is sending and watch the meter below.",
     state: snapshot.inputHasSignal ? "done" : "todo",
   };
 }

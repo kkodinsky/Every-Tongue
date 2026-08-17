@@ -157,6 +157,12 @@ export class SetupScreen implements Screen {
             el("button", { class: "subtle", onclick: () => this.store.navigate("settings") }, [
               "Open Settings",
             ]),
+            // The walkthrough is a person's first hour; this list is every
+            // Sunday after. Keeping the door back open matters because the
+            // next volunteer is not the one who was walked through it.
+            el("button", { class: "subtle", onclick: () => this.store.tour?.start() }, [
+              "Walk me through setup",
+            ]),
           ]),
         ]),
       ]),
