@@ -21,6 +21,10 @@ class FakeChannel implements ChannelHandle {
   isRotating = false;
   targetLanguage = "en";
   onChange: (() => void) | null = null;
+  /// Undefined until set, exactly like an engine that reports no utterances —
+  /// which is what the OUTPUT readout has to keep rendering honestly.
+  utterancesSpoken?: number;
+  lastUtteranceAtMs?: number | null;
   get isActive() {
     return this.state.kind !== "idle" && this.state.kind !== "failed";
   }
@@ -142,5 +146,80 @@ describe("Live rail log stability (the drawer-collapse regression)", () => {
     screen.update();
     screen.update();
     expect(host.querySelectorAll(".log > .log-row")).toHaveLength(2);
+  });
+});
+
+// The OUTPUT readout is the console's answer to "is the room hearing
+// anything?", and it answered "no utterance data on this engine" on every
+// remaining engine between the Azure removal and the Gemini counter — which is
+// what a silent production session was met with on 2026-08-17.
+describe("Live rail output telemetry", () => {
+  let host: HTMLElement;
+  beforeEach(() => {
+    host = document.createElement("div");
+    document.body.replaceChildren(host);
+  });
+
+  it("reads Flowing off a feed that is reporting spoken utterances", () => {
+    const { store, channel } = makeStore();
+    channel.utterancesSpoken = 7;
+    channel.lastUtteranceAtMs = Date.now();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    screen.update();
+
+    expect(host.querySelector(".outstate")!.textContent).toContain("Flowing");
+    expect(host.querySelector(".outdetail")!.textContent).toContain("7 spoken");
+  });
+
+  it("reads Silent when a live feed has spoken nothing for too long", () => {
+    const { store, channel } = makeStore();
+    channel.utterancesSpoken = 2;
+    channel.lastUtteranceAtMs = Date.now() - 120_000;
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    screen.update();
+
+    expect(host.querySelector(".outstate")!.textContent).toContain("Silent");
+  });
+
+  it("still refuses to invent a zero for an engine that counts nothing", () => {
+    const { store } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    screen.update();
+
+    expect(host.querySelector(".outdetail")!.textContent).toBe(
+      "no utterance data on this engine",
+    );
+  });
+});
+
+// The gate closing over everything the input has ever produced is invisible on
+// a pre-gate meter, so the rail says it in words.
+describe("Live rail input warning", () => {
+  let host: HTMLElement;
+  beforeEach(() => {
+    host = document.createElement("div");
+    document.body.replaceChildren(host);
+  });
+
+  it("names the closed gate, and empties once signal clears the floor", () => {
+    const { store } = makeStore();
+    store.settings.inputFloorDb = -45;
+    store.noteInputLevel(-58.2);
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+
+    const warning = host.querySelector(".hint-warn")!;
+    expect(warning.textContent).toContain("Gate closed");
+    expect(warning.textContent).toContain("-45 dBFS");
+
+    store.noteInputLevel(-20);
+    screen.update();
+    expect(warning.textContent).toBe("");
   });
 });

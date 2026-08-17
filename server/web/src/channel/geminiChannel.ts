@@ -13,6 +13,7 @@ import {
 } from "../lib/geminiLive";
 import { createNoiseGate, type NoiseGate } from "../lib/noiseGate";
 import type { OutputSpec } from "../lib/outputChannels";
+import { NO_SPOKEN_AUDIO, noteSpokenChunk, type SpokenAudio } from "../lib/spokenAudio";
 import type { TranslationState } from "../lib/stateMachine";
 import type { ChannelHandle } from "../ui/store";
 import { captureConstraintsFor } from "./audioDevices";
@@ -68,6 +69,12 @@ export class GeminiChannel implements ChannelHandle {
   readonly isRotating = false;
   targetLanguage: string;
   onChange: (() => void) | null = null;
+  /// Output telemetry (see ChannelHandle): what the room has actually been
+  /// given, as opposed to what the recognizer thinks it heard. Derived from the
+  /// arriving audio in lib/spokenAudio.ts — this engine reports no turn
+  /// boundary — and counted for BOTH playback paths, routed and whole-device.
+  utterancesSpoken = 0;
+  lastUtteranceAtMs: number | null = null;
 
   private _state: TranslationState = { kind: "idle" };
   /// stop() bumps this; start() re-checks after every await, so a session torn
@@ -93,6 +100,11 @@ export class GeminiChannel implements ChannelHandle {
   /// back-to-back from here so continuous speech never gaps or overlaps.
   private playHead = 0;
   private volume = 1;
+  /// Running utterance tally. Deliberately NOT reset by start(): this engine's
+  /// session cap makes a reconnect every ~10 minutes ordinary operation, and an
+  /// operator watching the count wants the service's total, not the current
+  /// socket's. stop() clears it, so the next Go Live counts from zero.
+  private spoken: SpokenAudio = NO_SPOKEN_AUDIO;
   private pending: Float32Array[] = [];
   private pendingLength = 0;
   /// Pending automatic restart after a dropped socket; cleared by stop() so a
@@ -145,7 +157,9 @@ export class GeminiChannel implements ChannelHandle {
         return;
       }
       this.rawStream = rawStream;
-      this.extracted = extractInputChannel(rawStream, this.deps.inputChannel);
+      this.extracted = extractInputChannel(rawStream, this.deps.inputChannel, (message) =>
+        this.diag(message, true),
+      );
       this.deps.onLocalStream?.(this.extracted.stream);
 
       let engineStream = this.extracted.stream;
@@ -407,6 +421,7 @@ export class GeminiChannel implements ChannelHandle {
     const { router, output } = this.deps;
     if (router && output) {
       router.schedulePcm(samples, GEMINI_OUTPUT_RATE, output);
+      this.noteSpoken(samples.length);
       return;
     }
     const context = this.playContext;
@@ -422,6 +437,22 @@ export class GeminiChannel implements ChannelHandle {
     this.playHead = Math.max(this.playHead, context.currentTime + 0.05);
     node.start(this.playHead);
     this.playHead += buffer.duration;
+    this.noteSpoken(samples.length);
+  }
+
+  /// Audio has just been handed to an output. Counted only here — after the
+  /// scheduling that actually makes sound — so the readout can never report a
+  /// feed as Flowing on chunks that were dropped for want of a playback graph.
+  private noteSpoken(sampleCount: number): void {
+    if (sampleCount <= 0) return;
+    const before = this.spoken.count;
+    this.spoken = noteSpokenChunk(this.spoken, Date.now(), sampleCount / GEMINI_OUTPUT_RATE);
+    this.utterancesSpoken = this.spoken.count;
+    this.lastUtteranceAtMs = this.spoken.lastAtMs;
+    // Chunks land many times a second, and a render per chunk would make this
+    // the most expensive thing on the screen. A new utterance is a real event
+    // and gets one; the "last N s ago" age is redrawn by the app's 1 s tick.
+    if (this.spoken.count !== before) this.notify();
   }
 
   stop(): void {
@@ -431,6 +462,10 @@ export class GeminiChannel implements ChannelHandle {
       this.reconnectTimer = null;
     }
     this.reconnectAttempt = 0;
+    // Per-session totals: a reconnect keeps counting, ending the service does not.
+    this.spoken = NO_SPOKEN_AUDIO;
+    this.utterancesSpoken = 0;
+    this.lastUtteranceAtMs = null;
     const ws = this.ws;
     this.ws = null;
     this.setState({ kind: "idle" }); // before close() so onclose sees idle

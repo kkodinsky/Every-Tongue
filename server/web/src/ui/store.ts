@@ -192,11 +192,51 @@ export class AppStore {
   noteInputLevel(dbfs: number): void {
     if (this.inputPeakDbfs !== null && dbfs <= this.inputPeakDbfs) return;
     const wasBelow = (this.inputPeakDbfs ?? -Infinity) < SPEECH_LEVEL_DBFS;
+    const wasAtRisk = this.inputSilenceRisk !== null;
     this.inputPeakDbfs = dbfs;
     // Only redraw when the answer changed. The meter reports 60 times a
     // second, and re-rendering the console at that rate would make the setup
-    // list the most expensive screen in the app.
+    // list the most expensive screen in the app. Two answers depend on the
+    // peak: whether setup has seen signal, and whether the gate is closed over
+    // everything this input has ever produced.
     if (wasBelow && dbfs >= SPEECH_LEVEL_DBFS) this.emit();
+    else if (wasAtRisk && this.inputSilenceRisk === null) this.emit();
+  }
+
+  /// The gate is holding back everything this input has ever produced — or null
+  /// when it isn't. One sentence, read by both the rail and the event log, so
+  /// the screen and the record can never disagree.
+  ///
+  /// This is the console's one blind spot made visible. The VU meter reads
+  /// PRE-gate, deliberately (the operator has to see signal the gate is
+  /// correctly holding back), which means a gate closed over EVERYTHING looks
+  /// exactly like a healthy input. And that state arrives by itself: a church's
+  /// `inputFloorDb` travels with the account while device ids deliberately
+  /// cannot (lib/consoleConfig.ts), so a floor set for a hot desk send lands on
+  /// a volunteer's laptop microphone 15 dB below it and closes over the room.
+  ///
+  /// Scoped to the gate on purpose. "This input has never carried any signal"
+  /// is the Setup screen's job, said there with instructions; repeating it on
+  /// the operating surface before every service would teach the booth to read
+  /// past this line, and then it would be missing on the one Sunday it matters.
+  ///
+  /// It never blocks the transport. Going live before anybody has spoken into
+  /// the mic is ordinary — a pre-service booth is supposed to be quiet — so
+  /// refusing here would invent a Sunday-morning failure to prevent a warning.
+  get inputSilenceRisk(): string | null {
+    const floor = this.settings.inputFloorDb;
+    if (floor === null) return null; // gate off: nothing held back
+    const peak = this.inputPeakDbfs;
+    if (peak === null) {
+      return `Gate is at ${floor} dBFS and no level has been measured on this input yet.`;
+    }
+    if (peak <= floor) {
+      return (
+        `Gate closed — the loudest signal so far (${peak.toFixed(1)} dBFS) ` +
+        `is under the ${floor} dBFS mark.`
+      );
+    }
+    return null;
   }
 
   /// Everything the setup checklist reads, flattened. Built here because only
@@ -527,7 +567,9 @@ export class AppStore {
         await captureConstraintsFor(input.deviceId, this.inputChannelCount),
       );
       this.previewRaw = raw;
-      this.previewExtract = extractInputChannel(raw, this.settings.inputChannel);
+      this.previewExtract = extractInputChannel(raw, this.settings.inputChannel, (message) => {
+        this.errorLog.record(this.now(), "device", `input: ${message}`);
+      });
       this.inputStream = this.previewExtract.stream;
       this.emit();
     } catch {
@@ -551,6 +593,12 @@ export class AppStore {
     // own OpenAI or Gemini key never needs ours, and holding them at this line
     // was what made bring-your-own-billing unreachable for a new church.
     if (!this.canOperate || this.channels.length > 0) return;
+    // Written down at the moment it matters. The console has always known this
+    // and never said it: the operator who goes live into a closed gate reads
+    // the log afterwards, and it used to hold no trace of the one fact that
+    // explained the silence.
+    const risk = this.inputSilenceRisk;
+    if (risk !== null) this.errorLog.record(this.now(), "device", `input: ${risk}`);
     this.stopPreview();
     this.tokenRejected = false;
     this.lastLoggedStateKind = null;

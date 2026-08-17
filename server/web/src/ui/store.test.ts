@@ -148,4 +148,62 @@ describe("AppStore", () => {
     store.goLive();
     expect(store.channels).toHaveLength(1);
   });
+
+  // The console's own answer to "will this make any sound?". A church's synced
+  // gate floor meeting a different laptop's microphone is the case that ran a
+  // live session into a closed gate with nothing on screen to say so.
+  describe("input silence risk", () => {
+    it("reports a gate set over an input that has produced no level at all", () => {
+      store.settings.inputFloorDb = -45;
+      expect(store.inputSilenceRisk).toBe(
+        "Gate is at -45 dBFS and no level has been measured on this input yet.",
+      );
+    });
+
+    // Setup owns "this input carries nothing", and says it with instructions.
+    it("says nothing about a silent input while the gate is off", () => {
+      expect(store.inputSilenceRisk).toBeNull();
+    });
+
+    it("reports a gate floor set above everything the input has reached", () => {
+      store.settings.inputFloorDb = -45;
+      store.noteInputLevel(-58.2);
+      expect(store.inputSilenceRisk).toBe(
+        "Gate closed — the loudest signal so far (-58.2 dBFS) is under the -45 dBFS mark.",
+      );
+    });
+
+    it("clears once the input rises past the floor, and redraws when it does", () => {
+      const seen = vi.fn();
+      store.settings.inputFloorDb = -45;
+      store.noteInputLevel(-58);
+      store.subscribe(seen);
+      store.noteInputLevel(-30);
+      expect(store.inputSilenceRisk).toBeNull();
+      expect(seen).toHaveBeenCalled();
+    });
+
+    it("stays quiet when the gate is off, however faint the signal", () => {
+      store.settings.inputFloorDb = null;
+      store.noteInputLevel(-70);
+      expect(store.inputSilenceRisk).toBeNull();
+    });
+
+    it("writes the reason to the event log at Go Live instead of only warning on screen", () => {
+      store.settings.inputFloorDb = -45;
+      store.noteInputLevel(-58.2);
+      store.goLive();
+      const device = store.errorLog.entries.filter((e) => e.kind === "device");
+      expect(device.map((e) => e.message)).toContain(
+        "input: Gate closed — the loudest signal so far (-58.2 dBFS) is under the -45 dBFS mark.",
+      );
+    });
+
+    it("logs nothing at Go Live when the input is alive", () => {
+      store.settings.inputFloorDb = -45;
+      store.noteInputLevel(-20);
+      store.goLive();
+      expect(store.errorLog.entries.filter((e) => e.kind === "device")).toHaveLength(0);
+    });
+  });
 });

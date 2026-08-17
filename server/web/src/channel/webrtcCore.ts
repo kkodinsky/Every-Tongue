@@ -74,7 +74,11 @@ class WebRTCCore implements Core {
     }
     this.localStream = rawStream;
     // Isolate the chosen input channel to mono (pass-through when none set).
-    this.extracted = extractInputChannel(rawStream, this.options.inputChannel);
+    // A channel this device doesn't have is reported down the same path as a
+    // gate failure — both are input problems the booth must be able to read.
+    this.extracted = extractInputChannel(rawStream, this.options.inputChannel, (message) =>
+      this.options.onGateError?.(message),
+    );
     // The meter shows the isolated channel PRE-gate, so the operator can see
     // signal that the gate is (correctly) holding back.
     this.options.onLocalStream?.(this.extracted.stream);

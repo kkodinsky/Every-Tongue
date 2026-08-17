@@ -53,6 +53,7 @@ export class LiveScreen implements Screen {
   private volume!: HTMLInputElement;
   private gateSlider!: HTMLInputElement;
   private gateReadout!: HTMLElement;
+  private inputWarning!: HTMLElement;
   private goLiveButton!: HTMLButtonElement;
   private stopButton!: HTMLButtonElement;
   private liveControls!: HTMLElement;
@@ -163,6 +164,10 @@ export class LiveScreen implements Screen {
     const gateHint = el("span", { class: "hint" }, [
       "Sound below the mark isn't translated. Set it just under the speaker's quietest level.",
     ]);
+    // The meter reads PRE-gate, so a signal the gate is holding back looks
+    // identical to one going through. This is the sentence that tells them
+    // apart, and it is empty whenever there is nothing to report.
+    this.inputWarning = el("div", { class: "hint hint-warn" }, [""]);
 
     this.volume = el("input", {
       type: "range",
@@ -273,6 +278,7 @@ export class LiveScreen implements Screen {
       el("div", { class: "well meter-well" }, [this.canvas, ruler]),
       gateRow,
       gateHint,
+      this.inputWarning,
     ]);
 
     const engineSection = el("div", { class: "chassis-section sec-engine" }, [
@@ -499,6 +505,9 @@ export class LiveScreen implements Screen {
     if (document.activeElement !== this.gateSlider) {
       this.gateSlider.value = String(floor ?? GATE_FLOOR_MIN_DB);
     }
+    // Clears itself the moment the input rises past the floor, so it reports a
+    // live condition rather than a verdict passed at Go Live.
+    this.inputWarning.textContent = this.store.inputSilenceRisk ?? "";
 
     this.applyOutputTelemetry();
     this.reconcileFeeds();
