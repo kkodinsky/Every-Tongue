@@ -206,6 +206,7 @@ export class SettingsScreen implements Screen {
     this.openaiKeyPicker = new KeyPicker({
       keys: s.openaiKeys,
       provider: "OpenAI",
+      keyUrl: "https://platform.openai.com/api-keys",
       placeholder: "OpenAI API key (sk-…)",
       onChange: () => this.store.emit(),
     });
@@ -267,6 +268,7 @@ export class SettingsScreen implements Screen {
     this.geminiKeyPicker = new KeyPicker({
       keys: s.geminiKeys,
       provider: "Google",
+      keyUrl: "https://aistudio.google.com/apikey",
       placeholder: "Gemini API key (AIza… or 53-char key)",
       onChange: () => this.store.emit(),
     });

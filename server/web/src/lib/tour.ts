@@ -50,7 +50,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     screen: "settings",
     target: "key",
     title: "Add your API key",
-    body: "Translation is a paid service, billed by the provider to whoever owns the key. Add your church's own key here and it goes straight to them — it never touches our server, and it stays in this browser.",
+    body: "Translation is a paid service, billed by the provider to whoever owns the key. Add your church's own key here and it goes straight to them — it never touches our server, and it stays in this browser. No key yet? The line under this field links straight to where your provider hands them out — about five minutes, and Google's is free to start.",
     satisfied: (s) => credentialFor(s) !== null,
   },
   {

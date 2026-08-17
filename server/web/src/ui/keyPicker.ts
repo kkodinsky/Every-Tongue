@@ -6,6 +6,13 @@ export interface KeyPickerDeps {
   /// The provider as the booth says it — "Google", "OpenAI". Used in the prose,
   /// so it names the account the money comes out of, not the vendor's product.
   provider: string;
+  /// Where this provider hands out keys. Shown as a real link, because "add
+  /// your API key" is the step most likely to stop a church that has never
+  /// used a developer tool — and the answer is one URL, not a page of
+  /// explanation. docs/API-KEYS.md carries the longer version, including the
+  /// privacy difference between Google's free and paid tiers, which matters
+  /// more for a sermon than for most things.
+  keyUrl: string;
   /// Shape hint for the secret field, e.g. "AIza… or 53-char key".
   placeholder: string;
   onChange: () => void;
@@ -82,7 +89,11 @@ export class KeyPicker {
         el("label", { class: "hint" }, [
           `Which ${this.deps.provider} account this console's usage bills to. ` +
             `${BUILT_IN_KEY_NAME} runs on the church's server key. Your own keys are stored in ` +
-            `this browser only and go straight to ${this.deps.provider}.`,
+            `this browser only and go straight to ${this.deps.provider}. ` +
+            `No key yet? Get one at `,
+          el("a", { href: this.deps.keyUrl, target: "_blank", rel: "noopener" }, [
+            this.deps.keyUrl.replace(/^https:\/\//, ""),
+          ]),
         ]),
       ]),
       el("div", { class: "row" }, [this.addButton, this.removeButton]),
