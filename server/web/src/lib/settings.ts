@@ -20,6 +20,7 @@ const KEYS = {
   outputDevice: "outputDeviceId",
   defaultVolume: "defaultVolume",
   captionLineCount: "captionLineCount",
+  tourSeen: "tourSeen",
   engine: "translationEngine",
   azureSource: "azureSourceLanguage",
   azureVoice: "azureVoiceId",
@@ -290,6 +291,20 @@ export class Settings {
   }
 
   /// How many caption lines to keep on screen (feeds CaptionBuffer). Default 6.
+  /// Whether the first-run walkthrough has been shown on THIS machine.
+  ///
+  /// Deliberately not synced with the church's configuration: the tour teaches
+  /// a person, not a desk. A volunteer opening the console on a laptop that
+  /// has never run it should get the walkthrough even though the church
+  /// finished setting up months ago.
+  get tourSeen(): boolean {
+    return this.storage.getItem(KEYS.tourSeen) === "1";
+  }
+  set tourSeen(value: boolean) {
+    if (value) this.storage.setItem(KEYS.tourSeen, "1");
+    else this.storage.removeItem(KEYS.tourSeen);
+  }
+
   get captionLineCount(): number {
     const raw = this.storage.getItem(KEYS.captionLineCount);
     if (raw === null) return 6;

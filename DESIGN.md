@@ -120,6 +120,33 @@ our servers down, church wifi flaky at 10:55) in exchange for no capability.
 The account path is the obvious one; the local one is quiet, never hidden, and
 remembered for the session only, so a new tab asks again.
 
+## The walkthrough (`src/ui/tour.ts`, Learn)
+
+The first hour, for someone who has never seen this. It dims the console, cuts
+a lamp-gold ring around **one real control**, and puts a card beside it —
+Skip / Back / Next, and a step count. Steps run in signal order: key,
+languages, sound in, the meter, sound out, the tone, phones.
+
+It points at the actual Settings controls rather than reproducing them, and
+the highlighted control stays live and clickable. A tutorial that builds a
+second interface teaches the second interface; this one teaches the console,
+and when it ends the operator has already used every control they need.
+Targets are marked `data-tour` on the real elements. A target that is present
+but not laid out (the audio fields before microphone access is granted — the
+state a fresh console is actually in) counts as absent: the card centres
+rather than ringing nothing.
+
+Steps already satisfied are pruned, so a half-configured church is not marched
+past its own working setup. It starts itself once per machine, only on a
+console with no credential, and only after the gate — an operator still
+signing in has not arrived yet. `Setup → Walk me through setup` reopens it,
+because the next volunteer is not the one who was walked through it.
+
+**This is not the Setup screen's job.** Setup answers "is this console ready?",
+asked every Sunday by someone who knows the words. The walkthrough answers "I
+have never seen this, what do I do?", asked once. One screen doing both served
+neither.
+
 ## Operator console (`server/web/console/index.html`, Operate)
 
 Neutral graphite, max 1600px, sticky translucent masthead (blur chrome the
@@ -262,4 +289,5 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-08-16 | `--flame-strong` for filled controls | The accent under white is 3.68:1, on the one button a congregant must press, while this document claimed ≥4.5:1 |
 | 2026-08-16 | Landing takes `/`, console moves to `/console` | The page meant to be found by searching sat at a URL you had to already know, and its only call to action was a mailto that made onboarding wait on one person's inbox. The CTA now opens the console, which asks who you are |
 | 2026-08-16 | Auth is a door, not a wall | Identity belongs before the instrument, not on a settings tab — but every church brings its own key, so nothing about running a service needs an account. An unconditional login would trade a Sunday-morning outage for no capability |
+| 2026-08-16 | A walkthrough over the real controls, separate from Setup | Two attempts at Setup both failed the same person: a status board expects you to already know how to satisfy it. Readiness and first-run teaching are different jobs for different people, and a coach-marked tour of the actual Settings controls teaches the console instead of a wizard's copy of it |
 | 2026-08-16 | Setup rebuilt on the Live rail's anatomy | The first version borrowed the silkscreen stamps but laid its content out as paragraphs — two lines of prose per row, five rows — and read as a document *about* the console rather than the console itself. Status band, feed tiles, and lit-versus-unlit state dots put it back in the instrument's own language; the permanent "why" prose became an instruction shown only while a step is unsatisfied |

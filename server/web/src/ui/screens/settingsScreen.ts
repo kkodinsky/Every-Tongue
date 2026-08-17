@@ -126,13 +126,16 @@ export class SettingsScreen implements Screen {
     );
 
     this.deviceFields = el("div", {}, [
-      el("div", { class: "field" }, [el("label", {}, ["Input — from the soundboard"]), this.inputSelect]),
+      el("div", { class: "field", "data-tour": "input" }, [
+        el("label", {}, ["Input — from the soundboard"]),
+        this.inputSelect,
+      ]),
       this.channelField,
-      el("div", { class: "field" }, [
+      el("div", { class: "field", "data-tour": "output" }, [
         el("label", {}, ["Output — to the headset transmitter"]),
         this.outputSelect,
       ]),
-      el("div", { class: "field" }, [
+      el("div", { class: "field", "data-tour": "meter" }, [
         el("label", {}, ["Input level"]),
         el("div", { class: "well meter-well" }, [this.canvas, ruler]),
       ]),
@@ -151,7 +154,11 @@ export class SettingsScreen implements Screen {
         ]),
         (this.audioTestButton = el(
           "button",
-          { class: "subtle", onclick: () => void this.store.testAudioOutput() },
+          {
+            class: "subtle",
+            "data-tour": "test-tone",
+            onclick: () => void this.store.testAudioOutput(),
+          },
           ["♪ Test audio output"],
         )),
       ]),
@@ -198,7 +205,7 @@ export class SettingsScreen implements Screen {
       },
       OUTPUT_LANGUAGES.map((l) => el("option", { value: l.code }, [l.name])),
     );
-    this.openaiLangField = el("div", { class: "field" }, [
+    this.openaiLangField = el("div", { class: "field", "data-tour": "languages" }, [
       el("label", {}, ["Listeners hear"]),
       this.openaiLangSelect,
       el("label", { class: "hint" }, ["Speaker's language is detected automatically."]),
@@ -215,6 +222,8 @@ export class SettingsScreen implements Screen {
       onChange: () => this.store.emit(),
     });
     this.openaiKeySection = this.openaiKeyPicker.element;
+    // The tour points here: this is where a church puts the key it pays with.
+    this.openaiKeySection.setAttribute("data-tour", "key");
 
     // Gemini: languages live in the per-feed blocks (it multi-feeds like
     // Azure). Its own pieces here are the terminology glossary (a dropped
@@ -400,7 +409,7 @@ export class SettingsScreen implements Screen {
       el("p", { class: "section-hint" }, ["Defaults for the operating surface."]),
       // The headline preference gets a real switch on a raised row — the
       // whole row is the control, and ON is lit in the lamp's gold.
-      el("label", { class: "switch-row" }, [
+      el("label", { class: "switch-row", "data-tour": "listeners" }, [
         this.listenersInput,
         el("span", { class: "switch", "aria-hidden": "true" }),
         el("span", { class: "switch-copy" }, [
