@@ -88,20 +88,28 @@ describe("Settings", () => {
     expect(new Settings(storage).defaultVolume).toBe(0.4);
   });
 
-  it("defaults engine to openai and round-trips azure", () => {
+  it("defaults engine to openai and round-trips gemini", () => {
     const storage = fakeStorage();
     expect(new Settings(storage).engine).toBe("openai");
     const settings = new Settings(storage);
-    settings.engine = "azure";
-    expect(new Settings(storage).engine).toBe("azure");
+    settings.engine = "gemini";
+    expect(new Settings(storage).engine).toBe("gemini");
   });
 
-  it("defaults azure source to Estonian and round-trips", () => {
+  // Azure was removed. A console that still has it saved was running two
+  // feeds with per-channel routing and a glossary, all of which mean something
+  // on Gemini and nothing on single-feed OpenAI — dropping it to the default
+  // would silently discard its second language.
+  it("lands a console that had azure saved on gemini, not the default", () => {
     const storage = fakeStorage();
-    expect(new Settings(storage).azureSource).toBe("et-EE");
-    const settings = new Settings(storage);
-    settings.azureSource = "ru-RU";
-    expect(new Settings(storage).azureSource).toBe("ru-RU");
+    storage.setItem("translationEngine", "azure");
+    expect(new Settings(storage).engine).toBe("gemini");
+  });
+
+  it("falls back to openai for a value it does not recognise", () => {
+    const storage = fakeStorage();
+    storage.setItem("translationEngine", "whatever");
+    expect(new Settings(storage).engine).toBe("openai");
   });
 
   it("defaults the Gemini glossary to null and round-trips text", () => {
@@ -186,16 +194,6 @@ describe("Settings", () => {
       ]),
     );
     expect(new Settings(storage).channelSlots).toHaveLength(2);
-  });
-
-  it("round-trips the azure voice and clears it", () => {
-    const storage = fakeStorage();
-    expect(new Settings(storage).azureVoice).toBeNull();
-    const settings = new Settings(storage);
-    settings.azureVoice = "uk-UA-OstapNeural";
-    expect(new Settings(storage).azureVoice).toBe("uk-UA-OstapNeural");
-    settings.azureVoice = null;
-    expect(new Settings(storage).azureVoice).toBeNull();
   });
 
   it("defaults input channel to null and round-trips a 0-based index", () => {

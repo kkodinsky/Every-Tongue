@@ -79,7 +79,7 @@ class WebRTCCore implements Core {
     // signal that the gate is (correctly) holding back.
     this.options.onLocalStream?.(this.extracted.stream);
     // Gate between extraction and the peer connection; ungated on failure —
-    // same trade as the Azure engine (lose the gate, never the service).
+    // the same trade the routed engines make (lose the gate, never the service).
     let stream = this.extracted.stream;
     try {
       this.gate = await createNoiseGate(

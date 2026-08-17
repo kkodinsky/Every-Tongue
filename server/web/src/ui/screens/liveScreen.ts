@@ -1,5 +1,4 @@
 import { resolveDevice } from "../../channel/audioDevices";
-import { azureSourceName, azureTargetName } from "../../lib/azureLanguages";
 import { geminiTargetName } from "../../lib/geminiLive";
 import { joinQrElement, joinUrl } from "../../lib/joinQr";
 import { outputName } from "../../lib/languages";
@@ -459,21 +458,15 @@ export class LiveScreen implements Screen {
 
     const engineNames: Record<string, string> = {
       openai: "OpenAI Realtime",
-      azure: "Azure Speech",
       gemini: "Gemini Live",
     };
     this.engineLine.textContent = engineNames[settings.engine] ?? settings.engine;
 
-    // Azure has no bring-your-own-key path, so claiming a key source there
-    // would be a readout that reports nothing.
+    // Both remaining engines have a bring-your-own-key path, so this readout
+    // always has something true to say about whose account is paying.
     const keyStore =
-      settings.engine === "gemini"
-        ? settings.geminiKeys
-        : settings.engine === "openai"
-          ? settings.openaiKeys
-          : null;
-    this.keyLine.style.display = keyStore ? "" : "none";
-    if (keyStore) this.keyLine.textContent = `KEY · ${keyStore.activeName()}`;
+      settings.engine === "gemini" ? settings.geminiKeys : settings.openaiKeys;
+    this.keyLine.textContent = `KEY · ${keyStore.activeName()}`;
 
     this.routeSummary.replaceChildren(
       el("span", {}, [`source `, el("b", {}, [this.sourceLabel()])]),
@@ -492,8 +485,8 @@ export class LiveScreen implements Screen {
     this.bandError.style.display = error ? "" : "none";
 
     // The meter follows whichever stream is current — the idle preview or the
-    // live capture. Both engines now hand us a stream, so it never goes blank
-    // mid-service the way it did while Azure owned the microphone.
+    // live capture. Both engines hand us a stream, so it never goes blank
+    // mid-service.
     this.meter.setFloor(this.store.settings.inputFloorDb);
     if (this.store.inputStream) this.meter.attach(this.store.inputStream, this.canvas);
     else this.meter.idle(this.canvas);
@@ -649,17 +642,18 @@ export class LiveScreen implements Screen {
     }`;
   }
 
+  /// Every remaining engine detects the speaker's language itself; none of
+  /// them accepts being told what it is.
   private sourceLabel(): string {
-    const s = this.store.settings;
-    return s.engine === "azure" ? azureSourceName(s.azureSource) : "auto-detected";
+    return "auto-detected";
   }
 
   /// What the listeners get: the single OpenAI target, or every enabled
-  /// Azure/Gemini feed ("English + Russian").
+  /// Gemini feed ("English + Russian").
   private describeTargets(): string {
     const s = this.store.settings;
-    if (s.engine !== "azure" && s.engine !== "gemini") return outputName(s.targetLanguage);
-    const nameFor = s.engine === "azure" ? azureTargetName : geminiTargetName;
+    if (s.engine !== "gemini") return outputName(s.targetLanguage);
+    const nameFor = geminiTargetName;
     const names = s.channelSlots
       .filter((slot) => slot.enabled)
       .map((slot) => nameFor(slot.targetLanguage));
@@ -674,12 +668,11 @@ export class LiveScreen implements Screen {
     const s = this.store.settings;
     const channels = this.store.channels;
 
-    // Each engine names its own languages — a Gemini/OpenAI code that Azure
-    // doesn't know must not surface as a bare code.
-    const nameFor =
-      s.engine === "gemini" ? geminiTargetName : s.engine === "azure" ? azureTargetName : outputName;
+    // Each engine names its own languages — Gemini speaks codes OpenAI does
+    // not, and neither must surface as a bare code.
+    const nameFor = s.engine === "gemini" ? geminiTargetName : outputName;
 
-    const multiFeed = s.engine === "azure" || s.engine === "gemini";
+    const multiFeed = s.engine === "gemini";
     if (channels.length > 0) {
       const slots = multiFeed ? s.channelSlots.filter((slot) => slot.enabled) : [];
       return channels.map((channel, i) => {

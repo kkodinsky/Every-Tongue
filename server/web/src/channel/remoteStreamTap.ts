@@ -3,7 +3,7 @@
 ///
 /// The engine plays translated audio by putting the peer connection's remote
 /// stream on the shared <audio> element — nothing flows through the
-/// OutputRouter, so the router tap that serves the Azure feeds carries pure
+/// OutputRouter, so the router tap that serves the routed feeds carries pure
 /// silence on this engine (the church test of 2026-08-09: phones connected,
 /// heard nothing). This is the missing tap: remote stream → source → gain →
 /// MediaStreamDestination, connected to NOTHING else. The house path stays the

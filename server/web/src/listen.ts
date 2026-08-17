@@ -23,7 +23,6 @@ import {
   SignalError,
   type RoomFeed,
 } from "./lib/signaling";
-import { AZURE_TARGETS } from "./lib/azureLanguages";
 import { GEMINI_TARGETS } from "./lib/geminiLive";
 import { OUTPUT_LANGUAGES, type Language } from "./lib/languages";
 import { CAPTION_CHANNEL } from "./channel/listenerBroadcast";
@@ -44,7 +43,7 @@ import { soundIcon } from "./lib/soundIcon";
 /// beats offering nothing.
 const LISTEN_LANGUAGES: Language[] = (() => {
   const seen = new Map<string, Language>();
-  for (const l of [...OUTPUT_LANGUAGES, ...AZURE_TARGETS, ...GEMINI_TARGETS]) {
+  for (const l of [...OUTPUT_LANGUAGES, ...GEMINI_TARGETS]) {
     if (!seen.has(l.code)) seen.set(l.code, { code: l.code, name: l.name });
   }
   return [...seen.values()];

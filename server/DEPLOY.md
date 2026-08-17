@@ -9,7 +9,7 @@
   file takes no comment keys; explanations live here.
 - **Who may use the built-in provider keys.** The three token routes
   (`client-secret`, `speech-token`, `gemini-token`) mint credentials against
-  *this deployment's* OpenAI / Azure / Gemini accounts, so the gate is now a
+  *this deployment's* OpenAI / Gemini accounts, so the gate is now a
   church account plus `churches.uses_builtin_keys` — a column only the service
   role can write. Grant it with SQL for a church you intend to pay for; every
   other church gets `403 bring_your_own_key` and the console tells them to add
@@ -35,15 +35,15 @@
   never in Vercel).
 
 - Vercel project: `church-translate-token` on Kyler's **personal** Vercel account (`your-account`, team `your-team`). Never the Serve Funding team.
-- The project now ships two things in one deploy: the **operator console** (static Vite build from `web/`, served at the site root — see `vercel.json`) and the **token function** (`api/client-secret`). `npm install` before deploying so the build has Vite.
+- One deploy ships three things: the **landing page** at the site root, the **operator console** at `/console`, and the **token functions** under `api/`. `npm install` before deploying so the build has Vite.
 - Local console dev: `npm run dev` (Vite on :5173; `/api/*` is proxied to the production token endpoint, so a valid operator token works locally).
 - The CLI must be logged into the personal account to deploy (`vercel logout && vercel login`); the work account (`your-account`) is the usual login, so switch before redeploying and back after. The deployed function runs regardless of CLI login.
 - Production endpoint: `https://church-translate-token-nine.vercel.app/api/client-secret`
-- Env vars (Production): `OPENAI_API_KEY` (set by Kyler only, never in chat/repo), `APP_BEARER_TOKEN` (value in gitignored `server/.env.local`, mirrored in the app's `Sources/Translation/AppConfig.swift`), `CONSOLE_PASSWORD` (the human passphrase typed into the web operator console).
-- The endpoint accepts **either** credential as the `Bearer` value: `APP_BEARER_TOKEN` (iOS app) or `CONSOLE_PASSWORD` (web console). Adding/rotating the console passphrase never affects the iOS app. Empty env values are ignored (so an unset var can't authorize a blank `Bearer `). Change the console passphrase with `vercel env rm CONSOLE_PASSWORD production` + `vercel env add`, redeploy, and have operators re-enter it (Change operator token in the console).
+- Env vars (Production): `OPENAI_API_KEY` and `GEMINI_API_KEY` (set by Kyler only, never in chat or the repo), plus `CONSOLE_PASSWORD` while the passphrase is still being retired. `APP_BEARER_TOKEN` was **removed 2026-08-17**: its value had been a literal in `AppConfig.swift` and was therefore in git history, which open-sourcing publishes — deleting the variable is what made the published copies inert. `AZURE_SPEECH_KEY` / `AZURE_SPEECH_REGION` can go with the Azure engine.
+- A `Bearer` value is accepted if it is the passphrase, or a session token for a church whose `uses_builtin_keys` is true (see `lib/churchAuth.ts`). Empty env values are ignored, so an unset var can't authorize a blank `Bearer `.
 - Request body (optional JSON): `{ "targetLanguage": "<code>" }` — the language the listener hears; one of the 13 gpt-realtime-translate outputs (en, es, pt, fr, de, it, ru, zh, ja, ko, hi, id, vi). Unknown → 400 `bad_target_language`; absent → English. The speaker's language is auto-detected and CANNOT be set: both `audio.input.language` and `audio.input.transcription.language` return `unknown_parameter` from OpenAI (verified 2026-07-19), so any `sourceLanguage` field is ignored.
 - Abuse containment: Vercel Firewall limits `POST /api/client-secret` to 12 requests per five minutes per IP. Keep that rule enabled when changing the endpoint.
-- The bearer token is only an interim app credential: anyone who can extract a production build can recover it. Replace it with App Attest-backed server verification before wider distribution. The web console never embeds the token — the operator pastes it once and it lives in that browser's localStorage.
+- `POST /api/signal` rate-limits itself in code (2400 requests per address per minute, fails open), rather than through a Firewall rule. The number has to be read next to the polling rates it governs — **an entire congregation is one address**, so a limit tuned for a single visitor would silence listener audio for a whole church. Do not lower it without re-reading the arithmetic in `api/signal.ts`.
 - **Root Directory must be `server`** (Vercel → Settings → Build & Deployment).
   The app is not at the repo root, and CLI deploys run from `server/` made that
   implicit. Connecting the Git integration on 2026-08-03 introduced a second
@@ -55,4 +55,4 @@
   rollback — re-point it with
   `vercel alias set <deployment-url> church-translate-token-nine.vercel.app`.
 - Manual redeploy: `cd server && vercel deploy --prod --scope your-team`
-- Rotate the app token: generate a new value (`openssl rand -hex 32`), `vercel env rm APP_BEARER_TOKEN production` + `vercel env add`, update `AppConfig.swift`, redeploy, and re-enter the token on the church computer's console (Change operator token).
+- **Never put a credential in a source file.** `AppConfig.swift` held one, so it is in the history of a public repository for good; the only remedy was deleting the variable it authenticated against. Secrets belong in Vercel env vars, in the gitignored `server/.env.local`, or in a run scheme's environment.

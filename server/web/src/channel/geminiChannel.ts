@@ -70,7 +70,8 @@ export class GeminiChannel implements ChannelHandle {
   onChange: (() => void) | null = null;
 
   private _state: TranslationState = { kind: "idle" };
-  /// stop() bumps this; start() re-checks after every await (Azure's pattern).
+  /// stop() bumps this; start() re-checks after every await, so a session torn
+  /// down mid-handshake cannot come back to life.
   private startEpoch = 0;
   private startedAtMs = 0;
   private diagBudget = 8;
@@ -135,7 +136,7 @@ export class GeminiChannel implements ChannelHandle {
       if (this.cancelled(epoch)) return;
 
       // Capture: device at full width → isolate the chosen channel → gate —
-      // the identical front half of the Azure path.
+      // the identical front half of the routed playback path.
       const rawStream = await navigator.mediaDevices.getUserMedia(
         await captureConstraintsFor(this.deps.inputDeviceId, this.deps.inputChannelCount),
       );
@@ -223,7 +224,7 @@ export class GeminiChannel implements ChannelHandle {
   }
 
   /// True when stop() has run since this start() attempt began — checked
-  /// after every await in start(), Azure's epoch pattern.
+  /// after every await in start() — the epoch guard against a resurrected session.
   private cancelled(epoch: number): boolean {
     return epoch !== this.startEpoch;
   }

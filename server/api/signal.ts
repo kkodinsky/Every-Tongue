@@ -11,8 +11,12 @@
 /// phone that will never hold one. A room code is the only gate, so the code is
 /// six characters from a 27-symbol alphabet (~387 million combinations) and
 /// rooms expire in minutes. The exposure if guessed is joining a service
-/// already being broadcast to the room — put a Vercel Firewall rate limit on
-/// this path, as /api/client-secret has, before it sees real traffic.
+/// already being broadcast to the room.
+///
+/// The rate limit below is in code rather than a Vercel Firewall rule, unlike
+/// /api/client-secret, because it has to be reasoned about alongside the
+/// polling rates it governs — and because a public repository is a better home
+/// for a number this consequential than a dashboard nobody reads.
 ///
 /// Inlined helpers, no imports: every file under api/ builds as its own
 /// function, and a shared module without a handler breaks the bundle.
@@ -33,6 +37,26 @@ const MAX_SDP_BYTES = 64 * 1024;
 const MAX_FEEDS = 8;
 /// A display name is a language written out ("Estonian"), not a sentence.
 const MAX_FEED_NAME = 48;
+
+/// Requests one address may make per window.
+///
+/// Deliberately generous, because AN ENTIRE CONGREGATION IS ONE ADDRESS. Fifty
+/// phones on the church wifi share a public IP, and so does the console. A
+/// limit tuned for one visitor would silence listener audio for a whole church
+/// mid-service, which is precisely the failure this product exists to prevent.
+///
+/// What a real church can produce in a minute: a phone waiting on a printed QR
+/// polls `feeds` every 5s (12/min each — fifty waiting phones is 600 on their
+/// own), each join costs an offer plus a handful of answer polls at 700ms, and
+/// the console pulls offers once a second. A busy Sunday plausibly reaches a
+/// thousand. This leaves better than twice that.
+///
+/// It costs nothing in guessing terms: a room lives 180 seconds, so even
+/// spending a room's entire lifetime at this rate buys ~7,200 attempts against
+/// 387 million codes — a 0.002% chance. The keyspace defends the rooms; this
+/// defends the bill.
+const RATE_LIMIT_MAX = 2400;
+const RATE_LIMIT_WINDOW_S = 60;
 
 const ROOM_PATTERN = /^[ABCDEFGHJKLMNPQRTWXY3456789]{6}$/;
 const PEER_PATTERN = /^[0-9a-f]{8,64}$/;
@@ -65,6 +89,35 @@ async function redis(command: unknown[]): Promise<unknown> {
   return body.result;
 }
 
+/// Vercel puts the caller in x-forwarded-for; the left-most entry is the
+/// client, the rest are proxies.
+function clientAddress(request: Request): string | null {
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) return forwarded.split(",")[0]?.trim() || null;
+  return request.headers.get("x-real-ip");
+}
+
+/// Fixed-window counter, one key per address per minute, expiring on its own.
+///
+/// FAILS OPEN. If the store cannot be reached, the request is allowed: this
+/// limit protects a bill, and no bill is worth a congregation losing the
+/// sermon because a counter was unavailable.
+async function overRateLimit(request: Request): Promise<boolean> {
+  const address = clientAddress(request);
+  if (address === null) return false;
+  const window = Math.floor(Date.now() / (RATE_LIMIT_WINDOW_S * 1000));
+  const key = `sig:rl:${address}:${window}`;
+  try {
+    const count = await redis(["INCR", key]);
+    // Only the request that created the key needs to set its lifetime. Twice
+    // the window so a counter cannot outlive its usefulness or vanish early.
+    if (count === 1) await redis(["EXPIRE", key, RATE_LIMIT_WINDOW_S * 2]);
+    return typeof count === "number" && count > RATE_LIMIT_MAX;
+  } catch {
+    return false;
+  }
+}
+
 const offersKey = (room: string) => `sig:${room}:offers`;
 const answerKey = (room: string, peer: string) => `sig:${room}:ans:${peer}`;
 const feedsKey = (room: string) => `sig:${room}:feeds`;
@@ -90,6 +143,13 @@ function bad(error: string, status = 400): Response {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  if (await overRateLimit(request)) {
+    return Response.json(
+      { error: "rate_limited" },
+      { status: 429, headers: { "Retry-After": String(RATE_LIMIT_WINDOW_S) } },
+    );
+  }
+
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;

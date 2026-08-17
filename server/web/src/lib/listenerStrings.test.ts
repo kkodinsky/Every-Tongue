@@ -6,15 +6,12 @@ import {
   stringsFor,
   type ListenerStrings,
 } from "./listenerStrings";
-import { AZURE_TARGETS } from "./azureLanguages";
 import { GEMINI_TARGETS } from "./geminiLive";
 import { OUTPUT_LANGUAGES } from "./languages";
 
 /// Every language any engine in this build can broadcast — the exact set a
 /// congregant can be offered on the listener page.
-const BROADCASTABLE = [...OUTPUT_LANGUAGES, ...AZURE_TARGETS, ...GEMINI_TARGETS].map(
-  (l) => l.code,
-);
+const BROADCASTABLE = [...OUTPUT_LANGUAGES, ...GEMINI_TARGETS].map((l) => l.code);
 
 describe("listener strings", () => {
   it("speaks every language this build can broadcast", () => {
@@ -31,7 +28,7 @@ describe("listener strings", () => {
     expect(stringsFor("et-EE").greeting).toBe("Tere tulemast");
   });
 
-  // Norwegian arrives as "nb" from Azure and "no" from Gemini. A congregant
+  // Norwegian has arrived as both "nb" and "no" depending on the engine. A congregant
   // reading the page cannot be expected to care which engine is running.
   it("treats nb and no as the same language", () => {
     expect(stringsFor("nb")).toEqual(stringsFor("no"));
