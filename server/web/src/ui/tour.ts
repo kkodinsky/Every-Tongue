@@ -9,9 +9,11 @@ import type { AppStore } from "./store";
 /// the step is about, in the place they will set it again next month, rather
 /// than in a wizard's copy of it.
 ///
-/// It re-reads its own step list on every render, so a step satisfied while
-/// the tour is open (the meter sees signal, the test tone passes) drops out
-/// from under it instead of asking again for something already done.
+/// The step list is decided once, at start(), and then held. Steps a church
+/// has already satisfied are pruned there — nobody should be marched through
+/// their own working setup — but never mid-walk: someone being taught is owed
+/// the steps they were promised, and a list that shrinks under them skips
+/// explanations they have not had yet.
 export class Tour {
   private steps: TourStep[] = [];
   private index = 0;
@@ -90,13 +92,19 @@ export class Tour {
   }
 
   private go(delta: number): void {
-    // Re-derive first: a step the operator satisfied while it was on screen
-    // should not be waiting for them on the way back.
-    const step = this.steps[this.index];
-    this.steps = remainingSteps(this.store.setupSnapshot);
-    const stillThere = step ? this.steps.findIndex((s) => s.id === step.id) : -1;
-    const from = stillThere === -1 ? Math.min(this.index, this.steps.length - 1) : stillThere;
-    const next = from + delta;
+    // The list is fixed at start() and never re-derived mid-walk.
+    //
+    // It used to re-prune on every move, which looked tidy and was wrong twice
+    // over. Granting microphone access satisfied the mic step and — because a
+    // laptop microphone hears the room — both input steps at once, so the
+    // count fell from 10 to 7 under the operator and "Sound out" was never
+    // explained at all. Re-indexing across a list that had shrunk then landed
+    // one step past where it should.
+    //
+    // Pruning belongs at the start, where it answers "has this church already
+    // done this?". Once someone is being taught, the walkthrough owes them the
+    // steps it promised, whether or not a meter twitched in the meantime.
+    const next = this.index + delta;
     if (next < 0) return;
     if (next >= this.steps.length) {
       this.stop();
@@ -145,9 +153,17 @@ export class Tour {
       return;
     }
 
-    // Only when arriving at a step. Doing it on every scroll event would
-    // fight the operator for control of the page.
-    if (options.scroll) target.scrollIntoView({ block: "center", behavior: "smooth" });
+    // Only when arriving at a step — doing it on every scroll event would
+    // fight the operator for the scrollbar. Smooth, so the eye can follow the
+    // jump between controls; the rect measured below is therefore the
+    // pre-scroll position, and the scroll listener corrects it as the
+    // animation runs.
+    if (options.scroll) {
+      target.scrollIntoView({ block: "center", behavior: "smooth" });
+      // A backstop for the cases scroll events do not cover: a page that did
+      // not need to scroll at all, and late layout from fonts loading.
+      setTimeout(() => this.placeCurrent(), 160);
+    }
     const r = target.getBoundingClientRect();
     const pad = 8;
     this.ring.style.display = "";
