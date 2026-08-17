@@ -30,8 +30,6 @@ import type { KeyValueStorage } from "./settings";
 export const SYNCED_KEYS = [
   "translationEngine",
   "targetLanguageCode",
-  "azureSourceLanguage",
-  "azureVoiceId",
   "channelSlots",
   "geminiTargetLanguage",
   "geminiGlossary",

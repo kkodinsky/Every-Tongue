@@ -27,27 +27,25 @@ const step = (s: SetupSnapshot, id: string) => setupSteps(s).find((x) => x.id ==
 
 describe("credentials", () => {
   it("prefers the church's own key over the shared passphrase", () => {
-    expect(credentialFor({ engine: "openai", hasOwnKey: true, hasToken: true })).toBe("own-key");
+    expect(credentialFor({ hasOwnKey: true, hasToken: true })).toBe("own-key");
   });
 
   // The whole point of the bring-your-own-billing path: a church with its own
   // OpenAI account must not need a passphrase that only unlocks ours.
   it("lets a church operate on its own key with no passphrase at all", () => {
-    expect(canOperate({ engine: "openai", hasOwnKey: true, hasToken: false })).toBe(true);
-    expect(canOperate({ engine: "gemini", hasOwnKey: true, hasToken: false })).toBe(true);
+    expect(canOperate({ hasOwnKey: true, hasToken: false })).toBe(true);
+    expect(canOperate({ hasOwnKey: true, hasToken: false })).toBe(true);
   });
 
-  // Azure's key lives on the server and is exchanged for a short-lived token,
-  // so there is no key to bring.
-  it("ignores an own key on Azure, where there is no bring-your-own path", () => {
-    expect(canOperate({ engine: "azure", hasOwnKey: true, hasToken: false })).toBe(false);
-    expect(credentialFor({ engine: "azure", hasOwnKey: true, hasToken: true })).toBe(
-      "shared-token",
-    );
+  // Every remaining engine reaches its provider directly, so a saved key is
+  // always a real credential. Azure was the exception and it is gone.
+  it("treats an own key as a credential on every engine", () => {
+    expect(canOperate({ hasOwnKey: true, hasToken: false })).toBe(true);
+    expect(credentialFor({ hasOwnKey: true, hasToken: true })).toBe("own-key");
   });
 
   it("cannot operate with neither", () => {
-    expect(canOperate({ engine: "openai", hasOwnKey: false, hasToken: false })).toBe(false);
+    expect(canOperate({ hasOwnKey: false, hasToken: false })).toBe(false);
   });
 });
 

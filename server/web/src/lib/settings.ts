@@ -22,8 +22,6 @@ const KEYS = {
   captionLineCount: "captionLineCount",
   tourSeen: "tourSeen",
   engine: "translationEngine",
-  azureSource: "azureSourceLanguage",
-  azureVoice: "azureVoiceId",
   channelSlots: "channelSlots",
   inputFloorDb: "inputFloorDb",
   geminiKey: "geminiApiKey",
@@ -165,12 +163,15 @@ function defaultSlots(): ChannelSlot[] {
 }
 
 /// Translation engine. "openai" = realtime speech-to-speech, adaptive voice,
-/// sounds like the speaker but can gender-flip, 13 outputs. "azure" = real-time
-/// speech translation with a fixed neural voice and the only multichannel
-/// engine. "gemini" = EXPERIMENTAL Gemini Live Translate preview, bring your
-/// own API key — benchmarked worse than OpenAI (2026-07-31), kept so
-/// re-testing the preview model stays a dropdown click.
-export type Engine = "openai" | "azure" | "gemini";
+/// sounds like the speaker but can gender-flip, 13 outputs, no Estonian.
+/// "gemini" = Gemini Live Translate, multi-feed, bring your own API key.
+///
+/// Azure was removed 2026-08-17: the church does not use it, and the
+/// head-to-head on a real conference clip (docs/asr-benchmark-2026-07-30)
+/// put Gemini ahead of it on translation quality. The benchmark records and
+/// the dual-channel plan stay in docs/ — they are the evidence for that
+/// choice, and deleting them would leave the decision unexplained.
+export type Engine = "openai" | "gemini";
 
 const clampVolume = (value: number) => Math.max(0, Math.min(value, 1));
 const clampLineCount = (value: number) => Math.max(1, Math.min(Math.round(value), 20));
@@ -315,12 +316,18 @@ export class Settings {
     this.storage.setItem(KEYS.captionLineCount, String(clampLineCount(value)));
   }
 
-  /// Translation engine. Defaults to the original OpenAI realtime path;
-  /// unknown stored values (e.g. a removed experimental engine) fall back to
-  /// it too, so an old browser profile can never wedge the console.
+  /// Translation engine. Unknown stored values fall back to the OpenAI path,
+  /// so an old browser profile can never wedge the console.
+  ///
+  /// A console that had "azure" saved lands on Gemini rather than the default:
+  /// Azure was the other multi-feed engine, so the channel slots, glossary and
+  /// per-feed outputs it left behind are meaningful there and meaningless on
+  /// single-feed OpenAI. Dropping such a console to OpenAI would silently
+  /// discard its second language.
   get engine(): Engine {
     const raw = this.storage.getItem(KEYS.engine);
-    return raw === "azure" || raw === "gemini" ? raw : "openai";
+    if (raw === "azure") return "gemini";
+    return raw === "gemini" ? raw : "openai";
   }
   set engine(value: Engine) {
     this.storage.setItem(KEYS.engine, value);
@@ -362,23 +369,6 @@ export class Settings {
   set geminiGlossaryName(value: string | null) {
     if (value === null) this.storage.removeItem(KEYS.geminiGlossaryName);
     else this.storage.setItem(KEYS.geminiGlossaryName, value);
-  }
-
-  /// Source locale for the Azure engine (Azure needs it; default Estonian).
-  get azureSource(): string {
-    return this.storage.getItem(KEYS.azureSource) ?? "et-EE";
-  }
-  set azureSource(code: string) {
-    this.storage.setItem(KEYS.azureSource, code);
-  }
-
-  /// Chosen Azure neural voice id (null = the target language's default voice).
-  get azureVoice(): string | null {
-    return this.storage.getItem(KEYS.azureVoice);
-  }
-  set azureVoice(id: string | null) {
-    if (id === null) this.storage.removeItem(KEYS.azureVoice);
-    else this.storage.setItem(KEYS.azureVoice, id);
   }
 
   /// Input gate floor in dBFS: capture below this level is silenced before it

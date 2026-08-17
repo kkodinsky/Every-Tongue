@@ -116,9 +116,4 @@ describe("whether it starts on its own", () => {
     expect(shouldOfferTour(snapshot({ hasToken: true }))).toBe(false);
   });
 
-  // Azure has no bring-your-own path, so a key saved there is not a
-  // credential and the walkthrough is still worth offering.
-  it("still offers on Azure with only an own key saved", () => {
-    expect(shouldOfferTour(snapshot({ engine: "azure", hasOwnKey: true }))).toBe(true);
-  });
 });

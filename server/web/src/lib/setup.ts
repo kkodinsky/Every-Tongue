@@ -83,28 +83,19 @@ export interface SetupSnapshot {
   fixedRoomCode: string | null;
 }
 
-/// Azure has no bring-your-own-key path (its key lives on the server and is
-/// exchanged for a short-lived token), so on Azure the passphrase is the only
-/// credential there is. On OpenAI and Gemini the church's own key wins, and
-/// wins completely: it reaches the provider directly, which is why a church
-/// with its own account needs nothing else from us to go live.
-export function credentialFor(snapshot: {
-  engine: Engine;
-  hasOwnKey: boolean;
-  hasToken: boolean;
-}): Credential {
-  if (snapshot.engine !== "azure" && snapshot.hasOwnKey) return "own-key";
+/// The church's own key wins, and wins completely: it reaches the provider
+/// directly, which is why a church with its own account needs nothing else
+/// from us to go live. Every remaining engine has that path — Azure was the
+/// exception, its key living on the server, and it is gone.
+export function credentialFor(snapshot: { hasOwnKey: boolean; hasToken: boolean }): Credential {
+  if (snapshot.hasOwnKey) return "own-key";
   return snapshot.hasToken ? "shared-token" : null;
 }
 
 /// The one hard gate. Everything else on the checklist can be wrong in a way
 /// the operator can hear and correct; without a credential there is nothing to
 /// hear, so this is what Go Live and the screen guard both ask.
-export function canOperate(snapshot: {
-  engine: Engine;
-  hasOwnKey: boolean;
-  hasToken: boolean;
-}): boolean {
+export function canOperate(snapshot: { hasOwnKey: boolean; hasToken: boolean }): boolean {
   return credentialFor(snapshot) !== null;
 }
 
@@ -135,10 +126,7 @@ function credentialStep(snapshot: SetupSnapshot): SetupStep {
     id: "credential",
     stamp: "Account",
     value: "No key and no passphrase",
-    fix:
-      snapshot.engine === "azure"
-        ? "Azure runs on the built-in key only. Save the operator passphrase in Settings."
-        : "Translation is paid. Add this church's own API key in Settings, or save the operator passphrase to use the built-in one.",
+    fix: "Translation is paid. Add this church's own API key in Settings, or save the operator passphrase to use the built-in one.",
     state: "todo",
   };
 }

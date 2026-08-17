@@ -6,7 +6,6 @@ import {
   resolveDevice,
   type AudioDeviceList,
 } from "../channel/audioDevices";
-import { AzureChannel } from "../channel/azureChannel";
 import { extractInputChannel, type ExtractedInput } from "../channel/channelExtract";
 import { ListenerBroadcast, type ListenerFeed } from "../channel/listenerBroadcast";
 import { SignalClient, type RoomFeed } from "../lib/signaling";
@@ -21,7 +20,6 @@ import { fetchGeminiAccess } from "../channel/geminiTokenClient";
 import { OutputRouter } from "../channel/outputRouter";
 import { RemoteStreamTap } from "../channel/remoteStreamTap";
 import { TranslationChannel } from "../channel/translationChannel";
-import { azureTargetName, resolveAzureVoice } from "../lib/azureLanguages";
 import { geminiTargetName } from "../lib/geminiLive";
 import {
   describeOutputSpec,
@@ -58,10 +56,11 @@ export interface ChannelHandle {
   readonly isRotating: boolean;
   readonly isActive: boolean;
   readonly sessionAgeS: number | null;
-  /// Output telemetry, optional because it is engine-specific: Azure speaks in
-  /// discrete utterances that can be counted, while the OpenAI engine streams
-  /// continuous speech-to-speech with no boundaries to count. Undefined means
-  /// "this engine has no utterance data" — the UI must render a dash, not 0.
+  /// Output telemetry, optional because it is engine-specific: an engine that
+  /// speaks in discrete utterances can count them, while the OpenAI engine
+  /// streams continuous speech-to-speech with no boundaries to count.
+  /// Undefined means "this engine has no utterance data" — the UI must render
+  /// a dash, not 0.
   readonly utterancesSpoken?: number;
   readonly lastUtteranceAtMs?: number | null;
   targetLanguage: string;
@@ -100,7 +99,7 @@ export class AppStore {
   /// tests build a store with no UI around it at all.
   tour: { start(): void; readonly isRunning: boolean } | null = null;
   readonly errorLog = new ErrorLog();
-  /// Every running translation feed. One for OpenAI (or a single Azure slot);
+  /// Every running translation feed. One for OpenAI;
   /// two when the church runs simultaneous languages on separate Dante
   /// channels. Empty when idle.
   channels: ChannelHandle[] = [];
@@ -236,7 +235,7 @@ export class AppStore {
   private configuredLanguages(): string[] {
     const engine = this.settings.engine;
     const name =
-      engine === "azure" ? azureTargetName : engine === "gemini" ? geminiTargetName : outputName;
+      engine === "gemini" ? geminiTargetName : outputName;
     const enabled =
       engine === "openai" ? [] : this.settings.channelSlots.filter((slot) => slot.enabled);
     if (enabled.length > 0) return [...new Set(enabled.map((slot) => name(slot.targetLanguage)))];
@@ -260,7 +259,7 @@ export class AppStore {
   /// Pushes a known-good beep through the REAL output path (channel router or
   /// <audio> element, whichever the current config uses) and reports what
   /// happened on screen. Isolates "is audio reaching the interface at all?"
-  /// from translation, the mic, and Azure — the fastest way to tell whether a
+  /// from translation, the mic, and the engine — the fastest way to tell whether a
   /// silent service is an output problem or an upstream one.
   async testAudioOutput(): Promise<void> {
     if (this.audioTestRunning) return;
@@ -277,7 +276,7 @@ export class AppStore {
   /// assignments? Go Live and the audio test both ask here so the beep can
   /// never travel a different path than the service.
   private planRouting(): { usesRouter: boolean; specs: OutputSpec[] } {
-    const multiFeed = this.settings.engine === "azure" || this.settings.engine === "gemini";
+    const multiFeed = this.settings.engine === "gemini";
     return planOutputRouting({
       multiFeed,
       slotOutputs: multiFeed
@@ -352,32 +351,6 @@ export class AppStore {
     this.createChannel =
       deps.createChannel ??
       ((targetLanguage, onChange) => {
-        if (this.settings.engine === "azure") {
-          const channel = new AzureChannel({
-            targetLanguage,
-            sourceLanguage: this.settings.azureSource,
-            voice: resolveAzureVoice(targetLanguage, this.settings.azureVoice),
-            token: () => this.operatorCredential,
-            inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []).deviceId,
-            inputChannel: this.settings.inputChannel,
-            inputChannelCount: this.inputChannelCount,
-            outputDeviceId: resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? [])
-              .deviceId,
-            audioElement: this.audioElement!,
-            onLocalStream: (stream) => {
-              this.inputStream = stream;
-              this.emit();
-            },
-            getNoiseFloorDb: () => this.settings.inputFloorDb,
-            onGate: (gate) => this.registerGate(gate),
-            // With listener streaming on, goLive built a router even for this
-            // slot-less single feed — playing through it is what makes the
-            // feed tappable (the element path has nothing to tap).
-            ...(this.router ? { router: this.router, output: parseOutputSpec(WHOLE_DEVICE) } : {}),
-          });
-          channel.onChange = onChange;
-          return channel;
-        }
         if (this.settings.engine === "gemini") {
           const channel = new GeminiChannel({
             targetLanguage,
@@ -583,11 +556,10 @@ export class AppStore {
     this.lastLoggedStateKind = null;
     this.lastLoggedError = null;
 
-    // Azure and Gemini run several feeds at once, each on its own output
-    // channel (Gemini: one WebSocket session per feed — the API takes exactly
-    // one target language per session); OpenAI stays single-feed on the
-    // whole device.
-    const multiFeed = this.settings.engine === "azure" || this.settings.engine === "gemini";
+    // Gemini runs several feeds at once, each on its own output channel — one
+    // WebSocket session per feed, because the API takes exactly one target
+    // language per session. OpenAI stays single-feed on the whole device.
+    const multiFeed = this.settings.engine === "gemini";
     const slots = multiFeed ? this.settings.channelSlots.filter((s) => s.enabled) : [];
     // The router is the multi-feed playback path. With listener streaming on,
     // even a single whole-device feed routes through it — the phone feeds are
@@ -631,11 +603,7 @@ export class AppStore {
       this.settings.engine === "gemini" ? this.settings.geminiTarget : this.settings.targetLanguage;
     this.channels =
       slots.length > 0
-        ? slots.map((slot) =>
-            this.settings.engine === "azure"
-              ? this.buildAzureChannel(slot)
-              : this.buildGeminiChannel(slot),
-          )
+        ? slots.map((slot) => this.buildGeminiChannel(slot))
         : [this.createChannel(singleFeedTarget, () => this.onChannelChange())];
 
     for (const channel of this.channels) channel.setVolume(this.volume);
@@ -678,11 +646,7 @@ export class AppStore {
   /// listenerFeeds: the broadcast asks for it, and tests exercise it.)
   listenerLanguages(): RoomFeed[] {
     const name =
-      this.settings.engine === "azure"
-        ? azureTargetName
-        : this.settings.engine === "gemini"
-          ? geminiTargetName
-          : outputName;
+      this.settings.engine === "gemini" ? geminiTargetName : outputName;
     const seen = new Set<string>();
     const languages: RoomFeed[] = [];
     for (const channel of this.channels) {
@@ -761,34 +725,6 @@ export class AppStore {
       ...(this.router ? { router: this.router, output: parseOutputSpec(slot.output) } : {}),
       label: geminiTargetName(slot.targetLanguage),
       glossary: this.settings.geminiGlossary,
-      onDiag: (message) => {
-        this.errorLog.record(this.now(), "state", message);
-        this.emit();
-      },
-    });
-    channel.onChange = () => this.onChannelChange();
-    return channel;
-  }
-
-  private buildAzureChannel(slot: ChannelSlot): ChannelHandle {
-    const channel = new AzureChannel({
-      targetLanguage: slot.targetLanguage,
-      sourceLanguage: this.settings.azureSource,
-      voice: resolveAzureVoice(slot.targetLanguage, slot.voiceId),
-      token: () => this.operatorCredential,
-      inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []).deviceId,
-      inputChannel: this.settings.inputChannel,
-      inputChannelCount: this.inputChannelCount,
-      outputDeviceId: resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? []).deviceId,
-      audioElement: this.audioElement!,
-      onLocalStream: (stream) => {
-        this.inputStream = stream;
-        this.emit();
-      },
-      getNoiseFloorDb: () => this.settings.inputFloorDb,
-      onGate: (gate) => this.registerGate(gate),
-      ...(this.router ? { router: this.router, output: parseOutputSpec(slot.output) } : {}),
-      label: azureTargetName(slot.targetLanguage),
       onDiag: (message) => {
         this.errorLog.record(this.now(), "state", message);
         this.emit();

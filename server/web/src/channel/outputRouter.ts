@@ -146,7 +146,7 @@ export class OutputRouter {
     for (const gain of this.gains.values()) gain.gain.value = this.volume;
   }
 
-  /// Queue one utterance (WAV bytes from Azure) on the given output channel.
+  /// Queue one utterance (WAV bytes from the engine) on the given output channel.
   ///
   /// Only the DECODE is serialized per channel; playback is scheduled on the
   /// AudioContext clock. An earlier version awaited each source's `onended`
@@ -311,7 +311,7 @@ export class OutputRouter {
     } else if (spec.mode === "mono") {
       gain.connect(this.merger, 0, Math.min(spec.base, last));
     } else {
-      // Stereo pair: Azure's output is mono, so feed both channels of the pair.
+      // Stereo pair: engine output is mono, so feed both channels of the pair.
       gain.connect(this.merger, 0, Math.min(spec.base, last));
       gain.connect(this.merger, 0, Math.min(spec.base + 1, last));
     }

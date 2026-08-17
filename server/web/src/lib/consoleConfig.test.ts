@@ -40,7 +40,7 @@ describe("what a church's config carries", () => {
 
   it("carries the settings that describe how a service runs", () => {
     const storage = fakeStorage({
-      translationEngine: "azure",
+      translationEngine: "gemini",
       channelSlots: '[{"enabled":true}]',
       fixedRoomCode: "GRACE3",
       operatorToken: "shared-passphrase",
@@ -48,7 +48,7 @@ describe("what a church's config carries", () => {
     });
     const config = snapshotConfig(storage);
     expect(config).toEqual({
-      translationEngine: "azure",
+      translationEngine: "gemini",
       channelSlots: '[{"enabled":true}]',
       fixedRoomCode: "GRACE3",
     });
@@ -71,8 +71,8 @@ describe("applying a church's config to a browser", () => {
   // The church's setup is what the browser ends up with — not the church's
   // setup layered over whatever the last volunteer left behind.
   it("clears a local setting the church does not have", () => {
-    const storage = fakeStorage({ fixedRoomCode: "OLDCDE", translationEngine: "azure" });
-    applyConfig(storage, { translationEngine: "azure" });
+    const storage = fakeStorage({ fixedRoomCode: "OLDCDE", translationEngine: "gemini" });
+    applyConfig(storage, { translationEngine: "gemini" });
     expect(storage.getItem("fixedRoomCode")).toBeNull();
   });
 
@@ -93,7 +93,7 @@ describe("applying a church's config to a browser", () => {
   });
 
   it("survives a malformed payload without throwing", () => {
-    const storage = fakeStorage({ translationEngine: "azure" });
+    const storage = fakeStorage({ translationEngine: "gemini" });
     expect(() => applyConfig(storage, null)).not.toThrow();
     expect(() => applyConfig(storage, "not an object")).not.toThrow();
     expect(storage.getItem("translationEngine")).toBeNull();
@@ -102,14 +102,19 @@ describe("applying a church's config to a browser", () => {
 
 describe("deciding whether to write", () => {
   it("treats identical setups as equal so an idle console never writes", () => {
-    const a = snapshotConfig(fakeStorage({ translationEngine: "azure" }));
-    const b = snapshotConfig(fakeStorage({ translationEngine: "azure" }));
+    const a = snapshotConfig(fakeStorage({ translationEngine: "gemini" }));
+    const b = snapshotConfig(fakeStorage({ translationEngine: "gemini" }));
     expect(configsEqual(a, b)).toBe(true);
   });
 
   it("notices a changed and a removed setting", () => {
-    const base = snapshotConfig(fakeStorage({ translationEngine: "azure", fixedRoomCode: "GRACE3" }));
-    expect(configsEqual(base, snapshotConfig(fakeStorage({ translationEngine: "gemini", fixedRoomCode: "GRACE3" })))).toBe(false);
-    expect(configsEqual(base, snapshotConfig(fakeStorage({ translationEngine: "azure" })))).toBe(false);
+    const base = snapshotConfig(fakeStorage({ translationEngine: "gemini", fixedRoomCode: "GRACE3" }));
+    expect(
+      configsEqual(
+        base,
+        snapshotConfig(fakeStorage({ translationEngine: "openai", fixedRoomCode: "GRACE3" })),
+      ),
+    ).toBe(false);
+    expect(configsEqual(base, snapshotConfig(fakeStorage({ translationEngine: "gemini" })))).toBe(false);
   });
 });
