@@ -796,12 +796,41 @@ captions from a real service, labeled Replay.
         es: \"Welcome. Today you will hear this in your own language.\",
         fr: \"Welcome. Today you will hear this in your own language.\",
       };
-      const PAIRS = [
+      // The roster the feeds cycle through, in the order an operator might
+      // have configured them.
+      const ROSTER = [
         ["en", "ru"],
         ["de", "fi"],
         ["uk", "sv"],
         ["es", "fr"],
       ];
+
+      // Whatever language the visitor arrives in leads the rotation: a German
+      // pastor should find Deutsch in the first frame, not seven seconds and
+      // one pass later, having already concluded this does English and
+      // Russian. `?lang=de` is the deterministic form, for a link sent to a
+      // particular church; the browser's own preference is the fallback, and
+      // it is a preference rather than a location — plenty of German speakers
+      // browse in English. So this only ever *reorders* the roster. Every
+      // language still comes round, and a wrong guess costs the visitor one
+      // pass instead of hiding their language behind three.
+      const baseLanguage = (code) => code.toLowerCase().split(/[-_]/)[0];
+      const leadLanguage = () => {
+        const asked = new URLSearchParams(location.search).get("lang");
+        const wanted = [asked, ...(navigator.languages ?? [navigator.language])];
+        for (const code of wanted) {
+          if (!code) continue;
+          const base = baseLanguage(code);
+          // English already leads the default roster; anything we can't speak
+          // falls through to the next preference the browser offered.
+          if (base === "en") return null;
+          if (base in LANGS) return base;
+        }
+        return null;
+      };
+
+      const lead = leadLanguage();
+      const PAIRS = lead ? [[lead, "en"], ...ROSTER] : ROSTER;
 
       const et = document.getElementById("cap-et");
       const out1 = document.getElementById("cap-1");
@@ -819,10 +848,13 @@ captions from a real service, labeled Replay.
       };
 
       if (reduced) {
+        // Reads the lead pair like everyone else: a visitor who asked for less
+        // motion still gets their own language, not the roster's first entry.
+        const [a, b] = PAIRS[0];
         setPair(PAIRS[0]);
         et.textContent = LINES[0].et;
-        out1.textContent = LINES[0].en;
-        out2.textContent = LINES[0].ru;
+        out1.textContent = LINES[0][a];
+        out2.textContent = LINES[0][b];
       } else {
         // Elapsed clock, like the console's: tabular digits, no jitter.
         let seconds = 47 * 60 + 12;
