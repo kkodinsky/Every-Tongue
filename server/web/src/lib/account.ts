@@ -47,6 +47,16 @@ export type AccountState =
   /// created that nobody has attached to a desk yet. Named rather than folded
   /// into signed-out, because the fix is a person, not another sign-in attempt.
   | { kind: "no-church"; email: string }
+  /// A reset email has been sent. Terminal until they open it — the console has
+  /// nothing further to do, and says so rather than looking like it is working.
+  | { kind: "reset-sent"; email: string }
+  /// Arrived on a recovery link and owes us a new password.
+  ///
+  /// A state of its own, and this is the point of the whole flow: a recovery
+  /// link carries a REAL session, so adopting it would sign the operator into
+  /// the console and never ask for a password. The reset would appear to do
+  /// nothing, and the link — which is single-use — would be spent.
+  | { kind: "recovering"; email: string }
   | { kind: "error"; message: string };
 
 /// The console's link to its church. Owns the session, the church lookup, and
@@ -69,6 +79,9 @@ export class Account {
   /// browser's on every push so an idle console never writes.
   private pushed: ConsoleConfig | null = null;
   private pushTimer: ReturnType<typeof setTimeout> | null = null;
+  /// The session a recovery link arrived with, kept so updatePassword can adopt
+  /// it once the new password is set. Deliberately not adopted before then.
+  private recoverySession: Session | null = null;
 
   constructor(deps: { storage: KeyValueStorage; client?: SupabaseClient | null }) {
     this.storage = deps.storage;
@@ -93,7 +106,15 @@ export class Account {
     }
     const { data } = await this.client.auth.getSession();
     await this.adopt(data.session);
-    this.client.auth.onAuthStateChange((_event, session) => {
+    this.client.auth.onAuthStateChange((event, session) => {
+      // The event kind matters, and ignoring it was a bug: PASSWORD_RECOVERY
+      // carries a session like any other, so adopting it signed the operator
+      // straight into the console with their old password still in force.
+      if (event === "PASSWORD_RECOVERY" && session) {
+        this.recoverySession = session;
+        this.set({ kind: "recovering", email: session.user.email ?? "" });
+        return;
+      }
       void this.adopt(session);
     });
   }
@@ -128,6 +149,50 @@ export class Account {
         message: "Account created. Confirm the email we sent, then sign in.",
       });
     }
+  }
+
+  /// Send the reset email, and say the same thing either way.
+  ///
+  /// A failure is reported as success on purpose. This form is reachable by
+  /// anyone, and answering differently for an address that has an account turns
+  /// it into a way to enumerate a church's operators. The only person who learns
+  /// anything is the one who can open the mailbox.
+  async sendPasswordReset(email: string): Promise<void> {
+    if (!this.client) return;
+    const trimmed = email.trim();
+    if (!trimmed) {
+      this.set({ kind: "error", message: "Enter the email address you signed up with." });
+      return;
+    }
+    this.set({ kind: "loading" });
+    await this.client.auth.resetPasswordForEmail(trimmed, {
+      // Back to the console, not the landing page: the link's whole job is to
+      // put the operator in front of the password form.
+      redirectTo: new URL("/console", location.origin).toString(),
+    });
+    this.set({ kind: "reset-sent", email: trimmed });
+  }
+
+  /// Set the new password for an operator who arrived on a recovery link, then
+  /// let them into the console.
+  ///
+  /// The session was held rather than adopted (see `recovering`), so this is
+  /// where the ordinary sign-in path finally runs — and only after the password
+  /// the link authorized has actually been replaced.
+  async updatePassword(password: string): Promise<void> {
+    if (!this.client) return;
+    const session = this.recoverySession;
+    this.set({ kind: "loading" });
+    const { error } = await this.client.auth.updateUser({ password });
+    if (error) {
+      // Back to the form, not to the door: the link is still good, and sending
+      // them to sign-in would strand someone whose password Supabase refused
+      // for being too short.
+      this.set({ kind: "error", message: error.message });
+      return;
+    }
+    this.recoverySession = null;
+    await this.adopt(session);
   }
 
   /// Name this church, for an account that has signed in and belongs to none.

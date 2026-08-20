@@ -1740,6 +1740,13 @@ input[type="checkbox"] {
   background: rgba(0, 0, 0, 0.18);
 }
 
+/* Sits under the sign-in row, before the hairline that separates the escape
+   hatch below it. Quiet on purpose: it is the answer to a problem most
+   operators will not have, and it must not compete with Sign in. */
+.gate-forgot {
+  margin-top: 12px;
+}
+
 .gate-skip .linklike {
   display: block;
   padding: 0;

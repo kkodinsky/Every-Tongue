@@ -156,14 +156,17 @@ port on the recipient's own laptop. It is corrected now, but read the whole
 `[auth]` block before pushing, and prefer setting SMTP and templates in the
 dashboard until someone has audited the rest.
 
-**Nothing currently triggers these emails from the console.** As of 2026-08-20:
-signup confirmations are off, and there is no password-reset flow, no invite
-flow, and no change-email flow in the UI — `server/web/src/lib/account.ts` has
-no `resetPasswordForEmail` and no `updateUser`. The templates and the Resend
-sender are real and correct, and they take effect the moment any of those flows
-exists or an admin sends an invite from the Supabase dashboard. But do not
-expect to receive one by using the console today. A "forgot password" flow on
-the gate screen is the smallest piece of work that makes this reachable.
+**The reset email is reachable; the other three are not.** "Forgot your
+password?" on the sign-in door sends `recovery.html` (added 2026-08-20), so that
+one is a live path an operator can walk. The other three are still unreachable
+from the console: signup confirmations are off, and there is no invite or
+change-email flow in the UI. An admin can still send an invite or a reset from
+the Supabase dashboard, and those use these templates.
+
+**The reset link depends on `site_url`.** It lands wherever `site_url` points
+(`/console`), and the console reads the recovery session there. Change that value
+and every outstanding reset link breaks — which is a reason to set it in the
+dashboard and in `config.toml` together, never one alone.
 
 ## Project and deploys
 

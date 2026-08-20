@@ -40,17 +40,20 @@ Email is not the web. Every rule below is a workaround for a real client:
   half-applies is worse than a light email inverted cleanly. The palette is
   chosen so that automatic inversion stays legible.
 
-## Nothing sends these yet
+## Which of these the console can actually send
 
-As of 2026-08-20 the console has no flow that triggers any of them: signup
-confirmations are off, and `server/web/src/lib/account.ts` has no
-`resetPasswordForEmail` and no `updateUser`, so there is no reset, invite, or
-change-email path in the UI. An admin can still send an invite or a reset from
-the Supabase dashboard, and those will use these templates.
+**`recovery.html` — yes.** "Forgot your password?" on the sign-in door sends it
+(added 2026-08-20). This is the one to test against, and the only one a church
+will meet without an admin's help.
 
-They are written now because the deliverability fix (a real sender on a verified
-domain) had to happen anyway, and because the alternative — adding a reset flow
-and discovering its email looks like phishing — is the worse order.
+**The other three — not from the console.** Signup confirmations are off, and
+there is no invite or change-email flow in the UI. An admin can still send an
+invite or a reset from the Supabase dashboard, and those use these templates. So
+they are worth keeping correct, but nothing in the app reaches them.
+
+They were all written before any of the flows existed, deliberately: the
+deliverability fix had to happen regardless, and adding a reset flow first and
+discovering its email looked like phishing is the worse order.
 
 ## Editing them
 

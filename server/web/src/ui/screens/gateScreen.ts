@@ -35,6 +35,19 @@ export class GateScreen {
   private nameButton!: HTMLButtonElement;
   private skipRow!: HTMLElement;
   private signOutRow!: HTMLElement;
+  private forgotRow!: HTMLElement;
+  /// The hairline-separated panel the escape hatch sits in. Held so it can be
+  /// hidden WITH its contents — an empty panel reads as a broken layout.
+  private footSection!: HTMLElement;
+  private resetForm!: HTMLElement;
+  private resetEmailInput!: HTMLInputElement;
+  private resetButton!: HTMLButtonElement;
+  private newPasswordForm!: HTMLElement;
+  private newPasswordInput!: HTMLInputElement;
+  private newPasswordButton!: HTMLButtonElement;
+  /// Whether the operator has asked for the reset form. Local, not an account
+  /// state: nothing has happened yet, and a reload should land back on sign-in.
+  private forgetting = false;
 
   constructor(private readonly store: AppStore) {}
 
@@ -102,6 +115,75 @@ export class GateScreen {
       el("div", { class: "row" }, [this.nameButton]),
     ]);
 
+    this.forgotRow = el("div", { class: "gate-forgot" }, [
+      el(
+        "button",
+        {
+          class: "linklike",
+          onclick: () => {
+            this.forgetting = true;
+            // Carried across so nobody types their address twice.
+            this.resetEmailInput.value = this.emailInput.value.trim();
+            this.store.emit();
+            this.resetEmailInput.focus();
+          },
+        },
+        ["Forgot your password?"],
+      ),
+    ]);
+
+    this.resetEmailInput = el("input", {
+      type: "email",
+      autocomplete: "username",
+      placeholder: "you@church.org",
+      onkeydown: (e) => {
+        if ((e as KeyboardEvent).key === "Enter") void this.sendReset();
+      },
+    });
+    this.resetButton = el("button", { onclick: () => void this.sendReset() }, ["Send the link"]);
+    this.resetForm = el("div", {}, [
+      el("div", { class: "field" }, [
+        el("label", {}, ["Email"]),
+        this.resetEmailInput,
+        el("label", { class: "hint" }, [
+          "We send a link that lets you set a new password. It works once, and it expires in an hour.",
+        ]),
+      ]),
+      el("div", { class: "row" }, [
+        this.resetButton,
+        el(
+          "button",
+          {
+            class: "subtle",
+            onclick: () => {
+              this.forgetting = false;
+              this.store.emit();
+            },
+          },
+          ["Back"],
+        ),
+      ]),
+    ]);
+
+    this.newPasswordInput = el("input", {
+      type: "password",
+      autocomplete: "new-password",
+      onkeydown: (e) => {
+        if ((e as KeyboardEvent).key === "Enter") void this.setNewPassword();
+      },
+    });
+    this.newPasswordButton = el("button", { onclick: () => void this.setNewPassword() }, [
+      "Set password",
+    ]);
+    this.newPasswordForm = el("div", {}, [
+      el("div", { class: "field" }, [
+        el("label", {}, ["New password"]),
+        this.newPasswordInput,
+        el("label", { class: "hint" }, ["At least six characters."]),
+      ]),
+      el("div", { class: "row" }, [this.newPasswordButton]),
+    ]);
+
     this.error = el("div", { class: "gate-error" });
     this.title = el("h1", { class: "gate-title" });
     this.blurb = el("p", { class: "gate-blurb" });
@@ -131,6 +213,8 @@ export class GateScreen {
       ),
     ]);
 
+    this.footSection = el("div", { class: "chassis-section gate-foot" }, [this.skipRow]);
+
     this.shell = el("div", { class: "gate" }, [
       el("div", { class: "chassis gate-card" }, [
         el("div", { class: "chassis-section" }, [
@@ -139,12 +223,35 @@ export class GateScreen {
           this.blurb,
           this.error,
           this.credentials,
+          this.forgotRow,
+          this.resetForm,
+          this.newPasswordForm,
           this.nameForm,
           this.signOutRow,
         ]),
-        el("div", { class: "chassis-section gate-foot" }, [this.skipRow]),
+        this.footSection,
       ]),
     ]);
+  }
+
+  private async sendReset(): Promise<void> {
+    this.resetButton.disabled = true;
+    try {
+      await this.store.account.sendPasswordReset(this.resetEmailInput.value);
+    } finally {
+      this.resetButton.disabled = false;
+    }
+  }
+
+  private async setNewPassword(): Promise<void> {
+    this.newPasswordButton.disabled = true;
+    try {
+      await this.store.account.updatePassword(this.newPasswordInput.value);
+    } finally {
+      this.newPasswordButton.disabled = false;
+      // Never leave a password in a field on a booth laptop.
+      this.newPasswordInput.value = "";
+    }
   }
 
   private async run(action: "signIn" | "signUp"): Promise<void> {
@@ -178,25 +285,53 @@ export class GateScreen {
     const state = this.store.account.state;
     const naming = state.kind === "no-church";
     const busy = state.kind === "loading";
+    /// Arrived on a recovery link. Takes over the door completely.
+    const recovering = state.kind === "recovering";
+    const sent = state.kind === "reset-sent";
+    /// Asked for the reset form but nothing has been sent yet.
+    const forgetting = this.forgetting && !recovering && !sent && !naming;
 
-    this.credentials.style.display = naming || busy ? "none" : "";
+    const signingIn = !naming && !busy && !recovering && !sent && !forgetting;
+    this.credentials.style.display = signingIn ? "" : "none";
+    this.forgotRow.style.display = signingIn ? "" : "none";
+    this.resetForm.style.display = forgetting && !busy ? "" : "none";
+    this.newPasswordForm.style.display = recovering ? "" : "none";
     this.nameForm.style.display = naming ? "" : "none";
     this.signOutRow.style.display = naming ? "" : "none";
     // Nothing to escape to while a request is in flight, and an account that
     // just needs a name is one step from done — offering the local path there
     // would be inviting someone to abandon what they already started.
-    this.skipRow.style.display = naming || busy ? "none" : "";
+    //
+    // Hidden mid-recovery for a sharper reason: skipping would leave the
+    // operator inside the console on a recovery session with their OLD password
+    // still in force, which is the half-finished state this flow exists to
+    // prevent. The only way out is to set the password.
+    const escapable = !(naming || busy || recovering);
+    this.skipRow.style.display = escapable ? "" : "none";
+    this.footSection.style.display = escapable ? "" : "none";
 
-    this.title.textContent = naming
-      ? "Name your church"
-      : busy
-        ? "Working…"
-        : "Sign in to your church";
-    this.blurb.textContent = naming
-      ? "This is the last step. Your current settings become the church's saved setup."
-      : busy
-        ? ""
-        : "Your church's setup follows the account, so any laptop at the desk picks up where the last one left off. Free — your church brings its own API key.";
+    this.title.textContent = recovering
+      ? "Set a new password"
+      : sent
+        ? "Check your email"
+        : forgetting
+          ? "Reset your password"
+          : naming
+            ? "Name your church"
+            : busy
+              ? "Working…"
+              : "Sign in to your church";
+    this.blurb.textContent = recovering
+      ? `Choose a new password for ${state.email}. You will be signed in once it is set.`
+      : sent
+        ? `If ${state.email} has an account, a link is on its way. It works once, and it expires in an hour.`
+        : forgetting
+          ? "Tell us the address you signed up with."
+          : naming
+            ? "This is the last step. Your current settings become the church's saved setup."
+            : busy
+              ? ""
+              : "Your church's setup follows the account, so any laptop at the desk picks up where the last one left off. Free — your church brings its own API key.";
 
     this.error.textContent = state.kind === "error" ? state.message : "";
     this.error.style.display = state.kind === "error" ? "" : "none";
