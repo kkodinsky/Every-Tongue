@@ -23,13 +23,20 @@ export const GEMINI_WS_URL =
 export const GEMINI_WS_URL_CONSTRAINED =
   "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
 
-/// The one place that knows which endpoint goes with which credential kind:
-/// ephemeral token → Constrained endpoint, `access_token=`; raw API key →
-/// regular endpoint, `key=`.
-export function geminiWsUrl(access: { kind: "ephemeral" | "apiKey"; value: string }): string {
-  return access.kind === "ephemeral"
-    ? `${GEMINI_WS_URL_CONSTRAINED}?access_token=${encodeURIComponent(access.value)}`
-    : `${GEMINI_WS_URL}?key=${encodeURIComponent(access.value)}`;
+/// Pairs the credential with its endpoint. Only one pairing is left: the
+/// console holds the church's own API key and connects to the regular endpoint
+/// with `key=`.
+///
+/// The Constrained endpoint above went with the OTHER credential — a
+/// short-lived token minted server-side from a key this deployment owned. That
+/// whole path was removed on 2026-08-19 when the console became
+/// bring-your-own-key only: there is no server key to mint from any more. The
+/// constant stays exported because the mispairing it documents is the kind that
+/// fails at 1008 "Method doesn't allow unregistered callers" in front of a
+/// congregation, and anyone who reintroduces ephemeral tokens needs to find
+/// this note before they find that error.
+export function geminiWsUrl(apiKey: string): string {
+  return `${GEMINI_WS_URL}?key=${encodeURIComponent(apiKey)}`;
 }
 
 export const GEMINI_INPUT_RATE = 16000;

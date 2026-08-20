@@ -205,7 +205,7 @@ and stays reachable afterwards as the pre-service check. Live is the only
 gated screen; Settings never is, because that is where the key is entered.
 
 **Settings** is the same machine face, not a separate document: one chassis
-in a 2×2 grid (Translation | Audio over Preferences | Operator token),
+in a 2×2 grid (Translation | Audio over Preferences | API key),
 sections divided by hairlines and named by the silkscreen stamp alone —
 no display headings, no datasheet numbering (that register belongs to the
 landing page). Each section gets one dim line of prose under its stamp;
@@ -217,7 +217,7 @@ The VU meter draws the ember scale: lamp gold → amber (≥ −12dB) → warm r
 (≥ −6dB); unlit segments are near-neutral. The QR overlay stays solid black
 (it gets projected) and materializes in; dismissal is instant on purpose.
 
-## Listener page (`server/web/listen.html`, Join)
+## Listener page (`server/web/listen.html`, served at `/listen`, Join)
 
 Warm paper — a beautifully typeset page from the service bulletin, not a
 miniature control panel (`src/listener.css`; `spike.css` still serves the
@@ -291,3 +291,6 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-08-16 | Auth is a door, not a wall | Identity belongs before the instrument, not on a settings tab — but every church brings its own key, so nothing about running a service needs an account. An unconditional login would trade a Sunday-morning outage for no capability |
 | 2026-08-16 | A walkthrough over the real controls, separate from Setup | Two attempts at Setup both failed the same person: a status board expects you to already know how to satisfy it. Readiness and first-run teaching are different jobs for different people, and a coach-marked tour of the actual Settings controls teaches the console instead of a wizard's copy of it |
 | 2026-08-16 | Setup rebuilt on the Live rail's anatomy | The first version borrowed the silkscreen stamps but laid its content out as paragraphs — two lines of prose per row, five rows — and read as a document *about* the console rather than the console itself. Status band, feed tiles, and lit-versus-unlit state dots put it back in the instrument's own language; the permanent "why" prose became an instruction shown only while a step is unsatisfied |
+| 2026-08-19 | API key takes the fourth Settings quadrant | The credential without which nothing runs was a field buried under the languages, while a whole quadrant went to a passphrase that unlocked somebody else's provider account. Removing the passphrase freed the quadrant; the key earned it |
+| 2026-08-19 | The listener page is `/listen`, and the QR builds from the origin | The QR resolved `listen.html` against the console's own path, so from `/console/` it encoded `/console/listen.html` — a 404. Whether a congregation could join came down to which spelling of the console URL the operator had bookmarked. The short path is also a denser QR, which is what gets scanned off a projector |
+| 2026-08-19 | Account email dressed in Paper | Auth mail went out unstyled from `noreply@mail.app.supabase.io`. The cost was not that it looked generic — it was filtered like the phishing it resembled, so an operator locked out of the console never got the reset, and nothing on our side showed it |

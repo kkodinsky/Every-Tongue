@@ -1,7 +1,7 @@
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "./noiseGate";
 import { normalizeRoomCode } from "./signaling";
 
-/// Persisted operator setup: bearer token, device choices, target language.
+/// Persisted operator setup: device choices, target language, API keys.
 /// A church runs the same configuration most weeks, so remembering the last
 /// choice saves fiddling before a service. Backed by localStorage in the app;
 /// tests inject a fake. (Successor to Sources/Translation/LanguageSelection.swift's
@@ -13,7 +13,6 @@ export interface KeyValueStorage {
 }
 
 const KEYS = {
-  token: "operatorToken",
   targetLanguage: "targetLanguageCode",
   inputDevice: "inputDeviceId",
   inputChannel: "inputChannel",
@@ -46,21 +45,16 @@ export interface NamedKey {
   key: string;
 }
 
-/// Shown for the deployment's own server-side credential — the fallback when
-/// no named key is selected. Deliberately generic: this console ships to other
-/// churches, and each one's built-in key is their own.
-export const BUILT_IN_KEY_NAME = "Built-in key";
-
 function isNamedKey(value: unknown): value is NamedKey {
   if (typeof value !== "object" || value === null) return false;
   const v = value as Record<string, unknown>;
   return typeof v.id === "string" && typeof v.name === "string" && typeof v.key === "string";
 }
 
-/// The operator's own API keys for one provider, plus which one is selected.
-/// Browser-local exactly like the operator token — a key here is never sent to
-/// our server, it goes straight to the provider, and usage lands on that
-/// account. No selection (null) means the built-in server key.
+/// The church's own API keys for one provider, plus which one is selected.
+/// Browser-local — a key here is never sent to our server, it goes straight to
+/// the provider, and usage lands on that account. No selection (null) means no
+/// credential at all, which is what the setup checklist gates Go Live on.
 ///
 /// One store per provider, never shared: a Gemini key is not an OpenAI key, and
 /// letting the two lists mix would offer a credential that can only 401.
@@ -73,9 +67,10 @@ export class NamedKeyStore {
   ) {}
 
   /// Folds the pre-naming single pasted key into the named list, once, and
-  /// leaves the operator selected on it. Their sessions were already billing
-  /// to that key; quietly reverting them to the built-in key on upgrade would
-  /// move real money to someone else's account.
+  /// leaves the operator selected on it. Their sessions were already billing to
+  /// that key, so dropping it on upgrade would strand a working console — and
+  /// while there was still a built-in key to fall back to, it would have moved
+  /// real money to someone else's account.
   migrate(): void {
     const legacy = this.storage.getItem(this.legacyKey);
     if (legacy === null) return;
@@ -96,9 +91,9 @@ export class NamedKeyStore {
     return Array.isArray(parsed) ? parsed.filter(isNamedKey) : [];
   }
 
-  /// Which key is selected, or null for the built-in one. A dangling id (the
-  /// key was removed in another tab) reads as built-in rather than as a key
-  /// that no longer exists.
+  /// Which key is selected, or null when none is. A dangling id (the key was
+  /// removed in another tab) reads as no selection rather than as a key that no
+  /// longer exists.
   get selectedId(): string | null {
     const id = this.storage.getItem(this.selectionKey);
     if (id === null) return null;
@@ -109,8 +104,9 @@ export class NamedKeyStore {
     else this.storage.setItem(this.selectionKey, id);
   }
 
-  /// The selected key's secret, or null to use the built-in server key. This is
-  /// the only accessor the channel code should reach for.
+  /// The selected key's secret, or null when none is selected. This is the only
+  /// accessor the channel code should reach for, and a null here means the
+  /// console cannot reach a translator — there is no server key behind it.
   active(): string | null {
     const id = this.selectedId;
     return id === null ? null : (this.list().find((k) => k.id === id)?.key ?? null);
@@ -120,7 +116,7 @@ export class NamedKeyStore {
   /// session lands on.
   activeName(): string {
     const id = this.selectedId;
-    return (id === null ? null : this.list().find((k) => k.id === id)?.name) ?? BUILT_IN_KEY_NAME;
+    return (id === null ? null : this.list().find((k) => k.id === id)?.name) ?? "No key";
   }
 
   add(name: string, key: string): NamedKey {
@@ -135,7 +131,7 @@ export class NamedKeyStore {
 
   remove(id: string): void {
     this.storage.setItem(this.listKey, JSON.stringify(this.list().filter((k) => k.id !== id)));
-    // Falls back to the built-in key rather than to another operator's key:
+    // Clears the selection rather than sliding to another key in the list:
     // never silently start billing an account nobody chose.
     if (this.storage.getItem(this.selectionKey) === id) this.selectedId = null;
   }
@@ -154,6 +150,10 @@ export interface ChannelSlot {
 }
 
 export const SLOT_COUNT = 2;
+
+/// The key the retired operator passphrase was stored under. Kept only so the
+/// constructor can delete it; see the note there.
+const RETIRED_OPERATOR_TOKEN_KEY = "operatorToken";
 
 function defaultSlots(): ChannelSlot[] {
   return [
@@ -179,8 +179,9 @@ const clampFloor = (value: number) =>
   Math.max(GATE_FLOOR_MIN_DB, Math.min(Math.round(value), GATE_FLOOR_MAX_DB));
 
 export class Settings {
-  /// The operator's own named Gemini keys, and which one is selected. Selecting
-  /// one WINS over the server's key — bring-your-own-billing.
+  /// The church's own named Gemini keys, and which one is selected. Selecting
+  /// one is what makes the Gemini engine usable at all — there is no other
+  /// credential behind it.
   readonly geminiKeys: NamedKeyStore;
   /// The operator's own named OpenAI keys, same contract as geminiKeys.
   readonly openaiKeys: NamedKeyStore;
@@ -196,14 +197,12 @@ export class Settings {
     this.openaiKeys = new NamedKeyStore(storage, KEYS.openaiKeys, KEYS.openaiKeyId, KEYS.openaiKey);
     this.geminiKeys.migrate();
     this.openaiKeys.migrate();
-  }
-
-  get token(): string | null {
-    return this.storage.getItem(KEYS.token);
-  }
-  set token(value: string | null) {
-    if (value === null) this.storage.removeItem(KEYS.token);
-    else this.storage.setItem(KEYS.token, value);
+    // The retired operator passphrase. Nothing reads it any more, but it is a
+    // live shared secret sitting in the localStorage of every console that ever
+    // saved one — including laptops that have since been handed to someone
+    // else. Deleting the code that reads it does not delete the value, so this
+    // does, on the next page load, without asking anyone to remember.
+    storage.removeItem(RETIRED_OPERATOR_TOKEN_KEY);
   }
 
   get targetLanguage(): string {

@@ -1,4 +1,4 @@
-import { BUILT_IN_KEY_NAME, type NamedKeyStore } from "../lib/settings";
+import type { NamedKeyStore } from "../lib/settings";
 import { el } from "./dom";
 
 export interface KeyPickerDeps {
@@ -23,8 +23,15 @@ export interface KeyPickerDeps {
 /// without opening DevTools — so the selection is a first-class dropdown, not a
 /// single password box whose contents are invisible once saved.
 ///
-/// Keys are added by name; the secret is write-only from here on (never read
-/// back into an input), the same contract as the operator token.
+/// Keys are added by name; the secret is write-only from here on — never read
+/// back into an input, so a shoulder-surfed console cannot give one up.
+///
+/// There is no "use the built-in key" option any more (removed 2026-08-19).
+/// While there was one it was the DEFAULT — an empty selection meant "bill the
+/// deployment owner" — so a church that never got as far as pasting a key still
+/// went live, on somebody else's account, without either side deciding to. An
+/// empty selection now means exactly what it looks like: no key, and the setup
+/// checklist says so.
 export class KeyPicker {
   readonly element: HTMLElement;
   private readonly select: HTMLSelectElement;
@@ -88,8 +95,7 @@ export class KeyPicker {
         this.select,
         el("label", { class: "hint" }, [
           `Which ${this.deps.provider} account this console's usage bills to. ` +
-            `${BUILT_IN_KEY_NAME} runs on the church's server key. Your own keys are stored in ` +
-            `this browser only and go straight to ${this.deps.provider}. ` +
+            `Keys are stored in this browser only and go straight to ${this.deps.provider}. ` +
             `No key yet? Get one at `,
           el("a", { href: this.deps.keyUrl, target: "_blank", rel: "noopener" }, [
             this.deps.keyUrl.replace(/^https:\/\//, ""),
@@ -118,7 +124,7 @@ export class KeyPicker {
 
   private remove(): void {
     const id = this.deps.keys.selectedId;
-    if (id === null) return; // built-in: nothing of ours to remove
+    if (id === null) return; // nothing selected, nothing to remove
     this.deps.keys.remove(id);
     this.deps.onChange();
   }
@@ -136,8 +142,12 @@ export class KeyPicker {
   update(disabled: boolean): void {
     const keys = this.deps.keys.list();
     const selected = this.deps.keys.selectedId;
+    // The empty entry is a prompt, not a fallback — there is nothing behind it
+    // to fall back TO. Its wording changes with whether any key exists, because
+    // "No key selected" in front of an empty list tells a first-time operator
+    // nothing about what to do next.
     const want = [
-      { value: "", label: BUILT_IN_KEY_NAME },
+      { value: "", label: keys.length === 0 ? "No key yet — add one below" : "No key selected" },
       ...keys.map((k) => ({ value: k.id, label: k.name })),
     ];
     // Rebuild only on a real change, so an open dropdown is never yanked away.
@@ -152,7 +162,7 @@ export class KeyPicker {
     this.form.style.display = this.adding ? "" : "none";
     this.addButton.style.display = this.adding ? "none" : "";
     this.addButton.disabled = disabled;
-    // Removing the built-in key is not ours to offer; it lives on the server.
+    // Nothing selected, nothing to remove.
     this.removeButton.style.display = this.adding || selected === null ? "none" : "";
     this.removeButton.disabled = disabled;
     this.error.style.display = this.errorText ? "" : "none";

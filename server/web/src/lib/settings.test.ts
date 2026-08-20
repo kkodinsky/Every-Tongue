@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BUILT_IN_KEY_NAME, Settings } from "./settings";
+import { Settings } from "./settings";
 
 // Port of Tests/LanguageTests.swift's LanguageStore round-trip tests, widened
 // to the console's whole persisted operator setup.
@@ -52,20 +52,6 @@ describe("Settings", () => {
     settings.fixedRoomCode = "J4K7PQ";
     settings.fixedRoomCode = null;
     expect(settings.fixedRoomCode).toBeNull();
-  });
-
-  it("has no token until one is saved", () => {
-    const settings = new Settings(fakeStorage());
-    expect(settings.token).toBeNull();
-    settings.token = "secret-token";
-    expect(settings.token).toBe("secret-token");
-  });
-
-  it("clears the token when set to null", () => {
-    const settings = new Settings(fakeStorage());
-    settings.token = "secret-token";
-    settings.token = null;
-    expect(settings.token).toBeNull();
   });
 
   it("round-trips device ids independently", () => {
@@ -257,11 +243,14 @@ describe("Settings", () => {
 });
 
 describe("named API keys", () => {
-  it("runs on the built-in server key until one is selected", () => {
+  // A fresh console holds no credential at all. There is no server key behind
+  // the empty selection any more, so this is the state the setup checklist has
+  // to catch — not a working default.
+  it("has no key at all until one is selected", () => {
     const keys = new Settings(fakeStorage()).geminiKeys;
     expect(keys.list()).toEqual([]);
     expect(keys.active()).toBeNull();
-    expect(keys.activeName()).toBe(BUILT_IN_KEY_NAME);
+    expect(keys.activeName()).toBe("No key");
   });
 
   it("selects a key by name and reports whose it is", () => {
@@ -281,13 +270,16 @@ describe("named API keys", () => {
     expect(settings.openaiKeys.active()).toBeNull();
   });
 
-  it("falls back to the built-in key when the selected one is removed", () => {
+  // Removing the key you were running on leaves the console with none, rather
+  // than sliding the selection onto whoever else's key happens to be in the
+  // list. Nobody chose that account.
+  it("clears the selection when the selected key is removed", () => {
     const settings = new Settings(fakeStorage());
     const added = settings.geminiKeys.add("an operator's key", "AIza-ada");
     settings.geminiKeys.selectedId = added.id;
     settings.geminiKeys.remove(added.id);
     expect(settings.geminiKeys.active()).toBeNull();
-    expect(settings.geminiKeys.activeName()).toBe(BUILT_IN_KEY_NAME);
+    expect(settings.geminiKeys.activeName()).toBe("No key");
   });
 
   it("leaves the other keys alone when one is removed", () => {
@@ -339,5 +331,15 @@ describe("named API keys", () => {
     const keys = new Settings(storage).openaiKeys;
     expect(keys.list()).toEqual([]);
     expect(keys.active()).toBeNull();
+  });
+
+  // The passphrase was removed from the console on 2026-08-19, but removing the
+  // code that reads a secret does not remove the secret. A console that saved
+  // one is still carrying it until something deletes it.
+  it("deletes the retired operator passphrase it finds in storage", () => {
+    const storage = fakeStorage();
+    storage.setItem("operatorToken", "the-old-shared-passphrase");
+    new Settings(storage);
+    expect(storage.getItem("operatorToken")).toBeNull();
   });
 });

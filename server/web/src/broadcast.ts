@@ -12,6 +12,7 @@
 /// thirty Opus encoders. Beyond that it needs an SFU, and the signalling layer
 /// is deliberately unaware of which it is talking to.
 import "./spike.css";
+import { LISTEN_PATH } from "./lib/joinQr";
 import { blipToneUrl } from "./lib/toneWav";
 import { generateRoomCode, iceGathered, SignalClient, SignalError } from "./lib/signaling";
 
@@ -169,7 +170,7 @@ startBtn.addEventListener("click", () => {
       toneStream = await startTone();
       room = generateRoomCode();
       codeEl.textContent = room;
-      const url = new URL("listen.html", location.href);
+      const url = new URL(LISTEN_PATH, location.href);
       url.searchParams.set("room", room);
       joinUrlEl.textContent = url.toString();
       stopBtn.disabled = false;

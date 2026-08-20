@@ -1,7 +1,12 @@
-/// Exchanges the operator bearer token for a short-lived OpenAI client secret
-/// via the same-origin token endpoint. Port of ClientSecretClient.swift; the
-/// endpoint is relative because the console is served by the same Vercel
-/// project as api/client-secret.
+/// Mints the short-lived OpenAI client secret a realtime session connects with.
+///
+/// One path only, straight to OpenAI with the church's own key. The other one —
+/// `fetchClientSecret`, which exchanged an operator bearer token at our
+/// same-origin `/api/client-secret` for a secret minted against a key THIS
+/// deployment owned — was deleted on 2026-08-19 along with the endpoint. A
+/// church could reach Go Live on somebody else's bill without either party
+/// deciding to, and the passphrase that unlocked it could not be revoked for one
+/// church without breaking every church.
 export interface ClientSecret {
   value: string;
   expiresAtMs: number;
@@ -72,43 +77,4 @@ export async function mintClientSecretDirect(options: {
     throw new ClientSecretError("malformed");
   }
   return { value: record.value, expiresAtMs: record.expires_at * 1000 };
-}
-
-export async function fetchClientSecret(options: {
-  token: string;
-  targetLanguage: string;
-  fetchFn?: typeof fetch;
-  url?: string;
-}): Promise<ClientSecret> {
-  const { token, targetLanguage, fetchFn = fetch, url = "/api/client-secret" } = options;
-
-  const response = await fetchFn(url, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    // Only the target language is configurable; the model auto-detects the
-    // speaker's language (source-language fields are rejected upstream).
-    body: JSON.stringify({ targetLanguage }),
-  });
-
-  if (response.status !== 200) throw new ClientSecretError("badStatus", response.status);
-
-  let body: unknown;
-  try {
-    body = await response.json();
-  } catch {
-    throw new ClientSecretError("malformed");
-  }
-  const record = body as Record<string, unknown> | null;
-  if (
-    typeof record !== "object" ||
-    record === null ||
-    typeof record.clientSecret !== "string" ||
-    typeof record.expiresAt !== "number"
-  ) {
-    throw new ClientSecretError("malformed");
-  }
-  return { value: record.clientSecret, expiresAtMs: record.expiresAt * 1000 };
 }

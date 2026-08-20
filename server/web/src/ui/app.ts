@@ -95,7 +95,7 @@ class App {
       this.tour.start();
     });
     // Devices are what the Setup checklist reports on, so they load as soon as
-    // the console has any credential — not only once a passphrase is saved.
+    // the console has any credential — not only once a key is selected.
     if (this.store.canOperate) void this.store.loadDevices();
 
     // Elapsed time / session age tick while a service is running.

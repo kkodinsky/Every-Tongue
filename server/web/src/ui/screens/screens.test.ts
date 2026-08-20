@@ -41,7 +41,7 @@ class FakeChannel implements ChannelHandle {
 
 const makeStore = () => {
   const settings = new Settings(fakeStorage());
-  settings.token = "pass";
+  settings.openaiKeys.selectedId = settings.openaiKeys.add("Test", "sk-test").id;
   const channel = new FakeChannel();
   const store = new AppStore({
     settings,

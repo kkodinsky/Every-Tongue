@@ -27,10 +27,17 @@ import type { Engine } from "./settings";
 export const SPEECH_LEVEL_DBFS = -40;
 
 /// Where this console's translation is billed, and therefore whether it can
-/// run at all. `own-key` is the church's own provider account (the key goes
-/// straight to the provider and never touches our server); `shared-token` is
-/// the deployment's built-in key, reached with the operator passphrase.
-export type Credential = "own-key" | "shared-token" | null;
+/// run at all. One option: `own-key`, the church's own provider account, whose
+/// key goes straight to the provider and never touches our server.
+///
+/// There used to be a second — `shared-token`, this deployment's built-in
+/// provider key unlocked by a passphrase read aloud to volunteers. It was
+/// removed on 2026-08-19. It could not be revoked for one church without
+/// breaking every church, and it billed a card that belonged to none of them,
+/// so it was always going to be retired; keeping it also meant a church could
+/// reach Go Live without ever facing the one question this product cannot
+/// answer for them, which is whose account pays for the translation.
+export type Credential = "own-key" | null;
 
 /// `done` and `todo` are the required spine. `optional` is a step the console
 /// runs fine without (listeners on phones) — shown, never blocking, because a
@@ -60,8 +67,6 @@ export interface SetupSnapshot {
   engine: Engine;
   /// A named key is saved AND selected for this engine's provider.
   hasOwnKey: boolean;
-  /// The shared operator passphrase is saved in this browser.
-  hasToken: boolean;
   /// The languages this console will actually speak on Go Live.
   languages: string[];
   /// Whether the browser has let us enumerate audio devices yet. False on a
@@ -83,19 +88,17 @@ export interface SetupSnapshot {
   fixedRoomCode: string | null;
 }
 
-/// The church's own key wins, and wins completely: it reaches the provider
-/// directly, which is why a church with its own account needs nothing else
-/// from us to go live. Every remaining engine has that path — Azure was the
-/// exception, its key living on the server, and it is gone.
-export function credentialFor(snapshot: { hasOwnKey: boolean; hasToken: boolean }): Credential {
-  if (snapshot.hasOwnKey) return "own-key";
-  return snapshot.hasToken ? "shared-token" : null;
+/// The church's own key is the whole answer: it reaches the provider directly,
+/// which is why a church with its own account needs nothing at all from us to
+/// go live — including on a Sunday when our servers are down.
+export function credentialFor(snapshot: { hasOwnKey: boolean }): Credential {
+  return snapshot.hasOwnKey ? "own-key" : null;
 }
 
 /// The one hard gate. Everything else on the checklist can be wrong in a way
 /// the operator can hear and correct; without a credential there is nothing to
 /// hear, so this is what Go Live and the screen guard both ask.
-export function canOperate(snapshot: { hasOwnKey: boolean; hasToken: boolean }): boolean {
+export function canOperate(snapshot: { hasOwnKey: boolean }): boolean {
   return credentialFor(snapshot) !== null;
 }
 
@@ -103,8 +106,7 @@ const DEFAULT_INPUT = "System default input";
 const DEFAULT_OUTPUT = "System default output";
 
 function credentialStep(snapshot: SetupSnapshot): SetupStep {
-  const credential = credentialFor(snapshot);
-  if (credential === "own-key") {
+  if (credentialFor(snapshot) === "own-key") {
     return {
       id: "credential",
       stamp: "Account",
@@ -113,20 +115,15 @@ function credentialStep(snapshot: SetupSnapshot): SetupStep {
       state: "done",
     };
   }
-  if (credential === "shared-token") {
-    return {
-      id: "credential",
-      stamp: "Account",
-      value: "Built-in key, unlocked by the operator passphrase",
-      fix: null,
-      state: "done",
-    };
-  }
+  // Names the provider, because "add an API key" sends someone to the wrong
+  // website half the time — and the engine the console is set to is the only
+  // thing that decides which of the two accounts they need.
+  const provider = snapshot.engine === "gemini" ? "Google AI Studio" : "OpenAI";
   return {
     id: "credential",
     stamp: "Account",
-    value: "No key and no passphrase",
-    fix: "Translation is paid. Add this church's own API key in Settings, or save the operator passphrase to use the built-in one.",
+    value: "No API key",
+    fix: `Translation is paid, and it bills to this church's own ${provider} account. Add the key in Settings → API key.`,
     state: "todo",
   };
 }

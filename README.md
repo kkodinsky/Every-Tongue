@@ -18,7 +18,7 @@ Three web surfaces and no native app:
 | | |
 |---|---|
 | **Console** — `/console` | The operator's instrument, run on the booth laptop in Chrome or Edge. Meters, gate, routing, captions, event log. |
-| **Listener page** — `/listen.html` | What a congregant opens on their phone. Types a room code, picks a language, listens. Written in the listener's own language. |
+| **Listener page** — `/listen` | What a congregant opens on their phone. Types a room code, picks a language, listens. Written in the listener's own language. |
 | **Landing page** — `/` | The public page, for a church deciding whether to try it. |
 
 ## How the audio moves
@@ -47,7 +47,8 @@ internet to spare.
 | **OpenAI Realtime** | Mimics the speaker, can gender-flip | 13, **no Estonian** | One |
 | **Gemini Live** | Mimics the speaker | Wider, includes Estonian | Two, on separate output channels |
 
-Both take your own API key, and the translation is billed by the provider
+Both take your own API key — the only credential there is, since the built-in
+key was removed on 2026-08-19 — and the translation is billed by the provider
 directly to you — [how to get one](docs/API-KEYS.md), including the privacy
 difference between Google's free and paid tiers, which matters more for a
 sermon than for most things. Azure was supported until 2026-08-17; the head-to-head in
@@ -63,7 +64,7 @@ connection setup each phone needs), and an API key from OpenAI or Google.
 git clone https://github.com/kkodinsky/ChurchLiveTranslate
 cd ChurchLiveTranslate/server
 npm install
-npm run dev          # console at http://localhost:5173/console/
+npm run dev          # console at http://localhost:5173/console
 ```
 
 Deployment, environment variables, and the optional church-accounts layer are
@@ -93,7 +94,7 @@ is at the desk that week.
 
 ```
 server/web/        the three web surfaces (Vite, TypeScript, no framework)
-server/api/        Vercel functions: token minting, WebRTC signalling
+server/api/        Vercel function: WebRTC signalling for listeners
 server/lib/        code the functions share
 supabase/          schema for the optional church-accounts layer
 Sources/, Tests/   a sunset iOS client, kept for reference

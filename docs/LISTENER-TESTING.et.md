@@ -30,7 +30,7 @@ Käivita see nagu tavaliselt, ühe lisasammuga — kuulajate voogedastus on väl
 lülitatud, kuni selle sisse lülitad, ja see seade jäetakse meelde arvuti kaupa,
 seega tuleb see linnuke teha just selles sülearvutis, mida kasutad.
 
-1. Ava **church-translate-token-nine.vercel.app**
+1. Ava **every-tongue.com/console**
 2. **Settings** → Preferences → tee linnuke **Listeners on their phones**
 3. Kontrolli samas ka sisendseadet ja sihtkeelt. Testiks sobib sülearvuti enda
    mikrofon — võid lihtsalt sinna rääkida.
@@ -51,7 +51,7 @@ ainult keel valida ja vajutada **Alusta kuulamist**.
 
 Või käsitsi:
 
-1. Ava telefonis: **church-translate-token-nine.vercel.app/listen.html**
+1. Ava telefonis: **every-tongue.com/listen**
 2. Sisesta **kuuemärgiline kood**, mis on puldi Live-vaates näha.
 3. Vali **Keel** alt oma keel.
 4. Vajuta **Alusta kuulamist**.

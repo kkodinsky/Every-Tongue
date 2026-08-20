@@ -1,4 +1,5 @@
 import { channelOptions, resolveDevice, type AudioDeviceInfo } from "../../channel/audioDevices";
+import { LISTEN_PATH } from "../../lib/joinQr";
 import { DBFS_FLOOR } from "../../lib/audioMath";
 import { GEMINI_TARGETS } from "../../lib/geminiLive";
 import { checkGlossaryFile, formatGlossarySize, GLOSSARY_ACCEPT } from "../../lib/glossaryFile";
@@ -12,7 +13,7 @@ import type { AppStore } from "../store";
 import { VuMeter } from "../vuMeter";
 import type { Screen } from "./screen";
 
-/// Pre-service setup, and the first-run landing (a saved token is required
+/// Pre-service setup, and the first-run landing (a selected API key is required
 /// before Live/Diagnostics are reachable). Device changes are disabled while a
 /// session is live because swapping the device mid-session would force a
 /// reconnect; language/voice changes apply on the next Go Live.
@@ -62,7 +63,6 @@ export class SettingsScreen implements Screen {
   private geminiKeyPicker!: KeyPicker;
   private feedsSection!: HTMLElement;
   private slots: SlotControls[] = [];
-  private tokenValue!: HTMLElement;
   private volumeInput!: HTMLInputElement;
   private listenersInput!: HTMLInputElement;
   private roomCodeInput!: HTMLInputElement;
@@ -199,10 +199,9 @@ export class SettingsScreen implements Screen {
       el("label", { class: "hint" }, ["Speaker's language is detected automatically."]),
     ]);
 
-    // Bring-your-own-billing for the OpenAI engine: the selected key mints the
-    // session credential straight from OpenAI and wins over the server flow —
-    // usage lands on that account. Same storage contract as the operator token:
-    // this browser only.
+    // The OpenAI engine's credential, and since 2026-08-19 the only one: the
+    // selected key mints the session secret straight from OpenAI, so usage
+    // lands on that church's account. Stored in this browser only.
     this.openaiKeyPicker = new KeyPicker({
       keys: s.openaiKeys,
       provider: "OpenAI",
@@ -214,10 +213,9 @@ export class SettingsScreen implements Screen {
     // The tour points here: this is where a church puts the key it pays with.
     this.openaiKeySection.setAttribute("data-tour", "key");
 
-    // Gemini: languages live in the per-feed blocks (it multi-feeds like
-    // Its own pieces here are the terminology glossary (a dropped
-    // text file) and the operator's own API key, stored in this browser
-    // exactly like the operator token.
+    // Gemini: languages live in the per-feed blocks (it multi-feeds), so its
+    // own piece here is the terminology glossary — a dropped text file. Its
+    // API key sits in the credential quadrant beside OpenAI's.
     this.glossaryFileInput = el("input", { type: "file", accept: GLOSSARY_ACCEPT, hidden: true });
     this.glossaryFileInput.addEventListener("change", () => {
       const file = this.glossaryFileInput.files?.[0];
@@ -287,7 +285,6 @@ export class SettingsScreen implements Screen {
           " — edit it in any text editor and drop it back here.",
         ]),
       ]),
-      this.geminiKeyPicker.element,
     ]);
 
     this.slots = Array.from({ length: SLOT_COUNT }, (_, i) => this.buildSlot(i));
@@ -295,47 +292,25 @@ export class SettingsScreen implements Screen {
     // two-language service should be comparable at a glance.
     this.feedsSection = el("div", { class: "feed-grid" }, this.slots.map((c) => c.block));
 
-    // MARK: Token + preferences
+    // MARK: API key + preferences
 
-    this.tokenValue = el("span", {}, []);
-    const tokenInput = el("input", {
-      type: "password",
-      autocomplete: "off",
-      placeholder: "Operator token",
-    });
-    const tokenCard = el("div", { class: "chassis-section" }, [
-      el("span", { class: "silkscreen" }, ["Operator token"]),
-      el("p", { class: "section-hint" }, ["Unlocks this console. Stored in this browser only."]),
-      el("div", { class: "row" }, [el("div", { class: "sub" }, ["Current: ", this.tokenValue])]),
-      el("div", { class: "field" }, [tokenInput]),
-      el("div", { class: "row" }, [
-        el(
-          "button",
-          {
-            onclick: () => {
-              const value = tokenInput.value.trim();
-              if (!value) return;
-              s.token = value;
-              tokenInput.value = "";
-              this.store.tokenRejected = false;
-              this.store.emit();
-              void this.store.loadDevices();
-            },
-          },
-          ["Save token"],
-        ),
-        el(
-          "button",
-          {
-            class: "subtle",
-            onclick: () => {
-              s.token = null;
-              this.store.navigate("settings");
-            },
-          },
-          ["Clear"],
-        ),
+    // The credential quadrant. It replaced the Operator token card on
+    // 2026-08-19, when the console became bring-your-own-key only.
+    //
+    // This is a promotion, not a swap. The key used to be a field inside
+    // Translation, below the languages, while a whole quadrant went to a
+    // passphrase that unlocked somebody else's provider account. The key is now
+    // the ONE thing without which nothing runs, so it gets the quadrant, and
+    // the engine decides which of the two accounts is shown — a church never
+    // sees a field for a provider it isn't using.
+    const keyCard = el("div", { class: "chassis-section" }, [
+      el("span", { class: "silkscreen" }, ["API key"]),
+      el("p", { class: "section-hint" }, [
+        "Translation is paid, and it bills to this church's own account. " +
+          "The key is kept in this browser and goes straight to the provider — never to us.",
       ]),
+      this.openaiKeySection,
+      this.geminiKeyPicker.element,
     ]);
 
     this.volumeInput = el("input", {
@@ -405,7 +380,7 @@ export class SettingsScreen implements Screen {
         el("span", { class: "switch-copy" }, [
           el("span", { class: "switch-title" }, ["Listeners on their phones"]),
           el("span", { class: "switch-hint" }, [
-            "Opens a room at Go Live. Congregants open /listen.html on the church wifi and enter the code shown on the Live screen. Audio goes direct to their phones and never leaves the building.",
+            `Opens a room at Go Live. Congregants scan the QR, or open ${location.host}${LISTEN_PATH} on the church wifi and enter the code shown on the Live screen. Audio goes direct to their phones and never leaves the building.`,
           ]),
         ]),
       ]),
@@ -436,8 +411,8 @@ export class SettingsScreen implements Screen {
 
     // One chassis, four sections divided by hairlines — the same machine face
     // as the Live rail, laid out as a 2×2 grid (Translation | Audio over
-    // Preferences | Operator token) so setup reads as the instrument's back
-    // panel, not a separate document.
+    // Preferences | API key) so setup reads as the instrument's back panel,
+    // not a separate document.
     root.append(
       el("div", { class: "chassis chassis-row settings-grid" }, [
         el("div", { class: "chassis-section" }, [
@@ -451,13 +426,12 @@ export class SettingsScreen implements Screen {
             this.engineHint,
           ]),
           this.openaiLangField,
-          this.openaiKeySection,
           this.geminiSection,
           this.feedsSection,
         ]),
         this.audioCard,
         prefsCard,
-        tokenCard,
+        keyCard,
       ]),
     );
     this.update();
@@ -553,7 +527,6 @@ export class SettingsScreen implements Screen {
   update(): void {
     const s = this.store.settings;
     const active = this.store.channel?.isActive ?? false;
-    this.tokenValue.textContent = s.token ? "set ✓" : "not set";
 
     const gemini = s.engine === "gemini";
     const multiFeed = gemini;
@@ -569,6 +542,9 @@ export class SettingsScreen implements Screen {
     this.openaiKeySection.style.display = multiFeed ? "none" : "";
     this.openaiKeyPicker.update(active);
     this.geminiSection.style.display = gemini ? "" : "none";
+    // Lives in the credential quadrant now, so it needs its own engine gate —
+    // it is no longer hidden along with the glossary.
+    this.geminiKeyPicker.element.style.display = gemini ? "" : "none";
     this.feedsSection.style.display = multiFeed ? "" : "none";
     this.openaiLangSelect.value = OUTPUT_LANGUAGES.some((l) => l.code === s.targetLanguage)
       ? s.targetLanguage

@@ -2,11 +2,16 @@
 /// with them.
 ///
 /// Strictly optional, and that is the whole design. A deployment with no
-/// Supabase configured behaves exactly as the console always has — passphrase
-/// in localStorage, settings in localStorage — because the church running this
-/// on a Sunday must not depend on a migration finishing first. Accounts are an
+/// Supabase configured behaves exactly as the console always has — key in
+/// localStorage, settings in localStorage — because the church running this on
+/// a Sunday must not depend on a migration finishing first. Accounts are an
 /// addition that can be rolled out one church at a time, and rolled back by
 /// unsetting two environment variables.
+///
+/// Since the built-in key was removed on 2026-08-19, an account buys a church
+/// exactly one thing: its setup follows it to another laptop. It grants no
+/// access to anything of ours, because there is nothing of ours left to
+/// grant — which is why the sign-in door still has a way past it.
 
 import type { SupabaseClient, Session } from "@supabase/supabase-js";
 import {

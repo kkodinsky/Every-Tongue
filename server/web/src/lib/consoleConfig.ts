@@ -8,12 +8,16 @@
 ///
 /// Three things are deliberately NOT synced:
 ///
-/// - **Secrets.** The operator passphrase and the church's provider API keys
-///   stay in the browser that typed them. They are the credentials this table
-///   would otherwise let anyone with read access collect, and holding them
-///   server-side is its own piece of work (encryption at rest, key rotation)
-///   that has not been done yet. A key still goes straight from the browser to
-///   the provider.
+/// - **Secrets.** The church's provider API keys stay in the browser that
+///   typed them. They are the credentials this table would otherwise let
+///   anyone with read access collect, and holding them server-side is its own
+///   piece of work (encryption at rest, key rotation) that has not been done
+///   yet. A key still goes straight from the browser to the provider.
+///
+///   This is the one real cost of bring-your-own-key: signing in on a fresh
+///   laptop restores the church's whole setup EXCEPT the key, which somebody
+///   has to paste again. Worth saying out loud to a volunteer, because it is
+///   the one thing sign-in does not hand them.
 /// - **Device ids.** `inputDeviceId` is a browser-scoped identifier: the same
 ///   interface has a different id in a different browser, and on a different
 ///   laptop it names nothing at all. Syncing it would point a fresh machine at

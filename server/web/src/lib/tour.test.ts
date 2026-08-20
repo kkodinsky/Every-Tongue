@@ -5,7 +5,6 @@ import { remainingSteps, shouldOfferTour, TOUR_STEPS } from "./tour";
 const snapshot = (overrides: Partial<SetupSnapshot> = {}): SetupSnapshot => ({
   engine: "openai",
   hasOwnKey: false,
-  hasToken: false,
   languages: ["English"],
   devicesAvailable: true,
   inputDeviceLabel: null,
@@ -71,7 +70,6 @@ describe("a console that is partly set up", () => {
   // A church that already has a key should not be marched through adding one.
   it("skips what is already done", () => {
     expect(ids(snapshot({ hasOwnKey: true }))).not.toContain("key");
-    expect(ids(snapshot({ hasToken: true }))).not.toContain("key");
   });
 
   // Both sound-in steps exist to prove one thing, so evidence retires both.
@@ -113,7 +111,6 @@ describe("whether it starts on its own", () => {
   it("offers itself only to a console with no credential", () => {
     expect(shouldOfferTour(snapshot())).toBe(true);
     expect(shouldOfferTour(snapshot({ hasOwnKey: true }))).toBe(false);
-    expect(shouldOfferTour(snapshot({ hasToken: true }))).toBe(false);
   });
 
 });

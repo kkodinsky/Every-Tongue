@@ -18,7 +18,6 @@ import type { TranslationState } from "../lib/stateMachine";
 import type { ChannelHandle } from "../ui/store";
 import { captureConstraintsFor } from "./audioDevices";
 import { extractInputChannel, type ExtractedInput } from "./channelExtract";
-import type { GeminiAccess } from "./geminiTokenClient";
 import type { OutputRouter } from "./outputRouter";
 
 /// The Gemini Live Translate engine, browser side. Speech in, translated
@@ -34,9 +33,15 @@ import type { OutputRouter } from "./outputRouter";
 /// the same shape as the Azure multi-feed path. No session rotation yet.
 export interface GeminiDeps {
   targetLanguage: string;
-  /// Server-first credentials: an ephemeral token minted by /api/gemini-token,
-  /// falling back to an operator-pasted key (see geminiTokenClient).
-  fetchAccess: () => Promise<GeminiAccess>;
+  /// The church's own Gemini API key, read at connect time rather than held —
+  /// the operator can change which key is selected between services and the
+  /// next session picks it up without a reload.
+  ///
+  /// Returns null when no key is selected, which start() reports as the setup
+  /// step it is rather than as an engine failure. There is no server fallback:
+  /// the console became bring-your-own-key only on 2026-08-19, so a missing key
+  /// means nobody has finished setup, not that a mint failed.
+  apiKey: () => string | null;
   wsUrl?: string;
   inputDeviceId: string | null;
   inputChannel: number | null;
@@ -144,7 +149,12 @@ export class GeminiChannel implements ChannelHandle {
       this.playbackReadyResolve = resolve;
     });
     try {
-      const access = await this.deps.fetchAccess();
+      const apiKey = this.deps.apiKey();
+      if (!apiKey) {
+        throw new Error(
+          "No Gemini API key selected — add this church's key in Settings.",
+        );
+      }
       if (this.cancelled(epoch)) return;
 
       // Capture: device at full width → isolate the chosen channel → gate —
@@ -182,10 +192,10 @@ export class GeminiChannel implements ChannelHandle {
       }
 
       // Socket first, then audio: setup must be acknowledged before chunks.
-      // geminiWsUrl pairs the credential with its endpoint — ephemeral tokens
-      // are only honoured on the Constrained variant.
       const ws = new WebSocket(
-        this.deps.wsUrl ? `${this.deps.wsUrl}?key=${encodeURIComponent(access.value)}` : geminiWsUrl(access),
+        this.deps.wsUrl
+          ? `${this.deps.wsUrl}?key=${encodeURIComponent(apiKey)}`
+          : geminiWsUrl(apiKey),
       );
       this.ws = ws;
       ws.onclose = (e) => {
@@ -226,7 +236,7 @@ export class GeminiChannel implements ChannelHandle {
       this.diag(
         `live: auto→${this.targetLanguage} ` +
           `path=${this.deps.router ? `router(${this.deps.output?.mode}:${this.deps.output?.base})` : "whole-device"} ` +
-          `auth=${access.kind}${this.deps.glossary ? " glossary" : ""}`,
+          `auth=own-key${this.deps.glossary ? " glossary" : ""}`,
         true,
       );
     } catch (e) {

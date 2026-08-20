@@ -22,10 +22,14 @@ flips to `SET` on its own when it is satisfied. Nothing is remembered, so the
 list is as honest on the fiftieth Sunday as on the first — a row that goes back
 to `NEEDED` is telling you something changed.
 
-1. **Account** — how translation gets paid for. Either your own provider key
-   (Settings → API key → *Add a key*; usage bills to your church's account and
-   the key never leaves this browser) or the operator passphrase from whoever
-   runs the server. On Azure the passphrase is the only option.
+1. **Account** — how translation gets paid for: your church's own provider key,
+   in Settings → API key → *Add a key*. Usage bills to your church's account,
+   and the key never leaves this browser — it goes straight to OpenAI or Google
+   and never to us. There is no other option; the shared passphrase that used to
+   run on somebody else's account was removed on 2026-08-19.
+
+   One consequence worth knowing: signing in on a *new* laptop brings back every
+   other setting, but not the key. Somebody has to paste it once per machine.
 2. **Languages** — Settings → Translation. Which engine, and what it speaks.
 3. **Sound in** — pick the desk's send in Settings → Audio, then talk into the
    speaker's mic. This row only completes when the meter actually moves: a
@@ -56,9 +60,9 @@ laptop does not tick it on another.
 3. The **Listeners** card shows the code, a QR, and a live count. **Show big**
    fills the screen for projecting.
 
-Congregants scan the QR, or open `/listen.html` and type the code. By default
-the code is new every time you go live, so no printed sign can carry it — see
-below if you want one that can.
+Congregants scan the QR, or open **every-tongue.com/listen** and type the code.
+By default the code is new every time you go live, so no printed sign can carry
+it — see below if you want one that can.
 
 A phone that joins starts **silent**: the listener reads along until they tap
 **Turn sound on**, so nobody's phone announces itself mid-sermon before their

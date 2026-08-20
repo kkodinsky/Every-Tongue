@@ -2,29 +2,40 @@ import { describe, expect, it } from "vitest";
 import { joinQrSvg, joinUrl } from "./joinQr";
 
 describe("joinUrl", () => {
-  it("points at the listener page beside the console, carrying the room code", () => {
+  it("points at the listener page, carrying the room code", () => {
     expect(joinUrl("https://example.com/index.html", "ABCDEF")).toBe(
-      "https://example.com/listen.html?room=ABCDEF",
+      "https://example.com/listen?room=ABCDEF",
     );
   });
 
-  // Derived from the page's own location so the same build works on localhost, a
+  // Derived from the page's own origin so the same build works on localhost, a
   // preview deployment, and production with no configuration.
   it("keeps the origin and port it was given", () => {
     expect(joinUrl("http://localhost:5173/", "ABCDEF")).toBe(
-      "http://localhost:5173/listen.html?room=ABCDEF",
+      "http://localhost:5173/listen?room=ABCDEF",
     );
   });
 
-  it("resolves against a sub-path rather than the domain root", () => {
-    expect(joinUrl("https://example.com/console/index.html", "ABCDEF")).toBe(
-      "https://example.com/console/listen.html?room=ABCDEF",
-    );
+  // THE BUG THIS FILE EXISTS TO HOLD DOWN. The console is served from
+  // /console/index.html, and a relative "listen.html" resolved against that
+  // path is /console/listen.html — a 404. Every projected and printed QR led
+  // there, and the console could not tell, because the code beside it was
+  // correct and the page it pointed at simply did not exist.
+  //
+  // All three spellings of the console's own URL are asserted: Vercel serves
+  // the console at each of them, so which one the operator has bookmarked
+  // decided whether their congregation could join.
+  it.each([
+    "https://example.com/console",
+    "https://example.com/console/",
+    "https://example.com/console/index.html",
+  ])("resolves from the site root, not the console's path (%s)", (base) => {
+    expect(joinUrl(base, "ABCDEF")).toBe("https://example.com/listen?room=ABCDEF");
   });
 
   it("replaces an existing room parameter instead of appending a second", () => {
-    const once = joinUrl("https://example.com/listen.html?room=OLDXXX", "ABCDEF");
-    expect(once).toBe("https://example.com/listen.html?room=ABCDEF");
+    const once = joinUrl("https://example.com/listen?room=OLDXXX", "ABCDEF");
+    expect(once).toBe("https://example.com/listen?room=ABCDEF");
     expect(once.match(/room=/g)).toHaveLength(1);
   });
 });
@@ -59,10 +70,18 @@ describe("joinQrSvg", () => {
     expect(a).not.toBe(b);
   });
 
-  it("handles a long production URL", () => {
-    const svg = joinQrSvg(
-      "https://church-translate-token-nine.vercel.app/listen.html?room=ABCDEF",
-    );
+  it("handles a production URL", () => {
+    const svg = joinQrSvg("https://every-tongue.com/listen?room=ABCDEF");
     expect(svg.startsWith("<svg")).toBe(true);
+  });
+
+  // The reason LISTEN_PATH is /listen and not /listen.html: a shorter payload
+  // is a QR with fewer, larger modules, and this one is read off a projector
+  // from the back of a room. Pins the win so a future lengthening is a choice.
+  it("encodes a smaller grid than the old .html path did", () => {
+    const grid = (url: string) => Number(/viewBox="0 0 (\d+)/.exec(joinQrSvg(url))![1]);
+    expect(grid("https://every-tongue.com/listen?room=ABCDEF")).toBeLessThanOrEqual(
+      grid("https://every-tongue.com/listen.html?room=ABCDEF"),
+    );
   });
 });

@@ -10,13 +10,8 @@ import { extractInputChannel, type ExtractedInput } from "../channel/channelExtr
 import { ListenerBroadcast, type ListenerFeed } from "../channel/listenerBroadcast";
 import { SignalClient, type RoomFeed } from "../lib/signaling";
 import { outputName } from "../lib/languages";
-import {
-  ClientSecretError,
-  fetchClientSecret,
-  mintClientSecretDirect,
-} from "../channel/clientSecretClient";
+import { ClientSecretError, mintClientSecretDirect } from "../channel/clientSecretClient";
 import { GeminiChannel } from "../channel/geminiChannel";
-import { fetchGeminiAccess } from "../channel/geminiTokenClient";
 import { OutputRouter } from "../channel/outputRouter";
 import { RemoteStreamTap } from "../channel/remoteStreamTap";
 import { TranslationChannel } from "../channel/translationChannel";
@@ -111,7 +106,6 @@ export class AppStore {
   /// output picker (mono channel vs stereo pair).
   outputChannelCount = 2;
   volume = 1;
-  tokenRejected = false;
   liveSinceMs: number | null = null;
   /// The current input MediaStream (preview while idle, live capture while
   /// running) so a screen's VU meter can attach without owning capture.
@@ -157,8 +151,9 @@ export class AppStore {
 
   // MARK: - Readiness
 
-  /// Whether this console can reach a translator at all — its own provider key
-  /// or the shared passphrase. The gate on Go Live and on navigation.
+  /// Whether this console can reach a translator at all — which now means one
+  /// thing only: the church has selected its own provider key. The gate on Go
+  /// Live and on navigation.
   get canOperate(): boolean {
     return canOperate(this.credentialInputs);
   }
@@ -168,22 +163,10 @@ export class AppStore {
     return credentialFor(this.credentialInputs);
   }
 
-  /// What the token routes are asked with. A signed-in church presents its own
-  /// session, which the server checks against that church's entitlement; the
-  /// shared passphrase is the fallback until every console has signed in, and
-  /// is the thing all of this exists to retire.
-  get operatorCredential(): string {
-    return this.account.accessToken ?? this.settings.token ?? "";
-  }
-
   private get credentialInputs() {
     const engine = this.settings.engine;
     const keys = engine === "gemini" ? this.settings.geminiKeys : this.settings.openaiKeys;
-    return {
-      engine,
-      hasOwnKey: keys.active() !== null,
-      hasToken: this.settings.token !== null,
-    };
+    return { engine, hasOwnKey: keys.active() !== null };
   }
 
   /// A screen's VU meter reporting what it just measured. Only the peak is
@@ -394,11 +377,7 @@ export class AppStore {
         if (this.settings.engine === "gemini") {
           const channel = new GeminiChannel({
             targetLanguage,
-            fetchAccess: () =>
-              fetchGeminiAccess({
-                operatorToken: this.operatorCredential,
-                localKey: this.settings.geminiKeys.active(),
-              }),
+            apiKey: () => this.settings.geminiKeys.active(),
             inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []).deviceId,
             inputChannel: this.settings.inputChannel,
             inputChannelCount: this.inputChannelCount,
@@ -600,7 +579,6 @@ export class AppStore {
     const risk = this.inputSilenceRisk;
     if (risk !== null) this.errorLog.record(this.now(), "device", `input: ${risk}`);
     this.stopPreview();
-    this.tokenRejected = false;
     this.lastLoggedStateKind = null;
     this.lastLoggedError = null;
 
@@ -755,11 +733,7 @@ export class AppStore {
   private buildGeminiChannel(slot: ChannelSlot): ChannelHandle {
     const channel = new GeminiChannel({
       targetLanguage: slot.targetLanguage,
-      fetchAccess: () =>
-        fetchGeminiAccess({
-          operatorToken: this.operatorCredential,
-          localKey: this.settings.geminiKeys.active(),
-        }),
+      apiKey: () => this.settings.geminiKeys.active(),
       inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []).deviceId,
       inputChannel: this.settings.inputChannel,
       inputChannelCount: this.inputChannelCount,
@@ -859,56 +833,26 @@ export class AppStore {
     return state.kind === "reconnecting" ? `reconnecting (attempt ${state.attempt})` : state.kind;
   }
 
+  /// Mints the realtime client secret straight from OpenAI with the church's
+  /// own key.
+  ///
+  /// One path, deliberately. Until 2026-08-19 this fell back to a server route
+  /// that minted against a key THIS deployment owned, which meant a church
+  /// could go live on somebody else's bill without either party choosing it.
+  /// The fallback is gone with the route; a missing key is a setup step the
+  /// checklist already names, and a rejected key fails loudly here.
   private async fetchSecret(targetLanguage: string) {
-    // Bring-your-own-billing: an operator-pasted OpenAI key mints the client
-    // secret directly from OpenAI and wins over the server flow. No silent
-    // fallback — a broken personal key should fail loudly, not quietly bill
-    // the church's account.
     const ownKey = this.settings.openaiKeys.active();
-    if (ownKey) {
-      try {
-        return await mintClientSecretDirect({ apiKey: ownKey, targetLanguage });
-      } catch (error) {
-        if (error instanceof ClientSecretError && error.status === 401) {
-          this.errorLog.record(this.now(), "error", "your OpenAI API key was rejected (401)");
-        }
-        throw error;
-      }
+    if (!ownKey) {
+      throw new Error("No OpenAI API key selected — add this church's key in Settings.");
     }
     try {
-      return await fetchClientSecret({ token: this.operatorCredential, targetLanguage });
+      return await mintClientSecretDirect({ apiKey: ownKey, targetLanguage });
     } catch (error) {
-      if (error instanceof ClientSecretError) this.recordCredentialRefusal(error.status);
+      if (error instanceof ClientSecretError && error.status === 401) {
+        this.errorLog.record(this.now(), "error", "your OpenAI API key was rejected (401)");
+      }
       throw error;
-    }
-  }
-
-  /// Turn the token routes' refusals into something an operator can act on.
-  ///
-  /// 403 is the one that would otherwise baffle: it means the church is signed
-  /// in and real, and simply is not on the deployment's own provider keys —
-  /// which is the ordinary arrangement, not a fault. Saying "unauthorized"
-  /// there would send someone hunting for a broken password that does not
-  /// exist.
-  private recordCredentialRefusal(status: number | undefined): void {
-    if (status === 401) {
-      this.tokenRejected = true;
-      return;
-    }
-    if (status === 403) {
-      this.errorLog.record(
-        this.now(),
-        "error",
-        "this church runs on its own API key — add one in Settings → API key",
-      );
-      return;
-    }
-    if (status === 503) {
-      this.errorLog.record(
-        this.now(),
-        "error",
-        "sign-in server unreachable — your key and settings are fine; retry, or add your own API key",
-      );
     }
   }
 }

@@ -3,5 +3,8 @@
   "buildCommand": "npm run build",
   "outputDirectory": "web/dist",
   "regions": ["arn1"],
-  "rewrites": [{ "source": "/console", "destination": "/console/index.html" }]
+  "rewrites": [
+    { "source": "/console", "destination": "/console/index.html" },
+    { "source": "/listen", "destination": "/listen.html" }
+  ]
 }

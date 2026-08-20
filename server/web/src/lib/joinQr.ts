@@ -12,11 +12,28 @@
 /// anyone goes live.
 import encodeQR from "@paulmillr/qr";
 
-/// Built from the page's own location so it works on localhost, a preview
+/// The path the listener page is served from, always from the site root.
+///
+/// Root-absolute, and that is the whole point of this constant. The console is
+/// built to `/console/index.html`, so resolving "listen.html" RELATIVELY —
+/// which is what this did until 2026-08-19 — produced
+/// `/console/listen.html`, a 404. It only ever worked from the bare `/console`
+/// with no trailing slash, because that path has no directory to resolve
+/// against; an operator who had bookmarked `/console/` was handing the
+/// congregation a QR that led nowhere, and the console had no way to know.
+///
+/// `/listen` rather than `/listen.html`: it is rewritten to the same page (see
+/// vercel.json), it is shorter to print on a sign and to say out loud, and a
+/// shorter payload is a QR with fewer, larger modules — which is what gets
+/// scanned off a projector at the back of a room.
+export const LISTEN_PATH = "/listen";
+
+/// Built from the page's own ORIGIN so it works on localhost, a preview
 /// deployment, and production without configuration — the operator should never
-/// have to know or type a hostname.
+/// have to know or type a hostname. The path is ours, not the page's: see
+/// LISTEN_PATH for why taking it from the page was a bug.
 export function joinUrl(base: string, room: string): string {
-  const url = new URL("listen.html", base);
+  const url = new URL(LISTEN_PATH, base);
   url.searchParams.set("room", room);
   return url.toString();
 }

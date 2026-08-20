@@ -150,23 +150,24 @@ describe("PCM16 conversion", () => {
 });
 
 describe("geminiWsUrl", () => {
-  it("sends ephemeral tokens to the Constrained endpoint with access_token", () => {
-    // Field-verified 2026-08-02: the regular BidiGenerateContent endpoint
-    // closes 1008 "Method doesn't allow unregistered callers" when handed an
-    // ephemeral token — this exact mispairing shipped and broke a remote
-    // operator's session. Tokens go to …Constrained, keys to the regular one.
-    const url = geminiWsUrl({ kind: "ephemeral", value: "auth_tokens/abc" });
-    expect(url).toContain("BidiGenerateContentConstrained?");
-    expect(url).toContain("access_token=auth_tokens%2Fabc");
-    expect(url).not.toContain("key=");
-  });
-
-  it("sends raw API keys to the regular endpoint with key=", () => {
-    const url = geminiWsUrl({ kind: "apiKey", value: "AIzaTest" });
+  it("sends the church's API key to the regular endpoint with key=", () => {
+    const url = geminiWsUrl("AIzaTest");
     expect(url).toContain("GenerativeService.BidiGenerateContent?");
-    expect(url).not.toContain("Constrained");
     expect(url).toContain("key=AIzaTest");
     expect(url).not.toContain("access_token=");
+  });
+
+  // The Constrained endpoint took ephemeral tokens, and the regular one closes
+  // 1008 "Method doesn't allow unregistered callers" when handed one
+  // (field-verified 2026-08-02 — this exact mispairing shipped and broke a
+  // remote operator's session). Ephemeral tokens are gone with the server key,
+  // so nothing should be routed there any more.
+  it("never routes a key to the Constrained endpoint", () => {
+    expect(geminiWsUrl("AIzaTest")).not.toContain("Constrained");
+  });
+
+  it("escapes a key that is not URL-safe", () => {
+    expect(geminiWsUrl("a/b+c")).toContain("key=a%2Fb%2Bc");
   });
 });
 

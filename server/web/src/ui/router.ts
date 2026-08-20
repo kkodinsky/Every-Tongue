@@ -6,9 +6,10 @@ export type ScreenId = "live" | "setup" | "settings";
 /// volunteer who has never seen this lands on the list of what it needs rather
 /// than on a control surface that cannot do anything. Live once it can run.
 ///
-/// The gate is a credential, not the operator passphrase specifically — a
-/// church running on its own API key owes us nothing and must not be held at
-/// the door by a password that only unlocks somebody else's billing.
+/// The gate is having a credential, which since 2026-08-19 means one thing: a
+/// selected API key. It is deliberately not "signed in" — a church running on
+/// its own key owes us nothing, and must be able to carry a service on a
+/// Sunday when our servers are down.
 export function initialScreen(canOperate: boolean): ScreenId {
   return canOperate ? "live" : "setup";
 }
@@ -17,10 +18,10 @@ export function initialScreen(canOperate: boolean): ScreenId {
 /// the console can reach a translator, and an operator standing in front of an
 /// armed transport that cannot arm has been told a lie.
 ///
-/// Settings is never gated, and that is not a detail — it is where the key and
-/// the passphrase are entered, so locking it behind having a credential would
-/// leave a new church with no way to acquire one. Setup is never gated either;
-/// it is the screen that explains the lock.
+/// Settings is never gated, and that is not a detail — it is where the key is
+/// entered, so locking it behind having a credential would leave a new church
+/// with no way to acquire one. Setup is never gated either; it is the screen
+/// that explains the lock.
 export function resolveScreen(requested: ScreenId, canOperate: boolean): ScreenId {
   return requested === "live" && !canOperate ? "setup" : requested;
 }

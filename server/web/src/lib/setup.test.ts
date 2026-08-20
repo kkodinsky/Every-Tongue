@@ -10,8 +10,7 @@ import {
 
 const snapshot = (overrides: Partial<SetupSnapshot> = {}): SetupSnapshot => ({
   engine: "openai",
-  hasOwnKey: false,
-  hasToken: true,
+  hasOwnKey: true,
   languages: ["Russian"],
   devicesAvailable: true,
   inputDeviceLabel: "Dante Virtual Soundcard",
@@ -26,26 +25,38 @@ const snapshot = (overrides: Partial<SetupSnapshot> = {}): SetupSnapshot => ({
 const step = (s: SetupSnapshot, id: string) => setupSteps(s).find((x) => x.id === id)!;
 
 describe("credentials", () => {
-  it("prefers the church's own key over the shared passphrase", () => {
-    expect(credentialFor({ hasOwnKey: true, hasToken: true })).toBe("own-key");
+  it("names the church's own key as the credential", () => {
+    expect(credentialFor({ hasOwnKey: true })).toBe("own-key");
   });
 
   // The whole point of the bring-your-own-billing path: a church with its own
   // OpenAI account must not need a passphrase that only unlocks ours.
-  it("lets a church operate on its own key with no passphrase at all", () => {
-    expect(canOperate({ hasOwnKey: true, hasToken: false })).toBe(true);
-    expect(canOperate({ hasOwnKey: true, hasToken: false })).toBe(true);
+  it("lets a church operate on nothing but its own key", () => {
+    expect(canOperate({ hasOwnKey: true })).toBe(true);
   });
 
   // Every remaining engine reaches its provider directly, so a saved key is
   // always a real credential. Azure was the exception and it is gone.
   it("treats an own key as a credential on every engine", () => {
-    expect(canOperate({ hasOwnKey: true, hasToken: false })).toBe(true);
-    expect(credentialFor({ hasOwnKey: true, hasToken: true })).toBe("own-key");
+    expect(canOperate({ hasOwnKey: true })).toBe(true);
+    expect(credentialFor({ hasOwnKey: true })).toBe("own-key");
   });
 
-  it("cannot operate with neither", () => {
-    expect(canOperate({ hasOwnKey: false, hasToken: false })).toBe(false);
+  // The passphrase used to be a second way in, and its removal on 2026-08-19
+  // is the whole point of this assertion: no key means no credential, with
+  // nothing behind it to quietly pick up the bill.
+  it("cannot operate without a key", () => {
+    expect(canOperate({ hasOwnKey: false })).toBe(false);
+    expect(credentialFor({ hasOwnKey: false })).toBeNull();
+  });
+
+  // The instruction has to name the account a church actually needs to open,
+  // and the engine is the only thing that decides which one that is.
+  it("names the provider the church needs an account with", () => {
+    const fix = (engine: "openai" | "gemini") =>
+      setupSteps(snapshot({ engine, hasOwnKey: false })).find((s) => s.id === "credential")!.fix;
+    expect(fix("openai")).toContain("OpenAI");
+    expect(fix("gemini")).toContain("Google AI Studio");
   });
 });
 
@@ -56,7 +67,7 @@ describe("setup steps", () => {
 
   it("names the account a session bills to", () => {
     expect(step(snapshot({ hasOwnKey: true }), "credential").value).toContain("own API key");
-    expect(step(snapshot(), "credential").value).toContain("Built-in key");
+    expect(step(snapshot({ hasOwnKey: false }), "credential").value).toBe("No API key");
   });
 
   // A selected device proves nothing — "the right device, carrying nothing" is

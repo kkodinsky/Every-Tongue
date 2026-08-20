@@ -1,6 +1,6 @@
 import { resolveDevice } from "../../channel/audioDevices";
 import { geminiTargetName } from "../../lib/geminiLive";
-import { joinQrElement, joinUrl } from "../../lib/joinQr";
+import { joinQrElement, joinUrl, LISTEN_PATH } from "../../lib/joinQr";
 import { outputName } from "../../lib/languages";
 import { DBFS_FLOOR } from "../../lib/audioMath";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "../../lib/noiseGate";
@@ -234,7 +234,7 @@ export class LiveScreen implements Screen {
           this.qrOverlayArt,
           this.qrOverlayCode,
           el("div", { class: "qr-overlay-hint" }, [
-            "Scan, or open listen.html and enter the code · click to close",
+            `Scan, or open ${location.host}${LISTEN_PATH} and enter the code · click to close`,
           ]),
         ]),
       ],
@@ -357,7 +357,7 @@ export class LiveScreen implements Screen {
     this.unconfiguredView = el("div", { class: "chassis chassis-section setup-card" }, [
       el("h2", {}, ["Not set up yet"]),
       el("p", {}, [
-        "This console has no key and no operator passphrase, so it cannot reach a translator.",
+        "This console has no API key selected, so it cannot reach a translator.",
       ]),
       el("button", { onclick: () => this.store.navigate("setup") }, ["Open Setup →"]),
     ]);
@@ -395,7 +395,7 @@ export class LiveScreen implements Screen {
     // "live" while the room is still closed.
     this.listenerCount.className = `listener-count${room ? "" : " listener-count-idle"}`;
     this.listenerHint.textContent = room
-      ? `${location.host}/listen.html — or scan, then enter ${room}`
+      ? `${location.host}${LISTEN_PATH} — or scan, then enter ${room}`
       : active
         ? "opening…"
         : fixed

@@ -80,6 +80,6 @@ The console's event log names the reason. The two common ones:
 
 - **Your key was rejected (401)** — usually pasted with a character missing, or
   deleted in the provider's dashboard. Create a fresh one.
-- **This church runs on its own API key** — the console is asking to use the
-  deployment's built-in key, which is not granted to your church. Add your own
-  key in Settings, which is what this page is for.
+- **No API key selected** — a key is saved but none is chosen, or none is saved
+  at all. Pick one in Settings → API key. Nothing runs without it: there is no
+  shared key behind the empty selection, which is what this page is for.

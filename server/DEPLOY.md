@@ -1,58 +1,183 @@
 # Deployment
 
-- **Routes:** the landing page is the site root (`web/index.html`); the operator
-  console is `web/console/index.html`, served at `/console`. The console being a
-  directory means a bare `/console` has no trailing slash to resolve and would
-  fall through to the landing page — the `rewrites` entry in `vercel.json` is
-  what stops a volunteer typing the URL an operator read them over the phone and
-  quietly getting the marketing site. `vercel.json` is schema-validated, so that
-  file takes no comment keys; explanations live here.
-- **Who may use the built-in provider keys.** The three token routes
-  (`client-secret`, `speech-token`, `gemini-token`) mint credentials against
-  *this deployment's* OpenAI / Gemini accounts, so the gate is now a
-  church account plus `churches.uses_builtin_keys` — a column only the service
-  role can write. Grant it with SQL for a church you intend to pay for; every
-  other church gets `403 bring_your_own_key` and the console tells them to add
-  their own key. Shared logic lives in `lib/churchAuth.ts` (outside `api/`,
-  because each file there builds as its own function).
-- **Retiring the passphrase.** `CONSOLE_PASSWORD` and `APP_BEARER_TOKEN` are
-  still accepted, checked first and without a round trip, so a console that has
-  not signed in behaves exactly as before. Once every console has signed in:
-  `vercel env rm CONSOLE_PASSWORD production`, redeploy, and confirm a service
-  starts. Keep `APP_BEARER_TOKEN` while any iOS build is still in use. Do not
-  remove both in the same change as introducing sign-in — a live service should
-  never depend on two migrations landing together.
-- **Church accounts (optional):** set `VITE_SUPABASE_URL` and
-  `VITE_SUPABASE_PUBLISHABLE_KEY` (Production) to switch accounts on. Unset,
-  the console behaves exactly as it always has — local settings, operator
-  passphrase — and the sign-in door never appears. These are build-time Vite
-  variables, so changing them needs a redeploy, and both are safe to expose:
-  every table the publishable key reaches is behind row-level security.
-  Supabase project `church-live-translate` (`your-project-ref`, eu-north-1)
-  lives in Kyler's **personal** Supabase org, never the Serve Funding one.
-  Schema is `supabase/migrations/`; onboard a church with
-  `server/scripts/new-church.mjs` and the `sb_secret_` key (never in the repo,
-  never in Vercel).
+## Domain
 
-- Vercel project: `church-translate-token` on Kyler's **personal** Vercel account (`your-account`, team `your-team`). Never the Serve Funding team.
-- One deploy ships three things: the **landing page** at the site root, the **operator console** at `/console`, and the **token functions** under `api/`. `npm install` before deploying so the build has Vite.
-- Local console dev: `npm run dev` (Vite on :5173; `/api/*` is proxied to the production token endpoint, so a valid operator token works locally).
-- The CLI must be logged into the personal account to deploy (`vercel logout && vercel login`); the work account (`your-account`) is the usual login, so switch before redeploying and back after. The deployed function runs regardless of CLI login.
-- Production endpoint: `https://church-translate-token-nine.vercel.app/api/client-secret`
-- Env vars (Production): `OPENAI_API_KEY` and `GEMINI_API_KEY` (set by Kyler only, never in chat or the repo), plus `CONSOLE_PASSWORD` while the passphrase is still being retired. `APP_BEARER_TOKEN` was **removed 2026-08-17**: its value had been a literal in `AppConfig.swift` and was therefore in git history, which open-sourcing publishes — deleting the variable is what made the published copies inert. `AZURE_SPEECH_KEY` / `AZURE_SPEECH_REGION` can go with the Azure engine.
-- A `Bearer` value is accepted if it is the passphrase, or a session token for a church whose `uses_builtin_keys` is true (see `lib/churchAuth.ts`). Empty env values are ignored, so an unset var can't authorize a blank `Bearer `.
-- Request body (optional JSON): `{ "targetLanguage": "<code>" }` — the language the listener hears; one of the 13 gpt-realtime-translate outputs (en, es, pt, fr, de, it, ru, zh, ja, ko, hi, id, vi). Unknown → 400 `bad_target_language`; absent → English. The speaker's language is auto-detected and CANNOT be set: both `audio.input.language` and `audio.input.transcription.language` return `unknown_parameter` from OpenAI (verified 2026-07-19), so any `sourceLanguage` field is ignored.
-- Abuse containment: Vercel Firewall limits `POST /api/client-secret` to 12 requests per five minutes per IP. Keep that rule enabled when changing the endpoint.
-- `POST /api/signal` rate-limits itself in code (2400 requests per address per minute, fails open), rather than through a Firewall rule. The number has to be read next to the polling rates it governs — **an entire congregation is one address**, so a limit tuned for a single visitor would silence listener audio for a whole church. Do not lower it without re-reading the arithmetic in `api/signal.ts`.
+`every-tongue.com`, registered through Vercel on 2026-08-19 (expires
+2027-08-19, auto-renewing) and aliased to production on the `church-translate-token`
+project. It is the address on the printed QR and on the sign by the door, so
+treat it as load-bearing: a lapsed renewal takes the congregation's join URL
+with it.
+
+The `-nine.vercel.app` alias still resolves and is still what a rollback may
+need re-pointing (see below), but nothing user-facing should quote it.
+
+**`everytongue.ai` is not ours.** It was added to the Vercel project as a name
+on 2026-08-17 and never registered — no nameservers, no expiry, whois says the
+domain does not exist. Remove the placeholder rather than acting on it:
+`vercel domains rm everytongue.ai`.
+
+## Routes
+
+- The **landing page** is the site root (`web/index.html`).
+- The **operator console** is `web/console/index.html`, served at `/console`.
+  The console being a directory means a bare `/console` has no trailing slash to
+  resolve and would fall through to the landing page — the `rewrites` entry in
+  `vercel.json` is what stops a volunteer typing the URL an operator read them
+  over the phone and quietly getting the marketing site.
+- The **listener page** is `/listen` (rewritten to `web/listen.html`). This is
+  the URL a QR encodes and the one printed on a sign, so it is short on purpose:
+  a shorter payload is a QR with fewer, larger modules, which is what gets
+  scanned off a projector from the back of a room. `vite.config.ts` carries a
+  dev middleware for the same path so local and production cannot diverge.
+
+  **This route is why QRs used to lead nowhere.** `joinUrl` resolved
+  `listen.html` *relative to the page*, and the console is served from
+  `/console/index.html` — so the QR encoded `/console/listen.html`, a 404. It
+  worked only from the bare `/console`, which has no directory to resolve
+  against, so whether a congregation could join came down to which spelling of
+  the console URL the operator had bookmarked. Fixed 2026-08-19; `joinQr.ts`
+  builds from the origin now, and `joinQr.test.ts` pins all three spellings.
+
+`vercel.json` is schema-validated and takes no comment keys, so explanations
+live here.
+
+## Credentials: bring-your-own-key only
+
+**There are no server-side provider keys, and no operator passphrase.** As of
+2026-08-19 every church runs on its own OpenAI or Gemini account: the key is
+saved in the operator's browser, selected by name in Settings → API key, and
+goes straight to the provider. Nothing about translation passes through us.
+
+What that removed, and why:
+
+- `api/client-secret.ts`, `api/gemini-token.ts`, `lib/churchAuth.ts` — deleted.
+  They existed to mint credentials against *this deployment's* provider accounts.
+- `churches.uses_builtin_keys` — dropped
+  (`supabase/migrations/20260819200000_drop_builtin_key_entitlement.sql`). It
+  gated an entitlement that no longer exists.
+- The operator passphrase (`CONSOLE_PASSWORD`, `APP_BEARER_TOKEN`) — gone. It
+  could not be revoked for one church without breaking every church, it spread
+  by being read aloud to volunteers, and everyone holding it billed the same
+  card. `Settings` now deletes the stale `operatorToken` value out of
+  localStorage on load, because removing the code that reads a secret does not
+  remove the secret.
+
+**Env vars to delete in Vercel** (Production), if they are still set:
+
+```
+vercel env rm OPENAI_API_KEY production
+vercel env rm GEMINI_API_KEY production
+vercel env rm CONSOLE_PASSWORD production
+vercel env rm AZURE_SPEECH_KEY production
+vercel env rm AZURE_SPEECH_REGION production
+```
+
+`APP_BEARER_TOKEN` was already removed 2026-08-17: its value had been a literal
+in `AppConfig.swift` and was therefore in the git history of a repository that
+is now public, so deleting the variable is what made the published copies inert.
+
+The **Vercel Firewall rule** that limited `POST /api/client-secret` to 12
+requests per five minutes can be deleted with the endpoint — it now guards a
+route that returns 404.
+
+`api/signal.ts` is the only function left, and it is deliberately
+unauthenticated — it is reached by a congregant's phone that will never hold a
+credential. Read the header comment there before changing its rate limit.
+
+**Never put a credential in a source file.** `AppConfig.swift` held one, so it is
+in the history of a public repository for good. Secrets belong in Vercel env
+vars, in the gitignored `server/.env.local`, or in a run scheme's environment.
+
+## Church accounts (optional)
+
+Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (Production) to
+switch accounts on. Unset, the console behaves as it always has — local
+settings, local key — and the sign-in door never appears. These are build-time
+Vite variables, so changing them needs a redeploy, and both are safe to expose:
+every table the publishable key reaches is behind row-level security.
+
+Since the built-in key was removed, an account buys a church exactly one thing:
+its console setup follows it to another laptop. It grants no access to anything
+of ours, because we hold nothing a church needs — which is why the sign-in door
+still has a way past it. **The API key is deliberately not synced**, so a
+volunteer signing in on a fresh laptop gets every setting back except the key,
+and has to paste that once. Worth saying out loud when onboarding someone.
+
+Supabase project `church-live-translate` (`your-project-ref`, eu-north-1)
+lives in Kyler's **personal** Supabase org, never the Serve Funding one. Schema
+is `supabase/migrations/`; onboard a church with `server/scripts/new-church.mjs`
+and the `sb_secret_` key (never in the repo, never in Vercel).
+
+## Account email (Resend)
+
+Auth mail goes out over Resend from `hello@every-tongue.com`, styled to match
+the listener page's Paper palette. Templates are in `supabase/templates/`
+(see the `_README.md` there); subjects and SMTP settings are in
+`supabase/config.toml`.
+
+Supabase's default sender is `noreply@mail.app.supabase.io` — unrelated to the
+domain the church signed up on, and unauthenticated against it. The consequence
+that matters is not that it looks generic: it gets spam-filtered, so an operator
+locked out of the console never receives the reset, and nothing on our side
+shows that it happened.
+
+**Setup, in order — mail does not deliver until DNS verifies:**
+
+1. Add `every-tongue.com` as a domain in Resend (resend.com → Domains).
+2. Add the DKIM, SPF, and DMARC records Resend shows, in Vercel → Domains →
+   `every-tongue.com` → DNS. The domain is registered *and* nameservered at
+   Vercel, so this is the one place to put them.
+3. Wait for Resend to report the domain verified before testing. An unverified
+   domain does not soft-fail; it refuses to send.
+4. Create an API key (`re_…`), then set it in both places:
+   - Hosted project: Supabase dashboard → Authentication → Emails → SMTP, using
+     the host/port/user in `config.toml`.
+   - Locally: `RESEND_SMTP_PASSWORD=re_…` in the gitignored `server/.env.local`.
+5. Send yourself a password reset from the console's sign-in door and read it on
+   a phone. Check the sender, that it did not land in spam, and that the button
+   works — the link is the one thing a template cannot be wrong about quietly.
+
+Signup confirmations stay **off** (`enable_confirmations = false`), and the
+reasoning is next to the switch in `config.toml`: it puts an email round trip
+between a volunteer and a console they may be setting up an hour before a
+service. Flip it on if public signup starts attracting junk accounts.
+
+## Project and deploys
+
+- Vercel project: `church-translate-token` on Kyler's **personal** Vercel account
+  (`your-account`, team `your-team`). Never the Serve Funding
+  team.
+- One deploy ships three things: the **landing page** at the site root, the
+  **operator console** at `/console`, and `api/signal` under `api/`.
+  `npm install` before deploying so the build has Vite.
+- Local console dev: `npm run dev` (Vite on :5173). `/api/*` proxies to
+  production so listener signalling works without running Vercel locally; the
+  translation engines need no proxy, because a church's key reaches its provider
+  directly from the browser.
 - **Root Directory must be `server`** (Vercel → Settings → Build & Deployment).
-  The app is not at the repo root, and CLI deploys run from `server/` made that
-  implicit. Connecting the Git integration on 2026-08-03 introduced a second
+  The app is not at the repo root, and CLI deploys running from `server/` made
+  that implicit. Connecting the Git integration on 2026-08-03 introduced a second
   deploy path that built the repo root instead, found no `package.json`, produced
   an empty output, and took production to a 404. Git deploys need the folder
   declared; CLI deploys never did.
-- Merging to `main` now deploys production automatically. A push that fails to
-  build can leave the `-nine` alias pointing at a broken deployment even after a
-  rollback — re-point it with
-  `vercel alias set <deployment-url> church-translate-token-nine.vercel.app`.
+- The CLI must be logged into the personal account to deploy
+  (`vercel logout && vercel login`); the work account (`your-account`) is the usual
+  login, so switch before redeploying and back after. The deployed function runs
+  regardless of CLI login.
+- Merging to `main` deploys production automatically. A push that fails to build
+  can leave an alias pointing at a broken deployment even after a rollback —
+  re-point it with
+  `vercel alias set <deployment-url> every-tongue.com` (and the `-nine` alias if
+  anything still refers to it).
 - Manual redeploy: `cd server && vercel deploy --prod --scope your-team`
-- **Never put a credential in a source file.** `AppConfig.swift` held one, so it is in the history of a public repository for good; the only remedy was deleting the variable it authenticated against. Secrets belong in Vercel env vars, in the gitignored `server/.env.local`, or in a run scheme's environment.
+- **Deployment Protection must stay off for Production.** With Vercel SSO on,
+  the console, the listener page, and `/api/signal` all 302 to `vercel.com/sso-api`
+  for anyone not signed into the Vercel account — which is every congregant. This
+  blocked church access once already (2026-08-17) and looks exactly like a
+  DNS or build problem from the outside.
+- `POST /api/signal` rate-limits itself in code (2400 requests per address per
+  minute, fails open) rather than through a Firewall rule. The number has to be
+  read next to the polling rates it governs — **an entire congregation is one
+  address**, so a limit tuned for a single visitor would silence listener audio
+  for a whole church. Do not lower it without re-reading the arithmetic in
+  `api/signal.ts`.

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Confirm your Every Tongue account</title>
+  </head>
+  <body style="margin:0; padding:0; background:#fbf7ee; -webkit-text-size-adjust:100%;">
+    <!-- Preheader: the line inboxes show beside the subject. Left out, clients
+         fill it with the first words of the body, which here is the wordmark. -->
+    <div style="display:none; max-height:0; overflow:hidden; opacity:0;">One tap to confirm the address, then you can sign in.</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fbf7ee;">
+      <tr>
+        <td align="center" style="padding:32px 16px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px; background:#fffdf6; border:1px solid #e6dcc7; border-radius:14px;">
+            <tr>
+              <td style="padding:28px 32px 0 32px;">
+                <!-- The mark, in type. An image here would be blocked by
+                     default in most clients and take the identity with it. -->
+                <div style="font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:11px; letter-spacing:0.14em; text-transform:uppercase; color:#7a7263;">
+                  Every Tongue
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:18px 32px 0 32px;">
+                <h1 style="margin:0; font-family:Piazzolla,Georgia,'Iowan Old Style','Times New Roman',serif; font-size:27px; line-height:1.22; letter-spacing:-0.014em; font-weight:600; color:#201c16;">
+                  Confirm your email
+                </h1>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:14px 32px 0 32px; font-family:'Golos Text',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:15px; line-height:1.6; color:#201c16;">
+                <p style="margin:0 0 12px 0;">
+                  An Every Tongue account was created for
+                  <strong style="font-weight:600;">{{ .Email }}</strong>.
+                  Confirming the address is the last step before you can sign in.
+                </p>
+                <p style="margin:0;">
+                  An account is only there so your console setup follows you to
+                  another laptop. Translation runs on your church's own API key
+                  either way.
+                </p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:24px 32px 0 32px;">
+                <!-- Filled control: #c9451f, not the #e4572e accent. White on
+                     the accent is 3.68:1 and fails this project's 4.5 floor. -->
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td align="center" bgcolor="#c9451f" style="border-radius:9px;">
+                      <a href="{{ .ConfirmationURL }}" style="display:inline-block; padding:13px 26px; font-family:'Golos Text',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:15px; font-weight:600; color:#ffffff; text-decoration:none;">
+                        Confirm this address
+                      </a>
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:20px 32px 0 32px; font-family:'Golos Text',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:13px; line-height:1.6; color:#7a7263;">
+                <!-- Written out as well as linked: clients mangle long links,
+                     and some people forward a screenshot instead of the mail. -->
+                If the button does nothing, copy this address into your browser:
+                <br />
+                <span style="font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12px; color:#201c16; word-break:break-all;">{{ .ConfirmationURL }}</span>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:22px 32px 26px 32px;">
+                <div style="height:1px; background:#e6dcc7; line-height:1px; font-size:0;">&nbsp;</div>
+                <div style="padding-top:14px; font-family:'Golos Text',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:12px; line-height:1.6; color:#7a7263;">
+If you did not create this account, ignore this email and nothing
+                  further happens — an unconfirmed address cannot sign in.
+                </div>
+              </td>
+            </tr>
+          </table>
+          <div style="max-width:520px; padding:16px 8px 0 8px; font-family:'Golos Text',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:12px; line-height:1.6; color:#7a7263;">
+            Sent by Every Tongue &middot; <a href="https://every-tongue.com" style="color:#7a7263;">every-tongue.com</a>
+          </div>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

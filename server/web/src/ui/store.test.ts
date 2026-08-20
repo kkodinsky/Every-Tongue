@@ -59,7 +59,9 @@ describe("AppStore", () => {
   beforeEach(() => {
     ticks = 1000;
     const settings = new Settings(fakeStorage());
-    settings.token = "pass";
+    // A credentialed console. The passphrase used to do this job; a selected
+    // key is the only thing that does it now.
+    settings.openaiKeys.selectedId = settings.openaiKeys.add("Test", "sk-test").id;
     channel = new FakeChannel();
     store = new AppStore({
       settings,
@@ -120,10 +122,10 @@ describe("AppStore", () => {
   });
 
   it("navigate is guarded by having a credential (setup-only without one)", () => {
-    store.settings.token = null;
+    store.settings.openaiKeys.selectedId = null;
     store.navigate("live");
     expect(store.screen).toBe("setup");
-    store.settings.token = "pass";
+    store.settings.openaiKeys.selectedId = store.settings.openaiKeys.list()[0]!.id;
     store.navigate("live");
     expect(store.screen).toBe("live");
   });
@@ -132,21 +134,29 @@ describe("AppStore", () => {
   // that can no longer go live: the guard is re-applied on every read, not
   // only at the moment someone clicks a nav button.
   it("falls back to setup when the credential is removed without navigating", () => {
-    store.settings.token = "pass";
     store.navigate("live");
     expect(store.screen).toBe("live");
-    store.settings.token = null;
+    store.settings.openaiKeys.selectedId = null;
     expect(store.screen).toBe("setup");
   });
 
   // The bring-your-own-billing path end to end: a church with its own OpenAI
   // key owes us no passphrase, and Go Live used to refuse them anyway.
-  it("goes live on the church's own key with no operator passphrase", () => {
-    store.settings.token = null;
-    store.settings.openaiKeys.selectedId = store.settings.openaiKeys.add("Munich", "sk-test").id;
+  it("goes live on the church's own key, the only credential there is", () => {
+    store.settings.openaiKeys.selectedId = store.settings.openaiKeys.add("Munich", "sk-live").id;
     expect(store.canOperate).toBe(true);
     store.goLive();
     expect(store.channels).toHaveLength(1);
+  });
+
+  // Removing the built-in key means an uncredentialed console has nothing to
+  // fall through to. Go Live has to refuse, not start a session that will fail
+  // on its first utterance in front of a congregation.
+  it("refuses to go live with no key selected", () => {
+    store.settings.openaiKeys.selectedId = null;
+    expect(store.canOperate).toBe(false);
+    store.goLive();
+    expect(store.channels).toHaveLength(0);
   });
 
   // The console's own answer to "will this make any sound?". A church's synced
