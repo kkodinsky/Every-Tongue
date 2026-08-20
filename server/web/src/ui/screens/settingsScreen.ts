@@ -3,7 +3,6 @@ import { LISTEN_PATH } from "../../lib/joinQr";
 import { DBFS_FLOOR } from "../../lib/audioMath";
 import { GEMINI_TARGETS } from "../../lib/geminiLive";
 import { checkGlossaryFile, formatGlossarySize, GLOSSARY_ACCEPT } from "../../lib/glossaryFile";
-import { OUTPUT_LANGUAGES } from "../../lib/languages";
 import { outputChannelOptions } from "../../lib/outputChannels";
 import { SLOT_COUNT, type ChannelSlot } from "../../lib/settings";
 import { generateRoomCode, normalizeRoomCode, ROOM_CODE_LENGTH } from "../../lib/signaling";
@@ -45,12 +44,6 @@ export class SettingsScreen implements Screen {
   private audioTestButton!: HTMLButtonElement;
   private liveNote!: HTMLElement;
   private canvas!: HTMLCanvasElement;
-  private engineSelect!: HTMLSelectElement;
-  private engineHint!: HTMLElement;
-  private openaiLangField!: HTMLElement;
-  private openaiLangSelect!: HTMLSelectElement;
-  private openaiKeySection!: HTMLElement;
-  private openaiKeyPicker!: KeyPicker;
   private geminiSection!: HTMLElement;
   private glossaryFileInput!: HTMLInputElement;
   private glossaryDrop!: HTMLButtonElement;
@@ -166,52 +159,11 @@ export class SettingsScreen implements Screen {
 
     // MARK: Translation
 
-    this.engineSelect = el(
-      "select",
-      {
-        onchange: (e) => {
-          const value = (e.target as HTMLSelectElement).value;
-          s.engine = value === "gemini" ? "gemini" : "openai";
-          this.store.emit();
-        },
-      },
-      [
-        el("option", { value: "openai" }, ["OpenAI Realtime (sounds like speaker)"]),
-        el("option", { value: "gemini" }, ["Gemini Live Translate"]),
-      ],
-    );
-    this.engineHint = el("label", { class: "hint" }, []);
-
-    // OpenAI keeps a single target (it can't run simultaneous feeds).
-    this.openaiLangSelect = el(
-      "select",
-      {
-        onchange: (e) => {
-          s.targetLanguage = (e.target as HTMLSelectElement).value;
-          this.store.emit();
-        },
-      },
-      OUTPUT_LANGUAGES.map((l) => el("option", { value: l.code }, [l.name])),
-    );
-    this.openaiLangField = el("div", { class: "field", "data-tour": "languages" }, [
-      el("label", {}, ["Listeners hear"]),
-      this.openaiLangSelect,
-      el("label", { class: "hint" }, ["Speaker's language is detected automatically."]),
-    ]);
-
-    // The OpenAI engine's credential, and since 2026-08-19 the only one: the
-    // selected key mints the session secret straight from OpenAI, so usage
-    // lands on that church's account. Stored in this browser only.
-    this.openaiKeyPicker = new KeyPicker({
-      keys: s.openaiKeys,
-      provider: "OpenAI",
-      keyUrl: "https://platform.openai.com/api-keys",
-      placeholder: "OpenAI API key (sk-…)",
-      onChange: () => this.store.emit(),
-    });
-    this.openaiKeySection = this.openaiKeyPicker.element;
-    // The tour points here: this is where a church puts the key it pays with.
-    this.openaiKeySection.setAttribute("data-tour", "key");
+    // No engine picker. Gemini Live has been the only engine since 2026-08-20 —
+    // the OpenAI engine could not speak Estonian, which is this church's main
+    // feed, and ran one language where the desk runs two. A dropdown with one
+    // option is a decision the operator cannot make, presented as though they
+    // could.
 
     // Gemini: languages live in the per-feed blocks (it multi-feeds), so its
     // own piece here is the terminology glossary — a dropped text file. Its
@@ -300,16 +252,15 @@ export class SettingsScreen implements Screen {
     // This is a promotion, not a swap. The key used to be a field inside
     // Translation, below the languages, while a whole quadrant went to a
     // passphrase that unlocked somebody else's provider account. The key is now
-    // the ONE thing without which nothing runs, so it gets the quadrant, and
-    // the engine decides which of the two accounts is shown — a church never
-    // sees a field for a provider it isn't using.
+    // the ONE thing without which nothing runs, so it gets the quadrant. It
+    // held two pickers until 2026-08-20, shown by engine; with Gemini the only
+    // engine there is one account to name.
     const keyCard = el("div", { class: "chassis-section" }, [
       el("span", { class: "silkscreen" }, ["API key"]),
       el("p", { class: "section-hint" }, [
-        "Translation is paid, and it bills to this church's own account. " +
-          "The key is kept in this browser and goes straight to the provider — never to us.",
+        "Translation is paid, and it bills to this church's own Google account. " +
+          "The key is kept in this browser and goes straight to Google — never to us.",
       ]),
-      this.openaiKeySection,
       this.geminiKeyPicker.element,
     ]);
 
@@ -418,14 +369,8 @@ export class SettingsScreen implements Screen {
         el("div", { class: "chassis-section" }, [
           el("span", { class: "silkscreen" }, ["Translation"]),
           el("p", { class: "section-hint" }, [
-            "Engine, languages, and voices — changes apply at the next Go Live.",
+            "Languages, routing, and terminology — changes apply at the next Go Live.",
           ]),
-          el("div", { class: "field" }, [
-            el("label", {}, ["Engine"]),
-            this.engineSelect,
-            this.engineHint,
-          ]),
-          this.openaiLangField,
           this.geminiSection,
           this.feedsSection,
         ]),
@@ -528,28 +473,6 @@ export class SettingsScreen implements Screen {
     const s = this.store.settings;
     const active = this.store.channel?.isActive ?? false;
 
-    const gemini = s.engine === "gemini";
-    const multiFeed = gemini;
-    this.engineSelect.value = s.engine;
-    this.engineSelect.disabled = active;
-    this.engineHint.textContent = gemini
-      ? "Best translation quality on clean single-speaker audio (see docs/asr-benchmark), and the only engine that runs two languages at once on separate channels. Voice mimics the speaker; runs ~4 s behind live."
-      : "Sounds like the speaker and lowest latency, but the voice can shift/gender-flip. One language at a time, and no Estonian — for either of those, use Gemini.";
-
-    // OpenAI: single target picker + optional own key. Gemini: per-feed
-    // blocks, plus translation notes and its own key.
-    this.openaiLangField.style.display = multiFeed ? "none" : "";
-    this.openaiKeySection.style.display = multiFeed ? "none" : "";
-    this.openaiKeyPicker.update(active);
-    this.geminiSection.style.display = gemini ? "" : "none";
-    // Lives in the credential quadrant now, so it needs its own engine gate —
-    // it is no longer hidden along with the glossary.
-    this.geminiKeyPicker.element.style.display = gemini ? "" : "none";
-    this.feedsSection.style.display = multiFeed ? "" : "none";
-    this.openaiLangSelect.value = OUTPUT_LANGUAGES.some((l) => l.code === s.targetLanguage)
-      ? s.targetLanguage
-      : "en";
-    this.openaiLangSelect.disabled = active;
     const glossary = s.geminiGlossary;
     this.glossaryDrop.disabled = active;
     this.glossaryState.style.display = glossary || this.glossaryError ? "" : "none";
@@ -565,27 +488,27 @@ export class SettingsScreen implements Screen {
     this.glossaryClear.disabled = active;
     this.geminiKeyPicker.update(active);
 
-    if (multiFeed) {
-      const slots = s.channelSlots;
-      const outputOptions = outputChannelOptions(this.store.outputChannelCount);
-      const languageOptions = GEMINI_TARGETS.map((t) => ({ value: t.code, label: t.name }));
-      this.slots.forEach((controls, i) => {
-        const slot = slots[i]!;
-        if (controls.enable) {
-          controls.enable.checked = slot.enabled;
-          controls.enable.disabled = active;
-        }
-        controls.fields.style.display = slot.enabled ? "" : "none";
+    // Unconditional: every session is a set of feeds now. This used to be
+    // gated on the engine being multi-feed.
+    const slots = s.channelSlots;
+    const outputOptions = outputChannelOptions(this.store.outputChannelCount);
+    const languageOptions = GEMINI_TARGETS.map((t) => ({ value: t.code, label: t.name }));
+    this.slots.forEach((controls, i) => {
+      const slot = slots[i]!;
+      if (controls.enable) {
+        controls.enable.checked = slot.enabled;
+        controls.enable.disabled = active;
+      }
+      controls.fields.style.display = slot.enabled ? "" : "none";
 
-        this.fillOptions(controls.language, languageOptions);
-        controls.language.value = slot.targetLanguage;
-        controls.language.disabled = active;
+      this.fillOptions(controls.language, languageOptions);
+      controls.language.value = slot.targetLanguage;
+      controls.language.disabled = active;
 
-        this.fillOptions(controls.output, outputOptions);
-        controls.output.value = slot.output;
-        controls.output.disabled = active;
-      });
-    }
+      this.fillOptions(controls.output, outputOptions);
+      controls.output.value = slot.output;
+      controls.output.disabled = active;
+    });
 
     // The Audio card is always visible so the operator can always retry; the
     // device error and the pickers swap depending on whether access succeeded.

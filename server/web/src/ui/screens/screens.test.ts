@@ -41,12 +41,12 @@ class FakeChannel implements ChannelHandle {
 
 const makeStore = () => {
   const settings = new Settings(fakeStorage());
-  settings.openaiKeys.selectedId = settings.openaiKeys.add("Test", "sk-test").id;
+  settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
   const channel = new FakeChannel();
   const store = new AppStore({
     settings,
     audioElement: document.createElement("audio"),
-    createChannel: (_lang, onChange) => {
+    createChannel: (_slot, onChange) => {
       channel.onChange = onChange;
       return channel;
     },

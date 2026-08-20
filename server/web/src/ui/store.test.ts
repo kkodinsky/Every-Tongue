@@ -60,15 +60,15 @@ describe("AppStore", () => {
     ticks = 1000;
     const settings = new Settings(fakeStorage());
     // A credentialed console. The passphrase used to do this job; a selected
-    // key is the only thing that does it now.
-    settings.openaiKeys.selectedId = settings.openaiKeys.add("Test", "sk-test").id;
+    // Gemini key is the only thing that does it now.
+    settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
     channel = new FakeChannel();
     store = new AppStore({
       settings,
       audioElement: document.createElement("audio"),
       now: () => (ticks += 1000),
-      createChannel: (targetLanguage, onChange) => {
-        channel.targetLanguage = targetLanguage;
+      createChannel: (slot, onChange) => {
+        channel.targetLanguage = slot.targetLanguage;
         channel.onChange = onChange;
         return channel;
       },
@@ -122,10 +122,10 @@ describe("AppStore", () => {
   });
 
   it("navigate is guarded by having a credential (setup-only without one)", () => {
-    store.settings.openaiKeys.selectedId = null;
+    store.settings.geminiKeys.selectedId = null;
     store.navigate("live");
     expect(store.screen).toBe("setup");
-    store.settings.openaiKeys.selectedId = store.settings.openaiKeys.list()[0]!.id;
+    store.settings.geminiKeys.selectedId = store.settings.geminiKeys.list()[0]!.id;
     store.navigate("live");
     expect(store.screen).toBe("live");
   });
@@ -136,14 +136,14 @@ describe("AppStore", () => {
   it("falls back to setup when the credential is removed without navigating", () => {
     store.navigate("live");
     expect(store.screen).toBe("live");
-    store.settings.openaiKeys.selectedId = null;
+    store.settings.geminiKeys.selectedId = null;
     expect(store.screen).toBe("setup");
   });
 
   // The bring-your-own-billing path end to end: a church with its own OpenAI
   // key owes us no passphrase, and Go Live used to refuse them anyway.
   it("goes live on the church's own key, the only credential there is", () => {
-    store.settings.openaiKeys.selectedId = store.settings.openaiKeys.add("Munich", "sk-live").id;
+    store.settings.geminiKeys.selectedId = store.settings.geminiKeys.add("Munich", "AIza-live").id;
     expect(store.canOperate).toBe(true);
     store.goLive();
     expect(store.channels).toHaveLength(1);
@@ -153,7 +153,7 @@ describe("AppStore", () => {
   // fall through to. Go Live has to refuse, not start a session that will fail
   // on its first utterance in front of a congregation.
   it("refuses to go live with no key selected", () => {
-    store.settings.openaiKeys.selectedId = null;
+    store.settings.geminiKeys.selectedId = null;
     expect(store.canOperate).toBe(false);
     store.goLive();
     expect(store.channels).toHaveLength(0);

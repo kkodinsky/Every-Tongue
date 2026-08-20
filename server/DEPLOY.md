@@ -44,9 +44,13 @@ live here.
 ## Credentials: bring-your-own-key only
 
 **There are no server-side provider keys, and no operator passphrase.** As of
-2026-08-19 every church runs on its own OpenAI or Gemini account: the key is
+2026-08-19 every church runs on its own Google AI Studio account: the key is
 saved in the operator's browser, selected by name in Settings → API key, and
-goes straight to the provider. Nothing about translation passes through us.
+goes straight to Google. Nothing about translation passes through us.
+
+Gemini Live Translate is the only engine as of 2026-08-20 — the OpenAI engine and
+its whole channel layer are gone (see README for why). There is no `Engine`
+setting any more, so nothing to configure here.
 
 What that removed, and why:
 
@@ -150,6 +154,10 @@ service. Flip it on if public signup starts attracting junk accounts.
 - One deploy ships three things: the **landing page** at the site root, the
   **operator console** at `/console`, and `api/signal` under `api/`.
   `npm install` before deploying so the build has Vite.
+- **`server/lib/` is gone**, along with the last function that needed shared
+  code. `api/signal.ts` is self-contained by necessity: every file under `api/`
+  builds as its own function, so a helper module without a handler breaks the
+  bundle.
 - Local console dev: `npm run dev` (Vite on :5173). `/api/*` proxies to
   production so listener signalling works without running Vercel locally; the
   translation engines need no proxy, because a church's key reaches its provider

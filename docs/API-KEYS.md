@@ -11,17 +11,12 @@ paste into the console's Settings once and never touch again.
 
 ## Which provider
 
-**Gemini** is the easier one to start with and the one this church uses. It
-speaks Estonian, and it can run two languages at the same time on separate
-output channels.
+Google — there is no choice to make. The console has run on Gemini Live Translate
+alone since 2026-08-20. It speaks Estonian and runs two languages at once on
+separate output channels; the OpenAI engine could do neither, which is why it was
+removed.
 
-**OpenAI** sounds slightly more natural and responds faster, but it cannot
-speak Estonian at all and does one language at a time. It also requires
-billing set up before a key will work.
-
-If you are unsure, start with Gemini.
-
-## Gemini
+## Google AI Studio
 
 1. Go to **[aistudio.google.com/apikey](https://aistudio.google.com/apikey)**
 2. Sign in with a Google account — the church's, not a person's, if you have
@@ -50,18 +45,6 @@ translation at the time of writing, so a 90-minute service is on the order of
 budget — these numbers move.
 
 The free tier is also rate-limited, which a real service can hit.
-
-## OpenAI
-
-1. Go to **[platform.openai.com/api-keys](https://platform.openai.com/api-keys)**
-2. Sign in, and add a payment method under **Billing** — OpenAI keys do not
-   work at all until the account has credit.
-3. Click **Create new secret key**, and copy it. You cannot see it again.
-4. In the console: **Settings → API key → Add a key**, name it, paste it in.
-
-OpenAI has no free tier for this. Set a monthly spend limit while you are in
-the billing settings — it is the simplest protection against a session left
-running.
 
 ## Keeping the key safe
 

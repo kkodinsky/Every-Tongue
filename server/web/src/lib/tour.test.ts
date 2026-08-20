@@ -3,7 +3,6 @@ import type { SetupSnapshot } from "./setup";
 import { remainingSteps, shouldOfferTour, TOUR_STEPS } from "./tour";
 
 const snapshot = (overrides: Partial<SetupSnapshot> = {}): SetupSnapshot => ({
-  engine: "openai",
   hasOwnKey: false,
   languages: ["English"],
   devicesAvailable: true,

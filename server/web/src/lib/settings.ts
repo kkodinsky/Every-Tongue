@@ -13,14 +13,12 @@ export interface KeyValueStorage {
 }
 
 const KEYS = {
-  targetLanguage: "targetLanguageCode",
   inputDevice: "inputDeviceId",
   inputChannel: "inputChannel",
   outputDevice: "outputDeviceId",
   defaultVolume: "defaultVolume",
   captionLineCount: "captionLineCount",
   tourSeen: "tourSeen",
-  engine: "translationEngine",
   channelSlots: "channelSlots",
   inputFloorDb: "inputFloorDb",
   geminiKey: "geminiApiKey",
@@ -29,9 +27,6 @@ const KEYS = {
   geminiTarget: "geminiTargetLanguage",
   geminiGlossary: "geminiGlossary",
   geminiGlossaryName: "geminiGlossaryName",
-  openaiKey: "openaiApiKey",
-  openaiKeys: "openaiApiKeys",
-  openaiKeyId: "openaiApiKeyId",
   listenersEnabled: "listenersEnabled",
   fixedRoomCode: "fixedRoomCode",
 } as const;
@@ -151,9 +146,28 @@ export interface ChannelSlot {
 
 export const SLOT_COUNT = 2;
 
-/// The key the retired operator passphrase was stored under. Kept only so the
-/// constructor can delete it; see the note there.
-const RETIRED_OPERATOR_TOKEN_KEY = "operatorToken";
+/// Storage keys this console no longer reads, deleted on load.
+///
+/// Removing the code that reads a value does not remove the value. Two of these
+/// are live secrets sitting in the localStorage of every console that ever saved
+/// one — including laptops since handed to someone else — and the rest are
+/// settings that would silently outlive the features they configured.
+///
+/// - `operatorToken` — the shared operator passphrase (removed 2026-08-19).
+/// - `openaiApiKey`, `openaiApiKeys`, `openaiApiKeyId` — the church's OpenAI
+///   keys and selection, orphaned when the OpenAI engine went (2026-08-20).
+/// - `translationEngine` — which engine to run, when there was a choice.
+/// - `targetLanguageCode` — the OpenAI engine's single target language. Gemini
+///   keeps its own (`geminiTargetLanguage`) and its per-feed slots, so this one
+///   configures nothing.
+const RETIRED_KEYS = [
+  "operatorToken",
+  "openaiApiKey",
+  "openaiApiKeys",
+  "openaiApiKeyId",
+  "translationEngine",
+  "targetLanguageCode",
+] as const;
 
 function defaultSlots(): ChannelSlot[] {
   return [
@@ -162,17 +176,6 @@ function defaultSlots(): ChannelSlot[] {
   ];
 }
 
-/// Translation engine. "openai" = realtime speech-to-speech, adaptive voice,
-/// sounds like the speaker but can gender-flip, 13 outputs, no Estonian.
-/// "gemini" = Gemini Live Translate, multi-feed, bring your own API key.
-///
-/// Azure was removed 2026-08-17: the church does not use it, and the
-/// head-to-head on a real conference clip (docs/asr-benchmark-2026-07-30)
-/// put Gemini ahead of it on translation quality. The benchmark records and
-/// the dual-channel plan stay in docs/ — they are the evidence for that
-/// choice, and deleting them would leave the decision unexplained.
-export type Engine = "openai" | "gemini";
-
 const clampVolume = (value: number) => Math.max(0, Math.min(value, 1));
 const clampLineCount = (value: number) => Math.max(1, Math.min(Math.round(value), 20));
 const clampFloor = (value: number) =>
@@ -180,11 +183,9 @@ const clampFloor = (value: number) =>
 
 export class Settings {
   /// The church's own named Gemini keys, and which one is selected. Selecting
-  /// one is what makes the Gemini engine usable at all — there is no other
-  /// credential behind it.
+  /// one is what makes the console usable at all — there is no other credential
+  /// behind it, and since 2026-08-20 no other provider either.
   readonly geminiKeys: NamedKeyStore;
-  /// The operator's own named OpenAI keys, same contract as geminiKeys.
-  readonly openaiKeys: NamedKeyStore;
 
   // Built from the constructor parameter, not a field initializer: a field
   // initializer can run before the `storage` parameter property is assigned.
@@ -194,22 +195,8 @@ export class Settings {
   // accessors would be a worse contract than naming the keys once.
   constructor(readonly storage: KeyValueStorage) {
     this.geminiKeys = new NamedKeyStore(storage, KEYS.geminiKeys, KEYS.geminiKeyId, KEYS.geminiKey);
-    this.openaiKeys = new NamedKeyStore(storage, KEYS.openaiKeys, KEYS.openaiKeyId, KEYS.openaiKey);
     this.geminiKeys.migrate();
-    this.openaiKeys.migrate();
-    // The retired operator passphrase. Nothing reads it any more, but it is a
-    // live shared secret sitting in the localStorage of every console that ever
-    // saved one — including laptops that have since been handed to someone
-    // else. Deleting the code that reads it does not delete the value, so this
-    // does, on the next page load, without asking anyone to remember.
-    storage.removeItem(RETIRED_OPERATOR_TOKEN_KEY);
-  }
-
-  get targetLanguage(): string {
-    return this.storage.getItem(KEYS.targetLanguage) ?? "en";
-  }
-  set targetLanguage(code: string) {
-    this.storage.setItem(KEYS.targetLanguage, code);
+    for (const key of RETIRED_KEYS) storage.removeItem(key);
   }
 
   /// Whether going live also opens a listener room for phones. Off by default
@@ -313,23 +300,6 @@ export class Settings {
   }
   set captionLineCount(value: number) {
     this.storage.setItem(KEYS.captionLineCount, String(clampLineCount(value)));
-  }
-
-  /// Translation engine. Unknown stored values fall back to the OpenAI path,
-  /// so an old browser profile can never wedge the console.
-  ///
-  /// A console that had "azure" saved lands on Gemini rather than the default:
-  /// Azure was the other multi-feed engine, so the channel slots, glossary and
-  /// per-feed outputs it left behind are meaningful there and meaningless on
-  /// single-feed OpenAI. Dropping such a console to OpenAI would silently
-  /// discard its second language.
-  get engine(): Engine {
-    const raw = this.storage.getItem(KEYS.engine);
-    if (raw === "azure") return "gemini";
-    return raw === "gemini" ? raw : "openai";
-  }
-  set engine(value: Engine) {
-    this.storage.setItem(KEYS.engine, value);
   }
 
 

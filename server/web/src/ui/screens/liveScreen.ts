@@ -1,7 +1,6 @@
 import { resolveDevice } from "../../channel/audioDevices";
 import { geminiTargetName } from "../../lib/geminiLive";
 import { joinQrElement, joinUrl, LISTEN_PATH } from "../../lib/joinQr";
-import { outputName } from "../../lib/languages";
 import { DBFS_FLOOR } from "../../lib/audioMath";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "../../lib/noiseGate";
 import { formatOutputSpec } from "../../lib/outputChannels";
@@ -462,17 +461,13 @@ export class LiveScreen implements Screen {
     const failed = channel?.state.kind === "failed";
     this.band.className = `statusband${active ? "" : " state-idle"}${failed ? " failed" : ""}`;
 
-    const engineNames: Record<string, string> = {
-      openai: "OpenAI Realtime",
-      gemini: "Gemini Live",
-    };
-    this.engineLine.textContent = engineNames[settings.engine] ?? settings.engine;
-
-    // Both remaining engines have a bring-your-own-key path, so this readout
-    // always has something true to say about whose account is paying.
-    const keyStore =
-      settings.engine === "gemini" ? settings.geminiKeys : settings.openaiKeys;
-    this.keyLine.textContent = `KEY · ${keyStore.activeName()}`;
+    // Constant since 2026-08-20, and kept rather than dropped: it names the
+    // machine doing the translating, and README records that Gemini Live is a
+    // preview API which has changed under this console before. An operator
+    // reading a diagnostic wants to see which engine they are on stated, not
+    // inferred from its absence.
+    this.engineLine.textContent = "Gemini Live";
+    this.keyLine.textContent = `KEY · ${settings.geminiKeys.activeName()}`;
 
     this.routeSummary.replaceChildren(
       el("span", {}, [`source `, el("b", {}, [this.sourceLabel()])]),
@@ -491,7 +486,7 @@ export class LiveScreen implements Screen {
     this.bandError.style.display = error ? "" : "none";
 
     // The meter follows whichever stream is current — the idle preview or the
-    // live capture. Both engines hand us a stream, so it never goes blank
+    // live capture. The engine hands us a stream, so it never goes blank
     // mid-service.
     this.meter.setFloor(this.store.settings.inputFloorDb);
     if (this.store.inputStream) this.meter.attach(this.store.inputStream, this.canvas);
@@ -657,16 +652,12 @@ export class LiveScreen implements Screen {
     return "auto-detected";
   }
 
-  /// What the listeners get: the single OpenAI target, or every enabled
-  /// Gemini feed ("English + Russian").
+  /// What the listeners get: every enabled feed ("English + Russian").
   private describeTargets(): string {
-    const s = this.store.settings;
-    if (s.engine !== "gemini") return outputName(s.targetLanguage);
-    const nameFor = geminiTargetName;
-    const names = s.channelSlots
+    return this.store.settings.channelSlots
       .filter((slot) => slot.enabled)
-      .map((slot) => nameFor(slot.targetLanguage));
-    return names.join(" + ") || nameFor(s.targetLanguage);
+      .map((slot) => geminiTargetName(slot.targetLanguage))
+      .join(" + ");
   }
 
   /// One tile per feed, shown even for a single feed: the tile carries the
@@ -676,19 +667,14 @@ export class LiveScreen implements Screen {
   private describeFeeds(): FeedView[] {
     const s = this.store.settings;
     const channels = this.store.channels;
+    const slots = s.channelSlots.filter((slot) => slot.enabled);
 
-    // Each engine names its own languages — Gemini speaks codes OpenAI does
-    // not, and neither must surface as a bare code.
-    const nameFor = s.engine === "gemini" ? geminiTargetName : outputName;
-
-    const multiFeed = s.engine === "gemini";
     if (channels.length > 0) {
-      const slots = multiFeed ? s.channelSlots.filter((slot) => slot.enabled) : [];
       return channels.map((channel, i) => {
         const spoken = channel.utterancesSpoken;
         const kind = channel.state.kind;
         return {
-          name: nameFor(channel.targetLanguage),
+          name: geminiTargetName(channel.targetLanguage),
           channel: formatOutputSpec(slots[i]?.output ?? "device"),
           stateWord: kind === "live" ? "live" : kind,
           // A dead feed must not read as merely cautious.
@@ -698,20 +684,10 @@ export class LiveScreen implements Screen {
       });
     }
 
-    const slots = multiFeed ? s.channelSlots.filter((slot) => slot.enabled) : [];
-    if (slots.length === 0) {
-      return [
-        {
-          name: outputName(s.targetLanguage),
-          channel: formatOutputSpec("device"),
-          stateWord: "standby",
-          cls: "",
-          count: "—",
-        },
-      ];
-    }
+    // Slot 0 is always enabled, so there is always at least one tile — the
+    // empty-slots fallback this used to need went with the single-feed engine.
     return slots.map((slot) => ({
-      name: nameFor(slot.targetLanguage),
+      name: geminiTargetName(slot.targetLanguage),
       channel: formatOutputSpec(slot.output),
       stateWord: "standby",
       cls: "",

@@ -224,7 +224,7 @@ miniature control panel (`src/listener.css`; `spike.css` still serves the
 internal rigs). Mobile-first, controls ≥56px:
 
 - **The page is written in the listener's language** (`src/lib/listenerStrings.ts`,
-  every language any engine can broadcast; English fills any gap). Choosing a
+  every language the engine can broadcast; English fills any gap). Choosing a
   language to *hear* re-typesets everything around it — labels, buttons, status
   words, notes — and language names are written the way their own speakers write
   them (*Eesti keel*, never *Estonian*). Half-translating this surface fails the
@@ -294,3 +294,5 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-08-19 | API key takes the fourth Settings quadrant | The credential without which nothing runs was a field buried under the languages, while a whole quadrant went to a passphrase that unlocked somebody else's provider account. Removing the passphrase freed the quadrant; the key earned it |
 | 2026-08-19 | The listener page is `/listen`, and the QR builds from the origin | The QR resolved `listen.html` against the console's own path, so from `/console/` it encoded `/console/listen.html` — a 404. Whether a congregation could join came down to which spelling of the console URL the operator had bookmarked. The short path is also a denser QR, which is what gets scanned off a projector |
 | 2026-08-19 | Account email dressed in Paper | Auth mail went out unstyled from `noreply@mail.app.supabase.io`. The cost was not that it looked generic — it was filtered like the phishing it resembled, so an operator locked out of the console never got the reset, and nothing on our side showed it |
+| 2026-08-20 | One engine, so no engine picker | The OpenAI engine could not speak Estonian — this church's main feed — and ran one language where the desk runs two. A dropdown with one option is a decision the operator cannot make, presented as though they could. The Translation card is languages and terminology now; the engine is a stated fact on the Live rail, kept because README records that Gemini Live is a preview API |
+| 2026-08-20 | API key quadrant names one provider | It held two pickers shown by engine. With one provider the quadrant says whose Google account pays, and a church never sees a field for a provider it isn't using |

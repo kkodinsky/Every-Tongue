@@ -65,21 +65,22 @@ export function describeOutputSpec(spec: OutputSpec): string {
 /// worse than no test at all. Whatever answers this question must answer it
 /// once, for both.
 export function planOutputRouting(opts: {
-  /// Azure and Gemini can run several feeds at once; OpenAI cannot, and taps
-  /// its remote stream instead of ever using the router.
-  multiFeed: boolean;
   /// `output` of each ENABLED slot, in order.
   slotOutputs: string[];
   listenersEnabled: boolean;
 }): { usesRouter: boolean; specs: OutputSpec[] } {
-  const { multiFeed, slotOutputs, listenersEnabled } = opts;
+  const { slotOutputs, listenersEnabled } = opts;
+  // A `multiFeed` flag used to gate all of this, because the OpenAI engine ran
+  // one feed and tapped its remote WebRTC stream instead of ever reaching the
+  // router. That engine was removed on 2026-08-20 and the flag went with it —
+  // every feed is a router feed now, which is why the flag is not merely
+  // defaulted to true: there is no longer a caller who could pass false.
   const usesRouter =
-    multiFeed &&
-    (slotOutputs.length > 1 ||
-      slotOutputs.some((o) => o !== WHOLE_DEVICE) ||
-      // A phone feed is a tap off the router's graph, so listeners force the
-      // router even for a single whole-device feed.
-      listenersEnabled);
+    slotOutputs.length > 1 ||
+    slotOutputs.some((o) => o !== WHOLE_DEVICE) ||
+    // A phone feed is a tap off the router's graph, so listeners force the
+    // router even for a single whole-device feed.
+    listenersEnabled;
   const specs =
     slotOutputs.length > 0
       ? slotOutputs.map(parseOutputSpec)

@@ -9,12 +9,8 @@ import {
 import { extractInputChannel, type ExtractedInput } from "../channel/channelExtract";
 import { ListenerBroadcast, type ListenerFeed } from "../channel/listenerBroadcast";
 import { SignalClient, type RoomFeed } from "../lib/signaling";
-import { outputName } from "../lib/languages";
-import { ClientSecretError, mintClientSecretDirect } from "../channel/clientSecretClient";
 import { GeminiChannel } from "../channel/geminiChannel";
 import { OutputRouter } from "../channel/outputRouter";
-import { RemoteStreamTap } from "../channel/remoteStreamTap";
-import { TranslationChannel } from "../channel/translationChannel";
 import { geminiTargetName } from "../lib/geminiLive";
 import {
   describeOutputSpec,
@@ -26,7 +22,6 @@ import {
 } from "../lib/outputChannels";
 import { makeToneWav, TEST_TONE_SECONDS } from "../lib/testTone";
 import type { NoiseGate } from "../lib/noiseGate";
-import { makeWebRTCCoreFactory } from "../channel/webrtcCore";
 import type { CaptionBuffer, CaptionLine } from "../lib/captionBuffer";
 import { Account } from "../lib/account";
 import { Settings, type ChannelSlot } from "../lib/settings";
@@ -80,7 +75,10 @@ export interface StoreDeps {
   account?: Account;
   /// Injected so the store can be tested without a real WebRTC channel; the
   /// default builds the production TranslationChannel.
-  createChannel?: (targetLanguage: string, onChange: () => void) => ChannelHandle;
+  /// Builds one feed. Takes the whole SLOT rather than a language, because a
+  /// feed is a language plus the output channel it is routed to, and the two
+  /// cannot be chosen independently. Tests substitute a fake here.
+  createChannel?: (slot: ChannelSlot, onChange: () => void) => ChannelHandle;
 }
 
 /// App-level state that outlives any single screen. Crucially the channel and
@@ -118,7 +116,7 @@ export class AppStore {
 
   private readonly audioElement: HTMLAudioElement | null;
   private readonly now: () => number;
-  private readonly createChannel: (targetLanguage: string, onChange: () => void) => ChannelHandle;
+  private readonly createChannel: (slot: ChannelSlot, onChange: () => void) => ChannelHandle;
   private readonly subscribers = new Set<() => void>();
   private lastLoggedStateKind: string | null = null;
   private lastLoggedError: string | null = null;
@@ -137,7 +135,6 @@ export class AppStore {
   /// WebAudio tap of it — created per Go Live (inside the click; a context
   /// born outside a gesture starts suspended = every phone silent), re-pointed
   /// on every rotation, closed in stopLive.
-  private openaiTap: RemoteStreamTap | null = null;
   /// Live noise-gate handles, one per running capture path, so the Live
   /// screen's floor slider moves every feed's gate at once. Engine rotations
   /// add fresh handles; closed ones are dropped on the next adjustment.
@@ -164,9 +161,7 @@ export class AppStore {
   }
 
   private get credentialInputs() {
-    const engine = this.settings.engine;
-    const keys = engine === "gemini" ? this.settings.geminiKeys : this.settings.openaiKeys;
-    return { engine, hasOwnKey: keys.active() !== null };
+    return { hasOwnKey: this.settings.geminiKeys.active() !== null };
   }
 
   /// A screen's VU meter reporting what it just measured. Only the peak is
@@ -227,7 +222,6 @@ export class AppStore {
   /// themselves live in lib/setup.ts, where they can be tested without a
   /// browser.
   get setupSnapshot(): SetupSnapshot {
-    const engine = this.settings.engine;
     const label = (id: string | null, list: AudioDeviceList["inputs"] | undefined) =>
       id === null ? null : (list?.find((d) => d.deviceId === id)?.label ?? null);
     const result = this.audioTestResult;
@@ -246,25 +240,16 @@ export class AppStore {
             : "fail",
       listenersEnabled: this.settings.listenersEnabled,
       fixedRoomCode: this.settings.fixedRoomCode,
-      engine,
     };
   }
 
   /// The languages a Go Live right now would actually speak, named as the
-  /// operator reads them. Mirrors goLive's own choice exactly — enabled slots
-  /// on the multi-feed engines, otherwise the single target — because a
+  /// operator reads them. Mirrors goLive's own choice exactly, because a
   /// checklist that predicts a different service than the transport starts is
   /// worse than no checklist.
   private configuredLanguages(): string[] {
-    const engine = this.settings.engine;
-    const name =
-      engine === "gemini" ? geminiTargetName : outputName;
-    const enabled =
-      engine === "openai" ? [] : this.settings.channelSlots.filter((slot) => slot.enabled);
-    if (enabled.length > 0) return [...new Set(enabled.map((slot) => name(slot.targetLanguage)))];
-    const single =
-      engine === "gemini" ? this.settings.geminiTarget : this.settings.targetLanguage;
-    return [name(single)];
+    const enabled = this.settings.channelSlots.filter((slot) => slot.enabled);
+    return [...new Set(enabled.map((slot) => geminiTargetName(slot.targetLanguage)))];
   }
 
   /// Audio-output state for Diagnostics: "running" when channel routing can
@@ -299,12 +284,8 @@ export class AppStore {
   /// assignments? Go Live and the audio test both ask here so the beep can
   /// never travel a different path than the service.
   private planRouting(): { usesRouter: boolean; specs: OutputSpec[] } {
-    const multiFeed = this.settings.engine === "gemini";
     return planOutputRouting({
-      multiFeed,
-      slotOutputs: multiFeed
-        ? this.settings.channelSlots.filter((s) => s.enabled).map((s) => s.output)
-        : [],
+      slotOutputs: this.settings.channelSlots.filter((s) => s.enabled).map((s) => s.output),
       listenersEnabled: this.settings.listenersEnabled,
     });
   }
@@ -371,61 +352,7 @@ export class AppStore {
     this.now = deps.now ?? (() => Date.now());
     this.volume = deps.settings.defaultVolume;
     this.requestedScreen = initialScreen(this.canOperate);
-    this.createChannel =
-      deps.createChannel ??
-      ((targetLanguage, onChange) => {
-        if (this.settings.engine === "gemini") {
-          const channel = new GeminiChannel({
-            targetLanguage,
-            apiKey: () => this.settings.geminiKeys.active(),
-            inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []).deviceId,
-            inputChannel: this.settings.inputChannel,
-            inputChannelCount: this.inputChannelCount,
-            outputDeviceId: resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? [])
-              .deviceId,
-            onLocalStream: (stream) => {
-              this.inputStream = stream;
-              this.emit();
-            },
-            getNoiseFloorDb: () => this.settings.inputFloorDb,
-            onGate: (gate) => this.registerGate(gate),
-            glossary: this.settings.geminiGlossary,
-            onDiag: (message) => {
-              this.errorLog.record(this.now(), "state", message);
-              this.emit();
-            },
-          });
-          channel.onChange = onChange;
-          return channel;
-        }
-        const channel = new TranslationChannel({
-          fetchSecret: (target) => this.fetchSecret(target),
-          listenerFeed: () => this.openaiTap?.stream ?? null,
-          createCore: makeWebRTCCoreFactory({
-            onRemoteStream: (stream) => this.openaiTap?.setSource(stream),
-            inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? [])
-              .deviceId,
-            inputChannel: this.settings.inputChannel,
-            inputChannelCount: this.inputChannelCount,
-            outputDeviceId: resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? [])
-              .deviceId,
-            audioElement: this.audioElement!,
-            onLocalStream: (stream) => {
-              this.inputStream = stream;
-              this.emit();
-            },
-            getNoiseFloorDb: () => this.settings.inputFloorDb,
-            onGate: (gate) => this.registerGate(gate),
-            onGateError: (message) => {
-              this.errorLog.record(this.now(), "error", `input: ${message}`);
-              this.emit();
-            },
-          }),
-        });
-        channel.targetLanguage = targetLanguage;
-        channel.onChange = onChange;
-        return channel;
-      });
+    this.createChannel = deps.createChannel ?? ((slot, onChange) => this.buildChannel(slot, onChange));
   }
 
   subscribe(fn: () => void): void {
@@ -582,16 +509,14 @@ export class AppStore {
     this.lastLoggedStateKind = null;
     this.lastLoggedError = null;
 
-    // Gemini runs several feeds at once, each on its own output channel — one
-    // WebSocket session per feed, because the API takes exactly one target
-    // language per session. OpenAI stays single-feed on the whole device.
-    const multiFeed = this.settings.engine === "gemini";
-    const slots = multiFeed ? this.settings.channelSlots.filter((s) => s.enabled) : [];
-    // The router is the multi-feed playback path. With listener streaming on,
-    // even a single whole-device feed routes through it — the phone feeds are
-    // taps off its graph, and the <audio>-element path has nothing to tap
-    // (the reason phones heard silence at church, 2026-08-09). OpenAI never
-    // uses it: its tap lives on the remote stream instead.
+    // One WebSocket session per feed: the API takes exactly one target language
+    // per session, so N languages is N sessions, each on its own output channel.
+    // Slot 0 is always enabled, so this is never empty.
+    const slots = this.settings.channelSlots.filter((s) => s.enabled);
+    // The router is the playback path whenever a feed names a channel, and also
+    // whenever listener streaming is on — the phone feeds are taps off its
+    // graph, and a whole-device <audio> path has nothing to tap (the reason
+    // phones connected and heard silence at church, 2026-08-09).
     const { usesRouter: needsRouter, specs } = this.planRouting();
     if (needsRouter) {
       const router = new OutputRouter();
@@ -614,23 +539,7 @@ export class AppStore {
       );
     }
 
-    // The OpenAI engine plays its remote stream on the <audio> element, so the
-    // listener feed is a separate WebAudio tap of that stream. Constructed
-    // here, inside the click, and never per-session: it must survive rotation.
-    if (this.settings.engine === "openai" && this.settings.listenersEnabled) {
-      const tap = new RemoteStreamTap();
-      tap.setVolume(this.volume);
-      this.openaiTap = tap;
-    }
-
-    // The single-feed engines keep separate saved targets: Gemini can output
-    // languages OpenAI can't, so they must not share one setting.
-    const singleFeedTarget =
-      this.settings.engine === "gemini" ? this.settings.geminiTarget : this.settings.targetLanguage;
-    this.channels =
-      slots.length > 0
-        ? slots.map((slot) => this.buildGeminiChannel(slot))
-        : [this.createChannel(singleFeedTarget, () => this.onChannelChange())];
+    this.channels = slots.map((slot) => this.createChannel(slot, () => this.onChannelChange()));
 
     for (const channel of this.channels) channel.setVolume(this.volume);
     this.liveSinceMs = this.now();
@@ -671,8 +580,6 @@ export class AppStore {
   /// without touching a playback graph. (Public for the same reason as
   /// listenerFeeds: the broadcast asks for it, and tests exercise it.)
   listenerLanguages(): RoomFeed[] {
-    const name =
-      this.settings.engine === "gemini" ? geminiTargetName : outputName;
     const seen = new Set<string>();
     const languages: RoomFeed[] = [];
     for (const channel of this.channels) {
@@ -682,7 +589,7 @@ export class AppStore {
       // falls to the first, which is what picking either would have done.
       if (seen.has(code)) continue;
       seen.add(code);
-      languages.push({ code, name: name(code) });
+      languages.push({ code, name: geminiTargetName(code) });
     }
     return languages;
   }
@@ -730,7 +637,15 @@ export class AppStore {
     this.emit();
   }
 
-  private buildGeminiChannel(slot: ChannelSlot): ChannelHandle {
+  /// The one place a feed is constructed.
+  ///
+  /// There were two until 2026-08-20 — this one, and a near-duplicate inside the
+  /// constructor for the single-feed path — because the OpenAI engine could only
+  /// ever run one language and took a different route to playback. Gemini takes
+  /// one target language per socket, so N languages is N sessions, and slot 0 is
+  /// always enabled: every session is a slot, and there is no second shape to
+  /// keep in step.
+  private buildChannel(slot: ChannelSlot, onChange: () => void): ChannelHandle {
     const channel = new GeminiChannel({
       targetLanguage: slot.targetLanguage,
       apiKey: () => this.settings.geminiKeys.active(),
@@ -752,9 +667,10 @@ export class AppStore {
         this.emit();
       },
     });
-    channel.onChange = () => this.onChannelChange();
+    channel.onChange = onChange;
     return channel;
   }
+
 
   stopLive(): void {
     // Instantaneous by design: silence the sink synchronously so the operator
@@ -767,8 +683,6 @@ export class AppStore {
     // Before the router and tap close: the listener feeds hang off their graphs.
     this.broadcast?.stop();
     this.broadcast = null;
-    this.openaiTap?.close();
-    this.openaiTap = null;
     for (const channel of this.channels) channel.stop();
     this.channels = [];
     this.gates.clear(); // each channel closed its own gate in stop()
@@ -789,9 +703,8 @@ export class AppStore {
     this.volume = Math.max(0, Math.min(volume, 1));
     this.settings.defaultVolume = this.volume;
     for (const channel of this.channels) channel.setVolume(this.volume);
-    // Phones follow the operator's volume on every engine, matching the
-    // router taps (which sit after the feed gain).
-    this.openaiTap?.setVolume(this.volume);
+    // Phones follow the operator's volume: the listener taps sit after the
+    // feed gain on the router graph.
   }
 
   /// Move the input gate floor (null = off): persisted, and applied to every
@@ -831,28 +744,5 @@ export class AppStore {
 
   private describeState(state: TranslationState): string {
     return state.kind === "reconnecting" ? `reconnecting (attempt ${state.attempt})` : state.kind;
-  }
-
-  /// Mints the realtime client secret straight from OpenAI with the church's
-  /// own key.
-  ///
-  /// One path, deliberately. Until 2026-08-19 this fell back to a server route
-  /// that minted against a key THIS deployment owned, which meant a church
-  /// could go live on somebody else's bill without either party choosing it.
-  /// The fallback is gone with the route; a missing key is a setup step the
-  /// checklist already names, and a rejected key fails loudly here.
-  private async fetchSecret(targetLanguage: string) {
-    const ownKey = this.settings.openaiKeys.active();
-    if (!ownKey) {
-      throw new Error("No OpenAI API key selected — add this church's key in Settings.");
-    }
-    try {
-      return await mintClientSecretDirect({ apiKey: ownKey, targetLanguage });
-    } catch (error) {
-      if (error instanceof ClientSecretError && error.status === 401) {
-        this.errorLog.record(this.now(), "error", "your OpenAI API key was rejected (401)");
-      }
-      throw error;
-    }
   }
 }

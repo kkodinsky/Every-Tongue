@@ -31,9 +31,12 @@ import type { KeyValueStorage } from "./settings";
 /// thing on any machine. Listed explicitly rather than derived by excluding
 /// secrets: a future setting that happens to hold a credential should have to
 /// be added here on purpose, not synced because nobody remembered to exclude it.
+///
+/// `translationEngine` and `targetLanguageCode` were dropped on 2026-08-20 with
+/// the OpenAI engine. A church row written before then still carries them;
+/// applyConfig only applies keys on this list, so the stale values are ignored
+/// on the way in, and Settings deletes them locally on load (RETIRED_KEYS).
 export const SYNCED_KEYS = [
-  "translationEngine",
-  "targetLanguageCode",
   "channelSlots",
   "geminiTargetLanguage",
   "geminiGlossary",

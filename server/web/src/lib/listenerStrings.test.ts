@@ -7,11 +7,11 @@ import {
   type ListenerStrings,
 } from "./listenerStrings";
 import { GEMINI_TARGETS } from "./geminiLive";
-import { OUTPUT_LANGUAGES } from "./languages";
 
-/// Every language any engine in this build can broadcast — the exact set a
-/// congregant can be offered on the listener page.
-const BROADCASTABLE = [...OUTPUT_LANGUAGES, ...GEMINI_TARGETS].map((l) => l.code);
+/// Every language this build can broadcast — the exact set a congregant can be
+/// offered on the listener page. GEMINI_TARGETS alone since 2026-08-20; it was a
+/// union with the OpenAI engine's 13 outputs until that engine was removed.
+const BROADCASTABLE = [...GEMINI_TARGETS].map((l) => l.code);
 
 describe("listener strings", () => {
   it("speaks every language this build can broadcast", () => {

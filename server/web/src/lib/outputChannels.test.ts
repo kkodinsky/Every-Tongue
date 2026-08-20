@@ -92,7 +92,7 @@ describe("formatOutputSpec", () => {
 
 describe("planOutputRouting", () => {
   const plan = (o: Partial<Parameters<typeof planOutputRouting>[0]> = {}) =>
-    planOutputRouting({ multiFeed: true, slotOutputs: [], listenersEnabled: false, ...o });
+    planOutputRouting({ slotOutputs: [], listenersEnabled: false, ...o });
 
   it("keeps a lone whole-device feed off the router entirely", () => {
     // The <audio> element's own setSinkId is a better-supported way to reach
@@ -113,10 +113,14 @@ describe("planOutputRouting", () => {
     expect(plan({ listenersEnabled: true }).usesRouter).toBe(true);
   });
 
-  it("never routes a single-feed engine, listeners or not", () => {
-    // OpenAI taps its remote stream instead.
-    expect(plan({ multiFeed: false, listenersEnabled: true }).usesRouter).toBe(false);
-    expect(plan({ multiFeed: false, slotOutputs: ["m2"] }).usesRouter).toBe(false);
+  // The `multiFeed: false` case this used to assert is gone with the OpenAI
+  // engine (2026-08-20) — it was the only caller that could pass false, because
+  // it tapped its remote WebRTC stream and never reached the router. What is
+  // left is the honest floor: one whole-device feed, no listeners, no router.
+  it("stays off the router for a single whole-device feed with no listeners", () => {
+    const p = plan({ slotOutputs: ["device"], listenersEnabled: false });
+    expect(p.usesRouter).toBe(false);
+    expect(p.specs).toHaveLength(1);
   });
 
   it("reports whole-device as the assignment when no slot is configured", () => {

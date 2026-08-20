@@ -24,7 +24,7 @@ import {
   type RoomFeed,
 } from "./lib/signaling";
 import { GEMINI_TARGETS } from "./lib/geminiLive";
-import { OUTPUT_LANGUAGES, type Language } from "./lib/languages";
+import type { Language } from "./lib/languages";
 import { CAPTION_CHANNEL } from "./channel/listenerBroadcast";
 import type { CaptionLine } from "./lib/captionBuffer";
 import { nativeLanguageName, stringsFor, type ListenerStrings } from "./lib/listenerStrings";
@@ -37,17 +37,15 @@ import { soundIcon } from "./lib/soundIcon";
 /// refused (that would be silence): the console falls back to its first feed,
 /// so the congregant gets a sermon in the wrong language and no explanation.
 ///
-/// This union is what remains when the room cannot be read — an older console
-/// that publishes nothing, or a signalling store that is down. Offering
-/// everything is the strictly-worse behaviour this page used to have, which
-/// beats offering nothing.
-const LISTEN_LANGUAGES: Language[] = (() => {
-  const seen = new Map<string, Language>();
-  for (const l of [...OUTPUT_LANGUAGES, ...GEMINI_TARGETS]) {
-    if (!seen.has(l.code)) seen.set(l.code, { code: l.code, name: l.name });
-  }
-  return [...seen.values()];
-})();
+/// This is what remains when the room cannot be read — an older console that
+/// publishes nothing, or a signalling store that is down. Offering everything is
+/// the strictly-worse behaviour this page used to have, which beats offering
+/// nothing.
+///
+/// Gemini's targets alone, since 2026-08-20. It used to be a de-duplicated union
+/// with the OpenAI engine's 13 outputs; with one engine left, the union would
+/// have offered languages no console can broadcast.
+const LISTEN_LANGUAGES: Language[] = GEMINI_TARGETS.map((l) => ({ code: l.code, name: l.name }));
 
 const ICE_SERVERS: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
 const ANSWER_POLL_MS = 700;

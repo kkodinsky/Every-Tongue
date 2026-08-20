@@ -18,8 +18,6 @@
 /// then shuts up, so the screen empties out as the console gets ready and what
 /// is left is exactly what still needs a hand.
 
-import type { Engine } from "./settings";
-
 /// The level at which the meter is reporting a send, not a room. Chosen above
 /// the −55…−40 dBFS band OPERATOR-NOTES puts a church's noise floor in, and far
 /// below where speech peaks (−20…−6), so HVAC rumble cannot tick this step
@@ -64,7 +62,6 @@ export interface SetupStep {
 /// the rules below can be unit-tested without a store, an AudioContext, or a
 /// browser — the same reason `router.ts` keeps its guard pure.
 export interface SetupSnapshot {
-  engine: Engine;
   /// A named key is saved AND selected for this engine's provider.
   hasOwnKey: boolean;
   /// The languages this console will actually speak on Go Live.
@@ -115,15 +112,14 @@ function credentialStep(snapshot: SetupSnapshot): SetupStep {
       state: "done",
     };
   }
-  // Names the provider, because "add an API key" sends someone to the wrong
-  // website half the time — and the engine the console is set to is the only
-  // thing that decides which of the two accounts they need.
-  const provider = snapshot.engine === "gemini" ? "Google AI Studio" : "OpenAI";
+  // Names the provider and where to get the key, because "add an API key" sends
+  // someone to the wrong website half the time. One provider to name now that
+  // Gemini is the only engine.
   return {
     id: "credential",
     stamp: "Account",
     value: "No API key",
-    fix: `Translation is paid, and it bills to this church's own ${provider} account. Add the key in Settings → API key.`,
+    fix: "Translation is paid, and it bills to this church's own Google AI Studio account. Add the key in Settings → API key.",
     state: "todo",
   };
 }

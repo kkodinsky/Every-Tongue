@@ -26,7 +26,7 @@ Three web surfaces and no native app:
 ```
 pulpit mic → mixing desk → aux send → laptop (console)
                                          │
-                            engine (OpenAI or Gemini)
+                            engine (Gemini Live)
                                          │
                     ┌────────────────────┴────────────────────┐
               house channels                          congregants' phones
@@ -40,25 +40,35 @@ church's LAN and never touches our infrastructure — which is why the phone
 feature costs nothing to run and why it works on a church wifi with no
 internet to spare.
 
-## Translation engines
+## Translation engine
 
-| Engine | Voice | Languages | Simultaneous feeds |
-|---|---|---|---|
-| **OpenAI Realtime** | Mimics the speaker, can gender-flip | 13, **no Estonian** | One |
-| **Gemini Live** | Mimics the speaker | Wider, includes Estonian | Two, on separate output channels |
+**Gemini Live Translate**, and only that. It mimics the speaker's voice, speaks
+Estonian and Ukrainian, and runs two languages at once on separate output
+channels.
 
-Both take your own API key — the only credential there is, since the built-in
-key was removed on 2026-08-19 — and the translation is billed by the provider
-directly to you — [how to get one](docs/API-KEYS.md), including the privacy
-difference between Google's free and paid tiers, which matters more for a
-sermon than for most things. Azure was supported until 2026-08-17; the head-to-head in
-[`docs/asr-benchmark-2026-07-30`](docs/asr-benchmark-2026-07-30) is why it was
-dropped.
+The OpenAI Realtime engine was removed on 2026-08-20. It could not speak
+Estonian — the language this was built for — and ran one feed where a desk runs
+two, so it was a second code path that could never carry the actual service.
+Azure went on 2026-08-17. The head-to-head that decided both is in
+[`docs/asr-benchmark-2026-07-30`](docs/asr-benchmark-2026-07-30), including the
+one result that argues the other way: Gemini lost to OpenAI on code-switched
+bilingual audio.
+
+Gemini Live is a preview API and has changed under this console before, so with
+one engine there is no software fallback. Read
+`server/web/src/lib/geminiLive.ts` before trusting it with something that
+matters.
+
+It takes your own API key — the only credential there is, since the built-in key
+was removed on 2026-08-19 — and the translation is billed by Google directly to
+you. [How to get one](docs/API-KEYS.md), including the privacy difference
+between Google's free and paid tiers: the free tier trains on what you send it,
+which matters more for a sermon than for most things.
 
 ## Running your own
 
 You need a Vercel project, an Upstash Redis store (for the few hundred bytes of
-connection setup each phone needs), and an API key from OpenAI or Google.
+connection setup each phone needs), and a Google AI Studio API key.
 
 ```bash
 git clone https://github.com/kkodinsky/ChurchLiveTranslate
@@ -80,10 +90,10 @@ is at the desk that week.
 
 - **Chrome or Edge.** It leans on `setSinkId` and multi-channel WebAudio, which
   Safari and Firefox do not implement compatibly.
-- **Gemini Live is a preview API.** It has changed under us before — sessions
-  that expire on a fixed clock, and a socket that closes on any field it does
-  not recognise. Read `server/web/src/lib/geminiLive.ts` before trusting it
-  with something that matters.
+- **Gemini Live is a preview API, and it is the only engine.** It has changed
+  under us before — sessions that expire on a fixed clock, and a socket that
+  closes on any field it does not recognise. There is no second engine to fall
+  back to, so the fallback is a human interpreter.
 - **Audio is never recorded or stored.** It passes through and is gone.
 - **The failure this is designed around is silence nobody notices.** That is
   why the console shows a meter, a gate, spoken-utterance counts and an event
@@ -95,9 +105,7 @@ is at the desk that week.
 ```
 server/web/        the three web surfaces (Vite, TypeScript, no framework)
 server/api/        Vercel function: WebRTC signalling for listeners
-server/lib/        code the functions share
-supabase/          schema for the optional church-accounts layer
-Sources/, Tests/   a sunset iOS client, kept for reference
+supabase/          schema, auth email templates, church-accounts layer
 docs/              benchmarks, operator notes, testing procedures
 DESIGN.md          the design system, and why each surface looks as it does
 PRODUCT.md         who the operator is and what failure means to them

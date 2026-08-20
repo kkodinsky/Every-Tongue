@@ -9,7 +9,6 @@ import {
 } from "./setup";
 
 const snapshot = (overrides: Partial<SetupSnapshot> = {}): SetupSnapshot => ({
-  engine: "openai",
   hasOwnKey: true,
   languages: ["Russian"],
   devicesAvailable: true,
@@ -37,7 +36,7 @@ describe("credentials", () => {
 
   // Every remaining engine reaches its provider directly, so a saved key is
   // always a real credential. Azure was the exception and it is gone.
-  it("treats an own key as a credential on every engine", () => {
+  it("treats an own key as the credential", () => {
     expect(canOperate({ hasOwnKey: true })).toBe(true);
     expect(credentialFor({ hasOwnKey: true })).toBe("own-key");
   });
@@ -50,13 +49,13 @@ describe("credentials", () => {
     expect(credentialFor({ hasOwnKey: false })).toBeNull();
   });
 
-  // The instruction has to name the account a church actually needs to open,
-  // and the engine is the only thing that decides which one that is.
+  // The instruction has to name the account a church actually needs to open.
+  // One provider to name since 2026-08-20, and naming it is the point: "add an
+  // API key" sends someone to the wrong website half the time.
   it("names the provider the church needs an account with", () => {
-    const fix = (engine: "openai" | "gemini") =>
-      setupSteps(snapshot({ engine, hasOwnKey: false })).find((s) => s.id === "credential")!.fix;
-    expect(fix("openai")).toContain("OpenAI");
-    expect(fix("gemini")).toContain("Google AI Studio");
+    const fix = setupSteps(snapshot({ hasOwnKey: false })).find((s) => s.id === "credential")!.fix;
+    expect(fix).toContain("Google AI Studio");
+    expect(fix).toContain("Settings");
   });
 });
 

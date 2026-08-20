@@ -13,16 +13,6 @@ const fakeStorage = () => {
 };
 
 describe("Settings", () => {
-  it("defaults the target language to English", () => {
-    expect(new Settings(fakeStorage()).targetLanguage).toBe("en");
-  });
-
-  it("round-trips a concrete language selection", () => {
-    const storage = fakeStorage();
-    new Settings(storage).targetLanguage = "ru";
-    expect(new Settings(storage).targetLanguage).toBe("ru");
-  });
-
   // The permanent room code is what a printed QR encodes, so it has to survive
   // a reload exactly as typed-and-normalized — and it has to refuse anything
   // the console could not actually open, rather than saving a code that would
@@ -74,30 +64,10 @@ describe("Settings", () => {
     expect(new Settings(storage).defaultVolume).toBe(0.4);
   });
 
-  it("defaults engine to openai and round-trips gemini", () => {
-    const storage = fakeStorage();
-    expect(new Settings(storage).engine).toBe("openai");
-    const settings = new Settings(storage);
-    settings.engine = "gemini";
-    expect(new Settings(storage).engine).toBe("gemini");
-  });
-
   // Azure was removed. A console that still has it saved was running two
   // feeds with per-channel routing and a glossary, all of which mean something
   // on Gemini and nothing on single-feed OpenAI — dropping it to the default
   // would silently discard its second language.
-  it("lands a console that had azure saved on gemini, not the default", () => {
-    const storage = fakeStorage();
-    storage.setItem("translationEngine", "azure");
-    expect(new Settings(storage).engine).toBe("gemini");
-  });
-
-  it("falls back to openai for a value it does not recognise", () => {
-    const storage = fakeStorage();
-    storage.setItem("translationEngine", "whatever");
-    expect(new Settings(storage).engine).toBe("openai");
-  });
-
   it("defaults the Gemini glossary to null and round-trips text", () => {
     const storage = fakeStorage();
     expect(new Settings(storage).geminiGlossary).toBeNull();
@@ -262,12 +232,15 @@ describe("named API keys", () => {
     expect(reloaded.activeName()).toBe("an operator's key");
   });
 
-  it("keeps each provider's keys apart", () => {
-    const settings = new Settings(fakeStorage());
+  // One provider left, so the two-store separation this used to assert is gone.
+  // The store still keys off its own names, which is what keeps a future second
+  // provider from inheriting these keys.
+  it("keeps keys under the provider's own storage names", () => {
+    const storage = fakeStorage();
+    const settings = new Settings(storage);
     settings.geminiKeys.selectedId = settings.geminiKeys.add("Google", "AIza-x").id;
-    expect(settings.openaiKeys.list()).toEqual([]);
-    // A Gemini key must never be offered to OpenAI — it could only ever 401.
-    expect(settings.openaiKeys.active()).toBeNull();
+    expect(storage.getItem("geminiApiKeys")).toContain("AIza-x");
+    expect(storage.getItem("openaiApiKeys")).toBeNull();
   });
 
   // Removing the key you were running on leaves the console with none, rather
@@ -327,19 +300,40 @@ describe("named API keys", () => {
 
   it("ignores an empty legacy key", () => {
     const storage = fakeStorage();
-    storage.setItem("openaiApiKey", "");
-    const keys = new Settings(storage).openaiKeys;
+    storage.setItem("geminiApiKey", "");
+    const keys = new Settings(storage).geminiKeys;
     expect(keys.list()).toEqual([]);
     expect(keys.active()).toBeNull();
   });
 
-  // The passphrase was removed from the console on 2026-08-19, but removing the
-  // code that reads a secret does not remove the secret. A console that saved
-  // one is still carrying it until something deletes it.
-  it("deletes the retired operator passphrase it finds in storage", () => {
+  // Removing the code that reads a value does not remove the value. Two of
+  // these are live secrets — the shared passphrase and the church's OpenAI keys
+  // — sitting in the localStorage of every console that ever saved one.
+  it("deletes retired keys it finds in storage", () => {
     const storage = fakeStorage();
-    storage.setItem("operatorToken", "the-old-shared-passphrase");
+    const retired = {
+      operatorToken: "the-old-shared-passphrase",
+      openaiApiKey: "sk-legacy",
+      openaiApiKeys: '[{"id":"1","name":"an operator","key":"sk-ada"}]',
+      openaiApiKeyId: "1",
+      translationEngine: "openai",
+      targetLanguageCode: "ru",
+    };
+    for (const [k, v] of Object.entries(retired)) storage.setItem(k, v);
     new Settings(storage);
-    expect(storage.getItem("operatorToken")).toBeNull();
+    for (const k of Object.keys(retired)) {
+      expect(storage.getItem(k), `${k} survived`).toBeNull();
+    }
+  });
+
+  // The retirement must not touch what the console still runs on.
+  it("leaves the settings it still reads alone", () => {
+    const storage = fakeStorage();
+    const settings = new Settings(storage);
+    settings.geminiKeys.selectedId = settings.geminiKeys.add("Google", "AIza-x").id;
+    settings.fixedRoomCode = "J4K7PQ";
+    const reloaded = new Settings(storage);
+    expect(reloaded.geminiKeys.active()).toBe("AIza-x");
+    expect(reloaded.fixedRoomCode).toBe("J4K7PQ");
   });
 });

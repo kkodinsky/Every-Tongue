@@ -1,29 +1,13 @@
 /// One selectable language. `code` is the value sent to the API; `name` is
-/// what the operator sees. Port of Sources/Translation/Language.swift.
+/// what the operator sees.
+///
+/// All that is left of this file. It also held OUTPUT_LANGUAGES — the 13 targets
+/// gpt-realtime-translate could speak — and `outputName` for rendering them.
+/// Both went with the OpenAI engine on 2026-08-20; the languages this console
+/// speaks now live in GEMINI_TARGETS (lib/geminiLive.ts), which is a superset of
+/// those 13 plus the ones that actually matter here: Estonian and Ukrainian, the
+/// reason the OpenAI engine could never serve this church's main feed.
 export interface Language {
   code: string;
   name: string;
-}
-
-/// The 13 target languages gpt-realtime-translate can speak
-/// (docs verified 2026-07-19). English first — the common case here.
-export const OUTPUT_LANGUAGES: readonly Language[] = [
-  { code: "en", name: "English" },
-  { code: "es", name: "Spanish" },
-  { code: "pt", name: "Portuguese" },
-  { code: "fr", name: "French" },
-  { code: "de", name: "German" },
-  { code: "it", name: "Italian" },
-  { code: "ru", name: "Russian" },
-  { code: "zh", name: "Chinese" },
-  { code: "ja", name: "Japanese" },
-  { code: "ko", name: "Korean" },
-  { code: "hi", name: "Hindi" },
-  { code: "id", name: "Indonesian" },
-  { code: "vi", name: "Vietnamese" },
-];
-
-/// Display name for a stored output code, falling back to the code itself.
-export function outputName(code: string): string {
-  return OUTPUT_LANGUAGES.find((l) => l.code === code)?.name ?? code;
 }

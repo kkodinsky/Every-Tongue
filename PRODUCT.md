@@ -62,8 +62,8 @@ tone. It states what is true.
    land from three metres. Nothing is allowed to compete with it.
 4. **Live controls and setup controls do not mix.** Anything that can break a
    running service stays off the operating surface.
-5. **Honest gaps.** Where the system genuinely has no data (utterance counts on
-   the OpenAI engine), it says so rather than showing a zero.
+5. **Honest gaps.** Where the system genuinely has no data (a feed that reports
+   no utterance count), it says so rather than showing a zero.
 
 ## Accessibility & Inclusion
 

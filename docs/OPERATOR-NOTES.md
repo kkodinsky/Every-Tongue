@@ -24,8 +24,8 @@ to `NEEDED` is telling you something changed.
 
 1. **Account** — how translation gets paid for: your church's own provider key,
    in Settings → API key → *Add a key*. Usage bills to your church's account,
-   and the key never leaves this browser — it goes straight to OpenAI or Google
-   and never to us. There is no other option; the shared passphrase that used to
+   and the key never leaves this browser — it goes straight to Google and never
+   to us. There is no other option; the shared passphrase that used to
    run on somebody else's account was removed on 2026-08-19.
 
    One consequence worth knowing: signing in on a *new* laptop brings back every

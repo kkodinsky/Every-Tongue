@@ -7,8 +7,10 @@ server/node_modules/
 server/.env
 
 
-# XcodeGen output — regenerate with `xcodegen generate` and open the
-# resulting ChurchLiveTranslate.xcodeproj. Never retain numbered copies.
+# XcodeGen output. The iOS target was retired 2026-08-20 (see
+# docs/IOS-CLIENT-RETIRED.md) and project.yml went with it, so nothing generates
+# these any more — the patterns stay only to keep a stale local copy from being
+# committed by someone who had the project open at the time.
 ChurchLiveTranslate*.xcodeproj/
 xcuserdata/
 server/web/dist/
