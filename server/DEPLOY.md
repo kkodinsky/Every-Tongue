@@ -146,6 +146,25 @@ reasoning is next to the switch in `config.toml`: it puts an email round trip
 between a volunteer and a console they may be setting up an hour before a
 service. Flip it on if public signup starts attracting junk accounts.
 
+### Two things to know before touching this
+
+**`supabase config push` overwrites the hosted project's ENTIRE auth config**
+with `supabase/config.toml`, not just the parts you edited. Most of that file is
+still the CLI's default template. `site_url` was `http://127.0.0.1:3000` until
+2026-08-20 — pushing it would have pointed every reset link in every email at a
+port on the recipient's own laptop. It is corrected now, but read the whole
+`[auth]` block before pushing, and prefer setting SMTP and templates in the
+dashboard until someone has audited the rest.
+
+**Nothing currently triggers these emails from the console.** As of 2026-08-20:
+signup confirmations are off, and there is no password-reset flow, no invite
+flow, and no change-email flow in the UI — `server/web/src/lib/account.ts` has
+no `resetPasswordForEmail` and no `updateUser`. The templates and the Resend
+sender are real and correct, and they take effect the moment any of those flows
+exists or an admin sends an invite from the Supabase dashboard. But do not
+expect to receive one by using the console today. A "forgot password" flow on
+the gate screen is the smallest piece of work that makes this reachable.
+
 ## Project and deploys
 
 - Vercel project: `church-translate-token` on Kyler's **personal** Vercel account

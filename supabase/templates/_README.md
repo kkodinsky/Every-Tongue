@@ -40,6 +40,18 @@ Email is not the web. Every rule below is a workaround for a real client:
   half-applies is worse than a light email inverted cleanly. The palette is
   chosen so that automatic inversion stays legible.
 
+## Nothing sends these yet
+
+As of 2026-08-20 the console has no flow that triggers any of them: signup
+confirmations are off, and `server/web/src/lib/account.ts` has no
+`resetPasswordForEmail` and no `updateUser`, so there is no reset, invite, or
+change-email path in the UI. An admin can still send an invite or a reset from
+the Supabase dashboard, and those will use these templates.
+
+They are written now because the deliverability fix (a real sender on a verified
+domain) had to happen anyway, and because the alternative — adding a reset flow
+and discovering its email looks like phishing — is the worse order.
+
 ## Editing them
 
 Supabase interpolates Go template variables: `{{ .ConfirmationURL }}`,
