@@ -163,10 +163,27 @@ from the console: signup confirmations are off, and there is no invite or
 change-email flow in the UI. An admin can still send an invite or a reset from
 the Supabase dashboard, and those use these templates.
 
-**The reset link depends on `site_url`.** It lands wherever `site_url` points
-(`/console`), and the console reads the recovery session there. Change that value
-and every outstanding reset link breaks — which is a reason to set it in the
-dashboard and in `config.toml` together, never one alone.
+**The reset link depends on the redirect ALLOW LIST, not on Site URL.** Set both
+in the dashboard under Authentication → URL Configuration:
+
+- **Site URL:** `https://every-tongue.com` — an origin, no path. The field will
+  not accept a path (tried 2026-08-20).
+- **Redirect URLs:** `https://every-tongue.com/console` and
+  `http://localhost:5173/console`.
+
+`Account.sendPasswordReset` always passes an explicit `redirectTo` of
+`<origin>/console`, and Supabase honours it when it matches the allow list
+exactly — so the allow list is what makes the flow work. Remove `/console` from
+it and every reset link silently falls back to Site URL, landing on the landing
+page, which never runs the auth code.
+
+The match is exact, so the entry must have no trailing slash: the console builds
+the URL from `location.origin`, which is why it is unaffected by whether the
+operator opened `/console`, `/console/`, or `/console/index.html`.
+
+A link Supabase generates ITSELF — a dashboard-sent invite or reset — carries no
+`redirectTo` and falls back to Site URL, so it lands on the landing page and its
+session is dropped. Nothing in the product does that today.
 
 ## Project and deploys
 

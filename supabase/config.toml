@@ -156,15 +156,26 @@ max_indexes = 5
 enabled = true
 # The base URL of your website. Used as an allow-list for redirects and for constructing URLs used
 # in emails.
-# The origin auth links resolve against. This was the CLI's default
-# (http://127.0.0.1:3000) until 2026-08-20, which is a live trap: `supabase
-# config push` overwrites the HOSTED project's auth config with this file, so
-# pushing it would have pointed every password-reset link in every email at a
-# port on the recipient's own laptop.
+# The FALLBACK an auth link resolves against — used only when a link carries no
+# `redirectTo`, or one that is not in `additional_redirect_urls` below.
 #
-# `/console` rather than the site root: an auth link lands on the operator
-# console, not the landing page a church reads before it has an account.
-site_url = "https://every-tongue.com/console"
+# An origin, with no path, because the dashboard's Site URL field will not take
+# one (tried 2026-08-20). That is fine for the flow the console actually has:
+# `Account.sendPasswordReset` always passes an explicit
+# `redirectTo` of `<origin>/console`, which matches the allow list exactly, so
+# reset links reach the console regardless of this value.
+#
+# What it DOES cost: a link Supabase generates itself — an invite or a reset
+# sent from the dashboard rather than from the console — carries no `redirectTo`
+# and falls back here, landing on the landing page, which never runs the auth
+# code. Nothing in the product does that today. If it ever should, the fix is to
+# forward an auth fragment from the landing page to /console.
+#
+# This was the CLI's default `http://127.0.0.1:3000` until 2026-08-20, which was
+# a live trap: `supabase config push` overwrites the HOSTED project's auth config
+# wholesale, so pushing it would have pointed every reset link in every email at
+# a port on the recipient's own laptop.
+site_url = "https://every-tongue.com"
 # The public URL that Auth serves on. Defaults to the API external URL with `/auth/v1` appended.
 # external_url = ""
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
