@@ -61,6 +61,20 @@ export interface GeminiDeps {
   /// it, playback uses this channel's own whole-device context.
   router?: OutputRouter;
   output?: OutputSpec;
+  /// A feed that exists only for phones: build the playback graph and its
+  /// listener tap, but do NOT connect it to any speaker.
+  ///
+  /// This is how an on-demand language stays out of the room. The headsets are
+  /// wired to fixed channels of the Dante interface that the operator assigned;
+  /// a feed nobody assigned has nowhere to go, and the alternatives are both
+  /// wrong — routing it would put Korean on somebody else's headset channel,
+  /// and letting it reach the default destination would play it out loud over
+  /// whatever the booth laptop's output happens to be. So the graph terminates
+  /// at the MediaStreamDestination that listenerStream() taps, and nowhere else.
+  ///
+  /// Only meaningful without a `router`; a routed feed is by definition one the
+  /// operator has given a channel to.
+  listenersOnly?: boolean;
   /// Shown in the UI so the operator can tell the feeds apart.
   label?: string;
   /// Operator terminology guidance (religious register, scripture-reference
@@ -256,7 +270,13 @@ export class GeminiChannel implements ChannelHandle {
       this.setState({ kind: "live" });
       this.diag(
         `live: auto→${this.targetLanguage} ` +
-          `path=${this.deps.router ? `router(${this.deps.output?.mode}:${this.deps.output?.base})` : "whole-device"} ` +
+          `path=${
+            this.deps.router
+              ? `router(${this.deps.output?.mode}:${this.deps.output?.base})`
+              : this.deps.listenersOnly
+                ? "phones-only"
+                : "whole-device"
+          } ` +
           `auth=own-key${this.deps.glossary ? " glossary" : ""}`,
         true,
       );
@@ -383,14 +403,20 @@ export class GeminiChannel implements ChannelHandle {
       return;
     }
     const options: AudioContextOptions = { sampleRate: GEMINI_OUTPUT_RATE };
-    if (this.deps.outputDeviceId) {
+    // A phone-only feed is never pointed at the house interface: it has no
+    // business holding a sink on hardware the service is playing through.
+    if (this.deps.outputDeviceId && !this.deps.listenersOnly) {
       (options as AudioContextOptions & { sinkId?: string }).sinkId = this.deps.outputDeviceId;
     }
     const context = new AudioContext(options);
     this.playContext = context;
     const gain = context.createGain();
     gain.gain.value = this.volume;
-    gain.connect(context.destination);
+    // The one line that decides whether this feed is audible in the building.
+    // Left unconnected, the graph is still rendered — listenerStream() hangs a
+    // MediaStreamDestination off this same gain, and that IS a destination, so
+    // the context pulls the chain for the phones without a speaker hearing it.
+    if (!this.deps.listenersOnly) gain.connect(context.destination);
     this.playGain = gain;
     this.playHead = 0;
     await context.resume().catch(() => {});

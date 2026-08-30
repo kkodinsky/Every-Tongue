@@ -32,6 +32,7 @@ const KEYS = {
   fixedRoomCode: "fixedRoomCode",
   wifiSsid: "wifiSsid",
   wifiPassword: "wifiPassword",
+  onDemandLimit: "onDemandFeedLimit",
 } as const;
 
 /// One operator-supplied API key, remembered under a name the booth chooses.
@@ -149,6 +150,32 @@ export interface ChannelSlot {
 
 export const SLOT_COUNT = 2;
 
+/// The most extra feeds a congregant's phone may cause to be started, over and
+/// above the operator's configured slots.
+///
+/// A hard ceiling on the ceiling. Each on-demand feed is another Gemini Live
+/// socket, another capture of the input device, and another AudioContext on the
+/// booth laptop; six plus the two slots is eight simultaneous sessions, which is
+/// past what a volunteer's machine will carry gracefully and well past what any
+/// congregation has ever needed at once. An operator who reaches for a number
+/// beyond this wants a second console, not a bigger slider.
+export const ON_DEMAND_LIMIT_MAX = 6;
+
+/// What a church gets without choosing.
+///
+/// TWO, not zero. Zero would ship the feature switched off, and the Sunday it
+/// was built for — the visiting family nobody anticipated — would go exactly as
+/// it went before, because the operator would first have to know the setting
+/// existed. Two is a visiting family and one more, and it can only ever run in a
+/// church that has already turned listener streaming on, which is itself off by
+/// default and switched on deliberately. So the church paying for these sessions
+/// has already decided that phones in the pews matter.
+///
+/// It is also bounded by the same number as the configured slots, which makes
+/// the worst case easy for the booth to hold in their head: at most twice the
+/// billing they already understand.
+export const ON_DEMAND_LIMIT_DEFAULT = 2;
+
 /// Storage keys this console no longer reads, deleted on load.
 ///
 /// Removing the code that reads a value does not remove the value. Two of these
@@ -179,6 +206,8 @@ function defaultSlots(): ChannelSlot[] {
   ];
 }
 
+const clampOnDemand = (value: number) =>
+  Math.max(0, Math.min(Math.round(value), ON_DEMAND_LIMIT_MAX));
 const clampVolume = (value: number) => Math.max(0, Math.min(value, 1));
 const clampLineCount = (value: number) => Math.max(1, Math.min(Math.round(value), 20));
 const clampFloor = (value: number) =>
@@ -272,6 +301,30 @@ export class Settings {
   set wifiPassword(password: string) {
     if (password === "") this.storage.removeItem(KEYS.wifiPassword);
     else this.storage.setItem(KEYS.wifiPassword, password);
+  }
+
+  /// How many feeds a congregant's phone may cause to be started beyond the
+  /// configured slots, at any one moment. 0 refuses on-demand languages
+  /// entirely — phones then get exactly the slots, which is how this worked
+  /// before 2026-08-30.
+  ///
+  /// A ceiling and not a budget: it bounds what runs SIMULTANEOUSLY, not what a
+  /// service may start over its length. A feed that has been dropped frees its
+  /// place, so a morning where four different visitors each ask for a different
+  /// language at different times runs inside a limit of one.
+  ///
+  /// Stored as a plain integer, clamped on both read and write, because this
+  /// number is spendable: it travels with the church's account (consoleConfig),
+  /// and a corrupt or hand-edited value must resolve to something bounded
+  /// rather than to a console that opens sockets until the key is exhausted.
+  get onDemandFeedLimit(): number {
+    const raw = this.storage.getItem(KEYS.onDemandLimit);
+    if (raw === null) return ON_DEMAND_LIMIT_DEFAULT;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? clampOnDemand(parsed) : ON_DEMAND_LIMIT_DEFAULT;
+  }
+  set onDemandFeedLimit(value: number) {
+    this.storage.setItem(KEYS.onDemandLimit, String(clampOnDemand(value)));
   }
 
   get inputDeviceId(): string | null {

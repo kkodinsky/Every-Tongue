@@ -11,7 +11,13 @@ import { ListenerBroadcast, type ListenerFeed } from "../channel/listenerBroadca
 import { SignalClient, type RoomFeed } from "../lib/signaling";
 import { GeminiChannel } from "../channel/geminiChannel";
 import { OutputRouter } from "../channel/outputRouter";
-import { geminiTargetName } from "../lib/geminiLive";
+import { GEMINI_TARGETS, geminiTargetName } from "../lib/geminiLive";
+import {
+  listenerMenu,
+  ON_DEMAND_START_TIMEOUT_MS,
+  sweepOnDemand,
+  type OnDemandFeedState,
+} from "../lib/onDemand";
 import {
   describeOutputSpec,
   type OutputSpec,
@@ -84,6 +90,12 @@ export interface StoreDeps {
   /// feed is a language plus the output channel it is routed to, and the two
   /// cannot be chosen independently. Tests substitute a fake here.
   createChannel?: (slot: ChannelSlot, onChange: () => void) => ChannelHandle;
+  /// Builds a feed a phone asked for. Takes a bare language and no slot,
+  /// because that is precisely what it has: no operator chose it, and it is
+  /// routed nowhere in the building. Kept a separate dep rather than a flag on
+  /// createChannel so that the configured path — the one carrying the service —
+  /// is not touched at all by a congregant's request.
+  createOnDemandChannel?: (language: string, onChange: () => void) => ChannelHandle;
 }
 
 /// App-level state that outlives any single screen. Crucially the channel and
@@ -101,6 +113,16 @@ export class AppStore {
   /// two when the church runs simultaneous languages on separate Dante
   /// channels. Empty when idle.
   channels: ChannelHandle[] = [];
+  /// Feeds a phone asked for, by language. Deliberately NOT in `channels`:
+  /// that array is the operator's configured slots, and half the console reads
+  /// it positionally against `settings.channelSlots` (output channels, feed
+  /// tiles, the primary feed). Appending a congregant's language to it would
+  /// quietly re-index the operator's own routing.
+  ///
+  /// Empty on every console where nobody asks for anything, which is the
+  /// promise this feature ships under: a church that never uses it cannot tell
+  /// it exists.
+  readonly onDemand = new Map<string, { channel: ChannelHandle; idleSinceMs: number | null }>();
   devices: AudioDeviceList | null = null;
   deviceError: string | null = null;
   /// Channels the selected input device exposes; drives the channel picker.
@@ -122,6 +144,10 @@ export class AppStore {
   private readonly audioElement: HTMLAudioElement | null;
   private readonly now: () => number;
   private readonly createChannel: (slot: ChannelSlot, onChange: () => void) => ChannelHandle;
+  private readonly createOnDemandChannel: (
+    language: string,
+    onChange: () => void,
+  ) => ChannelHandle;
   private readonly subscribers = new Set<() => void>();
   private lastLoggedStateKind: string | null = null;
   private lastLoggedError: string | null = null;
@@ -389,6 +415,9 @@ export class AppStore {
     this.volume = deps.settings.defaultVolume;
     this.requestedScreen = initialScreen(this.canOperate);
     this.createChannel = deps.createChannel ?? ((slot, onChange) => this.buildChannel(slot, onChange));
+    this.createOnDemandChannel =
+      deps.createOnDemandChannel ??
+      ((language, onChange) => this.buildOnDemandChannel(language, onChange));
   }
 
   subscribe(fn: () => void): void {
@@ -616,27 +645,207 @@ export class AppStore {
   /// instant the room opens — before any engine has connected or spoken, and
   /// without touching a playback graph. (Public for the same reason as
   /// listenerFeeds: the broadcast asks for it, and tests exercise it.)
+  ///
+  /// STILL SYNCHRONOUS, and this is the one thing about this method that must
+  /// not change. It is called on the broadcast's poll loop; resolving a feed
+  /// waits on the engine's socket, and awaiting that here would stop the
+  /// console pulling offers, so nobody could join while an engine was
+  /// connecting. Nothing below asks an engine anything — a language is known
+  /// from the slot it was configured in, and an on-demand language is known
+  /// from the map the moment its feed is registered.
+  ///
+  /// Since 2026-08-30 the list is a MENU rather than a manifest: the running
+  /// feeds, plus every language this console would start on request while it
+  /// has headroom under the operator's ceiling. The flag is what lets the phone
+  /// say "starting your language" instead of "connecting", and the headroom
+  /// check is what stops it offering a language the console would refuse.
   listenerLanguages(): RoomFeed[] {
     const seen = new Set<string>();
-    const languages: RoomFeed[] = [];
-    for (const channel of this.channels) {
+    const live: RoomFeed[] = [];
+    // Configured slots first, so the languages the church actually chose head
+    // the picker; the ones a visitor caused follow in the order they started.
+    for (const channel of [...this.channels, ...this.onDemandChannels]) {
       const code = channel.targetLanguage;
       // Two slots set to the same language would otherwise offer a congregant
       // the same choice twice; they still get their own feed, and the join
       // falls to the first, which is what picking either would have done.
       if (seen.has(code)) continue;
       seen.add(code);
-      languages.push({ code, name: geminiTargetName(code) });
+      live.push({ code, name: geminiTargetName(code) });
     }
-    return languages;
+    return listenerMenu({
+      live,
+      speakable: GEMINI_TARGETS,
+      headroom: this.onDemandHeadroom,
+    });
   }
 
   /// Captions for one language, for a phone reading instead of listening.
   /// Empty when no feed is on air in that language — the phone says so rather
   /// than showing a blank pane it cannot explain.
   listenerCaptions(language: string): CaptionLine[] {
-    const channel = this.channels.find((c) => c.targetLanguage === language);
+    const channel = [...this.channels, ...this.onDemandChannels].find(
+      (c) => c.targetLanguage === language,
+    );
     return channel?.captions.lines ?? [];
+  }
+
+  // MARK: - On-demand feeds
+
+  /// The extra feeds phones have caused, in the order they started.
+  get onDemandChannels(): ChannelHandle[] {
+    return [...this.onDemand.values()].map((entry) => entry.channel);
+  }
+
+  /// How many more on-demand feeds this console would start right now. Zero
+  /// while idle: a feed cannot exist without a session to hang off, and
+  /// publishing a menu of languages before Go Live would promise a service
+  /// nobody has started.
+  get onDemandHeadroom(): number {
+    if (this.channels.length === 0) return 0;
+    return Math.max(0, this.settings.onDemandFeedLimit - this.onDemand.size);
+  }
+
+  /// A phone asked for a language nothing is speaking. Start one, or refuse.
+  ///
+  /// Returns the stream the listener will hear, or null when this console will
+  /// not (or could not) serve it — the broadcast turns a null into a dropped
+  /// peer, so the phone learns quickly rather than waiting on an answer that is
+  /// never coming.
+  ///
+  /// The ceiling is checked and the map written SYNCHRONOUSLY, before anything
+  /// is awaited, for the same reason the broadcast reserves a listener slot up
+  /// front: a limit tested against a map that is only written after an await is
+  /// not a limit at all — a burst of joins all pass the check before any of them
+  /// lands, which is exactly the case that costs money. Registering up front
+  /// also means a second phone asking for the same language while the first is
+  /// still connecting waits for that feed instead of opening a second session
+  /// in the same language.
+  async startOnDemandFeed(language: string): Promise<ListenerFeed | null> {
+    const existing = this.onDemand.get(language);
+    if (existing) {
+      const stream = await this.awaitFeedStream(existing.channel);
+      return stream ? { language, stream } : null;
+    }
+    if (this.channels.length === 0) return null; // not live: nothing to hang a feed off
+    // Never shadow a configured slot. Reaching here with a slot's own language
+    // means that slot produced no stream — it failed, or is mid-reconnect — and
+    // opening a second session in the same language would pay twice for one
+    // sermon AND hide a broken headset feed behind a working phone one. That
+    // failure belongs on the operator's rail, where they can fix it.
+    if (this.channels.some((c) => c.targetLanguage === language)) return null;
+    if (!GEMINI_TARGETS.some((l) => l.code === language)) {
+      // A language this build can neither speak nor explain itself in. Only
+      // reachable by a hand-made request — the published menu never offers one.
+      this.errorLog.record(this.now(), "error", `listeners: cannot speak ${language}`);
+      return null;
+    }
+    if (this.onDemandHeadroom <= 0) {
+      this.errorLog.record(
+        this.now(),
+        "error",
+        `listeners: ${geminiTargetName(language)} refused — on-demand limit ` +
+          `(${this.settings.onDemandFeedLimit}) reached`,
+      );
+      this.emit();
+      return null;
+    }
+
+    const channel = this.createOnDemandChannel(language, () => this.onChannelChange());
+    // Registered before start(), and with the idle clock already running: if
+    // the phone that caused this never arrives, the sweep reaps it on the
+    // ordinary schedule instead of leaving a session nobody is paying attention
+    // to. A listener that does arrive clears the mark on the next tick.
+    this.onDemand.set(language, { channel, idleSinceMs: this.now() });
+    this.errorLog.record(
+      this.now(),
+      "state",
+      `listeners: starting ${geminiTargetName(language)} on request ` +
+        `(${this.onDemand.size}/${this.settings.onDemandFeedLimit})`,
+    );
+    channel.setVolume(this.volume);
+    channel.start();
+    this.emit();
+
+    const stream = await this.awaitFeedStream(channel);
+    if (!stream) {
+      // Not stopped here. The feed may still be coming good — a slow uplink is
+      // not a failed session — and the phone that gave up can simply tap again
+      // and land on it. If nobody does, the sweep drops it.
+      this.errorLog.record(
+        this.now(),
+        "error",
+        `listeners: ${geminiTargetName(language)} not ready in time`,
+      );
+      this.emit();
+      return null;
+    }
+    return { language, stream };
+  }
+
+  /// Wait for a feed's audio graph, but not longer than a phone will wait for
+  /// an answer. See ON_DEMAND_START_TIMEOUT_MS for why giving up first is the
+  /// better failure.
+  private async awaitFeedStream(channel: ChannelHandle): Promise<MediaStream | null> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        channel.listenerStream?.() ?? Promise.resolve(null),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), ON_DEMAND_START_TIMEOUT_MS);
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  }
+
+  /// Stop any on-demand feed whose listeners have all gone and stayed gone.
+  ///
+  /// Runs on the broadcast's poll tick, because the room being open is exactly
+  /// the condition under which these feeds are worth anything. The decision
+  /// itself is in lib/onDemand.ts, tested without a socket or a phone; this is
+  /// the wiring, and it is public for the same reason listenerFeeds is — the
+  /// broadcast drives it, and it is the one thing standing between a visitor's
+  /// language and an open session nobody is listening to.
+  sweepOnDemandFeeds(): void {
+    if (this.onDemand.size === 0) return;
+    // Every peer's language, INCLUDING peers still negotiating — a feed must
+    // not be reaped in the seconds between being started and its listener
+    // arriving on it.
+    const demanded = new Set((this.broadcast?.listeners ?? []).map((l) => l.language));
+    const feeds: OnDemandFeedState[] = [...this.onDemand.entries()].map(([language, entry]) => ({
+      language,
+      idleSinceMs: entry.idleSinceMs,
+    }));
+    const { idleSinceMs, stop } = sweepOnDemand(feeds, demanded, this.now());
+    for (const [language, mark] of idleSinceMs) {
+      const entry = this.onDemand.get(language);
+      if (entry) entry.idleSinceMs = mark;
+    }
+    for (const language of stop) {
+      this.dropOnDemandFeed(language, "nobody listening");
+    }
+    if (stop.length > 0) this.emit();
+  }
+
+  private dropOnDemandFeed(language: string, why: string): void {
+    const entry = this.onDemand.get(language);
+    if (!entry) return;
+    this.onDemand.delete(language);
+    entry.channel.stop();
+    this.errorLog.record(
+      this.now(),
+      "state",
+      `listeners: stopped ${geminiTargetName(language)} — ${why}`,
+    );
+  }
+
+  /// Every on-demand feed down at once. Called when the room closes for any
+  /// reason: a session that nobody can reach any more must not keep billing.
+  private stopOnDemandFeeds(why: string): void {
+    if (this.onDemand.size === 0) return;
+    for (const language of [...this.onDemand.keys()]) this.dropOnDemandFeed(language, why);
   }
 
   startListeners(): void {
@@ -653,9 +862,20 @@ export class AppStore {
     this.broadcast = new ListenerBroadcast({
       signal: new SignalClient(),
       feeds: () => this.listenerFeeds(),
+      startFeed: (language) => this.startOnDemandFeed(language),
       languages: () => this.listenerLanguages(),
       captions: (language) => this.listenerCaptions(language),
-      onChange: () => this.emit(),
+      onTick: () => this.sweepOnDemandFeeds(),
+      onChange: () => {
+        // The broadcast can stop ITSELF — a signalling store that has gone away
+        // takes the room down from inside the poll loop. No tick ever arrives
+        // after that, so the sweep would never run and every feed a phone had
+        // asked for would keep billing with nobody able to reach it.
+        if (this.broadcast && this.broadcast.room === null) {
+          this.stopOnDemandFeeds("the listener room closed");
+        }
+        this.emit();
+      },
       onError: (message) => {
         this.errorLog.record(this.now(), "error", `listeners: ${message}`);
         this.emit();
@@ -670,6 +890,9 @@ export class AppStore {
     if (!this.broadcast) return;
     this.broadcast.stop();
     this.broadcast = null;
+    // The only reason these feeds exist is the phones that asked for them, and
+    // the room they asked through has just closed.
+    this.stopOnDemandFeeds("the listener room closed");
     this.errorLog.record(this.now(), "state", "listeners: room closed");
     this.emit();
   }
@@ -709,6 +932,49 @@ export class AppStore {
     return channel;
   }
 
+  /// A feed for a language a phone asked for. The same engine as a configured
+  /// slot, wired differently in three ways, each of them a deliberate refusal
+  /// to touch the service the operator is running:
+  ///
+  /// - NO ROUTER. A routed feed lands on a channel of the Dante interface, and
+  ///   every channel there belongs to a headset the operator assigned. There is
+  ///   no free channel to give a visitor's language, and taking one would put
+  ///   Korean in somebody else's ear mid-sermon.
+  /// - NO OUTPUT DEVICE, and `listenersOnly` — so it is not audible in the
+  ///   building at all. Without that flag the engine's own playback graph
+  ///   reaches the destination, and a language nobody in the room asked for
+  ///   would play out loud over whatever the booth laptop drives.
+  /// - NO `onLocalStream`. The VU meter follows the capture the operator is
+  ///   watching; a feed a congregant caused must not re-point the console's
+  ///   own instrument.
+  ///
+  /// What it DOES share is the input: the same device, the same channel, the
+  /// same gate floor (registered so the Live screen's fader moves it too). It
+  /// is the same sermon, translated again. That does mean another
+  /// getUserMedia of the same interface and another AudioWorklet per feed —
+  /// which is what the operator's ceiling exists to bound, and why its
+  /// default is small.
+  private buildOnDemandChannel(language: string, onChange: () => void): ChannelHandle {
+    const channel = new GeminiChannel({
+      targetLanguage: language,
+      apiKey: () => this.settings.geminiKeys.active(),
+      inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []).deviceId,
+      inputChannel: this.settings.inputChannel,
+      inputChannelCount: this.inputChannelCount,
+      outputDeviceId: null,
+      listenersOnly: true,
+      getNoiseFloorDb: () => this.settings.inputFloorDb,
+      onGate: (gate) => this.registerGate(gate),
+      label: geminiTargetName(language),
+      glossary: this.settings.geminiGlossary,
+      onDiag: (message) => {
+        this.errorLog.record(this.now(), "state", `on request: ${message}`);
+        this.emit();
+      },
+    });
+    channel.onChange = onChange;
+    return channel;
+  }
 
   stopLive(): void {
     // Instantaneous by design: silence the sink synchronously so the operator
@@ -721,6 +987,10 @@ export class AppStore {
     // Before the router and tap close: the listener feeds hang off their graphs.
     this.broadcast?.stop();
     this.broadcast = null;
+    // End Session ends every session, including the ones the operator did not
+    // start. Nothing here may survive the transport going idle — a socket left
+    // open after the service is a bill with no service attached to it.
+    this.stopOnDemandFeeds("session ended");
     for (const channel of this.channels) channel.stop();
     this.channels = [];
     this.gates.clear(); // each channel closed its own gate in stop()
@@ -733,16 +1003,27 @@ export class AppStore {
   }
 
   toggleHold(): void {
-    // Hold applies to every running feed — the operator is muting the room.
-    for (const channel of this.channels) channel.toggleHold();
+    // Hold applies to every running feed — the operator is muting the room,
+    // and a phone is in the room. On-demand feeds included: the operator who
+    // holds because something is being said that should not be translated
+    // means all of it, not just the languages they configured.
+    //
+    // A feed that STARTS during a hold is not caught: GeminiChannel only holds
+    // from `live`, and a channel three seconds into its handshake is not there
+    // yet. Left alone rather than solved with a state watcher — a hold is brief,
+    // deliberate, and rare, and the window is the few seconds of one join.
+    for (const channel of [...this.channels, ...this.onDemandChannels]) channel.toggleHold();
   }
 
   setVolume(volume: number): void {
     this.volume = Math.max(0, Math.min(volume, 1));
     this.settings.defaultVolume = this.volume;
-    for (const channel of this.channels) channel.setVolume(this.volume);
+    for (const channel of [...this.channels, ...this.onDemandChannels]) {
+      channel.setVolume(this.volume);
+    }
     // Phones follow the operator's volume: the listener taps sit after the
-    // feed gain on the router graph.
+    // feed gain on the router graph, and an on-demand feed's own gain is the
+    // only thing between its engine and the phone.
   }
 
   /// Move the input gate floor (null = off): persisted, and applied to every

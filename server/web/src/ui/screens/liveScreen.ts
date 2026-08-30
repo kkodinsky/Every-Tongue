@@ -68,6 +68,7 @@ export class LiveScreen implements Screen {
   private listenerCode!: HTMLElement;
   private listenerCount!: HTMLElement;
   private listenerHint!: HTMLElement;
+  private listenerExtra!: HTMLElement;
   private listenerQr!: HTMLElement;
   private listenerEnlarge!: HTMLButtonElement;
   private qrOverlay!: HTMLElement;
@@ -213,6 +214,12 @@ export class LiveScreen implements Screen {
     this.listenerCode = el("div", { class: "listener-code" }, ["------"]);
     this.listenerCount = el("div", { class: "listener-count" }, ["—"]);
     this.listenerHint = el("div", { class: "hint" }, [""]);
+    // Languages a congregant asked this console to start, which nobody in the
+    // booth chose and which each cost another billed session. The feed tiles in
+    // ENGINE carry their state; this line is here because it is where the
+    // operator is already looking when they think about phones, and because a
+    // feature that can quietly add sessions has to be readable without hunting.
+    this.listenerExtra = el("div", { class: "hint" }, [""]);
     // Light plate behind the code: a QR needs the contrast, and the console's
     // near-black surface would make it unreadable.
     this.listenerQr = el("div", { class: "qr-plate" });
@@ -227,7 +234,12 @@ export class LiveScreen implements Screen {
         this.listenerCount,
       ]),
       el("div", { class: "listener-body" }, [
-        el("div", {}, [this.listenerCode, this.listenerHint, this.listenerEnlarge]),
+        el("div", {}, [
+          this.listenerCode,
+          this.listenerHint,
+          this.listenerExtra,
+          this.listenerEnlarge,
+        ]),
         this.listenerQr,
       ]),
     ]);
@@ -464,6 +476,17 @@ export class LiveScreen implements Screen {
         : fixed
           ? `Permanent code — the QR keeps working. The room opens when you go live.`
           : "The room opens when you go live.";
+
+    // Named, counted, and against the ceiling — the three things somebody
+    // paying for these needs. Absent entirely when nobody has asked for one,
+    // so a church that never sees this feature never sees a line about it.
+    const extra = this.store.onDemandChannels;
+    this.listenerExtra.textContent =
+      extra.length === 0
+        ? ""
+        : `On request: ${extra.map((c) => geminiTargetName(c.targetLanguage)).join(", ")} ` +
+          `— ${extra.length}/${this.store.settings.onDemandFeedLimit} extra feeds`;
+    this.listenerExtra.style.display = extra.length === 0 ? "none" : "";
   }
 
   /// Re-encodes only when the room actually changes; the update loop runs on
@@ -769,18 +792,30 @@ export class LiveScreen implements Screen {
     const slots = s.channelSlots.filter((slot) => slot.enabled);
 
     if (channels.length > 0) {
-      return channels.map((channel, i) => {
+      const view = (channel: (typeof channels)[number], where: string): FeedView => {
         const spoken = channel.utterancesSpoken;
         const kind = channel.state.kind;
         return {
           name: geminiTargetName(channel.targetLanguage),
-          channel: formatOutputSpec(slots[i]?.output ?? "device"),
+          channel: where,
           stateWord: kind === "live" ? "live" : kind,
           // A dead feed must not read as merely cautious.
           cls: kind === "live" ? "ok" : kind === "failed" ? "bad" : "warn",
           count: spoken === undefined ? "—" : `${spoken} utt`,
         };
-      });
+      };
+      return [
+        // The operator's slots first and unchanged, indexed against the enabled
+        // slots for their output channel — the reason on-demand feeds are a
+        // separate list in the store rather than appended to `channels`.
+        ...channels.map((channel, i) => view(channel, formatOutputSpec(slots[i]?.output ?? "device"))),
+        // Then the ones a phone caused. They get a tile of their own kind, with
+        // the same state word and the same honest count, because they are real
+        // engine sessions on the church's key and an operator must be able to
+        // see every session that is running. Where a slot names a Dante channel,
+        // these say where they actually go: nowhere in the building.
+        ...this.store.onDemandChannels.map((channel) => view(channel, "on request · phones")),
+      ];
     }
 
     // Slot 0 is always enabled, so there is always at least one tile — the

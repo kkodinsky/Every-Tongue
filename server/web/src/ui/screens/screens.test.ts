@@ -222,3 +222,74 @@ describe("Live rail input warning", () => {
     expect(warning.textContent).toBe("");
   });
 });
+
+// A feature that can start billable sessions nobody at the desk asked for has
+// to be readable off the operating surface, or the console is lying about what
+// it is running. Per PRODUCT.md the operator's job is to know at a glance that
+// it is working — which means knowing what "it" currently is.
+describe("Live rail on-demand feeds", () => {
+  let host: HTMLElement;
+  beforeEach(() => {
+    host = document.createElement("div");
+    document.body.replaceChildren(host);
+  });
+
+  const liveWithExtras = () => {
+    const settings = new Settings(fakeStorage());
+    settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
+    settings.listenersEnabled = true;
+    const slot = new FakeChannel();
+    const store = new AppStore({
+      settings,
+      audioElement: document.createElement("audio"),
+      createChannel: (_slot, onChange) => {
+        slot.onChange = onChange;
+        return slot;
+      },
+      createOnDemandChannel: (language, onChange) => {
+        const extra = new FakeChannel();
+        extra.targetLanguage = language;
+        extra.utterancesSpoken = 7;
+        extra.onChange = onChange;
+        return extra;
+      },
+    });
+    store.goLive();
+    return store;
+  };
+
+  it("shows a feed a phone caused, with where it actually goes", async () => {
+    const store = liveWithExtras();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    // Before anyone asks, the rail is exactly the configured feeds — a church
+    // that never uses this must not be able to tell it shipped.
+    expect(host.querySelectorAll(".feed-row")).toHaveLength(1);
+    expect(host.textContent).not.toContain("On request");
+
+    await store.startOnDemandFeed("ko");
+    screen.update();
+
+    const rows = [...host.querySelectorAll(".feed-row")];
+    expect(rows).toHaveLength(2);
+    expect(rows[1]?.textContent).toContain("Korean");
+    // Where a configured feed names a Dante channel, this names the truth: it
+    // is not going anywhere in the building.
+    expect(rows[1]?.textContent).toContain("on request · phones");
+    expect(rows[1]?.textContent).toContain("7 utt");
+  });
+
+  it("names the extras against the ceiling in the Listeners card", async () => {
+    const store = liveWithExtras();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    await store.startOnDemandFeed("ko");
+    screen.update();
+
+    const line = [...host.querySelectorAll(".listener-block .hint")].find((n) =>
+      n.textContent?.includes("On request"),
+    );
+    expect(line?.textContent).toContain("Korean");
+    expect(line?.textContent).toContain(`1/${store.settings.onDemandFeedLimit} extra feeds`);
+  });
+});

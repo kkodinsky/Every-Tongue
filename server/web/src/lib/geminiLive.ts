@@ -42,14 +42,26 @@ export function geminiWsUrl(apiKey: string): string {
 export const GEMINI_INPUT_RATE = 16000;
 export const GEMINI_OUTPUT_RATE = 24000;
 
-/// Curated target list for the experimental engine. The model advertises 70+;
-/// these are the ones this congregation plausibly runs, Estonian and
-/// Ukrainian included because no other live engine can speak them.
+/// Every language this console can speak. The model advertises 70+; this is the
+/// subset the LISTENER PAGE can also write itself in (lib/listenerStrings.ts),
+/// and that is the boundary on purpose — a translation delivered inside a page
+/// the listener cannot read fails the one person the product exists for.
+/// listenerStrings.test.ts holds the two sets together in both directions, so
+/// neither can grow without the other.
 ///
-/// The list grows from the room, not from the model. Korean was added on
-/// 2026-08-30 because Korean visitors came to a service and got by in English —
-/// which is the whole failure this product exists to prevent. A language earns
-/// its place here the day somebody in the building needs it.
+/// It was a hand-curated 13 until 2026-08-30 — "the ones this congregation
+/// plausibly runs". That curation was a guess about who walks through the door,
+/// and it was wrong on the Sunday a Korean family visited: nobody had
+/// configured Korean, so they followed the service in English. Since a phone can
+/// now ask for a feed the operator never anticipated, the list of what the
+/// console CAN speak stopped being a prediction and became a capability. The
+/// first eight are still ordered by what this church actually runs, because that
+/// is what the operator's slot pickers open on.
+///
+/// Widening this widens the operator's headset language pickers too, which is
+/// the right consequence rather than a side effect: after this change the
+/// console genuinely can put Korean on a Dante channel, and a picker that hid
+/// what the machine can do would be lying to the person operating it.
 export const GEMINI_TARGETS: readonly Language[] = [
   { code: "en", name: "English" },
   { code: "ru", name: "Russian" },
@@ -64,7 +76,14 @@ export const GEMINI_TARGETS: readonly Language[] = [
   { code: "da", name: "Danish" },
   { code: "es", name: "Spanish" },
   { code: "fr", name: "French" },
+  { code: "pt", name: "Portuguese" },
+  { code: "it", name: "Italian" },
+  { code: "zh", name: "Chinese" },
+  { code: "ja", name: "Japanese" },
   { code: "ko", name: "Korean" },
+  { code: "hi", name: "Hindi" },
+  { code: "id", name: "Indonesian" },
+  { code: "vi", name: "Vietnamese" },
 ];
 
 export function geminiTargetName(code: string): string {

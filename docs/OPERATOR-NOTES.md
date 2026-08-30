@@ -71,6 +71,31 @@ earbuds are in.
 A phone that won't connect is almost always the network: same wifi as the
 console, not cellular, not a guest SSID that stops devices seeing each other.
 
+### Languages you did not configure
+
+A visitor whose language is not on either of your feeds can still pick it on
+their phone. The console opens a translation for it there and then — audio to
+that phone only, never onto a headset channel — and drops it again once nobody
+is listening.
+
+Settings → Preferences → **Languages started on request** is the ceiling: how
+many of these may run *at the same time*, on top of your configured feeds.
+**Two by default.** Each one is another session billed to your own API key, so
+this is a real number, not a formality; set it to **0** to offer phones only the
+languages you configured.
+
+While one is running, the Live screen shows it — a feed tile in ENGINE reading
+*on request · phones*, with the same state word and utterance count as your own
+feeds, and a line in the **Listeners** card naming them against the ceiling
+(e.g. `On request: Korean — 1/2 extra feeds`). Nothing starts without appearing
+there.
+
+The congregant's side: their language is offered in the picker, and when they
+pick one nobody is speaking yet the page tells them so, in their language, and
+says it takes a few seconds to start. Feeds are dropped about a minute and a
+half after their last listener leaves — long enough that someone stepping into
+the foyer and coming back does not pay for another start.
+
 ### A printed QR (permanent room code)
 
 Settings → Preferences → **Permanent room code**. Set one (or hit **Suggest**)
