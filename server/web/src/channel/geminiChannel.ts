@@ -80,7 +80,6 @@ const SEND_BATCH_SAMPLES = GEMINI_INPUT_RATE / 4;
 
 export class GeminiChannel implements ChannelHandle {
   captions = new CaptionBuffer();
-  captionGapS: number | null = null;
   lastError: string | null = null;
   readonly isRotating = false;
   targetLanguage: string;

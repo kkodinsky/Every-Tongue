@@ -16,7 +16,6 @@ const fakeStorage = (): KeyValueStorage => {
 class FakeChannel implements ChannelHandle {
   state: ChannelHandle["state"] = { kind: "live" };
   captions = { lines: [] as { id: number; text: string; isFinal: boolean }[] };
-  captionGapS: number | null = 0.4;
   lastError: string | null = null;
   isRotating = false;
   targetLanguage = "en";
