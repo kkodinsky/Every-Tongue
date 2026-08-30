@@ -41,7 +41,6 @@ import { initialScreen, resolveScreen, type ScreenId } from "./router";
 export interface ChannelHandle {
   readonly state: TranslationState;
   readonly captions: Pick<CaptionBuffer, "lines">;
-  readonly captionGapS: number | null;
   readonly lastError: string | null;
   readonly isRotating: boolean;
   readonly isActive: boolean;
