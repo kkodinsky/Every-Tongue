@@ -217,6 +217,23 @@ The VU meter draws the ember scale: lamp gold → amber (≥ −12dB) → warm r
 (≥ −6dB); unlit segments are near-neutral. The QR overlay stays solid black
 (it gets projected) and materializes in; dismissal is instant on purpose.
 
+**The overlay is also the printed sheet.** It carries a mono title line
+(`LIVE TRANSLATION`), then the codes in scan order — the church wifi first
+when one is configured, then the room — each under a numbered mono step
+label. Only the room code takes the display size; the network name is the
+same meter face at roughly half, because exactly one string on the sheet is
+the code and someone reading from the back of a room has to be able to tell
+which. Plates size against the viewport *minus* the chrome beneath them
+(`min(calc(100vh - 230px), 62vw)`, tighter when there are two), since a code
+the projector cuts off is the one thing this surface exists to show.
+
+`@media print` drops the console, lays the same overlay on white at physical
+millimetres (72mm alone, 62mm each when paired — a QR read at arm's length in
+a foyer is a physical size, not a viewport fraction), and removes the two
+things that are only true on a screen: the print button and "click to close".
+It does not depend on the overlay being open, so ⌘P anywhere on Live prints
+the sheet.
+
 ## Listener page (`server/web/listen.html`, served at `/listen`, Join)
 
 Warm paper — a beautifully typeset page from the service bulletin, not a
@@ -297,3 +314,6 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-08-20 | One engine, so no engine picker | The OpenAI engine could not speak Estonian — this church's main feed — and ran one language where the desk runs two. A dropdown with one option is a decision the operator cannot make, presented as though they could. The Translation card is languages and terminology now; the engine is a stated fact on the Live rail, kept because README records that Gemini Live is a preview API |
 | 2026-08-20 | API key quadrant names one provider | It held two pickers shown by engine. With one provider the quadrant says whose Google account pays, and a church never sees a field for a provider it isn't using |
 | 2026-08-20 | The door gains a reset, and takes it over completely | A forgotten password had no route through the console at all, so the reset email was unreachable. Arriving on a recovery link hides sign-in, account creation, and the escape hatch — skipping would leave an operator inside the console on a recovery session with their OLD password still in force, which is the half-finished state the flow exists to prevent |
+| 2026-08-30 | The QR overlay is a printable sheet, and carries a title | A permanent room code exists so a sign by the door works every week without anyone touching the console — and the console could not print one. Two unlabelled QR codes on a wall are a sign nobody scans, so the title line is on both the projection and the paper: the operator has to be able to check the sheet on screen before printing it |
+| 2026-08-30 | The sheet may carry a second code for the church wifi | Listener audio goes phone-to-laptop and never leaves the building, so a visitor on cellular hears nothing — getting them onto the network is part of getting them the sermon, and today it is a password read aloud across a foyer. It cannot be one code: a QR carries a single payload and both `WIFI:` and `https:` are terminal. Two codes in scan order is the whole of what is possible |
+| 2026-08-30 | The listener page's locked-screen tester is gone | It existed to answer whether WebRTC audio survives an iPhone locking. It answered yes, and a measurement rig folded into a congregant-facing page is a surface with a reason nobody left in the room can read. Its log lines moved to the browser console, where a dropped connection is actually diagnosed |

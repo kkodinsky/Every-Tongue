@@ -29,6 +29,8 @@ const KEYS = {
   geminiGlossaryName: "geminiGlossaryName",
   listenersEnabled: "listenersEnabled",
   fixedRoomCode: "fixedRoomCode",
+  wifiSsid: "wifiSsid",
+  wifiPassword: "wifiPassword",
 } as const;
 
 /// One operator-supplied API key, remembered under a name the booth chooses.
@@ -235,6 +237,40 @@ export class Settings {
     const normalized = code === null ? null : normalizeRoomCode(code);
     if (normalized === null) this.storage.removeItem(KEYS.fixedRoomCode);
     else this.storage.setItem(KEYS.fixedRoomCode, normalized);
+  }
+
+  /// The church wifi, so the printed sheet can carry a second QR that joins it.
+  ///
+  /// Listener audio goes phone-to-laptop across the local network and never
+  /// leaves the building, which is the design — and which means a visitor on
+  /// cellular hears nothing at all. Getting them onto the wifi is therefore
+  /// part of getting them the sermon, and today it is done by someone reading a
+  /// password aloud across a foyer.
+  ///
+  /// A PASSWORD IN localStorage, deliberately, and it is worth being plain
+  /// about what that is: the church's own guest wifi key, on the church's own
+  /// sound-desk laptop, which the console then prints onto a sheet of paper
+  /// meant to be pinned to a wall. Every one of those is more exposed than the
+  /// browser store. Blank is the default and the feature simply does not appear
+  /// — a church that would rather not do this does nothing.
+  get wifiSsid(): string | null {
+    const raw = this.storage.getItem(KEYS.wifiSsid)?.trim();
+    return raw ? raw : null;
+  }
+  set wifiSsid(ssid: string | null) {
+    const trimmed = ssid?.trim();
+    if (!trimmed) this.storage.removeItem(KEYS.wifiSsid);
+    else this.storage.setItem(KEYS.wifiSsid, trimmed);
+  }
+
+  /// NOT trimmed, unlike the SSID: a trailing space is a legal character in a
+  /// wifi password, and silently eating one would print a QR that cannot join.
+  get wifiPassword(): string {
+    return this.storage.getItem(KEYS.wifiPassword) ?? "";
+  }
+  set wifiPassword(password: string) {
+    if (password === "") this.storage.removeItem(KEYS.wifiPassword);
+    else this.storage.setItem(KEYS.wifiPassword, password);
   }
 
   get inputDeviceId(): string | null {

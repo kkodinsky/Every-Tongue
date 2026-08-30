@@ -77,45 +77,6 @@
       </div>
     </section>
 
-    <!-- The tester rig, folded away: everything the volunteers used lives on,
-         congregants never see it. -->
-    <details id="diagnostics" class="chassis diag">
-      <summary class="silkscreen">Diagnostics</summary>
-      <div class="chassis-section">
-        <span class="silkscreen">Does it survive a locked screen?</span>
-        <ol>
-          <li>Join, and confirm you hear audio.</li>
-          <li>Tap <b>Begin window</b>.</li>
-          <li><b>Lock the phone.</b> Wait at least 30 seconds. Keep listening.</li>
-          <li>Unlock, come back here, tap <b>End window</b>.</li>
-        </ol>
-        <div class="row window-btns" style="margin-top: 12px">
-          <button id="beginWindow" disabled>Begin window</button>
-          <button id="endWindow" disabled>End window</button>
-        </div>
-        <div class="big-verdict v-idle" id="verdict">not run</div>
-        <table style="margin-top: 8px">
-          <thead>
-            <tr><th>Wall</th><th>Audio received</th><th>Ratio</th></tr>
-          </thead>
-          <tbody>
-            <tr><td id="wall">—</td><td id="audio">—</td><td id="ratio">—</td></tr>
-          </tbody>
-        </table>
-        <p class="note">
-          Measured from the receiver's own sample counter with packet-loss
-          concealment subtracted — a stalled stream cannot read as healthy.
-        </p>
-      </div>
-      <div class="chassis-section">
-        <span class="silkscreen">Event log</span>
-        <div id="log"></div>
-        <div class="row" style="margin-top: 10px">
-          <button id="copyLog">Copy log</button>
-        </div>
-      </div>
-    </details>
-
     <script type="module" src="/src/listen.ts"></script>
   </body>
 </html>

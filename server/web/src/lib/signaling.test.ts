@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  connectionAction,
   generatePeerId,
   generateRoomCode,
   isValidRoomCode,
@@ -135,5 +136,41 @@ describe("SignalClient", () => {
     await expect(client.sendOffer("ABCDEF", "p", "v=0")).rejects.toMatchObject({
       code: "http_504",
     });
+  });
+});
+
+describe("connectionAction", () => {
+  it("settles on connected, even before the live panel is up", () => {
+    // This is the event that raises the live panel, so gating it on already
+    // being there would mean it never fires at all.
+    expect(connectionAction("connected", false)).toBe("settled");
+    expect(connectionAction("connected", true)).toBe("settled");
+  });
+
+  it("watches a disconnect rather than rebuilding on it", () => {
+    // WebRTC reports "disconnected" for a couple of lost packets as readily as
+    // for a dead candidate pair. Rebuilding on sight would tear down a
+    // connection that was about to come back by itself.
+    expect(connectionAction("disconnected", true)).toBe("watch");
+  });
+
+  it("rebuilds a connection that is gone", () => {
+    expect(connectionAction("failed", true)).toBe("rebuild");
+    expect(connectionAction("closed", true)).toBe("rebuild");
+  });
+
+  it("leaves a join in progress alone", () => {
+    // A first join owns its own status line and its own 25-second timeout;
+    // a rebuild ladder running underneath it would fight both.
+    expect(connectionAction("new", true)).toBe("ignore");
+    expect(connectionAction("connecting", true)).toBe("ignore");
+  });
+
+  it("rebuilds nothing for a phone that is not listening", () => {
+    // The congregant who tapped Leave, or never joined. A page that quietly
+    // reconnected them would be putting a sermon back in a pocket.
+    for (const state of ["disconnected", "failed", "closed", "new"] as const) {
+      expect(connectionAction(state, false)).toBe("ignore");
+    }
   });
 });

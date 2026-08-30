@@ -107,17 +107,37 @@ recognizer stops chewing on HVAC rumble and between-speaker chatter.
 
 The gate cannot remove the stage interpreter's voice: a gate knows *how loud*,
 never *who*, and someone close to a mic is louder than the distant speaker.
+Do not try to solve this with the gate. Raising the floor far enough to lose
+the interpreter loses the speaker first.
+
+### Check this before every service — 10 seconds
+
+With the console open on Settings (or Live before you go live), have someone
+**talk into the interpreter's mic** and watch the input meter.
+
+- Meter moves → their voice is in the console's channel. Fix it below, now.
+- Meter stays down → the send is clean. Go.
+
+This is the check that was skipped on 2026-08-30, when both voices ran into
+the console for most of a service and every translated line came out twice.
+Nobody found it from the desk; confused listeners found it, minutes in.
+
+### The two kinds
 
 - **Electrical** — their channel is summed into the mix you sent the console.
-  Fixable: send an aux/matrix carrying **only the speaker's mic**, and pick that
-  channel in Settings → input channel.
-- **Acoustic** — their amplified voice reaches the speaker's own capsule through
-  the air, so it rides in however you route the send. No routing fixes this.
-  Keep the interpreter out of the speakers covering the pulpit, or out of the
-  house mix entirely if the console already covers those languages.
+  This is the common one and the one the check above catches. Fixable: send an
+  aux/matrix carrying **only the speaker's mic**, and pick that channel in
+  Settings → input channel. A fader pulled down works for the rest of the
+  service; the aux send works every week without anyone remembering.
+- **Acoustic** — their amplified voice reaches the speaker's own capsule
+  through the air, so it rides in however you route the send. No routing fixes
+  this. Keep the interpreter out of the speakers covering the pulpit, or out of
+  the house mix entirely if the console already covers those languages.
 
-Occasional acoustic bleed is normal — a translated line repeating what was just
-said. Chase it only if listeners notice.
+Occasional acoustic bleed is normal — one translated line repeating what was
+just said, once or twice in a service. Chase that only if listeners notice.
+A *pattern* of doubled lines is not acoustic bleed and is not normal: it is
+the electrical case, and it is fixed at the desk in one move.
 
 ## Two languages on a plain stereo sound card
 

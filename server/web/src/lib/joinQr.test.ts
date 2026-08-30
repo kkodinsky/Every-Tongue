@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { joinQrSvg, joinUrl } from "./joinQr";
+import { joinUrl, qrSvg, wifiPayload } from "./joinQr";
 
 describe("joinUrl", () => {
   it("points at the listener page, carrying the room code", () => {
@@ -42,7 +42,7 @@ describe("joinUrl", () => {
 
 describe("joinQrSvg", () => {
   it("encodes the URL as a self-contained SVG", () => {
-    const svg = joinQrSvg("https://example.com/listen.html?room=ABCDEF");
+    const svg = qrSvg("https://example.com/listen.html?room=ABCDEF");
     expect(svg.startsWith("<svg")).toBe(true);
     expect(svg).toContain("viewBox");
     // Modules as rects; no external references, so it renders with no network.
@@ -51,7 +51,7 @@ describe("joinQrSvg", () => {
   });
 
   it("produces a square module grid", () => {
-    const svg = joinQrSvg("https://example.com/listen.html?room=ABCDEF");
+    const svg = qrSvg("https://example.com/listen.html?room=ABCDEF");
     const viewBox = /viewBox="0 0 (\d+) (\d+)"/.exec(svg);
     expect(viewBox).not.toBeNull();
     expect(viewBox![1]).toBe(viewBox![2]);
@@ -60,18 +60,18 @@ describe("joinQrSvg", () => {
   // A scanner needs the light margin; without it a code against a dark console
   // is unreliable. The encoder includes it, and this pins that assumption.
   it("leaves a quiet zone rather than starting modules at the edge", () => {
-    const svg = joinQrSvg("https://example.com/listen.html?room=ABCDEF");
+    const svg = qrSvg("https://example.com/listen.html?room=ABCDEF");
     expect(svg).not.toContain('<rect x="0" y="0"');
   });
 
   it("changes with the room code", () => {
-    const a = joinQrSvg("https://example.com/listen.html?room=AAAAAA");
-    const b = joinQrSvg("https://example.com/listen.html?room=BBBBBB");
+    const a = qrSvg("https://example.com/listen.html?room=AAAAAA");
+    const b = qrSvg("https://example.com/listen.html?room=BBBBBB");
     expect(a).not.toBe(b);
   });
 
   it("handles a production URL", () => {
-    const svg = joinQrSvg("https://every-tongue.com/listen?room=ABCDEF");
+    const svg = qrSvg("https://every-tongue.com/listen?room=ABCDEF");
     expect(svg.startsWith("<svg")).toBe(true);
   });
 
@@ -79,9 +79,35 @@ describe("joinQrSvg", () => {
   // is a QR with fewer, larger modules, and this one is read off a projector
   // from the back of a room. Pins the win so a future lengthening is a choice.
   it("encodes a smaller grid than the old .html path did", () => {
-    const grid = (url: string) => Number(/viewBox="0 0 (\d+)/.exec(joinQrSvg(url))![1]);
+    const grid = (url: string) => Number(/viewBox="0 0 (\d+)/.exec(qrSvg(url))![1]);
     expect(grid("https://every-tongue.com/listen?room=ABCDEF")).toBeLessThanOrEqual(
       grid("https://every-tongue.com/listen.html?room=ABCDEF"),
     );
+  });
+});
+
+describe("wifiPayload", () => {
+  it("encodes a WPA network the way a camera app reads it", () => {
+    expect(wifiPayload("Church Guest", "sunday123")).toBe(
+      "WIFI:T:WPA;S:Church Guest;P:sunday123;;",
+    );
+  });
+
+  it("escapes the characters that would otherwise end a field early", () => {
+    // A password with a semicolon in it produces a QR that looks fine, scans
+    // fine, and joins nothing — the failure this escape exists to prevent.
+    expect(wifiPayload("Net;work", 'pa"ss;wo,rd:1\\2')).toBe(
+      'WIFI:T:WPA;S:Net\\;work;P:pa\\"ss\\;wo\\,rd\\:1\\\\2;;',
+    );
+  });
+
+  it("says open network rather than empty password", () => {
+    // T:WPA with a blank P is a network nothing can join. A guest network with
+    // no password is a real thing a church runs, and it has its own payload.
+    expect(wifiPayload("Open Church", "")).toBe("WIFI:T:nopass;S:Open Church;;");
+  });
+
+  it("encodes to a QR like any other payload", () => {
+    expect(qrSvg(wifiPayload("Church Guest", "sunday123"))).toContain("<svg");
   });
 });

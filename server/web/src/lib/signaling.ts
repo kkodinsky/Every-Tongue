@@ -187,3 +187,36 @@ export function iceGathered(pc: RTCPeerConnection, timeoutMs = 5000): Promise<vo
     pc.addEventListener("icegatheringstatechange", onChange);
   });
 }
+
+/// What a listening phone should do about a connection state change.
+///
+/// Pure, so the rule is readable and testable on its own rather than buried in
+/// three nested conditions inside an event handler — the same reason
+/// planReconnect is a function and not a timer. What it decides is whether a
+/// congregation hears the rest of the sermon, and the branch that matters is
+/// the least obvious one: `disconnected` is genuinely transient in WebRTC after
+/// a lost packet or two, AND is also exactly what a candidate pair killed by a
+/// wifi roam reports before it sits there forever. It cannot be read as either
+/// one on arrival, so it is watched, not acted on.
+export type ConnectionAction =
+  /// Audio is flowing: stop rebuilding and show the live panel.
+  | "settled"
+  /// Might come back on its own. Warn, and rebuild if it hasn't.
+  | "watch"
+  /// Gone. Rebuild now.
+  | "rebuild"
+  /// On its way, or the page is not listening to anything yet.
+  | "ignore";
+
+export function connectionAction(
+  state: RTCPeerConnectionState,
+  listening: boolean,
+): ConnectionAction {
+  // Not gated on `listening`: reaching connected is the event that PUTS the
+  // page on the live panel, so requiring it to already be there never fires.
+  if (state === "connected") return "settled";
+  // "new" and "connecting" belong to a join in progress, which has its own
+  // status line and its own timeout. Nothing to rebuild yet.
+  if (!listening || state === "new" || state === "connecting") return "ignore";
+  return state === "disconnected" ? "watch" : "rebuild";
+}

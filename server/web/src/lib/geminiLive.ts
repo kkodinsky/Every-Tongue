@@ -45,6 +45,11 @@ export const GEMINI_OUTPUT_RATE = 24000;
 /// Curated target list for the experimental engine. The model advertises 70+;
 /// these are the ones this congregation plausibly runs, Estonian and
 /// Ukrainian included because no other live engine can speak them.
+///
+/// The list grows from the room, not from the model. Korean was added on
+/// 2026-08-30 because Korean visitors came to a service and got by in English —
+/// which is the whole failure this product exists to prevent. A language earns
+/// its place here the day somebody in the building needs it.
 export const GEMINI_TARGETS: readonly Language[] = [
   { code: "en", name: "English" },
   { code: "ru", name: "Russian" },
@@ -59,6 +64,7 @@ export const GEMINI_TARGETS: readonly Language[] = [
   { code: "da", name: "Danish" },
   { code: "es", name: "Spanish" },
   { code: "fr", name: "French" },
+  { code: "ko", name: "Korean" },
 ];
 
 export function geminiTargetName(code: string): string {

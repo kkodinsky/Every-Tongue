@@ -1901,9 +1901,13 @@ input[type="checkbox"] {
   /* Modules are whole pixels; smoothing them costs scan reliability. */
   shape-rendering: crispEdges;
 }
+/* The largest square that leaves room for what is under it. Sizing on vh alone
+   pushed the code and the print button off the bottom of a laptop screen the
+   moment the sheet grew a second step — and a room code the projector cuts off
+   is the one thing this overlay exists to show. */
 .qr-plate-huge svg {
-  width: min(62vh, 62vw);
-  height: min(62vh, 62vw);
+  width: min(calc(100vh - 230px), 62vw);
+  height: min(calc(100vh - 230px), 62vw);
 }
 .qr-plate-huge {
   padding: 18px;
@@ -1954,6 +1958,114 @@ input[type="checkbox"] {
   color: var(--muted, #7d8790);
   text-transform: uppercase;
   letter-spacing: 0.07em;
+}
+.qr-print {
+  margin-top: 22px;
+}
+
+/* A network name is not a room code. It is set in the same meter face because
+   it is still a string to be typed exactly, but it is deliberately smaller:
+   only one thing on this sheet is the code, and someone reading from the back
+   of a room has to be able to tell which. */
+.qr-wifi-name {
+  font-size: clamp(16px, 3vh, 30px);
+  letter-spacing: 0.1em;
+  color: var(--muted, #7d8790);
+}
+
+.qr-overlay-title {
+  font: 12px/1.5 var(--mono, ui-monospace, monospace);
+  color: var(--muted, #7d8790);
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  padding-bottom: 26px;
+}
+
+/* Two codes, in the order they are scanned. One QR cannot carry both a network
+   and a URL, so the sheet does what the phone cannot: wifi, then the room. */
+.qr-steps {
+  display: flex;
+  gap: 44px;
+  align-items: flex-start;
+  justify-content: center;
+}
+.qr-step-label {
+  font: 12px/1.5 var(--mono, ui-monospace, monospace);
+  color: var(--muted, #7d8790);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  padding-bottom: 12px;
+}
+/* Two plates share the width one had, and the step labels above them cost more
+   height. Still the largest pair of squares that fits. */
+.qr-overlay.has-wifi .qr-plate-huge svg {
+  width: min(calc(100vh - 260px), 34vw);
+  height: min(calc(100vh - 260px), 34vw);
+}
+
+/* MARK: - The printed sheet
+
+   Same overlay, on paper: a sign by the door that keeps working every week
+   without anyone touching the console — which is the entire point of a
+   permanent room code. Printed from the button, or from the browser's own
+   Cmd-P anywhere on the Live screen, which is why this does not depend on the
+   overlay being open: it is forced visible here and the console is dropped.
+
+   Millimetres, not viewport units. A QR has to survive being read from a
+   phone held at arm's length in a foyer, and that is a physical size. */
+@media print {
+  body > *:not(.qr-overlay) {
+    display: none !important;
+  }
+  .qr-overlay {
+    display: flex !important;
+    position: static;
+    background: #fff;
+    animation: none;
+  }
+  .qr-overlay-inner {
+    animation: none;
+  }
+  .qr-plate-huge svg,
+  .qr-overlay.has-wifi .qr-plate-huge svg {
+    width: 72mm;
+    height: 72mm;
+  }
+  .qr-overlay.has-wifi .qr-plate-huge svg {
+    width: 62mm;
+    height: 62mm;
+  }
+  .qr-overlay-code,
+  .qr-step-label,
+  .qr-overlay-hint {
+    color: #000;
+  }
+  .qr-overlay-code {
+    font-size: 28pt;
+    padding: 10mm 0 4mm;
+  }
+  /* The room code is the only thing on this sheet that is a code. Left at the
+     shared 28pt, the network name reads as a second one. */
+  .qr-wifi-name {
+    font-size: 16pt;
+  }
+  .qr-overlay-title {
+    font-size: 11pt;
+    padding-bottom: 8mm;
+  }
+  /* Only if the operator ticked "background graphics" — but if they did, this
+     is the difference between a sheet and a black rectangle. */
+  body {
+    background: #fff;
+  }
+  /* Neither is true on paper. */
+  .qr-print,
+  .qr-dismiss {
+    display: none;
+  }
+}
+@page {
+  margin: 14mm;
 }
 
 /* MARK: - Motion & material accessibility

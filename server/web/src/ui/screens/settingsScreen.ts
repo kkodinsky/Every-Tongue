@@ -60,6 +60,8 @@ export class SettingsScreen implements Screen {
   private listenersInput!: HTMLInputElement;
   private roomCodeInput!: HTMLInputElement;
   private roomCodeError!: HTMLElement;
+  private wifiSsidInput!: HTMLInputElement;
+  private wifiPasswordInput!: HTMLInputElement;
   private lineCountInput!: HTMLInputElement;
 
   constructor(private readonly store: AppStore) {}
@@ -320,6 +322,34 @@ export class SettingsScreen implements Screen {
       },
     });
     this.roomCodeError = el("div", { class: "hint hint-warn" });
+    // The church wifi, for the second QR on the printed sheet. Optional in
+    // every sense: leave the name blank and no wifi code is drawn, printed, or
+    // stored. See settings.wifiSsid for what saving one actually means.
+    this.wifiSsidInput = el("input", {
+      type: "text",
+      placeholder: "No wifi code on the sheet",
+      spellcheck: false,
+      value: s.wifiSsid ?? "",
+      onchange: (e) => {
+        s.wifiSsid = (e.target as HTMLInputElement).value;
+        this.store.emit();
+      },
+    });
+    // type=text, not password. The operator is checking a string they are about
+    // to PRINT ON A WALL against the router — dots would hide exactly the typo
+    // that makes the printed sheet useless, and hide nothing from anyone
+    // standing at the sound desk.
+    this.wifiPasswordInput = el("input", {
+      type: "text",
+      placeholder: "Open network",
+      spellcheck: false,
+      autocapitalize: "none",
+      value: s.wifiPassword,
+      onchange: (e) => {
+        s.wifiPassword = (e.target as HTMLInputElement).value;
+        this.store.emit();
+      },
+    });
     const prefsCard = el("div", { class: "chassis-section" }, [
       el("span", { class: "silkscreen" }, ["Preferences"]),
       el("p", { class: "section-hint" }, ["Defaults for the operating surface."]),
@@ -354,6 +384,14 @@ export class SettingsScreen implements Screen {
         this.roomCodeError,
         el("label", { class: "hint" }, [
           "Set one and the QR never changes, so it can be printed on the bulletin or a sign by the door. Leave it blank for a fresh code every service.",
+        ]),
+      ]),
+      el("div", { class: "field" }, [
+        el("label", {}, ["Church wifi (printed sheet only)"]),
+        this.wifiSsidInput,
+        this.wifiPasswordInput,
+        el("label", { class: "hint" }, [
+          "Adds a second QR to the printed sheet that joins the wifi, so a visitor scans one code then the other. Listener audio never leaves the building, so a phone on cellular hears nothing — this is how they get on the network without asking anyone. Leave the name blank to print the room code alone.",
         ]),
       ]),
       el("div", { class: "field" }, [el("label", {}, ["Default output volume"]), this.volumeInput]),

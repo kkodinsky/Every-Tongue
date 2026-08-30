@@ -1,6 +1,6 @@
 import { resolveDevice } from "../../channel/audioDevices";
 import { geminiTargetName } from "../../lib/geminiLive";
-import { joinQrElement, joinUrl, LISTEN_PATH } from "../../lib/joinQr";
+import { joinUrl, LISTEN_PATH, qrElement, wifiPayload } from "../../lib/joinQr";
 import { DBFS_FLOOR } from "../../lib/audioMath";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "../../lib/noiseGate";
 import { formatOutputSpec } from "../../lib/outputChannels";
@@ -72,6 +72,14 @@ export class LiveScreen implements Screen {
   private qrOverlay!: HTMLElement;
   private qrOverlayCode!: HTMLElement;
   private qrOverlayArt!: HTMLElement;
+  private qrWifiStep!: HTMLElement;
+  private qrWifiArt!: HTMLElement;
+  private qrWifiName!: HTMLElement;
+  private qrJoinStepLabel!: HTMLElement;
+  /// The wifi payload currently drawn, for the same reason as renderedQrUrl:
+  /// the network can change without the room changing, and encoding is not
+  /// free on a laptop already running two translation sockets.
+  private renderedWifiPayload: string | null = null;
   /// The URL the rendered QR encodes, so an unchanged room does not re-encode
   /// on every tick of the elapsed clock.
   private renderedQrUrl: string | null = null;
@@ -225,16 +233,64 @@ export class LiveScreen implements Screen {
     // worse than no overlay.
     this.qrOverlayArt = el("div", { class: "qr-plate qr-plate-huge" });
     this.qrOverlayCode = el("div", { class: "qr-overlay-code" }, ["------"]);
+    // The wifi step, when the church has set one. A visitor's phone has to be
+    // on the local network before the room code means anything — listener audio
+    // goes direct and never leaves the building — and one QR cannot do both
+    // jobs (see wifiPayload). So the sheet is two codes in the order they are
+    // scanned, which is the closest thing to the single code that cannot exist.
+    this.qrWifiArt = el("div", { class: "qr-plate qr-plate-huge" });
+    this.qrWifiName = el("div", { class: "qr-overlay-code qr-wifi-name" }, [""]);
+    this.qrWifiStep = el("div", { class: "qr-step" }, [
+      el("div", { class: "qr-step-label" }, ["1 · Join the wifi"]),
+      this.qrWifiArt,
+      this.qrWifiName,
+    ]);
+    this.qrJoinStepLabel = el("div", { class: "qr-step-label" }, ["2 · Open the translation"]);
     this.qrOverlay = el(
       "div",
       { class: "qr-overlay", onclick: () => this.showQrOverlay(false) },
       [
         el("div", { class: "qr-overlay-inner" }, [
-          this.qrOverlayArt,
-          this.qrOverlayCode,
-          el("div", { class: "qr-overlay-hint" }, [
-            `Scan, or open ${location.host}${LISTEN_PATH} and enter the code · click to close`,
+          // A projected slide has a pastor saying what it is. A sheet by the
+          // door does not, and two unlabelled QR codes on a wall are a sign
+          // nobody scans. One line, on both, because the operator has to be
+          // able to check the sheet on screen before printing it.
+          el("div", { class: "qr-overlay-title" }, ["Live translation"]),
+          el("div", { class: "qr-steps" }, [
+            this.qrWifiStep,
+            el("div", { class: "qr-step" }, [
+              this.qrJoinStepLabel,
+              this.qrOverlayArt,
+              this.qrOverlayCode,
+            ]),
           ]),
+          // Split so the sheet can drop the half that is only true on a
+          // screen: paper cannot be clicked, and a printed instruction to click
+          // is how a congregant decides the sign is not for them.
+          el("div", { class: "qr-overlay-hint" }, [
+            el("span", {}, [`Scan, or open ${location.host}${LISTEN_PATH} and enter the code`]),
+            el("span", { class: "qr-dismiss" }, [" · click to close"]),
+          ]),
+          // Printing is what a permanent code is FOR: a sheet by the door that
+          // works every week without anyone touching the console. The browser's
+          // own dialog does the whole job — the print stylesheet drops the
+          // console and lays this overlay out on paper — so there is nothing
+          // here to build beyond asking for it.
+          //
+          // stopPropagation, because the overlay closes on any click through it
+          // and a Print button that dismissed the thing it was printing would
+          // be a fine joke exactly once.
+          el(
+            "button",
+            {
+              class: "subtle qr-print",
+              onclick: (e: Event) => {
+                e.stopPropagation();
+                window.print();
+              },
+            },
+            ["Print this sheet"],
+          ),
         ]),
       ],
     );
@@ -415,11 +471,12 @@ export class LiveScreen implements Screen {
     }
     this.listenerQr.style.display = "";
     this.listenerEnlarge.style.display = "";
+    this.renderWifiQr();
     const url = joinUrl(location.href, room);
     if (url === this.renderedQrUrl) return;
     this.renderedQrUrl = url;
 
-    const svg = joinQrElement(url);
+    const svg = qrElement(url);
     // Fall back to the code alone rather than an empty box: the code always
     // works, and a blank plate would read as a broken feature.
     if (!svg) {
@@ -428,9 +485,42 @@ export class LiveScreen implements Screen {
       return;
     }
     this.listenerQr.replaceChildren(svg);
-    const big = joinQrElement(url);
+    const big = qrElement(url);
     if (big) this.qrOverlayArt.replaceChildren(big);
     this.qrOverlayCode.textContent = room;
+  }
+
+  /// The wifi half of the printed sheet, or nothing at all.
+  ///
+  /// Nothing at all is the default and has to stay cheap: a church that never
+  /// filled the field should see a sheet identical to the one this printed
+  /// before the feature existed — one code, no step numbers, no empty plate
+  /// where a second one would go.
+  private renderWifiQr(): void {
+    const ssid = this.store.settings.wifiSsid;
+    const payload = ssid === null ? null : wifiPayload(ssid, this.store.settings.wifiPassword);
+    if (payload === this.renderedWifiPayload) return;
+    this.renderedWifiPayload = payload;
+    // Sizing two plates side by side is the overlay's job, not this one's — it
+    // only has to say which sheet this is.
+    this.qrOverlay.classList.toggle("has-wifi", payload !== null);
+    this.qrWifiStep.style.display = payload === null ? "none" : "";
+    this.qrJoinStepLabel.style.display = payload === null ? "none" : "";
+    if (payload === null) {
+      this.qrWifiArt.replaceChildren();
+      return;
+    }
+    const svg = qrElement(payload);
+    // Same fallback rule as the join code: a plate that cannot be drawn is
+    // hidden rather than printed blank. The network name below it still tells
+    // a visitor which wifi to look for by hand.
+    if (!svg) {
+      this.qrWifiStep.style.display = "none";
+      this.qrJoinStepLabel.style.display = "none";
+      return;
+    }
+    this.qrWifiArt.replaceChildren(svg);
+    this.qrWifiName.textContent = ssid ?? "";
   }
 
   private showQrOverlay(visible: boolean): void {

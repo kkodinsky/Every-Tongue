@@ -16,6 +16,7 @@ import "./listener.css";
 import { rtcProgress } from "./lib/rtcProgress";
 import { silenceUrl } from "./lib/toneWav";
 import {
+  connectionAction,
   iceGathered,
   normalizeRoomCode,
   generatePeerId,
@@ -23,7 +24,7 @@ import {
   SignalError,
   type RoomFeed,
 } from "./lib/signaling";
-import { GEMINI_TARGETS } from "./lib/geminiLive";
+import { GEMINI_TARGETS, planReconnect } from "./lib/geminiLive";
 import type { Language } from "./lib/languages";
 import { CAPTION_CHANNEL } from "./channel/listenerBroadcast";
 import type { CaptionLine } from "./lib/captionBuffer";
@@ -76,13 +77,6 @@ const joinNote = document.getElementById("joinNote") as HTMLElement;
 const youListenEl = document.getElementById("youListen") as HTMLElement;
 const joinBtn = document.getElementById("join") as HTMLButtonElement;
 const statusEl = document.getElementById("status") as HTMLElement;
-const beginBtn = document.getElementById("beginWindow") as HTMLButtonElement;
-const endBtn = document.getElementById("endWindow") as HTMLButtonElement;
-const verdictEl = document.getElementById("verdict") as HTMLElement;
-const wallEl = document.getElementById("wall") as HTMLElement;
-const audioEl = document.getElementById("audio") as HTMLElement;
-const ratioEl = document.getElementById("ratio") as HTMLElement;
-const logEl = document.getElementById("log") as HTMLDivElement;
 const joinPanel = document.getElementById("joinPanel") as HTMLElement;
 const livePanel = document.getElementById("livePanel") as HTMLElement;
 const liveTally = document.getElementById("liveTally") as HTMLElement;
@@ -92,11 +86,15 @@ const greetingEl = document.getElementById("greeting") as HTMLElement;
 const greetingAltEl = document.getElementById("greetingAlt") as HTMLElement;
 const leaveBtn = document.getElementById("leave") as HTMLButtonElement;
 
+/// The console, not the page. This log used to render into a pane a congregant
+/// could open, because the page was also the rig that answered "does WebRTC
+/// audio survive a locked iPhone?" — measured, answered yes, and the rig
+/// removed on 2026-08-30. The lines themselves stay: a phone that drops
+/// mid-service is diagnosed by attaching Safari to it and reading these.
 const startedAt = performance.now();
 function log(message: string): void {
   const at = ((performance.now() - startedAt) / 1000).toFixed(2).padStart(7, " ");
-  logEl.textContent += `${at}s  ${message}\n`;
-  logEl.scrollTop = logEl.scrollHeight;
+  console.log(`${at}s  ${message}`);
 }
 
 /// MARK: The page's language
@@ -228,8 +226,6 @@ function unlockPlayback(): void {
 }
 
 let receiver: RTCPeerConnection | null = null;
-let mark: number | null = null;
-let wallStart: number | null = null;
 let stallTimer: number | null = null;
 let lastProgressS: number | null = null;
 
@@ -309,11 +305,6 @@ function selectedLanguageName(): string {
   const fallback = option?.dataset["englishName"] ?? option?.textContent ?? langSelect.value;
   return nativeLanguageName(langSelect.value, fallback);
 }
-/// Set only once a live track is actually attached to the element. Receiver
-/// stats keep climbing whether or not anything is being rendered, so without
-/// this a run where nothing was audible still reported "survived".
-let trackAttached = false;
-
 /// The room whose languages are currently in the picker, so re-typing the same
 /// code doesn't re-fetch, and a reply that arrives after the code changed is
 /// discarded rather than overwriting a newer list.
@@ -568,20 +559,132 @@ function el(tag: "option", value: string, label: string): HTMLOptionElement {
   return node;
 }
 
-async function join(): Promise<void> {
+/// MARK: Staying connected
+///
+/// A phone is not a laptop on an ethernet cable. It roams between access
+/// points and its radio sleeps when the screen locks, and either one quietly
+/// kills the ICE candidate pair the audio was flowing over. With STUN only and
+/// no TURN relay there is nothing to fall back to, so the connection does not
+/// come back on its own: it goes `disconnected`, then `failed`, and stays.
+///
+/// Until 2026-08-30 the page then put the join panel back up and waited to be
+/// tapped — which is how a congregant spends a service re-joining every few
+/// minutes instead of listening (field-reported, 2026-08-30 service). It now
+/// rebuilds the connection itself, on the same ladder the console's own engine
+/// climbs for the same reason (`planReconnect`, lib/geminiLive.ts): first rung
+/// at 0 ms, because the ordinary drop wants the shortest possible hole in the
+/// audio, then backing off for the case where the room's wifi is really gone.
+///
+/// A rebuilt connection needs no fresh tap. The element's playback privilege
+/// was granted once, at the first join, and survives being handed a new stream
+/// — which is the only reason any of this can happen without the congregant.
+let reconnectAttempts = 0;
+let reconnectTimer: number | null = null;
+/// Which attempt is current. A drop can arrive while an earlier attempt is
+/// still polling for its answer, and the loser must not attach a track or move
+/// the tally under the winner. Same epoch discipline the console's channels
+/// use, and for the same reason.
+let joinRun = 0;
+/// The caption channel of the current attempt. Held here so the page can carry
+/// ONE visibility listener instead of registering another on every join — a
+/// dozen reconnects across a bad wifi morning would otherwise leave a dozen
+/// listeners behind, all firing at once.
+let captionChannel: RTCDataChannel | null = null;
+
+/// How long `disconnected` is allowed to be transient before it is treated as
+/// the dead candidate pair it usually is. Long enough for WebRTC's own
+/// recovery, short enough that nobody misses a paragraph waiting for it.
+const DISCONNECT_GRACE_MS = 5000;
+
+function cancelReconnect(): void {
+  if (reconnectTimer !== null) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  reconnectAttempts = 0;
+}
+
+/// Rebuild, or stop and hand the page back. Giving up is a real outcome rather
+/// than a failure to try hard enough: twelve rungs is minutes of a dead room,
+/// and past that the person holding the phone is better served by a button they
+/// can press than by a word that keeps promising.
+function scheduleReconnect(): void {
+  if (reconnectTimer !== null) return;
+  const plan = planReconnect(reconnectAttempts);
+  if (plan.kind === "giveUp") {
+    log(`reconnect: gave up after ${reconnectAttempts} attempts`);
+    setTally("lost");
+    setStatus("failed");
+    showJoin();
+    return;
+  }
+  reconnectAttempts = plan.attempt;
+  setTally("reconnecting");
+  log(`reconnect: attempt ${plan.attempt} in ${plan.delayMs} ms`);
+  reconnectTimer = window.setTimeout(() => {
+    reconnectTimer = null;
+    void join({ reconnecting: true }).catch((e: unknown) => {
+      log(`reconnect: attempt ${plan.attempt} failed — ${String(e)}`);
+      scheduleReconnect();
+    });
+  }, plan.delayMs);
+}
+
+/// Coming back from a locked screen or another app, with two things to do.
+///
+/// The captions need a resync: the console skips sending while the text is
+/// unchanged, and that skip assumes delivery, so anything missed while this
+/// page was away would sit stale until somebody next spoke. Only this side
+/// knows it went away.
+///
+/// And the connection needs looking at. A phone that slept through its own
+/// disconnect comes back with a dead peer and a timer that may never have run,
+/// so the moment the page is visible again is the moment to rebuild — without
+/// waiting out a backoff rung that was scheduled before the screen went dark.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  if (captionChannel?.readyState === "open") {
+    try {
+      captionChannel.send(JSON.stringify({ resync: true }));
+      log("captions: asked for a resync after coming back");
+    } catch (e) {
+      // Nothing to recover: the next spoken words push fresh text anyway.
+      log(`captions: resync request failed — ${String(e)}`);
+    }
+  }
+  if (livePanel.hidden) return;
+  const state = receiver?.connectionState;
+  if (state === "connected" || state === "connecting" || state === "new") return;
+  log(`visible again on a ${state ?? "closed"} connection — rebuilding now`);
+  if (reconnectTimer !== null) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  scheduleReconnect();
+});
+
+async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): Promise<void> {
   const room = normalizeRoomCode(codeEntry.value);
   if (!room) {
     setStatus("badCode");
     return;
   }
-  joinBtn.disabled = true;
-  setStatus("connecting");
+  // Everything below belongs to this attempt. Bumping first means the receiver
+  // closed on the next line cannot report its own closure as a drop.
+  const run = ++joinRun;
+  receiver?.close();
+  receiver = null;
+  if (!reconnecting) {
+    joinBtn.disabled = true;
+    setStatus("connecting");
+  }
   stopRoomWatch();
 
   const peer = generatePeerId();
   const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
   receiver = pc;
   pc.ontrack = (e) => {
+    if (run !== joinRun) return;
     // e.streams is EMPTY when the sender called addTrack without a stream — the
     // track still arrives and decodes, so stats look perfectly healthy while
     // nothing is ever attached to the element. Silent audio and a green
@@ -594,7 +697,6 @@ async function join(): Promise<void> {
     player.loop = false;
     player.removeAttribute("src");
     player.srcObject = stream;
-    trackAttached = true;
     // A rejection here is logged rather than swallowed: silent audio with no
     // error is indistinguishable from a suspension in the results.
     player.play().then(
@@ -603,23 +705,29 @@ async function join(): Promise<void> {
     );
   };
   pc.onconnectionstatechange = () => {
+    if (run !== joinRun) return;
     log(`connection ${pc.connectionState}`);
     setStatusFromConnection(pc.connectionState);
-    if (pc.connectionState === "connected") {
-      beginBtn.disabled = false;
-      setTally("connected");
-      showListening();
-    }
-    // "disconnected" is often transient in WebRTC — warn, don't evict; a
-    // recovery flips the tally back via the connected branch.
-    if (pc.connectionState === "disconnected" && !livePanel.hidden) {
-      setTally("reconnecting");
-    }
-    if ((pc.connectionState === "failed" || pc.connectionState === "closed") && !livePanel.hidden) {
-      setTally("lost");
-      window.setTimeout(() => {
-        if (!livePanel.hidden) showJoin();
-      }, 4000);
+    switch (connectionAction(pc.connectionState, !livePanel.hidden)) {
+      case "settled":
+        cancelReconnect();
+        setTally("connected");
+        showListening();
+        break;
+      // Warn, don't evict: a recovery flips the tally back through "settled".
+      // The timer is what stops the warning being the last thing that happens.
+      case "watch":
+        setTally("reconnecting");
+        window.setTimeout(() => {
+          if (run !== joinRun || livePanel.hidden) return;
+          if (pc.connectionState === "disconnected") scheduleReconnect();
+        }, DISCONNECT_GRACE_MS);
+        break;
+      case "rebuild":
+        scheduleReconnect();
+        break;
+      case "ignore":
+        break;
     }
     // Only STUN is configured — no TURN, because a relay would put media on a
     // paid server and defeat the design. So "failed" almost always means the
@@ -639,33 +747,23 @@ async function join(): Promise<void> {
   // data section the offer did not carry, so a console-created channel would
   // never be negotiated at all. An older console simply never binds it, and
   // the pane stays on its "not available" line.
-  const captionChannel = pc.createDataChannel(CAPTION_CHANNEL);
-  captionChannel.onopen = () => {
+  const channel = pc.createDataChannel(CAPTION_CHANNEL);
+  captionChannel = channel;
+  channel.onopen = () => {
+    if (run !== joinRun) return;
     log("captions: channel open");
     setCaptionPlaceholder("waiting");
   };
-  captionChannel.onmessage = (event) => applyCaptions(event.data);
-
-  // Coming back from a locked screen or another app: ask to be caught up. The
-  // console skips sending while the text is unchanged, and that skip assumes
-  // delivery — so anything missed while this page was backgrounded would sit
-  // stale until the next time somebody spoke. Only this side knows it went away.
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState !== "visible") return;
-    if (captionChannel.readyState !== "open") return;
-    try {
-      captionChannel.send(JSON.stringify({ resync: true }));
-      log("captions: asked for a resync after coming back");
-    } catch (e) {
-      // Nothing to recover: the next spoken words push fresh text anyway.
-      log(`captions: resync request failed — ${String(e)}`);
-    }
-  });
+  channel.onmessage = (event) => {
+    if (run !== joinRun) return;
+    applyCaptions(event.data);
+  };
   // An older console never binds the channel. Say so rather than leaving
   // "Connecting the words…" up forever — a reader with no earbuds needs to know
   // the words are not coming, not wait for them.
   window.setTimeout(() => {
-    if (captionChannel.readyState !== "open") setCaptionPlaceholder("none");
+    if (run !== joinRun) return;
+    if (channel.readyState !== "open") setCaptionPlaceholder("none");
   }, CAPTION_WAIT_MS);
 
   await pc.setLocalDescription(await pc.createOffer());
@@ -675,10 +773,11 @@ async function join(): Promise<void> {
 
   const language = langSelect.value;
   await signal.sendOffer(room, peer, sdp, language);
-  log(`offer sent to room ${room} (${language})`);
+  log(`offer sent to room ${room} (${language})${reconnecting ? " [rebuild]" : ""}`);
 
   const deadline = Date.now() + ANSWER_TIMEOUT_MS;
   while (Date.now() < deadline) {
+    if (run !== joinRun) return; // a newer attempt owns the page now
     const answer = await signal.pullAnswer(room, peer);
     if (answer) {
       await pc.setRemoteDescription({ type: "answer", sdp: answer });
@@ -691,7 +790,9 @@ async function join(): Promise<void> {
   // the sign is on the wall all week and the console is only live on Sunday —
   // so it gets its own type rather than reading as a fault, and the room is
   // watched from here so the page notices by itself when the desk goes live.
-  watchForRoom(room);
+  // On a rebuild it means the console went away mid-service, and the ladder
+  // above keeps asking rather than giving the phone back to its owner.
+  if (!reconnecting) watchForRoom(room);
   throw new NobodyAnswered();
 }
 
@@ -705,6 +806,7 @@ class NobodyAnswered extends Error {
 joinBtn.addEventListener("click", () => {
   // First, before anything awaits — this is the only moment iOS will grant it.
   unlockPlayback();
+  cancelReconnect();
   void join().catch((e: unknown) => {
     joinBtn.disabled = false;
     const message =
@@ -721,11 +823,14 @@ codeEntry.addEventListener("keydown", (e) => {
 });
 
 leaveBtn.addEventListener("click", () => {
+  // Leaving ends the attempt as well as the connection: bumping the epoch
+  // silences the closure this is about to cause, which would otherwise read as
+  // a drop and start rebuilding the room the congregant just left.
+  joinRun++;
+  cancelReconnect();
+  captionChannel = null;
   receiver?.close();
   receiver = null;
-  trackAttached = false;
-  beginBtn.disabled = true;
-  endBtn.disabled = true;
   // Back to looping silence: the tap renews the element's playback privilege,
   // so a later re-join plays without a fresh unlock dance. Unmuted for the
   // length of the call, for the same reason as unlockPlayback — the privilege
@@ -743,66 +848,9 @@ leaveBtn.addEventListener("click", () => {
   showJoin();
 });
 
-beginBtn.addEventListener("click", () => {
-  void (async () => {
-    if (!receiver) return;
-    const { seconds, degraded } = await rtcProgress(receiver, player);
-    if (degraded) log("WARNING no sample counter — falling back to the element clock (unreliable)");
-    mark = seconds;
-    wallStart = Date.now();
-    beginBtn.disabled = true;
-    endBtn.disabled = false;
-    statusEl.textContent = "window open — lock the phone now";
-    log("window OPEN");
-  })();
-});
-
-endBtn.addEventListener("click", () => {
-  void (async () => {
-    if (!receiver || mark === null || wallStart === null) return;
-    const wall = (Date.now() - wallStart) / 1000;
-    const { seconds, degraded } = await rtcProgress(receiver, player);
-    const audio = seconds - mark;
-    const ratio = wall > 0 ? audio / wall : 0;
-
-    wallEl.textContent = `${wall.toFixed(1)}s`;
-    audioEl.textContent = `${audio.toFixed(1)}s`;
-    ratioEl.textContent = `${(ratio * 100).toFixed(0)}%`;
-
-    // Two ways a reading cannot support a verdict. Degraded: the element clock
-    // advances whether or not packets arrive. Unattached: receiver stats climb
-    // even when nothing was ever routed to the speaker, which is exactly how a
-    // completely silent run once reported "survived".
-    const result = !trackAttached
-      ? { text: "inconclusive — no audio was attached", cls: "v-warn" }
-      : degraded
-      ? { text: "inconclusive — no sample counter", cls: "v-warn" }
-      : ratio >= 0.9
-        ? { text: "survived a locked screen", cls: "v-ok" }
-        : ratio <= 0.1
-          ? { text: "suspended when locked", cls: "v-bad" }
-          : { text: "partial — audio stalled part of the time", cls: "v-warn" };
-    verdictEl.textContent = result.text;
-    verdictEl.className = `big-verdict ${result.cls}`;
-
-    mark = null;
-    wallStart = null;
-    beginBtn.disabled = false;
-    endBtn.disabled = true;
-    statusEl.textContent = "window closed";
-    log(`result: wall ${wall.toFixed(1)}s audio ${audio.toFixed(1)}s → ${result.text}`);
-  })();
-});
-
-(document.getElementById("copyLog") as HTMLButtonElement).addEventListener("click", () => {
-  void navigator.clipboard.writeText(logEl.textContent ?? "").then(
-    () => log("log copied"),
-    () => log("clipboard unavailable — select the text manually"),
-  );
-});
-
-// Supplementary only: the verdict never depends on these firing, because on iOS
-// they do not always.
+// iOS does not always fire these, so nothing may depend on them — but when they
+// do fire they are the record of a phone being locked, backgrounded, or frozen,
+// which is the first question to ask of a connection that dropped.
 for (const evt of ["visibilitychange", "pagehide", "pageshow", "freeze", "resume"]) {
   document.addEventListener(evt, () => log(`document: ${evt} (visibility=${document.visibilityState})`));
 }
