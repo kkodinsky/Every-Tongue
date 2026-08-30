@@ -139,6 +139,31 @@ just said, once or twice in a service. Chase that only if listeners notice.
 A *pattern* of doubled lines is not acoustic bleed and is not normal: it is
 the electrical case, and it is fixed at the desk in one move.
 
+**The console now says so, under the gate fader.** It watches its own source
+transcript, and when that starts alternating Latin and Cyrillic — Estonian
+sentence, Russian sentence, Estonian sentence — it prints a caution line in
+the INPUT section and writes it to the event log. That is the electrical case
+above, caught while the service is still running instead of by a listener
+afterwards. It takes a couple of minutes of the pattern to appear on purpose:
+one crossing is a quoted verse, not a fault.
+
+It cannot see an interpreter working between two languages that share the Latin
+alphabet (Estonian and English, Estonian and Finnish) — there is no alphabet
+change to notice. Nothing about it touches the audio: it never moves the gate,
+never changes the level, never stops the session. The fix is still the aux send,
+and it is still yours to make.
+
+### Settings → Translation → *A human interpreter is speaking in the room*
+
+Tick it if your services always run with one. It asks the translator not to
+re-translate speech that has already been said in the target language, and not
+to repeat itself. It applies at the next Go Live.
+
+Set expectations low: it is a request, not a control. The console already asks
+the same thing a second way, and that has been observed to fail on this exact
+audio. **It is not a substitute for the aux send** — if the interpreter is
+reaching the input, the desk is the thing that fixes it.
+
 ## Two languages on a plain stereo sound card
 
 No Dante needed. Any stereo output (USB dongle, laptop jack) is two mono

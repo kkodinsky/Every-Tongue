@@ -71,6 +71,48 @@ export function geminiTargetName(code: string): string {
   return GEMINI_TARGETS.find((l) => l.code === code)?.name ?? code;
 }
 
+/// Asks the model, in words, for the thing `echoTargetLanguage: false` asks for
+/// as a flag: leave alone what the room has already said in the target language.
+///
+/// This is a SECOND, INDEPENDENT ATTEMPT at the same behaviour, not a
+/// replacement. `echoTargetLanguage: false` is already on every session and was
+/// field-observed to FAIL on this church's code-switched audio in the preview
+/// model — the 2026-08-30 service, where the interpreter's mic was summed into
+/// the console's send and got translated right alongside the speaker. The flag
+/// is cheap and stays; so is a sentence of prose, and they fail independently.
+///
+/// Worth nothing if it does not work, and the console cannot tell whether it
+/// did: there is no acknowledgement for an instruction being obeyed, only for
+/// the setup being accepted. The routing fix at the desk is the real remedy,
+/// which is why the operator gets told about the desk send rather than about
+/// this switch (see lib/interpreterBleed.ts).
+///
+/// No new setup FIELD, deliberately. It composes into `systemInstruction`,
+/// which was probed on 2026-08-09 and accepted; an unknown field would close
+/// the socket 1007 in front of a congregation.
+export const INTERPRETER_INSTRUCTION =
+  "A human interpreter is speaking in the room, taking turns with the speaker, and their " +
+  "voice may reach this input. Translate only the original speaker. Do not translate a " +
+  "passage that has already been delivered in the target language, and never repeat a " +
+  "rendering you have already produced.";
+
+/// The session's systemInstruction: the operator's glossary, the interpreter
+/// note, or both — or null when there is neither, so the baseline setup stays
+/// the exact field-verified shape.
+///
+/// The interpreter note goes LAST. A church glossary is a document, sometimes a
+/// long one, and a behavioural rule buried in the middle of a terminology list
+/// reads as one more entry; the rule about what to translate at all belongs
+/// after the rules about how to translate it.
+export function composeSystemInstruction(
+  glossary: string | null,
+  interpreterInRoom: boolean,
+): string | null {
+  const parts = [glossary?.trim(), interpreterInRoom ? INTERPRETER_INSTRUCTION : null];
+  const text = parts.filter((p): p is string => !!p).join("\n\n");
+  return text === "" ? null : text;
+}
+
 /// The session setup message. `echoTargetLanguage: false` asks the model to
 /// stay silent when the room is already speaking the target language (the
 /// in-room interpreter case). Unreliable in preview — kept on anyway because
@@ -82,6 +124,8 @@ export function geminiTargetName(code: string): string {
 /// (setupComplete arrives; unknown fields close 1007, so acceptance is
 /// meaningful). Sent only when non-empty so the baseline setup stays the
 /// field-verified shape.
+/// `interpreterInRoom` composes INTERPRETER_INSTRUCTION into that same
+/// systemInstruction rather than adding a field — see composeSystemInstruction.
 /// `liftSessionCap` adds `contextWindowCompression`, which removes the session
 /// duration limit that otherwise hangs the socket up every ~10 minutes (1008
 /// "GoAway … session duration expired" — what killed the room's translation on
@@ -97,9 +141,12 @@ export function buildGeminiSetup(
   targetLanguageCode: string,
   model = GEMINI_LIVE_MODEL,
   glossary: string | null = null,
-  { liftSessionCap = false }: { liftSessionCap?: boolean } = {},
+  {
+    liftSessionCap = false,
+    interpreterInRoom = false,
+  }: { liftSessionCap?: boolean; interpreterInRoom?: boolean } = {},
 ): object {
-  const trimmed = glossary?.trim();
+  const instruction = composeSystemInstruction(glossary, interpreterInRoom);
   return {
     setup: {
       model,
@@ -109,7 +156,7 @@ export function buildGeminiSetup(
       },
       inputAudioTranscription: {},
       outputAudioTranscription: {},
-      ...(trimmed ? { systemInstruction: { parts: [{ text: trimmed }] } } : {}),
+      ...(instruction ? { systemInstruction: { parts: [{ text: instruction }] } } : {}),
       ...(liftSessionCap ? { contextWindowCompression: { slidingWindow: {} } } : {}),
     },
   };

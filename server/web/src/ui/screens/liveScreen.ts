@@ -53,6 +53,7 @@ export class LiveScreen implements Screen {
   private gateSlider!: HTMLInputElement;
   private gateReadout!: HTMLElement;
   private inputWarning!: HTMLElement;
+  private bleedWarning!: HTMLElement;
   private goLiveButton!: HTMLButtonElement;
   private stopButton!: HTMLButtonElement;
   private liveControls!: HTMLElement;
@@ -175,6 +176,12 @@ export class LiveScreen implements Screen {
     // identical to one going through. This is the sentence that tells them
     // apart, and it is empty whenever there is nothing to report.
     this.inputWarning = el("div", { class: "hint hint-warn" }, [""]);
+    // The other thing the meter cannot show: WHOSE voice is on the channel. A
+    // level meter reads one number, and two people talking in turn look exactly
+    // like one person talking. Same treatment as the line above — a caution
+    // line in the INPUT section, empty unless there is something to report,
+    // never a banner and never anything that interrupts the transport.
+    this.bleedWarning = el("div", { class: "hint hint-warn" }, [""]);
 
     this.volume = el("input", {
       type: "range",
@@ -334,6 +341,7 @@ export class LiveScreen implements Screen {
       gateRow,
       gateHint,
       this.inputWarning,
+      this.bleedWarning,
     ]);
 
     const engineSection = el("div", { class: "chassis-section sec-engine" }, [
@@ -593,6 +601,7 @@ export class LiveScreen implements Screen {
     // Clears itself the moment the input rises past the floor, so it reports a
     // live condition rather than a verdict passed at Go Live.
     this.inputWarning.textContent = this.store.inputSilenceRisk ?? "";
+    this.bleedWarning.textContent = this.store.interpreterBleed ?? "";
 
     this.applyOutputTelemetry();
     this.reconcileFeeds();

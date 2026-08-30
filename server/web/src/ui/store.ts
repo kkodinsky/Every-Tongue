@@ -53,6 +53,12 @@ export interface ChannelHandle {
   /// a dash, not 0.
   readonly utterancesSpoken?: number;
   readonly lastUtteranceAtMs?: number | null;
+  /// Whether this feed's SOURCE transcript looks like two languages on one
+  /// input channel, as a sentence to show the operator (lib/interpreterBleed).
+  /// Takes the clock so the answer stays live rather than sticking after the
+  /// desk is fixed. Optional: it needs a source transcript, which is an
+  /// engine-specific thing to have, and a fake in a test has none.
+  interpreterBleed?(nowMs: number): string | null;
   targetLanguage: string;
   onChange: (() => void) | null;
   start(): void;
@@ -120,6 +126,7 @@ export class AppStore {
   private readonly subscribers = new Set<() => void>();
   private lastLoggedStateKind: string | null = null;
   private lastLoggedError: string | null = null;
+  private lastLoggedBleed: string | null = null;
   /// Preview capture (idle) kept separate from the live channel's capture so
   /// the raw device stream can be stopped even when the meter shows an
   /// isolated channel.
@@ -213,6 +220,36 @@ export class AppStore {
         `Gate closed — the loudest signal so far (${peak.toFixed(1)} dBFS) ` +
         `is under the ${floor} dBFS mark.`
       );
+    }
+    return null;
+  }
+
+  /// The input channel is carrying two voices — or null when it isn't. One
+  /// sentence, read by both the rail and the event log, exactly like
+  /// inputSilenceRisk above, so the screen and the record cannot disagree.
+  ///
+  /// This is the console's OTHER blind spot made visible. A human interpreter
+  /// takes turns with the speaker on stage; if their channel is summed into
+  /// the send this console is given, the engine translates them too and every
+  /// line comes out twice, half of it a translation of a translation. That ran
+  /// for most of a service on 2026-08-30 before the sound team found it by
+  /// pulling a fader, and the only thing that ever noticed was confused
+  /// listeners several minutes later.
+  ///
+  /// It never touches capture, and it never blocks the transport. The fix is a
+  /// routing change at the desk — an aux carrying only the speaker's mic —
+  /// which is a thing a person does, not a thing this console can do. Anything
+  /// automatic here would be the gate deciding who is speaking from how loud
+  /// they are, and the interpreter is usually the louder of the two.
+  ///
+  /// Reads every feed, not just the first: two simultaneous languages are two
+  /// sockets transcribing the same audio, so both see it, and one line is what
+  /// the operator needs.
+  get interpreterBleed(): string | null {
+    const nowMs = this.now();
+    for (const channel of this.channels) {
+      const warning = channel.interpreterBleed?.(nowMs);
+      if (warning) return warning;
     }
     return null;
   }
@@ -508,6 +545,7 @@ export class AppStore {
     this.stopPreview();
     this.lastLoggedStateKind = null;
     this.lastLoggedError = null;
+    this.lastLoggedBleed = null;
 
     // One WebSocket session per feed: the API takes exactly one target language
     // per session, so N languages is N sessions, each on its own output channel.
@@ -662,6 +700,7 @@ export class AppStore {
       ...(this.router ? { router: this.router, output: parseOutputSpec(slot.output) } : {}),
       label: geminiTargetName(slot.targetLanguage),
       glossary: this.settings.geminiGlossary,
+      interpreterInRoom: this.settings.interpreterInRoom,
       onDiag: (message) => {
         this.errorLog.record(this.now(), "state", message);
         this.emit();
@@ -739,6 +778,16 @@ export class AppStore {
         this.errorLog.record(this.now(), "error", channel.lastError);
       }
     }
+    // Written down the moment the pattern establishes itself, so the service is
+    // explained afterwards even if nobody was looking at the rail at the time.
+    // Only on the RISE: the sentence carries a running count, and logging every
+    // change of it would bury the log in one condition. `device`, like the
+    // other input warnings, which is what prints it in caution amber.
+    const bleed = this.interpreterBleed;
+    if (bleed !== null && this.lastLoggedBleed === null) {
+      this.errorLog.record(this.now(), "device", `input: ${bleed}`);
+    }
+    this.lastLoggedBleed = bleed;
     this.emit();
   }
 

@@ -27,6 +27,7 @@ const KEYS = {
   geminiTarget: "geminiTargetLanguage",
   geminiGlossary: "geminiGlossary",
   geminiGlossaryName: "geminiGlossaryName",
+  interpreterInRoom: "interpreterInRoom",
   listenersEnabled: "listenersEnabled",
   fixedRoomCode: "fixedRoomCode",
   wifiSsid: "wifiSsid",
@@ -365,6 +366,25 @@ export class Settings {
     } else {
       this.storage.setItem(KEYS.geminiGlossary, value);
     }
+  }
+
+  /// Whether a human interpreter is speaking in the room alongside the console.
+  ///
+  /// Off by default, and it configures ONE thing: a sentence added to the
+  /// session's systemInstruction asking the model not to re-translate what the
+  /// interpreter has already said (INTERPRETER_INSTRUCTION). It changes nothing
+  /// about capture, the gate, or routing, and it is not a fix — the fix is an
+  /// aux send carrying only the speaker's mic, which is what the console tells
+  /// the operator when it sees two languages on the input.
+  ///
+  /// Setup rather than an operating control: it takes effect at the next Go
+  /// Live, because it is part of the session's setup message.
+  get interpreterInRoom(): boolean {
+    return this.storage.getItem(KEYS.interpreterInRoom) === "true";
+  }
+  set interpreterInRoom(value: boolean) {
+    if (value) this.storage.setItem(KEYS.interpreterInRoom, "true");
+    else this.storage.removeItem(KEYS.interpreterInRoom);
   }
 
   /// Filename the glossary was loaded from, for the Settings state line.
