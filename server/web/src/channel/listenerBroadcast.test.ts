@@ -73,6 +73,8 @@ function harness(
     languages?: RoomFeed[] | (() => RoomFeed[]);
     publishFails?: boolean;
     captions?: (language: string) => CaptionLine[];
+    startFeed?: (language: string) => Promise<ListenerFeed | null>;
+    onTick?: () => void;
   } = {},
 ) {
   const peers: FakePeer[] = [];
@@ -96,6 +98,8 @@ function harness(
     feeds: async () => options.feeds ?? [feed("en")],
     languages: () => (typeof languages === "function" ? languages() : languages),
     captions: options.captions ?? (() => []),
+    ...(options.startFeed ? { startFeed: options.startFeed } : {}),
+    ...(options.onTick ? { onTick: options.onTick } : {}),
     onChange: () => {},
     onError: (m) => errors.push(m),
     createPeer: () => {
@@ -182,15 +186,102 @@ describe("ListenerBroadcast", () => {
     broadcast.stop();
   });
 
-  // Some audio in the wrong language is diagnosable; silence is not.
-  it("falls back to the first feed for an unknown or absent language", async () => {
+  // An older client sends no language at all, and the first feed is the only
+  // sensible thing to give it.
+  it("falls back to the first feed when no language was asked for", async () => {
     const { broadcast } = harness({
       feeds: [feed("en"), feed("ru")],
-      offers: [[offer("aaaaaaaa", "de"), offer("bbbbbbbb")]],
+      offers: [[offer("bbbbbbbb")]],
     });
     broadcast.start();
     await settle();
-    expect(broadcast.listeners.map((l) => l.language)).toEqual(["en", "en"]);
+    expect(broadcast.listeners.map((l) => l.language)).toEqual(["en"]);
+    broadcast.stop();
+  });
+
+  // The reversal of 2026-08-30. A listener who NAMED a language used to be
+  // handed the first feed instead when there was none for it — a Korean
+  // congregant on a live panel reading "You're listening in 한국어" over an
+  // English sermon. The phone now has a state that says their language could
+  // not be started, so refusing is the honest answer and a dropped peer is what
+  // gets them there.
+  it("refuses rather than serving a language the listener did not ask for", async () => {
+    const { broadcast, errors } = harness({
+      feeds: [feed("en"), feed("ru")],
+      offers: [[offer("aaaaaaaa", "ko")]],
+    });
+    broadcast.start();
+    await settle();
+    expect(broadcast.listeners).toEqual([]);
+    expect(errors.join(" ")).toContain("aaaaaaaa");
+    broadcast.stop();
+  });
+
+  it("starts a feed for a language the slots do not cover", async () => {
+    const started: string[] = [];
+    const { broadcast, answers } = harness({
+      feeds: [feed("en")],
+      offers: [[offer("aaaaaaaa", "ko")]],
+      startFeed: async (language) => {
+        started.push(language);
+        return feed(language);
+      },
+    });
+    broadcast.start();
+    await settle();
+    expect(started).toEqual(["ko"]);
+    expect(answers.map((a) => a.peer)).toEqual(["aaaaaaaa"]);
+    expect(broadcast.listeners.map((l) => l.language)).toEqual(["ko"]);
+    broadcast.stop();
+  });
+
+  // A slot already speaking the language must never cause a second session in
+  // it: the phone rides the feed the headsets are on.
+  it("never starts a feed for a language a slot already speaks", async () => {
+    const started: string[] = [];
+    const { broadcast } = harness({
+      feeds: [feed("en"), feed("ru")],
+      offers: [[offer("aaaaaaaa", "ru")]],
+      startFeed: async (language) => {
+        started.push(language);
+        return feed(language);
+      },
+    });
+    broadcast.start();
+    await settle();
+    expect(started).toEqual([]);
+    expect(broadcast.listeners.map((l) => l.language)).toEqual(["ru"]);
+    broadcast.stop();
+  });
+
+  it("drops the peer when the console refuses to start the language", async () => {
+    const { broadcast, peers } = harness({
+      feeds: [feed("en")],
+      offers: [[offer("aaaaaaaa", "ko")]],
+      startFeed: async () => null,
+    });
+    broadcast.start();
+    await settle();
+    expect(broadcast.listeners).toEqual([]);
+    // Closed, not merely forgotten — a peer left open holds a listener slot.
+    expect(peers[0]?.closed).toBe(true);
+    broadcast.stop();
+  });
+
+  // The sweep that stops feeds nobody is listening to rides this tick. A fault
+  // in it must never be able to stop the console pulling offers, which would
+  // close the room to new listeners while the headsets carried on.
+  it("keeps polling when the tick callback throws", async () => {
+    const { broadcast, signal } = harness({
+      offers: [[], [offer("aaaaaaaa")]],
+      onTick: () => {
+        throw new Error("sweep exploded");
+      },
+    });
+    broadcast.start();
+    await settle();
+    expect(signal.pullOffers.mock.calls.length).toBeGreaterThan(1);
+    expect(broadcast.listenerCount).toBe(1);
     broadcast.stop();
   });
 

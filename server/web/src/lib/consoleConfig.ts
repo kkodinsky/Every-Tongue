@@ -46,6 +46,11 @@ export const SYNCED_KEYS = [
   "interpreterInRoom",
   "listenersEnabled",
   "fixedRoomCode",
+  // How many languages phones may ask this church to start. Spendable on the
+  // church's own key, and a decision about how this church runs a service
+  // rather than about this laptop — a volunteer on a different machine must not
+  // silently reopen a ceiling the church deliberately closed.
+  "onDemandFeedLimit",
   "captionLineCount",
   "defaultVolume",
   "inputFloorDb",

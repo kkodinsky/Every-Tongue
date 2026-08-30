@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Settings, type KeyValueStorage } from "../lib/settings";
+import { hasStringsFor } from "../lib/listenerStrings";
+import { ON_DEMAND_GRACE_MS } from "../lib/onDemand";
 import type { ChannelHandle } from "./store";
 import { AppStore } from "./store";
 
@@ -39,8 +41,16 @@ class FakeChannel implements ChannelHandle {
     this.stopped = true;
     this.state = { kind: "idle" };
   }
-  toggleHold() {}
-  setVolume() {}
+  /// What the store asked of this feed, so a test can check that a feed the
+  /// operator never configured still follows the operator's controls.
+  readonly volumes: number[] = [];
+  holds = 0;
+  toggleHold() {
+    this.holds += 1;
+  }
+  setVolume(volume: number) {
+    this.volumes.push(volume);
+  }
   async listenerStream() {
     return this.feed;
   }
@@ -260,5 +270,172 @@ describe("AppStore", () => {
       expect(channel.started).toBe(true);
       expect(channel.stopped).toBe(false);
     });
+  });
+});
+
+// Feeds a congregant asked for. Everything here is money the church spends
+// without the operator having decided to, so the tests are about two things:
+// that a language nobody configured can still be heard, and that nothing keeps
+// running once nobody is listening to it.
+describe("on-demand feeds", () => {
+  let store: AppStore;
+  let extras: FakeChannel[];
+  let clock: number;
+
+  const build = (limit?: number) => {
+    clock = 0;
+    extras = [];
+    const settings = new Settings(fakeStorage());
+    settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
+    if (limit !== undefined) settings.onDemandFeedLimit = limit;
+    const slot = new FakeChannel();
+    slot.feed = { id: "slot" } as unknown as MediaStream;
+    store = new AppStore({
+      settings,
+      audioElement: document.createElement("audio"),
+      now: () => clock,
+      createChannel: (s, onChange) => {
+        slot.targetLanguage = s.targetLanguage;
+        slot.onChange = onChange;
+        return slot;
+      },
+      createOnDemandChannel: (language, onChange) => {
+        const channel = new FakeChannel();
+        channel.targetLanguage = language;
+        channel.feed = { id: language } as unknown as MediaStream;
+        channel.onChange = onChange;
+        extras.push(channel);
+        return channel;
+      },
+    });
+    store.goLive();
+  };
+
+  beforeEach(() => build());
+
+  // The Korean family's Sunday, in one assertion.
+  it("starts a feed for a language nobody configured", async () => {
+    expect(await store.startOnDemandFeed("ko")).toEqual({
+      language: "ko",
+      stream: { id: "ko" },
+    });
+    expect(extras.map((c) => c.targetLanguage)).toEqual(["ko"]);
+    expect(extras[0]?.started).toBe(true);
+  });
+
+  // A second phone on the same language rides the feed the first one caused.
+  // Two sessions in one language would be twice the bill for one sermon.
+  it("never opens a second session in a language it is already speaking", async () => {
+    await store.startOnDemandFeed("ko");
+    await store.startOnDemandFeed("ko");
+    expect(extras).toHaveLength(1);
+  });
+
+  it("refuses past the operator's ceiling, and says so in the log", async () => {
+    build(1);
+    expect(await store.startOnDemandFeed("ko")).not.toBeNull();
+    expect(await store.startOnDemandFeed("ja")).toBeNull();
+    expect(extras).toHaveLength(1);
+    expect(store.errorLog.entries.map((e) => e.message).join(" ")).toContain("on-demand limit");
+  });
+
+  // A ceiling of zero is a church that has decided phones get exactly the
+  // languages the desk configured. It has to be a real refusal, and the menu
+  // has to stop offering what would be refused.
+  it("starts nothing at all at a ceiling of zero", async () => {
+    build(0);
+    expect(await store.startOnDemandFeed("ko")).toBeNull();
+    expect(extras).toHaveLength(0);
+    expect(store.listenerLanguages()).toEqual([{ code: "en", name: "English" }]);
+  });
+
+  it("refuses a language this build cannot speak or explain itself in", async () => {
+    expect(await store.startOnDemandFeed("qq")).toBeNull();
+    expect(extras).toHaveLength(0);
+  });
+
+  // Reaching the start path with a configured slot's own language means that
+  // slot has no stream — it failed, or is reconnecting. A second session in the
+  // same language would pay twice for one sermon and hide the broken feed
+  // behind a working phone one.
+  it("never shadows a configured slot, even when that slot has no audio", async () => {
+    expect(await store.startOnDemandFeed("en")).toBeNull();
+    expect(extras).toHaveLength(0);
+  });
+
+  it("starts nothing while the console is idle", async () => {
+    store.stopLive();
+    expect(await store.startOnDemandFeed("ko")).toBeNull();
+  });
+
+  it("offers the running feeds plainly and the rest as startable", () => {
+    const menu = store.listenerLanguages();
+    expect(menu[0]).toEqual({ code: "en", name: "English" });
+    expect(menu.find((f) => f.code === "ko")).toEqual({
+      code: "ko",
+      name: "Korean",
+      onDemand: true,
+    });
+    // Never a language the page could not then talk to the listener in.
+    expect(menu.every((f) => hasStringsFor(f.code))).toBe(true);
+  });
+
+  it("stops flagging a language once its feed is up", async () => {
+    await store.startOnDemandFeed("ko");
+    expect(store.listenerLanguages().find((f) => f.code === "ko")).toEqual({
+      code: "ko",
+      name: "Korean",
+    });
+  });
+
+  it("offers no extras once the ceiling is full", async () => {
+    build(1);
+    await store.startOnDemandFeed("ko");
+    expect(store.listenerLanguages()).toEqual([
+      { code: "en", name: "English" },
+      { code: "ko", name: "Korean" },
+    ]);
+  });
+
+  it("serves captions for a feed a phone caused, like any other", async () => {
+    await store.startOnDemandFeed("ko");
+    extras[0]!.captions.lines = [{ id: 1, text: "말씀", isFinal: true }];
+    expect(store.listenerCaptions("ko")).toHaveLength(1);
+  });
+
+  // The teardown rule. Not on the tick the last listener left — a phone that
+  // drops and taps again arrives as a brand-new peer, and reaping instantly
+  // would charge every one of those another Gemini start.
+  it("keeps an empty feed through the grace period, then stops it", async () => {
+    // The idle clock starts at the moment the feed is registered, not at the
+    // moment its listener leaves: a feed whose phone never arrives at all —
+    // the join that timed out, the congregant who gave up — must be reaped on
+    // the same schedule as one that has been abandoned.
+    await store.startOnDemandFeed("ko");
+    clock = ON_DEMAND_GRACE_MS - 1;
+    store.sweepOnDemandFeeds();
+    expect(extras[0]?.stopped).toBe(false);
+
+    clock = ON_DEMAND_GRACE_MS;
+    store.sweepOnDemandFeeds();
+    expect(extras[0]?.stopped).toBe(true);
+    expect(store.onDemandChannels).toHaveLength(0);
+    expect(store.errorLog.entries.map((e) => e.message).join(" ")).toContain("nobody listening");
+  });
+
+  it("ends every extra feed with the session", async () => {
+    await store.startOnDemandFeed("ko");
+    await store.startOnDemandFeed("ja");
+    store.stopLive();
+    expect(extras.map((c) => c.stopped)).toEqual([true, true]);
+    expect(store.onDemandChannels).toHaveLength(0);
+  });
+
+  it("carries the operator's volume and hold to feeds they did not configure", async () => {
+    await store.startOnDemandFeed("ko");
+    store.setVolume(0.4);
+    store.toggleHold();
+    expect(extras[0]?.volumes).toContain(0.4);
+    expect(extras[0]?.holds).toBe(1);
   });
 });

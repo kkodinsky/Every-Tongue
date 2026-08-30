@@ -54,11 +54,20 @@ export interface PendingOffer {
   lang?: string;
 }
 
-/// One language a room is actually broadcasting, named as a congregant reads
-/// it ("Estonian", never "et-EE").
+/// One language a room can be joined in, named as a congregant reads it
+/// ("Estonian", never "et-EE").
+///
+/// `onDemand` marks a language nothing is speaking YET: the console will open a
+/// session for it when someone asks, which takes a few seconds. Absent means a
+/// feed is already running — the only kind of entry this list carried before
+/// 2026-08-30, so an older phone reading a newer room simply treats every
+/// language as live and waits out the start, and an older console publishing to
+/// a newer phone offers only what it is already speaking. Neither breaks; both
+/// degrade to exactly the behaviour they had.
 export interface RoomFeed {
   code: string;
   name: string;
+  onDemand?: boolean;
 }
 
 export class SignalError extends Error {
@@ -148,9 +157,17 @@ export class SignalClient {
     if (!Array.isArray(feeds)) return null;
     const parsed = feeds.flatMap((entry) => {
       const e = entry as Record<string, unknown>;
-      return typeof e["code"] === "string" && typeof e["name"] === "string"
-        ? [{ code: e["code"], name: e["name"] }]
-        : [];
+      if (typeof e["code"] !== "string" || typeof e["name"] !== "string") return [];
+      // Only ever set when true. A `false` on the wire and an absent field mean
+      // the same thing — a running feed — and carrying both spellings into the
+      // page would give the picker two ways to say one state.
+      return [
+        {
+          code: e["code"],
+          name: e["name"],
+          ...(e["onDemand"] === true ? { onDemand: true } : {}),
+        },
+      ];
     });
     return parsed.length > 0 ? parsed : null;
   }

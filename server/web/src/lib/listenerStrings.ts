@@ -28,11 +28,14 @@ export interface ListenerStrings {
   statusLeft: string;
   statusBadCode: string;
   statusNotStarted: string;
+  statusStarting: string;
+  statusNoLanguage: string;
   langNoteEnterCode: string;
   langNoteOne: (name: string) => string;
   langNoteMany: (count: number) => string;
   langNoteUnreadable: string;
   langNoteNotOpen: string;
+  langNoteOnDemand: string;
   youListen: string;
   soundTurnOn: string;
   soundTurnOff: string;
@@ -91,11 +94,15 @@ const EN: ListenerStrings = {
   statusLeft: "left",
   statusBadCode: "that code is not valid",
   statusNotStarted: "this service hasn’t started yet",
+  statusStarting: "starting your language — a few seconds",
+  statusNoLanguage: "couldn’t start your language — try one of the others",
   langNoteEnterCode: "Enter the code above to see this service’s languages.",
   langNoteOne: (name) => `This service is in ${name}.`,
   langNoteMany: (count) => `This service is in ${count} languages.`,
   langNoteUnreadable: "Couldn’t read this room — showing every language.",
   langNoteNotOpen: "This service hasn’t started yet — the languages appear when it does.",
+  langNoteOnDemand:
+    "Nobody is speaking this yet — tap Start listening and it begins in a few seconds.",
   youListen: "You’re listening in",
   soundTurnOn: "Turn sound on",
   soundTurnOff: "Turn sound off",
@@ -126,11 +133,15 @@ const ET: Partial<ListenerStrings> = {
   statusLeft: "lahkusid",
   statusBadCode: "see kood ei sobi",
   statusNotStarted: "teenistus pole veel alanud",
+  statusStarting: "käivitan sinu keele — mõni sekund",
+  statusNoLanguage: "sinu keelt ei õnnestunud käivitada — proovi mõnda teist",
   langNoteEnterCode: "Sisesta ülal kood, et näha selle teenistuse keeli.",
   langNoteOne: (name) => `Selle teenistuse keel: ${name}.`,
   langNoteMany: (count) => `See teenistus on ${count} keeles.`,
   langNoteUnreadable: "Seda ruumi ei õnnestunud lugeda — näitame kõiki keeli.",
   langNoteNotOpen: "Teenistus pole veel alanud — keeled ilmuvad siis, kui see algab.",
+  langNoteOnDemand:
+    "Seda keelt veel ei räägita — vajuta „Alusta kuulamist“ ja see algab mõne sekundi pärast.",
   youListen: "Kuulamise keel",
   soundTurnOn: "Lülita heli sisse",
   soundTurnOff: "Lülita heli välja",
@@ -161,11 +172,15 @@ const RU: Partial<ListenerStrings> = {
   statusLeft: "вы вышли",
   statusBadCode: "неверный код",
   statusNotStarted: "служение ещё не началось",
+  statusStarting: "запускаем ваш язык — несколько секунд",
+  statusNoLanguage: "не удалось запустить ваш язык — выберите другой",
   langNoteEnterCode: "Введите код выше, чтобы увидеть языки этого служения.",
   langNoteOne: (name) => `Язык служения: ${name}.`,
   langNoteMany: (count) => `Служение идёт на ${count} языках.`,
   langNoteUnreadable: "Не удалось прочитать комнату — показаны все языки.",
   langNoteNotOpen: "Служение ещё не началось — языки появятся, когда оно начнётся.",
+  langNoteOnDemand:
+    "На этом языке ещё никто не говорит — нажмите «Начать слушать», и он запустится через несколько секунд.",
   youListen: "Вы слушаете на языке",
   soundTurnOn: "Включить звук",
   soundTurnOff: "Выключить звук",
@@ -196,11 +211,15 @@ const UK: Partial<ListenerStrings> = {
   statusLeft: "ви вийшли",
   statusBadCode: "невірний код",
   statusNotStarted: "служіння ще не почалося",
+  statusStarting: "запускаємо вашу мову — кілька секунд",
+  statusNoLanguage: "не вдалося запустити вашу мову — оберіть іншу",
   langNoteEnterCode: "Введіть код вище, щоб побачити мови цього служіння.",
   langNoteOne: (name) => `Мова служіння: ${name}.`,
   langNoteMany: (count) => `Служіння йде ${count} мовами.`,
   langNoteUnreadable: "Не вдалося прочитати кімнату — показано всі мови.",
   langNoteNotOpen: "Служіння ще не почалося — мови з’являться, коли воно почнеться.",
+  langNoteOnDemand:
+    "Цією мовою ще ніхто не говорить — натисніть «Почати слухати», і вона запуститься за кілька секунд.",
   youListen: "Ви слухаєте мовою",
   soundTurnOn: "Увімкнути звук",
   soundTurnOff: "Вимкнути звук",
@@ -231,11 +250,15 @@ const LV: Partial<ListenerStrings> = {
   statusLeft: "aizgāji",
   statusBadCode: "šis kods nav derīgs",
   statusNotStarted: "dievkalpojums vēl nav sācies",
+  statusStarting: "startējam tavu valodu — dažas sekundes",
+  statusNoLanguage: "tavu valodu neizdevās startēt — izvēlies citu",
   langNoteEnterCode: "Ievadi kodu augšā, lai redzētu šī dievkalpojuma valodas.",
   langNoteOne: (name) => `Dievkalpojuma valoda: ${name}.`,
   langNoteMany: (count) => `Dievkalpojums notiek ${count} valodās.`,
   langNoteUnreadable: "Neizdevās nolasīt šo telpu — rādām visas valodas.",
   langNoteNotOpen: "Dievkalpojums vēl nav sācies — valodas parādīsies, kad tas sāksies.",
+  langNoteOnDemand:
+    "Šajā valodā vēl neviens nerunā — nospied „Sākt klausīties“, un tā sāksies pēc dažām sekundēm.",
   youListen: "Tu klausies valodā",
   soundTurnOn: "Ieslēgt skaņu",
   soundTurnOff: "Izslēgt skaņu",
@@ -266,11 +289,15 @@ const LT: Partial<ListenerStrings> = {
   statusLeft: "išėjai",
   statusBadCode: "šis kodas netinkamas",
   statusNotStarted: "pamaldos dar neprasidėjo",
+  statusStarting: "paleidžiame tavo kalbą — kelios sekundės",
+  statusNoLanguage: "tavo kalbos paleisti nepavyko — pasirink kitą",
   langNoteEnterCode: "Įvesk kodą viršuje, kad pamatytum šių pamaldų kalbas.",
   langNoteOne: (name) => `Pamaldų kalba: ${name}.`,
   langNoteMany: (count) => `Pamaldos vyksta ${count} kalbomis.`,
   langNoteUnreadable: "Nepavyko perskaityti kambario — rodomos visos kalbos.",
   langNoteNotOpen: "Pamaldos dar neprasidėjo — kalbos atsiras, kai jos prasidės.",
+  langNoteOnDemand:
+    "Šia kalba dar niekas nekalba — paspausk „Pradėti klausytis“, ir ji pasileis per kelias sekundes.",
   youListen: "Klausaisi kalba",
   soundTurnOn: "Įjungti garsą",
   soundTurnOff: "Išjungti garsą",
@@ -301,11 +328,15 @@ const FI: Partial<ListenerStrings> = {
   statusLeft: "poistuttu",
   statusBadCode: "koodi ei kelpaa",
   statusNotStarted: "tilaisuus ei ole vielä alkanut",
+  statusStarting: "käynnistetään kieltäsi — muutama sekunti",
+  statusNoLanguage: "kieltäsi ei voitu käynnistää — kokeile toista",
   langNoteEnterCode: "Syötä koodi yllä nähdäksesi tämän tilaisuuden kielet.",
   langNoteOne: (name) => `Tilaisuuden kieli: ${name}.`,
   langNoteMany: (count) => `Tilaisuus on ${count} kielellä.`,
   langNoteUnreadable: "Huonetta ei voitu lukea — näytetään kaikki kielet.",
   langNoteNotOpen: "Tilaisuus ei ole vielä alkanut — kielet ilmestyvät, kun se alkaa.",
+  langNoteOnDemand:
+    "Tällä kielellä ei vielä puhuta — paina ”Aloita kuuntelu”, se käynnistyy muutamassa sekunnissa.",
   youListen: "Kuuntelet kielellä",
   soundTurnOn: "Laita ääni päälle",
   soundTurnOff: "Laita ääni pois",
@@ -336,11 +367,15 @@ const SV: Partial<ListenerStrings> = {
   statusLeft: "lämnade",
   statusBadCode: "koden är ogiltig",
   statusNotStarted: "gudstjänsten har inte börjat än",
+  statusStarting: "startar ditt språk — några sekunder",
+  statusNoLanguage: "kunde inte starta ditt språk — prova ett annat",
   langNoteEnterCode: "Ange koden ovan för att se gudstjänstens språk.",
   langNoteOne: (name) => `Gudstjänstens språk: ${name}.`,
   langNoteMany: (count) => `Gudstjänsten hålls på ${count} språk.`,
   langNoteUnreadable: "Kunde inte läsa rummet — visar alla språk.",
   langNoteNotOpen: "Gudstjänsten har inte börjat än — språken visas när den börjar.",
+  langNoteOnDemand:
+    "Ingen talar det här språket än — tryck på ”Börja lyssna”, det startar på några sekunder.",
   youListen: "Du lyssnar på",
   soundTurnOn: "Sätt på ljudet",
   soundTurnOff: "Stäng av ljudet",
@@ -371,11 +406,15 @@ const NO: Partial<ListenerStrings> = {
   statusLeft: "forlot",
   statusBadCode: "koden er ugyldig",
   statusNotStarted: "gudstjenesten har ikke startet ennå",
+  statusStarting: "starter språket ditt — noen sekunder",
+  statusNoLanguage: "kunne ikke starte språket ditt — prøv et annet",
   langNoteEnterCode: "Skriv inn koden over for å se språkene i denne gudstjenesten.",
   langNoteOne: (name) => `Gudstjenestens språk: ${name}.`,
   langNoteMany: (count) => `Gudstjenesten holdes på ${count} språk.`,
   langNoteUnreadable: "Kunne ikke lese rommet — viser alle språk.",
   langNoteNotOpen: "Gudstjenesten har ikke startet ennå — språkene dukker opp når den gjør det.",
+  langNoteOnDemand:
+    "Ingen snakker dette språket ennå — trykk «Begynn å lytte», det starter på noen sekunder.",
   youListen: "Du lytter på",
   soundTurnOn: "Slå på lyden",
   soundTurnOff: "Slå av lyden",
@@ -406,11 +445,15 @@ const DA: Partial<ListenerStrings> = {
   statusLeft: "forlod",
   statusBadCode: "koden er ugyldig",
   statusNotStarted: "gudstjenesten er ikke begyndt endnu",
+  statusStarting: "starter dit sprog — et par sekunder",
+  statusNoLanguage: "kunne ikke starte dit sprog — prøv et andet",
   langNoteEnterCode: "Indtast koden ovenfor for at se gudstjenestens sprog.",
   langNoteOne: (name) => `Gudstjenestens sprog: ${name}.`,
   langNoteMany: (count) => `Gudstjenesten holdes på ${count} sprog.`,
   langNoteUnreadable: "Kunne ikke læse rummet — viser alle sprog.",
   langNoteNotOpen: "Gudstjenesten er ikke begyndt endnu — sprogene dukker op, når den begynder.",
+  langNoteOnDemand:
+    "Ingen taler dette sprog endnu — tryk på ”Begynd at lytte”, det starter om et par sekunder.",
   youListen: "Du lytter på",
   soundTurnOn: "Slå lyden til",
   soundTurnOff: "Slå lyden fra",
@@ -441,12 +484,16 @@ const DE: Partial<ListenerStrings> = {
   statusLeft: "verlassen",
   statusBadCode: "dieser Code ist ungültig",
   statusNotStarted: "der Gottesdienst hat noch nicht begonnen",
+  statusStarting: "deine Sprache wird gestartet — ein paar Sekunden",
+  statusNoLanguage: "deine Sprache konnte nicht gestartet werden — probiere eine andere",
   langNoteEnterCode: "Gib oben den Code ein, um die Sprachen dieses Gottesdienstes zu sehen.",
   langNoteOne: (name) => `Sprache des Gottesdienstes: ${name}.`,
   langNoteMany: (count) => `Dieser Gottesdienst läuft in ${count} Sprachen.`,
   langNoteUnreadable: "Dieser Raum war nicht lesbar — es werden alle Sprachen angezeigt.",
   langNoteNotOpen:
     "Der Gottesdienst hat noch nicht begonnen — die Sprachen erscheinen, sobald er startet.",
+  langNoteOnDemand:
+    "Diese Sprache wird noch nicht gesprochen — tippe auf „Zuhören starten“, sie startet in wenigen Sekunden.",
   youListen: "Du hörst auf",
   soundTurnOn: "Ton einschalten",
   soundTurnOff: "Ton ausschalten",
@@ -477,11 +524,15 @@ const ES: Partial<ListenerStrings> = {
   statusLeft: "saliste",
   statusBadCode: "ese código no es válido",
   statusNotStarted: "el servicio aún no ha empezado",
+  statusStarting: "iniciando tu idioma — unos segundos",
+  statusNoLanguage: "no se pudo iniciar tu idioma — prueba con otro",
   langNoteEnterCode: "Escribe el código arriba para ver los idiomas de este servicio.",
   langNoteOne: (name) => `Idioma del servicio: ${name}.`,
   langNoteMany: (count) => `Este servicio está en ${count} idiomas.`,
   langNoteUnreadable: "No se pudo leer esta sala — se muestran todos los idiomas.",
   langNoteNotOpen: "El servicio aún no ha empezado — los idiomas aparecerán cuando empiece.",
+  langNoteOnDemand:
+    "Todavía nadie habla en este idioma — toca «Empezar a escuchar» y empezará en unos segundos.",
   youListen: "Estás escuchando en",
   soundTurnOn: "Activar el sonido",
   soundTurnOff: "Silenciar el sonido",
@@ -512,11 +563,15 @@ const PT: Partial<ListenerStrings> = {
   statusLeft: "saiu",
   statusBadCode: "esse código não é válido",
   statusNotStarted: "o culto ainda não começou",
+  statusStarting: "iniciando o seu idioma — alguns segundos",
+  statusNoLanguage: "não foi possível iniciar o seu idioma — tente outro",
   langNoteEnterCode: "Digite o código acima para ver os idiomas deste culto.",
   langNoteOne: (name) => `Idioma do culto: ${name}.`,
   langNoteMany: (count) => `Este culto está em ${count} idiomas.`,
   langNoteUnreadable: "Não foi possível ler esta sala — mostrando todos os idiomas.",
   langNoteNotOpen: "O culto ainda não começou — os idiomas aparecem quando ele começar.",
+  langNoteOnDemand:
+    "Ainda ninguém fala neste idioma — toque em «Começar a ouvir» e ele começa em alguns segundos.",
   youListen: "Você está ouvindo em",
   soundTurnOn: "Ligar o som",
   soundTurnOff: "Desligar o som",
@@ -547,11 +602,15 @@ const FR: Partial<ListenerStrings> = {
   statusLeft: "vous êtes parti",
   statusBadCode: "ce code n’est pas valide",
   statusNotStarted: "le culte n’a pas encore commencé",
+  statusStarting: "démarrage de votre langue — quelques secondes",
+  statusNoLanguage: "impossible de démarrer votre langue — essayez-en une autre",
   langNoteEnterCode: "Saisissez le code ci-dessus pour voir les langues de ce culte.",
   langNoteOne: (name) => `Langue du culte : ${name}.`,
   langNoteMany: (count) => `Ce culte est en ${count} langues.`,
   langNoteUnreadable: "Impossible de lire cette salle — toutes les langues sont affichées.",
   langNoteNotOpen: "Le culte n’a pas encore commencé — les langues apparaîtront à ce moment-là.",
+  langNoteOnDemand:
+    "Personne ne parle encore cette langue — appuyez sur « Commencer à écouter », elle démarre en quelques secondes.",
   youListen: "Vous écoutez en",
   soundTurnOn: "Activer le son",
   soundTurnOff: "Couper le son",
@@ -583,11 +642,15 @@ const IT: Partial<ListenerStrings> = {
   statusLeft: "uscito",
   statusBadCode: "questo codice non è valido",
   statusNotStarted: "il culto non è ancora iniziato",
+  statusStarting: "avvio della tua lingua — pochi secondi",
+  statusNoLanguage: "non è stato possibile avviare la tua lingua — provane un’altra",
   langNoteEnterCode: "Inserisci il codice qui sopra per vedere le lingue di questo culto.",
   langNoteOne: (name) => `Lingua del culto: ${name}.`,
   langNoteMany: (count) => `Questo culto è in ${count} lingue.`,
   langNoteUnreadable: "Non è stato possibile leggere questa sala — mostriamo tutte le lingue.",
   langNoteNotOpen: "Il culto non è ancora iniziato — le lingue appariranno quando inizierà.",
+  langNoteOnDemand:
+    "Nessuno parla ancora questa lingua — tocca «Inizia ad ascoltare», parte in pochi secondi.",
   youListen: "Stai ascoltando in",
   soundTurnOn: "Attiva l’audio",
   soundTurnOff: "Disattiva l’audio",
@@ -617,11 +680,15 @@ const ZH: Partial<ListenerStrings> = {
   statusLeft: "已离开",
   statusBadCode: "此代码无效",
   statusNotStarted: "聚会尚未开始",
+  statusStarting: "正在启动你的语言——几秒钟",
+  statusNoLanguage: "无法启动你的语言——请选择其他语言",
   langNoteEnterCode: "在上面输入代码，即可看到本次聚会的语言。",
   langNoteOne: (name) => `聚会语言：${name}`,
   langNoteMany: (count) => `本次聚会有 ${count} 种语言。`,
   langNoteUnreadable: "无法读取此房间——显示全部语言。",
   langNoteNotOpen: "聚会尚未开始——开始后就会显示语言。",
+  langNoteOnDemand:
+    "目前还没有人讲这种语言——点击「开始收听」，几秒钟后就会开始。",
   youListen: "您正在收听",
   soundTurnOn: "打开声音",
   soundTurnOff: "关闭声音",
@@ -651,11 +718,15 @@ const JA: Partial<ListenerStrings> = {
   statusLeft: "退出しました",
   statusBadCode: "このコードは無効です",
   statusNotStarted: "礼拝はまだ始まっていません",
+  statusStarting: "あなたの言語を開始しています——数秒",
+  statusNoLanguage: "あなたの言語を開始できませんでした——ほかの言語をお選びください",
   langNoteEnterCode: "上にコードを入力すると、この礼拝の言語が表示されます。",
   langNoteOne: (name) => `礼拝の言語：${name}`,
   langNoteMany: (count) => `この礼拝は ${count} 言語で行われます。`,
   langNoteUnreadable: "このルームを読み取れませんでした——すべての言語を表示しています。",
   langNoteNotOpen: "礼拝はまだ始まっていません——始まると言語が表示されます。",
+  langNoteOnDemand:
+    "この言語はまだ話されていません——「聴き始める」を押すと、数秒で始まります。",
   youListen: "この言語で聴いています",
   soundTurnOn: "音を出す",
   soundTurnOff: "音を消す",
@@ -684,11 +755,15 @@ const KO: Partial<ListenerStrings> = {
   statusLeft: "나감",
   statusBadCode: "이 코드는 올바르지 않습니다",
   statusNotStarted: "예배가 아직 시작되지 않았습니다",
+  statusStarting: "언어를 시작하는 중 — 몇 초",
+  statusNoLanguage: "언어를 시작할 수 없습니다 — 다른 언어를 선택해 주세요",
   langNoteEnterCode: "위에 코드를 입력하면 이 예배의 언어가 표시됩니다.",
   langNoteOne: (name) => `예배 언어: ${name}`,
   langNoteMany: (count) => `이 예배는 ${count}개 언어로 진행됩니다.`,
   langNoteUnreadable: "이 방을 읽을 수 없습니다 — 모든 언어를 표시합니다.",
   langNoteNotOpen: "예배가 아직 시작되지 않았습니다 — 시작되면 언어가 표시됩니다.",
+  langNoteOnDemand:
+    "이 언어는 아직 나오지 않습니다 — 「듣기 시작」을 누르면 몇 초 후에 시작됩니다.",
   youListen: "이 언어로 듣고 있습니다",
   soundTurnOn: "소리 켜기",
   soundTurnOff: "소리 끄기",
@@ -718,11 +793,15 @@ const HI: Partial<ListenerStrings> = {
   statusLeft: "बाहर आ गए",
   statusBadCode: "यह कोड सही नहीं है",
   statusNotStarted: "सेवा अभी शुरू नहीं हुई",
+  statusStarting: "आपकी भाषा शुरू हो रही है — कुछ सेकंड",
+  statusNoLanguage: "आपकी भाषा शुरू नहीं हो सकी — कोई दूसरी चुनें",
   langNoteEnterCode: "ऊपर कोड डालें ताकि इस सेवा की भाषाएँ दिखें।",
   langNoteOne: (name) => `सेवा की भाषा: ${name}`,
   langNoteMany: (count) => `यह सेवा ${count} भाषाओं में है।`,
   langNoteUnreadable: "यह रूम पढ़ा नहीं जा सका — सभी भाषाएँ दिखाई जा रही हैं।",
   langNoteNotOpen: "सेवा अभी शुरू नहीं हुई — शुरू होने पर भाषाएँ दिखेंगी।",
+  langNoteOnDemand:
+    "इस भाषा में अभी कोई नहीं बोल रहा — «सुनना शुरू करें» दबाएँ, कुछ सेकंड में शुरू हो जाएगी।",
   youListen: "आप सुन रहे हैं",
   soundTurnOn: "आवाज़ चालू करें",
   soundTurnOff: "आवाज़ बंद करें",
@@ -753,11 +832,15 @@ const ID: Partial<ListenerStrings> = {
   statusLeft: "keluar",
   statusBadCode: "kode itu tidak valid",
   statusNotStarted: "ibadah belum dimulai",
+  statusStarting: "memulai bahasa Anda — beberapa detik",
+  statusNoLanguage: "bahasa Anda tidak bisa dimulai — coba yang lain",
   langNoteEnterCode: "Masukkan kode di atas untuk melihat bahasa ibadah ini.",
   langNoteOne: (name) => `Bahasa ibadah: ${name}.`,
   langNoteMany: (count) => `Ibadah ini tersedia dalam ${count} bahasa.`,
   langNoteUnreadable: "Ruang ini tidak terbaca — semua bahasa ditampilkan.",
   langNoteNotOpen: "Ibadah belum dimulai — bahasanya muncul saat ibadah dimulai.",
+  langNoteOnDemand:
+    "Belum ada yang berbahasa ini — tekan «Mulai mendengarkan», akan mulai dalam beberapa detik.",
   youListen: "Anda mendengarkan dalam",
   soundTurnOn: "Nyalakan suara",
   soundTurnOff: "Matikan suara",
@@ -788,11 +871,15 @@ const VI: Partial<ListenerStrings> = {
   statusLeft: "đã rời",
   statusBadCode: "mã này không hợp lệ",
   statusNotStarted: "buổi nhóm chưa bắt đầu",
+  statusStarting: "đang khởi động ngôn ngữ của bạn — vài giây",
+  statusNoLanguage: "không thể khởi động ngôn ngữ của bạn — hãy chọn ngôn ngữ khác",
   langNoteEnterCode: "Nhập mã ở trên để xem các ngôn ngữ của buổi nhóm này.",
   langNoteOne: (name) => `Ngôn ngữ của buổi nhóm: ${name}.`,
   langNoteMany: (count) => `Buổi nhóm này có ${count} ngôn ngữ.`,
   langNoteUnreadable: "Không đọc được phòng này — hiển thị tất cả ngôn ngữ.",
   langNoteNotOpen: "Buổi nhóm chưa bắt đầu — các ngôn ngữ sẽ hiện khi bắt đầu.",
+  langNoteOnDemand:
+    "Chưa có ai nói ngôn ngữ này — nhấn «Bắt đầu nghe», sẽ bắt đầu sau vài giây.",
   youListen: "Bạn đang nghe bằng",
   soundTurnOn: "Bật âm thanh",
   soundTurnOff: "Tắt âm thanh",
@@ -858,4 +945,18 @@ export function nativeLanguageName(code: string, fallback: string): string {
 /// to falling back to English around a translated language name.
 export function hasStringsFor(code: string): boolean {
   return baseLanguage(code) === "en" || baseLanguage(code) in TABLES;
+}
+
+/// Every language this page can write ITSELF in, canonical tags only — "nb" is
+/// the same language as "no" to the person reading it, and appears here once.
+///
+/// This set is the boundary of what a congregant may ask a console to start:
+/// GEMINI_TARGETS is held equal to it by listenerStrings.test.ts, in both
+/// directions. Two failures that check stops. A target with no table would put
+/// a congregant in front of an English page after asking for Korean, which is
+/// the half-translation this file exists to prevent; a table with no target
+/// would offer a language in the picker that no feed could ever be started in,
+/// which is worse — silence they chose.
+export function localizedLanguages(): string[] {
+  return ["en", ...Object.keys(TABLES).filter((code) => code !== "nb")];
 }

@@ -4,7 +4,7 @@ import { DBFS_FLOOR } from "../../lib/audioMath";
 import { GEMINI_TARGETS } from "../../lib/geminiLive";
 import { checkGlossaryFile, formatGlossarySize, GLOSSARY_ACCEPT } from "../../lib/glossaryFile";
 import { outputChannelOptions } from "../../lib/outputChannels";
-import { SLOT_COUNT, type ChannelSlot } from "../../lib/settings";
+import { ON_DEMAND_LIMIT_MAX, SLOT_COUNT, type ChannelSlot } from "../../lib/settings";
 import { generateRoomCode, normalizeRoomCode, ROOM_CODE_LENGTH } from "../../lib/signaling";
 import { el } from "../dom";
 import { KeyPicker } from "../keyPicker";
@@ -59,6 +59,7 @@ export class SettingsScreen implements Screen {
   private slots: SlotControls[] = [];
   private volumeInput!: HTMLInputElement;
   private listenersInput!: HTMLInputElement;
+  private onDemandInput!: HTMLInputElement;
   private roomCodeInput!: HTMLInputElement;
   private roomCodeError!: HTMLElement;
   private wifiSsidInput!: HTMLInputElement;
@@ -324,6 +325,25 @@ export class SettingsScreen implements Screen {
         this.store.emit();
       },
     });
+    // The ceiling on feeds a congregant can cause. It belongs next to the
+    // listener switch because it is only ever spent by phones, and it is a
+    // number rather than a switch because the honest question is not "may
+    // visitors pick their own language" but "how many at once is this church
+    // willing to pay for".
+    this.onDemandInput = el("input", {
+      type: "number",
+      min: 0,
+      max: ON_DEMAND_LIMIT_MAX,
+      value: s.onDemandFeedLimit,
+      onchange: (e) => {
+        s.onDemandFeedLimit = Number((e.target as HTMLInputElement).value);
+        // Rewritten to what was actually stored: the field must never show a
+        // number the console will not honour, and this one costs money.
+        this.onDemandInput.value = String(s.onDemandFeedLimit);
+        this.store.emit();
+      },
+    });
+
     // A permanent room code, so the QR can be printed instead of read off the
     // Live screen every week. Blank keeps the original behaviour (a fresh
     // random code per session) — a church that hasn't printed anything is
@@ -395,6 +415,13 @@ export class SettingsScreen implements Screen {
           el("span", { class: "switch-hint" }, [
             `Opens a room at Go Live. Congregants scan the QR, or open ${location.host}${LISTEN_PATH} on the church wifi and enter the code shown on the Live screen. Audio goes direct to their phones and never leaves the building.`,
           ]),
+        ]),
+      ]),
+      el("div", { class: "field" }, [
+        el("label", {}, ["Languages started on request"]),
+        this.onDemandInput,
+        el("label", { class: "hint" }, [
+          `A visitor whose language nobody configured can pick it on their phone, and this console opens a translation for it — up to this many at once, on top of the feeds above. Each one is another session billed to this church's API key, and each appears on the Live screen while it runs. Feeds are dropped again once nobody is listening. Set 0 to offer phones only the languages you configured.`,
         ]),
       ]),
       el("div", { class: "field" }, [

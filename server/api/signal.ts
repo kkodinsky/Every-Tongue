@@ -31,10 +31,23 @@ const MAX_OFFERS_PER_PULL = 25;
 /// any real one and small enough that the store cannot be used as free storage.
 const MAX_SDP_BYTES = 64 * 1024;
 
-/// A console publishes the languages it is actually broadcasting so the phone
-/// can offer exactly those. Bounded well above SLOT_COUNT: headroom for more
-/// feeds without a server change, low enough that this cannot become storage.
-const MAX_FEEDS = 8;
+/// A console publishes the languages a phone may join in, so the phone offers
+/// exactly those rather than a fixed list that promises what nobody is speaking.
+///
+/// This used to be 8, when the list meant "languages live right now" and
+/// SLOT_COUNT was 2. Since 2026-08-30 it is the whole MENU: the running feeds
+/// plus every language the console would START on request (each entry flagged
+/// `onDemand`), which is bounded by the set the listener page can both speak and
+/// write itself in — 21 today. 24 leaves room for a few more translated pages
+/// without a server change, and is still nowhere near enough for anyone to use a
+/// room key as free storage: 24 entries of a 8-char code and a 48-char name is
+/// under 2 KB, expiring in three minutes.
+///
+/// Raising this does NOT raise what a console will actually run. The number of
+/// simultaneous sessions is the operator's own ceiling in Settings, applied on
+/// the console where the API key lives; this only bounds what may be written
+/// into a room.
+const MAX_FEEDS = 24;
 /// A display name is a language written out ("Estonian"), not a sentence.
 const MAX_FEED_NAME = 48;
 
@@ -125,15 +138,20 @@ const feedsKey = (room: string) => `sig:${room}:feeds`;
 /// Validates the console's published feed list. Returns null when the payload
 /// is not a well-formed list, so a malformed publish is refused outright rather
 /// than leaving the phone a half-list to choose from.
-function parseFeeds(value: unknown): { code: string; name: string }[] | null {
+function parseFeeds(value: unknown): { code: string; name: string; onDemand?: boolean }[] | null {
   if (!Array.isArray(value) || value.length === 0 || value.length > MAX_FEEDS) return null;
-  const feeds: { code: string; name: string }[] = [];
+  const feeds: { code: string; name: string; onDemand?: boolean }[] = [];
   for (const entry of value) {
     if (typeof entry !== "object" || entry === null) return null;
-    const { code, name } = entry as Record<string, unknown>;
+    const { code, name, onDemand } = entry as Record<string, unknown>;
     if (typeof code !== "string" || !LANG_PATTERN.test(code)) return null;
     if (typeof name !== "string" || name.length === 0 || name.length > MAX_FEED_NAME) return null;
-    feeds.push({ code, name });
+    // Anything but a boolean is a malformed publish and refused with the rest.
+    // Only `true` survives: a `false` would be a second spelling of the default
+    // for the phone to interpret, and this list is re-validated on the way out
+    // precisely so the phone never has to.
+    if (onDemand !== undefined && typeof onDemand !== "boolean") return null;
+    feeds.push(onDemand === true ? { code, name, onDemand: true } : { code, name });
   }
   return feeds;
 }

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { Settings } from "./settings";
+import {
+  ON_DEMAND_LIMIT_DEFAULT,
+  ON_DEMAND_LIMIT_MAX,
+  Settings,
+  SLOT_COUNT,
+} from "./settings";
 
 // Port of Tests/LanguageTests.swift's LanguageStore round-trip tests, widened
 // to the console's whole persisted operator setup.
@@ -166,6 +171,43 @@ describe("Settings", () => {
       ]),
     );
     expect(new Settings(storage).channelSlots).toHaveLength(2);
+  });
+
+  // Spendable: every one of these is another Live API session on the church's
+  // own key, so a stored value that cannot be read must resolve to the
+  // conservative default rather than to whatever Number() made of it.
+  it("defaults the on-demand feed limit to something small", () => {
+    expect(new Settings(fakeStorage()).onDemandFeedLimit).toBe(ON_DEMAND_LIMIT_DEFAULT);
+    expect(ON_DEMAND_LIMIT_DEFAULT).toBeLessThanOrEqual(SLOT_COUNT);
+  });
+
+  it("round-trips an on-demand limit, including a deliberate zero", () => {
+    const storage = fakeStorage();
+    const settings = new Settings(storage);
+    settings.onDemandFeedLimit = 4;
+    expect(new Settings(storage).onDemandFeedLimit).toBe(4);
+    // 0 is a real choice — offer phones only the configured languages — and
+    // must not read back as "unset" and become the default.
+    settings.onDemandFeedLimit = 0;
+    expect(new Settings(storage).onDemandFeedLimit).toBe(0);
+  });
+
+  it("clamps the on-demand limit to what a booth laptop can carry", () => {
+    const settings = new Settings(fakeStorage());
+    settings.onDemandFeedLimit = 99;
+    expect(settings.onDemandFeedLimit).toBe(ON_DEMAND_LIMIT_MAX);
+    settings.onDemandFeedLimit = -3;
+    expect(settings.onDemandFeedLimit).toBe(0);
+    settings.onDemandFeedLimit = 2.7;
+    expect(settings.onDemandFeedLimit).toBe(3);
+  });
+
+  it("reads a corrupt on-demand limit as the default, never as unbounded", () => {
+    const storage = fakeStorage();
+    storage.setItem("onDemandFeedLimit", "all of them");
+    expect(new Settings(storage).onDemandFeedLimit).toBe(ON_DEMAND_LIMIT_DEFAULT);
+    storage.setItem("onDemandFeedLimit", "1e9");
+    expect(new Settings(storage).onDemandFeedLimit).toBe(ON_DEMAND_LIMIT_MAX);
   });
 
   it("defaults input channel to null and round-trips a 0-based index", () => {

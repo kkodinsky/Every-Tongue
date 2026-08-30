@@ -212,6 +212,19 @@ describe("POST /api/signal", () => {
     expect(await res.json()).toEqual({ feeds });
   });
 
+  // The flag is the phone's whole basis for saying "starting your language"
+  // rather than "connecting", so it has to survive the round trip intact.
+  it("carries the on-request flag through the store", async () => {
+    const feeds = [
+      { code: "et", name: "Estonian" },
+      { code: "ko", name: "Korean", onDemand: true },
+    ];
+    const { fetcher } = fakeRedis([JSON.stringify(feeds)]);
+    vi.stubGlobal("fetch", fetcher);
+    const res = await POST(request({ action: "feeds", room: ROOM }));
+    expect(await res.json()).toEqual({ feeds });
+  });
+
   it("reports no languages for a room nobody has published to", async () => {
     const { fetcher } = fakeRedis([null]);
     vi.stubGlobal("fetch", fetcher);
@@ -245,7 +258,12 @@ describe("POST /api/signal", () => {
       [{ code: "ru", name: "" }],
       [{ code: "not a tag!", name: "Russian" }],
       [{ code: "ru", name: "x".repeat(49) }],
-      Array.from({ length: 9 }, () => ({ code: "ru", name: "Russian" })),
+      // One past MAX_FEEDS, which bounds the whole menu (running feeds plus the
+      // ones the console would start on request) rather than what is live.
+      Array.from({ length: 25 }, () => ({ code: "ru", name: "Russian" })),
+      // A flag that is neither absent nor a boolean. The phone renders this
+      // list, and the only thing standing behind it is knowledge of a room code.
+      [{ code: "ru", name: "Russian", onDemand: "yes" }],
     ];
     for (const feeds of bad) {
       const res = await POST(request({ action: "publish-feeds", room: ROOM, feeds }));

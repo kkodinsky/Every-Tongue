@@ -32,16 +32,18 @@ import { nativeLanguageName, stringsFor, type ListenerStrings } from "./lib/list
 import { soundIcon } from "./lib/soundIcon";
 
 /// FALLBACK ONLY. The picker is normally filled from the room itself — the
-/// console publishes what it is actually broadcasting and the phone offers
-/// exactly that, because a list of everything the build knows promises
-/// languages nobody in the building is speaking. Asking for one of those is not
-/// refused (that would be silence): the console falls back to its first feed,
-/// so the congregant gets a sermon in the wrong language and no explanation.
+/// console publishes the languages it will serve and the phone offers exactly
+/// those, because a list of everything the build knows promises languages
+/// nobody in the building is speaking.
 ///
 /// This is what remains when the room cannot be read — an older console that
 /// publishes nothing, or a signalling store that is down. Offering everything is
 /// the strictly-worse behaviour this page used to have, which beats offering
-/// nothing.
+/// nothing. Note what it cannot do: mark which of these would have to be
+/// STARTED. Without the room's answer the page does not know, so a language
+/// picked off this list gets the plain "connecting" wait rather than the
+/// "starting your language" one — honest, because the page genuinely does not
+/// know which it is.
 ///
 /// Gemini's targets alone, since 2026-08-20. It used to be a de-duplicated union
 /// with the OpenAI engine's 13 outputs; with one engine left, the union would
@@ -111,7 +113,15 @@ function log(message: string): void {
 /// language re-renders the current state rather than freezing the old words.
 let strings: ListenerStrings = stringsFor(navigator.language);
 
-type StatusKey = "notJoined" | "connecting" | "failed" | "left" | "badCode" | "notStarted";
+type StatusKey =
+  | "notJoined"
+  | "connecting"
+  | "failed"
+  | "left"
+  | "badCode"
+  | "notStarted"
+  | "starting"
+  | "noLanguage";
 let statusKey: StatusKey = "notJoined";
 
 type LangNote =
@@ -120,6 +130,9 @@ type LangNote =
   | { kind: "many"; count: number }
   | { kind: "unreadable" }
   | { kind: "notOpen" };
+/// What the room said about itself, independent of which language is currently
+/// picked. Kept apart from what is DISPLAYED because a language nobody is
+/// speaking yet has a note of its own that overrides it — see renderLangNote.
 let langNoteState: LangNote = { kind: "enterCode" };
 
 type TallyKey = "connected" | "noAudio" | "reconnecting" | "lost";
@@ -139,6 +152,8 @@ function setStatus(key: StatusKey): void {
     left: strings.statusLeft,
     badCode: strings.statusBadCode,
     notStarted: strings.statusNotStarted,
+    starting: strings.statusStarting,
+    noLanguage: strings.statusNoLanguage,
   }[key];
 }
 
@@ -151,6 +166,25 @@ function setStatusFromConnection(state: RTCPeerConnectionState): void {
 
 function setLangNote(note: LangNote): void {
   langNoteState = note;
+  renderLangNote();
+}
+
+/// The line under the picker, which answers whichever question is live.
+///
+/// A language the room will have to START answers a different question than the
+/// room does: not "what is this service in" but "what happens when I tap the
+/// button". So the on-demand note wins whenever the current choice carries the
+/// flag — the congregant is about to wait several seconds, and telling them
+/// afterwards is not telling them.
+///
+/// Re-rendered on every picker change as well as every room refresh, because
+/// the answer depends on the selection and the selection moves under it.
+function renderLangNote(): void {
+  if (selectedIsOnDemand()) {
+    langNote.textContent = strings.langNoteOnDemand;
+    return;
+  }
+  const note = langNoteState;
   langNote.textContent =
     note.kind === "one"
       ? strings.langNoteOne(note.name)
@@ -161,6 +195,16 @@ function setLangNote(note: LangNote): void {
           : note.kind === "notOpen"
             ? strings.langNoteNotOpen
             : strings.langNoteEnterCode;
+}
+
+/// Whether the picked language is one the console would have to start.
+///
+/// Read off the option rather than held in a variable: the picker is refilled
+/// while the congregant is looking at it (every time the room is re-read), and
+/// a parallel copy of "which one is on demand" would be the thing that goes
+/// stale between the refill and the tap.
+function selectedIsOnDemand(): boolean {
+  return langSelect.selectedOptions[0]?.dataset["onDemand"] === "1";
 }
 
 /// Re-typesets the whole page in `code`'s language. Cheap and idempotent, so it
@@ -316,9 +360,9 @@ let offeredRoom: string | null = null;
 /// An existing choice is kept when the new list still carries it: the picker is
 /// refilled while someone is looking at it, and having their selection jump as
 /// they typed the last character of the code would be its own bug.
-function fillLanguages(list: Language[], note: LangNote): void {
+function fillLanguages(list: RoomFeed[], note: LangNote): void {
   const chosen = langSelect.value;
-  langSelect.replaceChildren(...list.map((l) => el("option", l.code, l.name)));
+  langSelect.replaceChildren(...list.map((l) => el("option", l.code, l.name, l.onDemand === true)));
   const phone = list.find((l) =>
     navigator.language.toLowerCase().startsWith(l.code.toLowerCase()),
   );
@@ -360,13 +404,28 @@ async function refreshLanguages(room: string): Promise<void> {
   }
   offeredRoom = room;
   stopRoomWatch();
+  // "This service is in N languages" counts what is actually being SPOKEN, not
+  // the length of the menu. Since 2026-08-30 most of the menu is languages the
+  // console would start on request, and counting those would tell a congregant
+  // the sermon is being preached in twenty-one languages at once.
+  const live = feeds.filter((f) => !f.onDemand);
   fillLanguages(
-    feeds.map((f) => ({ code: f.code, name: f.name })),
-    feeds.length === 1
-      ? { kind: "one", name: nativeLanguageName(feeds[0]!.code, feeds[0]!.name) }
-      : { kind: "many", count: feeds.length },
+    feeds,
+    live.length === 1
+      ? { kind: "one", name: nativeLanguageName(live[0]!.code, live[0]!.name) }
+      : live.length > 1
+        ? { kind: "many", count: live.length }
+        : // A room with a menu but nothing live is a console that opened its
+          // room before any feed came up. The languages are real and joinable,
+          // so this is not "not open" — it is the enter-code line's job of
+          // saying nothing yet rather than saying something wrong.
+          { kind: "enterCode" },
   );
-  log(`languages: room ${room} offers ${feeds.map((f) => f.code).join(", ")}`);
+  const onDemand = feeds.length - live.length;
+  log(
+    `languages: room ${room} offers ${live.map((f) => f.code).join(", ") || "none live"}` +
+      (onDemand > 0 ? ` (+${onDemand} on request)` : ""),
+  );
 }
 
 /// A room that isn't open yet is re-checked on a slow timer until it is. This
@@ -515,7 +574,9 @@ soundToggle.addEventListener("click", () => {
 fillLanguages(LISTEN_LANGUAGES, { kind: "enterCode" });
 setSound(false);
 
-// Choosing a language chooses the language of the page around it.
+// Choosing a language chooses the language of the page around it. It also
+// changes what the note under the picker has to say, because that note answers
+// a question about the CHOICE — applyLanguage re-renders it either way.
 langSelect.addEventListener("change", () => applyLanguage(langSelect.value));
 
 codeEntry.addEventListener("input", () => {
@@ -551,11 +612,17 @@ function el2(tag: "div", className: string, text: string): HTMLElement {
 /// person hunting for their language in this list is by definition the person
 /// who may not read the one the list is written in. The console's English name
 /// is kept on the node for anywhere a fallback is needed.
-function el(tag: "option", value: string, label: string): HTMLOptionElement {
+/// The label is deliberately NOT marked up for an on-demand language. A picker
+/// reading "한국어 (not running)" would ask a congregant to weigh an operational
+/// detail in a list they are scanning for one thing — the shape of their own
+/// script. The difference is said in words, in their language, in the note
+/// underneath, at the moment they select it.
+function el(tag: "option", value: string, label: string, onDemand = false): HTMLOptionElement {
   const node = document.createElement(tag);
   node.value = value;
   node.textContent = nativeLanguageName(value, label);
   node.dataset["englishName"] = label;
+  if (onDemand) node.dataset["onDemand"] = "1";
   return node;
 }
 
@@ -772,8 +839,22 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
   if (!sdp) throw new Error("no local description");
 
   const language = langSelect.value;
+  // Read BEFORE the offer goes out, and carried through the wait: the room
+  // watch can refill the picker under a join that is already in flight, and the
+  // question this answers is about the language actually asked for.
+  const onDemand = selectedIsOnDemand();
   await signal.sendOffer(room, peer, sdp, language);
-  log(`offer sent to room ${room} (${language})${reconnecting ? " [rebuild]" : ""}`);
+  log(
+    `offer sent to room ${room} (${language}${onDemand ? ", on request" : ""})` +
+      `${reconnecting ? " [rebuild]" : ""}`,
+  );
+
+  // The one place this page says something other than "connecting" while it
+  // waits. A feed that has to be started costs the console a socket, a setup
+  // handshake and several seconds before its first audio, and a congregant
+  // holding a silent phone through that has no way to tell it apart from a
+  // phone that is broken. So it is named: their language is being started.
+  if (onDemand) setStatus("starting");
 
   const deadline = Date.now() + ANSWER_TIMEOUT_MS;
   while (Date.now() < deadline) {
@@ -790,14 +871,25 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
   // the sign is on the wall all week and the console is only live on Sunday —
   // so it gets its own type rather than reading as a fault, and the room is
   // watched from here so the page notices by itself when the desk goes live.
-  // On a rebuild it means the console went away mid-service, and the ladder
-  // above keeps asking rather than giving the phone back to its owner.
+  //
+  // Unless the room WAS open and this was a language it had to start: then the
+  // service is running fine and the one thing that failed is this language.
+  // Telling that congregant "the service hasn't started yet" would send them
+  // looking for a problem that is not there, while the answer they need — pick
+  // one of the others — is one sentence away. The console reaches this by
+  // refusing (its on-demand ceiling full, in the seconds between the menu being
+  // published and this tap) or by a feed that did not come up in time.
+  //
+  // On a REBUILD none of that applies: the room is already known to be open,
+  // this page is already listening, and the ladder above keeps asking rather
+  // than handing the phone back to its owner — so it does not also start
+  // watching for a room it is mid-conversation with.
   if (!reconnecting) watchForRoom(room);
-  throw new NobodyAnswered();
+  throw new NobodyAnswered(onDemand);
 }
 
 class NobodyAnswered extends Error {
-  constructor() {
+  constructor(readonly wasOnDemand: boolean) {
     super("nobody answered — is the console broadcasting this code?");
     this.name = "NobodyAnswered";
   }
@@ -813,7 +905,13 @@ joinBtn.addEventListener("click", () => {
       e instanceof SignalError && e.code === "not_configured"
         ? "server has no signalling store yet"
         : String(e);
-    setStatus(e instanceof NobodyAnswered ? "notStarted" : "failed");
+    setStatus(
+      e instanceof NobodyAnswered
+        ? e.wasOnDemand
+          ? "noLanguage"
+          : "notStarted"
+        : "failed",
+    );
     log(`join failed — ${message}`);
   });
 });

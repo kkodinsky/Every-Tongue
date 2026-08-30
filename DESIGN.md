@@ -163,6 +163,12 @@ a transmission map, top to bottom:
    newest line brightest, older lines recede through warm grays, ember
    caret on the open phrase. This is the honest health monitor: the
    operator confirms the machine works by watching the words flow.
+
+   A feed a *congregant* started (see Listener page) wears the same tile in
+   ENGINE, with the same state word and count, and names its route as
+   `on request · phones` where a configured feed names its channel. It is a
+   real billed session, so it appears in the same place the operator already
+   reads sessions — never in a panel of its own.
 3. **The rail** — the whole signal path in one dense strip, four sections
    in signal order: INPUT (meter in a well over a printed dBFS ruler, gate
    fader + readout) · ENGINE (name + per-feed chips with state word and
@@ -253,6 +259,15 @@ internal rigs). Mobile-first, controls ≥56px:
 - **Join:** room code (large mono, paper-recessed), language select, and
   the page's one lit action — a flame-filled **Start listening**. One
   reassurance line. Nothing else.
+- **A language nobody is speaking yet reads exactly like one that is.** The
+  picker offers every language the page can speak, and the console starts a
+  feed for whichever is chosen. No badge, no "(not running)" in the option —
+  a congregant scanning that list is hunting for the shape of their own
+  script, not weighing an operational fact. The difference is said in words,
+  in their language, in the one line under the picker, at the moment they
+  select it; and again as the status while they wait, because a feed that has
+  to be started takes seconds and a silent phone is indistinguishable from a
+  broken one.
 - **Listening:** a candle-gold CONNECTED pill (pill radius — the one place
   the system softens fully), "Вы слушаете на языке *Русский*" in big serif,
   room tag in small mono, ghost **Leave quietly**. The stall watch polls
@@ -317,3 +332,4 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-08-30 | The QR overlay is a printable sheet, and carries a title | A permanent room code exists so a sign by the door works every week without anyone touching the console — and the console could not print one. Two unlabelled QR codes on a wall are a sign nobody scans, so the title line is on both the projection and the paper: the operator has to be able to check the sheet on screen before printing it |
 | 2026-08-30 | The sheet may carry a second code for the church wifi | Listener audio goes phone-to-laptop and never leaves the building, so a visitor on cellular hears nothing — getting them onto the network is part of getting them the sermon, and today it is a password read aloud across a foyer. It cannot be one code: a QR carries a single payload and both `WIFI:` and `https:` are terminal. Two codes in scan order is the whole of what is possible |
 | 2026-08-30 | The listener page's locked-screen tester is gone | It existed to answer whether WebRTC audio survives an iPhone locking. It answered yes, and a measurement rig folded into a congregant-facing page is a surface with a reason nobody left in the room can read. Its log lines moved to the browser console, where a dropped connection is actually diagnosed |
+| 2026-08-30 | A congregant may ask for a language the operator did not configure | A Korean family visited and sat through the service in English, because nobody had put Korean on a slot last Tuesday. The picker is now every language the page can speak; the console starts a feed on request, phone-only, and drops it when the last listener leaves. Two decisions follow from money: the extras appear as ordinary feed tiles because they are ordinary billed sessions and the operator must see every session running, and a language the room would refuse is never offered at all |

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   baseLanguage,
   hasStringsFor,
+  localizedLanguages,
   nativeLanguageName,
   stringsFor,
   type ListenerStrings,
@@ -18,6 +19,18 @@ describe("listener strings", () => {
     for (const code of BROADCASTABLE) {
       expect(hasStringsFor(code), `no UI translation for ${code}`).toBe(true);
       expect(nativeLanguageName(code, "fallback")).not.toBe("fallback");
+    }
+  });
+
+  // The other direction, since a phone may ask for any of these to be started
+  // (2026-08-30). A table for a language no feed can be opened in is a language
+  // sitting in a congregant's picker that can only ever answer with silence —
+  // worse than the English island the test above prevents, because they chose
+  // it. The two sets have to move together or not at all.
+  it("can broadcast every language it writes itself in", () => {
+    const speakable = new Set(BROADCASTABLE.map(baseLanguage));
+    for (const code of localizedLanguages()) {
+      expect(speakable.has(code), `${code} has a translated page but no feed`).toBe(true);
     }
   });
 

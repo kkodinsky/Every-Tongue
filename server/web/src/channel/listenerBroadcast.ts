@@ -55,7 +55,27 @@ export interface ListenerBroadcastDeps {
   signal: SignalClient;
   /// The feeds currently available, one per enabled language slot. Resolved
   /// lazily so the room can open before the first utterance has been spoken.
+  ///
+  /// The CONFIGURED slots only. On-demand feeds are deliberately not in here:
+  /// resolving a feed waits on its playback graph, and a feed that is still
+  /// connecting would make this call — which every join goes through — block on
+  /// somebody else's language.
   feeds: () => Promise<ListenerFeed[]>;
+  /// Get a feed for a language the slots do not cover, starting one if the
+  /// console is willing. Null when it is not: an unknown language, or the
+  /// operator's on-demand ceiling already full.
+  ///
+  /// Optional, so a caller that has not adopted on-demand feeds (and every
+  /// existing test) behaves exactly as before — the request simply finds no
+  /// resolver and is refused.
+  ///
+  /// May take SECONDS: it is a fresh Gemini session. Only ever awaited on the
+  /// per-peer join path, never on the poll loop.
+  startFeed?: (language: string) => Promise<ListenerFeed | null>;
+  /// Called once per poll tick, for whoever needs a clock tied to the room
+  /// being open — the on-demand sweep, which has to know how long a feed has
+  /// had no listeners. Wrapped so a throwing callback cannot stop the loop.
+  onTick?: () => void;
   /// The caption lines currently on air in one language, for phones reading
   /// along instead of listening. Same shape the console's own caption pane
   /// renders, so a line reads identically in the booth and in a pew.
@@ -157,6 +177,16 @@ export class ListenerBroadcast {
       if (!room) break;
       await this.publishLanguages(room);
       this.pushCaptions();
+      // Contained like everything else here: the sweep decides whether to shut
+      // down a phone-only feed, and a fault in it must not be able to stop the
+      // console pulling offers — that would silently close the room to new
+      // listeners while the headsets carried on, which is the exact class of
+      // invisible failure this file is written to be incapable of.
+      try {
+        this.deps.onTick?.();
+      } catch (e) {
+        console.warn(`[listeners] tick failed: ${String(e)}`);
+      }
       try {
         const offers = await this.deps.signal.pullOffers(room);
         for (const offer of offers) this.acceptOffer(offer);
@@ -290,12 +320,8 @@ export class ListenerBroadcast {
   private async answer(offer: PendingOffer, pc: RTCPeerConnection): Promise<void> {
     const room = this.roomCode;
     if (!room) return;
-    const available = await this.deps.feeds();
-    if (available.length === 0) throw new Error("no listener feed available");
-    // An older client sends no language, and a listener can ask for one that has
-    // since been disabled. Falling back to the first feed beats refusing: some
-    // audio in the wrong language is diagnosable, silence is not.
-    const feed = available.find((f) => f.language === offer.lang) ?? available[0]!;
+    const feed = await this.resolveFeed(offer.lang);
+    if (!feed) throw new Error(`no feed available for ${offer.lang ?? "this listener"}`);
 
     // stop() may have run, or the peer been dropped, while feeds resolved.
     const entry = this.peers.get(offer.peer);
@@ -317,6 +343,42 @@ export class ListenerBroadcast {
     if (!sdp) throw new Error("no local description after createAnswer");
     await this.deps.signal.sendAnswer(room, offer.peer, sdp);
     this.deps.onChange();
+  }
+
+  /// Which feed this listener gets, starting one if that is what they asked for.
+  ///
+  /// The order matters and encodes who each rung is for:
+  ///
+  /// 1. A configured slot in the requested language — the headset feed, already
+  ///    running and free. A phone always rides an existing feed rather than
+  ///    causing a second session in the same language.
+  /// 2. An on-demand feed: already running for another phone, or started now.
+  ///    Costs money and takes seconds, so it is only ever reached by a listener
+  ///    who explicitly named a language nothing is speaking.
+  /// 3. No language asked for at all — an older client — takes the first slot,
+  ///    the same first-feed fallback this has always had.
+  ///
+  /// What is NOT here any more is rung 3 applied to rung 2's misses. Until
+  /// 2026-08-30 a listener who asked for a language this console had no feed for
+  /// was quietly given the first one instead, on the reasoning that "some audio
+  /// in the wrong language is diagnosable, silence is not". That was true while
+  /// the phone had no way to say anything: it would sit on a live panel reading
+  /// "You're listening in 한국어" while an English sermon played, for however
+  /// long it took someone to work out why.
+  ///
+  /// It stopped being true when the phone gained a state for exactly this. A
+  /// refusal now costs the listener the page's answer timeout and then a
+  /// sentence, in their own language, telling them their language could not be
+  /// started and to pick one that is running. Twenty-five seconds of an honest
+  /// wait beats an hour of a confident lie — and the ordinary path does not
+  /// reach here at all, because a room with no headroom does not offer the
+  /// language in the first place (lib/onDemand.ts, listenerMenu).
+  private async resolveFeed(language: string | undefined): Promise<ListenerFeed | null> {
+    const available = await this.deps.feeds();
+    const slot = language ? available.find((f) => f.language === language) : undefined;
+    if (slot) return slot;
+    if (language) return (await this.deps.startFeed?.(language)) ?? null;
+    return available[0] ?? null;
   }
 
   private dropPeer(peer: string): void {
