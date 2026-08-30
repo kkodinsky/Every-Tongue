@@ -45,7 +45,12 @@ class FakeChannel implements ChannelHandle {
   async listenerStream() {
     return this.feed;
   }
-  drive(next: Partial<Pick<FakeChannel, "state" | "lastError">>) {
+  /// What this feed's source transcript currently looks like; null = one voice.
+  bleed: string | null = null;
+  interpreterBleed() {
+    return this.bleed;
+  }
+  drive(next: Partial<Pick<FakeChannel, "state" | "lastError" | "bleed">>) {
     Object.assign(this, next);
     this.onChange?.();
   }
@@ -214,6 +219,47 @@ describe("AppStore", () => {
       store.noteInputLevel(-20);
       store.goLive();
       expect(store.errorLog.entries.filter((e) => e.kind === "device")).toHaveLength(0);
+    });
+  });
+
+  // A human interpreter on stage whose channel is summed into the console's
+  // send gets translated alongside the speaker, and the console used to watch
+  // that happen in silence. It reports; it never touches the audio graph.
+  describe("interpreter bleed", () => {
+    it("reports nothing while the input carries one voice", () => {
+      store.goLive();
+      expect(store.interpreterBleed).toBeNull();
+    });
+
+    it("surfaces the feed's verdict, naming the desk send", () => {
+      store.goLive();
+      channel.drive({ bleed: "two voices — the desk send should carry the speaker's mic alone." });
+      expect(store.interpreterBleed).toContain("desk send");
+    });
+
+    it("writes it to the event log once, not on every change of the count", () => {
+      store.goLive();
+      channel.drive({ bleed: "alternating (4 changes) — the desk send…" });
+      channel.drive({ bleed: "alternating (5 changes) — the desk send…" });
+      channel.drive({ state: { kind: "live" } }); // unrelated change, same condition
+      const device = store.errorLog.entries.filter((e) => e.kind === "device");
+      expect(device).toHaveLength(1);
+      expect(device[0]?.message).toBe("input: alternating (4 changes) — the desk send…");
+    });
+
+    it("logs again after the desk is fixed and the fault returns", () => {
+      store.goLive();
+      channel.drive({ bleed: "first" });
+      channel.drive({ bleed: null }); // fader pulled
+      channel.drive({ bleed: "second" }); // and put back
+      expect(store.errorLog.entries.filter((e) => e.kind === "device")).toHaveLength(2);
+    });
+
+    it("never blocks the transport", () => {
+      store.goLive();
+      channel.drive({ bleed: "two voices" });
+      expect(channel.started).toBe(true);
+      expect(channel.stopped).toBe(false);
     });
   });
 });

@@ -54,6 +54,7 @@ export class SettingsScreen implements Screen {
   /// here (not in settings) — it's screen state, not configuration.
   private glossaryError: string | null = null;
   private geminiKeyPicker!: KeyPicker;
+  private interpreterInput!: HTMLInputElement;
   private feedsSection!: HTMLElement;
   private slots: SlotControls[] = [];
   private volumeInput!: HTMLInputElement;
@@ -224,7 +225,38 @@ export class SettingsScreen implements Screen {
       placeholder: "Gemini API key (AIza… or 53-char key)",
       onChange: () => this.store.emit(),
     });
+    // The church runs a human stage interpreter, taking turns with the speaker.
+    // This asks the model, in prose, not to translate what the interpreter has
+    // already said — a second attempt at what `echoTargetLanguage: false`
+    // already requests as a flag and was field-observed to ignore.
+    //
+    // Setup, not an operating control: it is part of the session's setup
+    // message, so it takes effect at the next Go Live. And it is NOT the fix.
+    // The fix is an aux send carrying only the speaker's mic, which is what the
+    // Live screen says when it sees two languages on the input — so this switch
+    // is written as a fact about the room, never as a remedy the operator can
+    // reach for when the console warns them.
+    this.interpreterInput = el("input", {
+      type: "checkbox",
+      ...(s.interpreterInRoom ? { checked: true } : {}),
+      onchange: (e) => {
+        s.interpreterInRoom = (e.target as HTMLInputElement).checked;
+        this.store.emit();
+      },
+    });
     this.geminiSection = el("div", {}, [
+      el("label", { class: "switch-row" }, [
+        this.interpreterInput,
+        el("span", { class: "switch", "aria-hidden": "true" }),
+        el("span", { class: "switch-copy" }, [
+          el("span", { class: "switch-title" }, ["A human interpreter is speaking in the room"]),
+          el("span", { class: "switch-hint" }, [
+            "Asks the translator not to repeat itself on speech already delivered in the " +
+              "target language. It does not stop the interpreter reaching this input: for " +
+              "that, send the console an aux carrying the speaker's mic alone.",
+          ]),
+        ]),
+      ]),
       el("div", { class: "field" }, [
         el("label", {}, ["Translation glossary (optional)"]),
         this.glossaryFileInput,

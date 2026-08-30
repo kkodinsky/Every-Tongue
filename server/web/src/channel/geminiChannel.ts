@@ -11,6 +11,12 @@ import {
   pcm16Base64ToFloat,
   planReconnect,
 } from "../lib/geminiLive";
+import {
+  interpreterBleedWarning,
+  NO_SCRIPT_SWITCHES,
+  noteSourceText,
+  type ScriptSwitches,
+} from "../lib/interpreterBleed";
 import { createNoiseGate, type NoiseGate } from "../lib/noiseGate";
 import type { OutputSpec } from "../lib/outputChannels";
 import { NO_SPOKEN_AUDIO, noteSpokenChunk, type SpokenAudio } from "../lib/spokenAudio";
@@ -60,6 +66,11 @@ export interface GeminiDeps {
   /// Operator terminology guidance (religious register, scripture-reference
   /// handling), sent as the session's systemInstruction when non-empty.
   glossary?: string | null;
+  /// The church has a human interpreter on stage. Composes a second, prose
+  /// request for what `echoTargetLanguage: false` already asks for as a flag —
+  /// see INTERPRETER_INSTRUCTION. Read at connect time like the key, so a
+  /// setting changed between services is picked up by the next session.
+  interpreterInRoom?: boolean;
   onDiag?: (message: string) => void;
 }
 
@@ -110,6 +121,16 @@ export class GeminiChannel implements ChannelHandle {
   /// operator watching the count wants the service's total, not the current
   /// socket's. stop() clears it, so the next Go Live counts from zero.
   private spoken: SpokenAudio = NO_SPOKEN_AUDIO;
+  /// What the SOURCE transcript has looked like, alphabet-wise — the evidence
+  /// behind `interpreterBleed`. Like the utterance tally, deliberately NOT
+  /// reset by start(): a reconnect every ~10 minutes is ordinary operation on
+  /// this engine, and whether the desk is sending two voices is a fact about
+  /// the wiring, not about this socket. stop() clears it.
+  ///
+  /// null once the watch has disabled itself after a failure. Detection must
+  /// never be able to take a service down, so a throw here retires the watch
+  /// permanently instead of repeating on the next delta.
+  private sourceScripts: ScriptSwitches | null = NO_SCRIPT_SWITCHES;
   private pending: Float32Array[] = [];
   private pendingLength = 0;
   /// Pending automatic restart after a dropped socket; cleared by stop() so a
@@ -217,6 +238,7 @@ export class GeminiChannel implements ChannelHandle {
         JSON.stringify(
           buildGeminiSetup(this.targetLanguage, undefined, this.deps.glossary ?? null, {
             liftSessionCap: this.askedToLiftCap,
+            interpreterInRoom: this.deps.interpreterInRoom ?? false,
           }),
         ),
       );
@@ -405,6 +427,13 @@ export class GeminiChannel implements ChannelHandle {
     }
     for (const event of parseGeminiMessage(parsed)) {
       switch (event.kind) {
+        case "inputDelta":
+          // The recognizer's transcript of what went IN. Requested in the
+          // setup message since this engine shipped, parsed since then too,
+          // and until now dropped on the floor here. It is the only place the
+          // console can see what the desk is actually sending it.
+          if (this._state.kind === "live") this.watchSource(event.text);
+          break;
         case "outputDelta":
           if (this._state.kind === "live") {
             this.captions.applyDelta(event.text);
@@ -424,6 +453,45 @@ export class GeminiChannel implements ChannelHandle {
         default:
           break;
       }
+    }
+  }
+
+  /// Whether this feed's source transcript looks like two languages on one
+  /// channel, as a sentence for the operator — or null when it doesn't.
+  ///
+  /// Takes the clock rather than reading it so the answer stays live: the
+  /// alarm fades on its own once the switches age out of the window, without
+  /// needing another delta to arrive and clear it.
+  interpreterBleed(nowMs: number): string | null {
+    return this.sourceScripts === null
+      ? null
+      : interpreterBleedWarning(this.sourceScripts, nowMs);
+  }
+
+  /// Fold one source-transcript delta into the bleed watch.
+  ///
+  /// STRICTLY ADDITIVE, in listenerBroadcast.ts's sense: this observes a
+  /// message the channel was already receiving and produces a string. It
+  /// touches no capture path, no gate, no socket. If every line of it fails
+  /// the service is unaffected — and the catch is what enforces that rather
+  /// than trusting the string handling above it, because this runs inside the
+  /// socket's message loop and a throw here would take the message with it.
+  ///
+  /// Renders only on a CHANGE of verdict. Deltas land many times a second and
+  /// a notify() per delta would make this the most expensive thing on the
+  /// screen, for a line that says the same thing it said a moment ago.
+  private watchSource(text: string): void {
+    const prior = this.sourceScripts;
+    if (prior === null) return;
+    try {
+      const atMs = Date.now();
+      const before = interpreterBleedWarning(prior, atMs) !== null;
+      const next = noteSourceText(prior, text, atMs);
+      this.sourceScripts = next;
+      if ((interpreterBleedWarning(next, atMs) !== null) !== before) this.notify();
+    } catch (e) {
+      this.sourceScripts = null;
+      this.diag(`interpreter watch stopped: ${String(e)}`, true);
     }
   }
 
@@ -476,6 +544,9 @@ export class GeminiChannel implements ChannelHandle {
     this.spoken = NO_SPOKEN_AUDIO;
     this.utterancesSpoken = 0;
     this.lastUtteranceAtMs = null;
+    // Ends the service's bleed evidence, and re-arms a watch that had disabled
+    // itself — next Sunday starts from nothing observed, either way.
+    this.sourceScripts = NO_SCRIPT_SWITCHES;
     const ws = this.ws;
     this.ws = null;
     this.setState({ kind: "idle" }); // before close() so onclose sees idle

@@ -98,6 +98,22 @@ describe("Settings", () => {
     expect(new Settings(storage).geminiGlossaryName).toBeNull();
   });
 
+  it("assumes no human interpreter until the church says otherwise", () => {
+    // Off by default: it adds a sentence to every session's setup message, and
+    // a church with nobody on stage should send the baseline instruction.
+    expect(new Settings(fakeStorage()).interpreterInRoom).toBe(false);
+  });
+
+  it("round-trips the human-interpreter switch and clears the key when off", () => {
+    const storage = fakeStorage();
+    const settings = new Settings(storage);
+    settings.interpreterInRoom = true;
+    expect(new Settings(storage).interpreterInRoom).toBe(true);
+    settings.interpreterInRoom = false;
+    expect(storage.getItem("interpreterInRoom")).toBeNull();
+    expect(new Settings(storage).interpreterInRoom).toBe(false);
+  });
+
   it("defaults to two slots with only the first enabled", () => {
     const slots = new Settings(fakeStorage()).channelSlots;
     expect(slots).toHaveLength(2);

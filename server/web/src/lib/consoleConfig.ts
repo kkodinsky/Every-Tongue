@@ -41,6 +41,9 @@ export const SYNCED_KEYS = [
   "geminiTargetLanguage",
   "geminiGlossary",
   "geminiGlossaryName",
+  // Whether the church runs a human interpreter on stage. A fact about how this
+  // congregation holds a service, true on any laptop at the desk.
+  "interpreterInRoom",
   "listenersEnabled",
   "fixedRoomCode",
   "captionLineCount",

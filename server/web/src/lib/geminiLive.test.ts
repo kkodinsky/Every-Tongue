@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   buildAudioChunk,
   buildGeminiSetup,
+  composeSystemInstruction,
   floatToPcm16Base64,
+  INTERPRETER_INSTRUCTION,
   geminiTargetName,
   geminiWsUrl,
   MAX_RECONNECT_ATTEMPTS,
@@ -77,6 +79,43 @@ describe("buildGeminiSetup", () => {
     const { contextWindowCompression, ...rest } = lifted.setup;
     expect(contextWindowCompression).toBeDefined();
     expect(rest).toEqual(baseline.setup);
+  });
+
+  it("adds the interpreter instruction inside systemInstruction, never as a new field", () => {
+    // The whole reason this is prose rather than a setup flag: an unknown
+    // field closes the socket 1007, and systemInstruction is the one extra
+    // key this preview has been proved to accept.
+    const setup = buildGeminiSetup("ru", undefined, null, { interpreterInRoom: true }) as {
+      setup: Record<string, unknown> & { systemInstruction: { parts: { text: string }[] } };
+    };
+    expect(setup.setup.systemInstruction.parts[0]?.text).toBe(INTERPRETER_INSTRUCTION);
+    const baseline = buildGeminiSetup("ru") as { setup: Record<string, unknown> };
+    const { systemInstruction, ...rest } = setup.setup;
+    expect(rest).toEqual(baseline.setup);
+  });
+});
+
+describe("composeSystemInstruction", () => {
+  it("keeps a church's glossary and appends the interpreter note after it", () => {
+    // Composed, not clobbered: a church that runs an interpreter also has
+    // terminology, and losing the glossary to win the interpreter note would
+    // be a straight trade of one correctness problem for another.
+    const composed = composeSystemInstruction("  'healthy teaching' → 'terve õpetus'  ", true);
+    expect(composed).toBe(`'healthy teaching' → 'terve õpetus'\n\n${INTERPRETER_INSTRUCTION}`);
+  });
+
+  it("sends the glossary alone when no interpreter is in the room", () => {
+    expect(composeSystemInstruction("gloss", false)).toBe("gloss");
+  });
+
+  it("sends the interpreter note alone when there is no glossary", () => {
+    expect(composeSystemInstruction(null, true)).toBe(INTERPRETER_INSTRUCTION);
+  });
+
+  it("is null when there is neither, so the baseline setup carries no instruction", () => {
+    for (const glossary of [null, "", "   "]) {
+      expect(composeSystemInstruction(glossary, false)).toBeNull();
+    }
   });
 });
 
