@@ -367,26 +367,40 @@ header.console h1 {
   color: var(--muted);
   font-weight: 600;
   letter-spacing: 0.1em;
-  /* It is a button now (the revision history), but it is still a nameplate:
-     nothing about it should read as a control competing for attention. */
+  /* Model number and firmware revision, riveted on. Not a control. */
+  white-space: nowrap;
+}
+
+/* The way into the revision history, labelled in words. It sits after the nav
+   and is deliberately quieter than it: Live, Setup and Settings are where the
+   service is run, and this is reading matter. */
+.notes-button {
+  margin-left: 18px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
   background: none;
-  font-family: inherit;
-  font-size: inherit;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
   cursor: pointer;
   position: relative;
 }
-.model-tag:hover {
+.notes-button:hover {
   color: var(--ink);
-  border-color: var(--flame);
+  border-color: var(--hairline-strong);
 }
 /* Something shipped that this desk has not been told about. A dot, not a
    count: the operator needs to know there is something to read, not how much.
    Lamp gold, because on this console gold means a thing is lit. */
-.model-tag.has-news::after {
+.notes-button.has-news {
+  color: var(--ink);
+}
+.notes-button.has-news::after {
   content: "";
   position: absolute;
-  top: -3px;
-  right: -3px;
+  top: 1px;
+  right: 1px;
   width: 6px;
   height: 6px;
   border-radius: 50%;

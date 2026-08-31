@@ -1,7 +1,7 @@
 import { Settings } from "../lib/settings";
 import { shouldOfferTour } from "../lib/tour";
 import { el } from "./dom";
-import { hasUnreadNotes, latestNoteDate, RELEASE_NOTES } from "../lib/releaseNotes";
+import { appVersion, hasUnreadNotes, latestNoteDate, RELEASE_NOTES } from "../lib/releaseNotes";
 import type { ScreenId } from "./router";
 import type { Screen } from "./screens/screen";
 import { LiveScreen } from "./screens/liveScreen";
@@ -39,11 +39,19 @@ class App {
   private gateShown = false;
   private readonly tour: Tour;
   private wakeLock: WakeLockSentinel | null = null;
-  /// The nameplate, which is also the button to the revision history.
-  private readonly modelTag = el("button", { class: "model-tag", title: "What changed" }, [
-    "CLT-1",
+  /// The nameplate: model number, then the firmware revision it is running.
+  /// Static, like a plate riveted to a case — the thing you PRESS to read the
+  /// revision history is its own labelled control (`notesButton`), because a
+  /// clickable nameplate is a secret and this needs to be found by somebody
+  /// who does not already know it is there.
+  private readonly modelTag = el("span", { class: "model-tag" }, [
+    appVersion() === null ? "CLT-1" : `CLT-1 v${appVersion()!}`,
   ]);
+  private readonly notesButton = el("button", { class: "notes-button" }, ["Patch notes"]);
   private notesOverlay: HTMLElement | null = null;
+  /// Whether the panel has already opened itself this page load, so a console
+  /// left running all morning cannot have it reappear behind the operator.
+  private notesAutoShown = false;
 
   constructor(private readonly root: HTMLElement) {
     const audioElement = document.getElementById("translated-audio") as HTMLAudioElement;
@@ -76,6 +84,7 @@ class App {
           return button;
         }),
       ),
+      this.notesButton,
     ]);
     this.header = header;
     this.screenHost = el("div", { class: "screen-host" });
@@ -84,7 +93,7 @@ class App {
     ]);
     this.root.replaceChildren(header, this.screenHost, this.footer);
 
-    this.modelTag.addEventListener("click", () => this.showNotes());
+    this.notesButton.addEventListener("click", () => this.showNotes());
     this.markNotes();
 
     this.store.subscribe(() => this.render());
@@ -106,6 +115,12 @@ class App {
       offered = true;
       this.tour.start();
     });
+    // After the door, and after the tour has had its say about a first run.
+    this.store.subscribe(() => {
+      if (offered) return;
+      this.maybeAutoShowNotes();
+    });
+    this.maybeAutoShowNotes();
     // Devices are what the Setup checklist reports on, so they load as soon as
     // the console has any credential — not only once a key is selected.
     if (this.store.canOperate) void this.store.loadDevices();
@@ -134,14 +149,42 @@ class App {
     });
   }
 
-  /// The unread dot on the nameplate, driven by the newest note's date against
-  /// what this console has been shown. Not a count: the operator does not need
-  /// to know there are six lines, only that there is something they have not
-  /// read.
+  /// The unread dot, driven by the newest note's date against what this
+  /// console has been shown. Not a count: the operator does not need to know
+  /// there are six lines, only that there is something they have not read.
   private markNotes(): void {
     const unread = hasUnreadNotes(this.store.settings.notesSeenDate);
-    this.modelTag.classList.toggle("has-news", unread);
-    this.modelTag.setAttribute("title", unread ? "What changed (new)" : "What changed");
+    this.notesButton.classList.toggle("has-news", unread);
+  }
+
+  /// Show the notes once, by themselves, on a console that has been updated
+  /// under its operator.
+  ///
+  /// The whole problem is that nobody goes looking: a feature that shipped on
+  /// Sunday is undiscoverable by the Sunday after, and a dot on a button is
+  /// only found by someone already scanning the masthead. So on an updated
+  /// console the panel opens itself, once, at the start of a page load.
+  ///
+  /// Every condition below is about NOT doing it at a bad moment:
+  ///
+  /// - behind the door, an operator has not arrived yet and is looking at a
+  ///   sign-in, not a console;
+  /// - on a console with nothing configured this is somebody's first ever run,
+  ///   and a history of changes to a thing they have never used is noise —
+  ///   `shouldOfferTour` owns that moment, and two panels fighting over one
+  ///   screen is worse than either;
+  /// - `notesAutoShown` means once per load, never again behind their back;
+  /// - and a live session can never reach here, because this runs at startup —
+  ///   but the guard is written down anyway, because the day someone calls it
+  ///   from somewhere else is the day it covers a running service.
+  private maybeAutoShowNotes(): void {
+    if (this.notesAutoShown || this.notesOverlay) return;
+    if (this.gate.blocks) return;
+    if (!this.store.canOperate) return;
+    if (this.store.channel?.isActive) return;
+    if (!hasUnreadNotes(this.store.settings.notesSeenDate)) return;
+    this.notesAutoShown = true;
+    this.showNotes();
   }
 
   /// The revision history, over the console rather than instead of it.
@@ -172,7 +215,7 @@ class App {
         { class: "notes-panel", onclick: (e: Event) => e.stopPropagation() },
         [
           el("div", { class: "notes-head" }, [
-            el("span", { class: "silkscreen" }, ["What changed"]),
+            el("span", { class: "silkscreen" }, ["Patch notes"]),
             el("button", { class: "subtle", onclick: () => close() }, ["Close"]),
           ]),
           ...RELEASE_NOTES.map((note) =>

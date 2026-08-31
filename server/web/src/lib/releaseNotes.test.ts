@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  appVersion,
   hasUnreadNotes,
   latestNoteDate,
   RELEASE_NOTES,
@@ -7,8 +8,8 @@ import {
 } from "./releaseNotes";
 
 const notes: ReleaseNote[] = [
-  { date: "2026-09-06", title: "Newer", lines: ["b"] },
-  { date: "2026-08-30", title: "Older", lines: ["a"] },
+  { version: "1.1", date: "2026-09-06", title: "Newer", lines: ["b"] },
+  { version: "1.0", date: "2026-08-30", title: "Older", lines: ["a"] },
 ];
 
 describe("release notes", () => {
@@ -26,7 +27,15 @@ describe("release notes", () => {
 
   it("has nothing to say when there are no notes", () => {
     expect(latestNoteDate([])).toBeNull();
+    expect(appVersion([])).toBeNull();
     expect(hasUnreadNotes(null, [])).toBe(false);
+  });
+
+  // The nameplate reads the version off the newest note rather than a separate
+  // constant, so the number and the description of what is in it cannot drift.
+  it("takes the console's version from the newest note", () => {
+    expect(appVersion(notes)).toBe("1.1");
+    expect(appVersion()).toBe(RELEASE_NOTES[0]!.version);
   });
 
   // The seen-date is compared as a string, so the shipped list has to be sorted

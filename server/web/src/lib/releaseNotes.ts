@@ -17,6 +17,17 @@
 /// tracking in settings stores exactly this value, so entries must never be
 /// reordered or back-dated once shipped.
 export interface ReleaseNote {
+  /// The console's version as of this release. The app does not carry a
+  /// version anywhere else, deliberately: a number in a constant somewhere and
+  /// a list of notes somewhere else drift apart on the first release anyone is
+  /// in a hurry for, and the drift is invisible until an operator reads a
+  /// version that describes a console they are not running. Shipping a note IS
+  /// shipping a version.
+  ///
+  /// The app predates its own numbering; it ran in a church for months before
+  /// anything called it 1.0. This is the first release that announces itself,
+  /// so it is the first one with a number.
+  version: string;
   date: string;
   title: string;
   lines: string[];
@@ -24,6 +35,7 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "1.0",
     date: "2026-08-30",
     title: "Phones stay connected, and pick their own language",
     lines: [
@@ -42,6 +54,12 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
 /// "up to date" the console has.
 export function latestNoteDate(notes: readonly ReleaseNote[] = RELEASE_NOTES): string | null {
   return notes[0]?.date ?? null;
+}
+
+/// What this console calls itself, for the nameplate. Read off the newest note
+/// so the number and the description of what it contains cannot disagree.
+export function appVersion(notes: readonly ReleaseNote[] = RELEASE_NOTES): string | null {
+  return notes[0]?.version ?? null;
 }
 
 /// Whether the nameplate should carry its unread dot.
