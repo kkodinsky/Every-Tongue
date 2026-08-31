@@ -367,6 +367,103 @@ header.console h1 {
   color: var(--muted);
   font-weight: 600;
   letter-spacing: 0.1em;
+  /* Model number and firmware revision, riveted on. Not a control. */
+  white-space: nowrap;
+}
+
+/* The way into the revision history, labelled in words. It sits after the nav
+   and is deliberately quieter than it: Live, Setup and Settings are where the
+   service is run, and this is reading matter. */
+.notes-button {
+  margin-left: 18px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  position: relative;
+}
+.notes-button:hover {
+  color: var(--ink);
+  border-color: var(--hairline-strong);
+}
+/* Something shipped that this desk has not been told about. A dot, not a
+   count: the operator needs to know there is something to read, not how much.
+   Lamp gold, because on this console gold means a thing is lit. */
+.notes-button.has-news {
+  color: var(--ink);
+}
+.notes-button.has-news::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--lamp, #ffc875);
+}
+
+/* The revision history, over the console. Same dismissal rules as the QR
+   overlay: a click anywhere or Escape, instantly, because anything that can
+   cover a live screen has to be removable without thinking about it. */
+.notes-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgb(0 0 0 / 62%);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 6vh 16px;
+  overflow-y: auto;
+  animation: overlay-in var(--t-state) var(--ease-out);
+}
+.notes-panel {
+  /* The chassis gradient, not a bare token: this is a panel of the same
+     machine, and it has to be OPAQUE — the first version reached for a
+     `--surface` variable that does not exist in this sheet, fell back to
+     transparent, and printed the release notes over the live captions. */
+  background: linear-gradient(180deg, #1b1e21 0%, var(--panel) 60%);
+  border: 1px solid var(--hairline-strong);
+  box-shadow: inset 0 1px 0 var(--edge-light);
+  border-radius: var(--radius);
+  padding: 20px 22px 24px;
+  max-width: 640px;
+  width: 100%;
+  cursor: auto;
+  animation: plate-in var(--t-surface) var(--ease-out);
+}
+.notes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--hairline);
+}
+.notes-entry {
+  padding-top: 18px;
+}
+.notes-date {
+  font: 600 11px/1.4 var(--mono, ui-monospace, monospace);
+  color: var(--muted);
+  letter-spacing: 0.1em;
+}
+.notes-title {
+  font-weight: 600;
+  padding: 2px 0 8px;
+}
+.notes-list {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+.notes-list li {
+  padding-bottom: 6px;
 }
 
 .nav {
