@@ -12,6 +12,12 @@
 /// exactly one thing: its setup follows it to another laptop. It grants no
 /// access to anything of ours, because there is nothing of ours left to
 /// grant — which is why the sign-in door still has a way past it.
+///
+/// That "setup" now optionally includes the church's API keys, and the reason
+/// this file is still allowed to say the deployment holds no secrets is that
+/// what crosses the wire is ciphertext the browser sealed under a passphrase
+/// we never receive (lib/keyVault.ts). The methods here move an opaque string;
+/// they cannot open it, and neither can anything else on this side.
 
 import type { SupabaseClient, Session } from "@supabase/supabase-js";
 import {
@@ -329,6 +335,44 @@ export class Account {
       .from("console_config")
       .upsert({ church_id: this.state.church.id, config }, { onConflict: "church_id" });
     if (!error) this.pushed = config;
+  }
+
+  /// The church's sealed key blob, or null when it has never turned this on.
+  /// A read failure is also null: the console must fall back to the keys in
+  /// this browser, never to an error in front of a service.
+  async pullSealedKeys(): Promise<string | null> {
+    if (this.state.kind !== "signed-in" || !this.client) return null;
+    const { data, error } = await this.client
+      .from("console_keys")
+      .select("sealed")
+      .eq("church_id", this.state.church.id)
+      .maybeSingle();
+    if (error) return null;
+    const sealed = (data as { sealed?: unknown } | null)?.sealed;
+    return typeof sealed === "string" ? sealed : null;
+  }
+
+  /// Store the ciphertext. Returns whether it landed, because unlike a settings
+  /// push this one is a promise made to an operator's face — they are about to
+  /// walk to another laptop expecting their keys to be there.
+  async pushSealedKeys(sealed: string): Promise<boolean> {
+    if (this.state.kind !== "signed-in" || !this.client) return false;
+    const { error } = await this.client
+      .from("console_keys")
+      .upsert({ church_id: this.state.church.id, sealed }, { onConflict: "church_id" });
+    return !error;
+  }
+
+  /// Stop holding the church's keys at all. The row is deleted rather than
+  /// blanked: a church switching this off is asking us not to have the
+  /// ciphertext, and an empty string in a table we still own is not that.
+  async clearSealedKeys(): Promise<boolean> {
+    if (this.state.kind !== "signed-in" || !this.client) return false;
+    const { error } = await this.client
+      .from("console_keys")
+      .delete()
+      .eq("church_id", this.state.church.id);
+    return !error;
   }
 
   private set(state: AccountState): void {

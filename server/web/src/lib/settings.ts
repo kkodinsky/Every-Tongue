@@ -119,6 +119,20 @@ export class NamedKeyStore {
     return (id === null ? null : this.list().find((k) => k.id === id)?.name) ?? "No key";
   }
 
+  /// Replace the whole list and selection at once, for a restore from the
+  /// church's sealed backup (lib/keyVault.ts).
+  ///
+  /// Wholesale rather than key-by-key: what comes back is the picker state one
+  /// machine had, and merging it into whatever this machine happens to hold
+  /// would produce a list neither laptop ever chose, with a selection that
+  /// could land billing on the wrong account. Entries that are not keys are
+  /// dropped here, because this data has been to the network and back.
+  restore(keys: unknown, selectedId: string | null): void {
+    const list = Array.isArray(keys) ? keys.filter(isNamedKey) : [];
+    this.storage.setItem(this.listKey, JSON.stringify(list));
+    this.selectedId = list.some((k) => k.id === selectedId) ? selectedId : null;
+  }
+
   add(name: string, key: string): NamedKey {
     const list = this.list();
     // Ids count up from the highest in use rather than from the length, so

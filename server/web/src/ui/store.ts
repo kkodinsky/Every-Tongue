@@ -30,6 +30,7 @@ import { makeToneWav, TEST_TONE_SECONDS } from "../lib/testTone";
 import type { NoiseGate } from "../lib/noiseGate";
 import type { CaptionBuffer, CaptionLine } from "../lib/captionBuffer";
 import { Account } from "../lib/account";
+import { KeySync } from "../lib/keySync";
 import { Settings, type ChannelSlot } from "../lib/settings";
 import {
   canOperate,
@@ -104,6 +105,12 @@ export interface StoreDeps {
 export class AppStore {
   readonly settings: Settings;
   readonly account: Account;
+  /// The church's optional encrypted key backup. Lives beside the account
+  /// because it needs the same session, but is deliberately its own object:
+  /// what it moves is ciphertext this deployment cannot open, and the settings
+  /// sync next door moves plaintext it can. Keeping the two apart is what
+  /// stops a future settings key quietly becoming a stored secret.
+  readonly keySync: KeySync;
   /// The first-run walkthrough, set by the app shell. Held here so a screen can
   /// offer to re-run it without reaching for the shell — and optional, because
   /// tests build a store with no UI around it at all.
@@ -409,7 +416,14 @@ export class AppStore {
   constructor(deps: StoreDeps) {
     this.settings = deps.settings;
     this.account = deps.account ?? new Account({ storage: deps.settings.storage });
-    this.account.onChange = () => this.emit();
+    this.keySync = new KeySync(deps.settings.geminiKeys, this.account, () => this.emit());
+    this.account.onChange = () => {
+      // Signing in asks whether this church has a backup; signing out drops the
+      // passphrase with the session and leaves the keys in the browser.
+      if (this.account.state.kind === "signed-in") void this.keySync.refresh();
+      else this.keySync.forget();
+      this.emit();
+    };
     this.audioElement = deps.audioElement;
     this.now = deps.now ?? (() => Date.now());
     this.volume = deps.settings.defaultVolume;
