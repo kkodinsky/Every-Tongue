@@ -1,6 +1,7 @@
 import { Settings } from "../lib/settings";
 import { shouldOfferTour } from "../lib/tour";
 import { el } from "./dom";
+import { hasUnreadNotes, latestNoteDate, RELEASE_NOTES } from "../lib/releaseNotes";
 import type { ScreenId } from "./router";
 import type { Screen } from "./screens/screen";
 import { LiveScreen } from "./screens/liveScreen";
@@ -38,6 +39,11 @@ class App {
   private gateShown = false;
   private readonly tour: Tour;
   private wakeLock: WakeLockSentinel | null = null;
+  /// The nameplate, which is also the button to the revision history.
+  private readonly modelTag = el("button", { class: "model-tag", title: "What changed" }, [
+    "CLT-1",
+  ]);
+  private notesOverlay: HTMLElement | null = null;
 
   constructor(private readonly root: HTMLElement) {
     const audioElement = document.getElementById("translated-audio") as HTMLAudioElement;
@@ -54,8 +60,11 @@ class App {
 
   init(): void {
     const header = el("header", { class: "console" }, [
-      // Hardware has a nameplate: wordmark plus model number.
-      el("h1", {}, ["Church Live Translate", el("span", { class: "model-tag" }, ["CLT-1"])]),
+      // Hardware has a nameplate: wordmark plus model number. Pressing the
+      // model number gives the revision history, the way a piece of equipment
+      // tells you its firmware — no new place in the navigation, and nothing
+      // added to a screen the operator reads under time pressure.
+      el("h1", {}, ["Church Live Translate", this.modelTag]),
       el(
         "nav",
         { class: "nav" },
@@ -74,6 +83,9 @@ class App {
       "Runs in Chrome or Edge · audio is never recorded or stored",
     ]);
     this.root.replaceChildren(header, this.screenHost, this.footer);
+
+    this.modelTag.addEventListener("click", () => this.showNotes());
+    this.markNotes();
 
     this.store.subscribe(() => this.render());
     this.render();
@@ -120,6 +132,69 @@ class App {
       if (!active && wasActive) this.releaseWakeLock();
       wasActive = active;
     });
+  }
+
+  /// The unread dot on the nameplate, driven by the newest note's date against
+  /// what this console has been shown. Not a count: the operator does not need
+  /// to know there are six lines, only that there is something they have not
+  /// read.
+  private markNotes(): void {
+    const unread = hasUnreadNotes(this.store.settings.notesSeenDate);
+    this.modelTag.classList.toggle("has-news", unread);
+    this.modelTag.setAttribute("title", unread ? "What changed (new)" : "What changed");
+  }
+
+  /// The revision history, over the console rather than instead of it.
+  ///
+  /// Dismissed by a click anywhere or Escape, and built fresh each time it is
+  /// opened rather than kept in the DOM — it is read once in a while, never
+  /// during a service, and a panel that could sit invisibly over a live screen
+  /// is a worse thing to own than the cost of rebuilding a short list.
+  ///
+  /// Opening it IS reading it: the dot clears here rather than on a "mark as
+  /// read" control, because an operator who opened the panel and then had to
+  /// dismiss a badge separately would rightly wonder what else they had missed.
+  private showNotes(): void {
+    if (this.notesOverlay) return;
+    const close = (): void => {
+      this.notesOverlay?.remove();
+      this.notesOverlay = null;
+      document.removeEventListener("keydown", onKey);
+    };
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === "Escape") close();
+    };
+    const overlay = el("div", { class: "notes-overlay", onclick: () => close() }, [
+      el(
+        "div",
+        // The panel itself is not a dismiss target: an operator reading a line
+        // and clicking to place the cursor should not lose the page.
+        { class: "notes-panel", onclick: (e: Event) => e.stopPropagation() },
+        [
+          el("div", { class: "notes-head" }, [
+            el("span", { class: "silkscreen" }, ["What changed"]),
+            el("button", { class: "subtle", onclick: () => close() }, ["Close"]),
+          ]),
+          ...RELEASE_NOTES.map((note) =>
+            el("div", { class: "notes-entry" }, [
+              el("div", { class: "notes-date" }, [note.date]),
+              el("div", { class: "notes-title" }, [note.title]),
+              el(
+                "ul",
+                { class: "notes-list" },
+                note.lines.map((line) => el("li", {}, [line])),
+              ),
+            ]),
+          ),
+        ],
+      ),
+    ]);
+    document.body.append(overlay);
+    document.addEventListener("keydown", onKey);
+    this.notesOverlay = overlay;
+
+    this.store.settings.notesSeenDate = latestNoteDate();
+    this.markNotes();
   }
 
   private render(): void {

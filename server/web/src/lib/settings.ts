@@ -19,6 +19,7 @@ const KEYS = {
   defaultVolume: "defaultVolume",
   captionLineCount: "captionLineCount",
   tourSeen: "tourSeen",
+  notesSeen: "notesSeenDate",
   channelSlots: "channelSlots",
   inputFloorDb: "inputFloorDb",
   geminiKey: "geminiApiKey",
@@ -374,6 +375,18 @@ export class Settings {
   /// a person, not a desk. A volunteer opening the console on a laptop that
   /// has never run it should get the walkthrough even though the church
   /// finished setting up months ago.
+  /// The date of the newest release note this console has been shown, or null
+  /// if nobody here has ever opened them. Stored as the note's own ISO date
+  /// rather than a boolean, so shipping a NEW note re-raises the dot without
+  /// needing a migration or a version number to compare against.
+  get notesSeenDate(): string | null {
+    return this.storage.getItem(KEYS.notesSeen);
+  }
+  set notesSeenDate(date: string | null) {
+    if (date === null) this.storage.removeItem(KEYS.notesSeen);
+    else this.storage.setItem(KEYS.notesSeen, date);
+  }
+
   get tourSeen(): boolean {
     return this.storage.getItem(KEYS.tourSeen) === "1";
   }

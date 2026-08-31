@@ -143,17 +143,25 @@ With the console open on Settings (or Live before you go live), have someone
 - Meter moves → their voice is in the console's channel. Fix it below, now.
 - Meter stays down → the send is clean. Go.
 
-This is the check that was skipped on 2026-08-30, when both voices ran into
-the console for most of a service and every translated line came out twice.
-Nobody found it from the desk; confused listeners found it, minutes in.
+This is the check that was skipped on 2026-08-30, when the overall mix was
+sent to the console for most of a service and every translated line came out
+twice. Nobody found it from the desk; confused listeners found it, minutes in.
+
+The meter moves for either kind of bleed below, which is the right answer to
+"is the interpreter reaching the input" but does not say which one you have.
+To tell them apart: close the speaker's mic channel and talk into the
+interpreter's mic again. Still moving means their signal is in the send.
 
 ### The two kinds
 
-- **Electrical** — their channel is summed into the mix you sent the console.
-  This is the common one and the one the check above catches. Fixable: send an
-  aux/matrix carrying **only the speaker's mic**, and pick that channel in
-  Settings → input channel. A fader pulled down works for the rest of the
-  service; the aux send works every week without anyone remembering.
+- **Electrical** — their channel is in the mix you sent the console. This is
+  the common one, and it usually takes one specific form: **the main mix got
+  used as the send.** That is what happened on 2026-08-30 — the overall mix
+  went to the laptop, so the app heard everything the house heard, interpreter
+  included. Fixable: send an aux/matrix carrying **only the speaker's mic**,
+  and pick that channel in Settings → input channel. A fader pulled down works
+  for the rest of the service; the aux send works every week without anyone
+  remembering.
 - **Acoustic** — their amplified voice reaches the speaker's own capsule
   through the air, so it rides in however you route the send. No routing fixes
   this. Keep the interpreter out of the speakers covering the pulpit, or out of
