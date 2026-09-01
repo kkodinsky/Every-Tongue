@@ -54,6 +54,12 @@ export class SettingsScreen implements Screen {
   /// here (not in settings) — it's screen state, not configuration.
   private glossaryError: string | null = null;
   private geminiKeyPicker!: KeyPicker;
+  private keySyncBlock!: HTMLElement;
+  private keySyncHint!: HTMLElement;
+  private keySyncPass!: HTMLInputElement;
+  private keySyncAction!: HTMLButtonElement;
+  private keySyncOff!: HTMLButtonElement;
+  private keySyncError!: HTMLElement;
   private interpreterInput!: HTMLInputElement;
   private feedsSection!: HTMLElement;
   private slots: SlotControls[] = [];
@@ -219,12 +225,62 @@ export class SettingsScreen implements Screen {
     const templateLink = el("a", { href: "/glossary-template.md", download: "glossary.md" }, [
       "glossary-template.md",
     ]);
+    // Carrying the church's keys to another laptop, without this deployment
+    // being able to read them.
+    //
+    // Every other setting follows the account already; the key was the one
+    // exception, so a volunteer on a fresh machine got the whole desk back
+    // except the field without which nothing runs. It is an exception for a
+    // real reason — a table of provider keys is what an attacker would come
+    // for — so the browser seals them under a passphrase the church picks and
+    // only ciphertext leaves. See lib/keyVault.ts.
+    //
+    // One field and one button, whose meaning comes from the state the church
+    // is in: nothing stored, stored but not opened here, or open. An operator
+    // never chooses between "set up" and "restore" — the console already knows
+    // which of those this machine is looking at.
+    this.keySyncHint = el("p", { class: "section-hint" }, [""]);
+    this.keySyncPass = el("input", {
+      type: "password",
+      placeholder: "Church passphrase",
+      autocomplete: "off",
+      spellcheck: false,
+      onkeydown: (e: Event) => {
+        if ((e as KeyboardEvent).key === "Enter") this.keySyncAction.click();
+      },
+    });
+    this.keySyncError = el("div", { class: "hint hint-warn" });
+    this.keySyncAction = el(
+      "button",
+      { class: "subtle", onclick: () => void this.runKeySync() },
+      ["Back up keys"],
+    );
+    this.keySyncOff = el(
+      "button",
+      { class: "subtle", onclick: () => void this.stopKeySync() },
+      ["Stop storing"],
+    );
+    this.keySyncBlock = el("div", { class: "field key-sync" }, [
+      el("label", {}, ["Keys on other machines"]),
+      this.keySyncHint,
+      el("div", { class: "room-code-row" }, [this.keySyncPass, this.keySyncAction]),
+      this.keySyncError,
+      this.keySyncOff,
+    ]);
+
     this.geminiKeyPicker = new KeyPicker({
       keys: s.geminiKeys,
       provider: "Google",
       keyUrl: "https://aistudio.google.com/apikey",
       placeholder: "Gemini API key (AIza… or 53-char key)",
-      onChange: () => this.store.emit(),
+      onChange: () => {
+        // A key added or removed while the backup is unlocked keeps the
+        // church's copy current without asking for the passphrase again.
+        // Silent and best-effort: this rides on an edit the operator made for
+        // another reason entirely.
+        void this.store.keySync.resync();
+        this.store.emit();
+      },
     });
     // The church runs a human stage interpreter, taking turns with the speaker.
     // This asks the model, in prose, not to translate what the interpreter has
@@ -297,6 +353,7 @@ export class SettingsScreen implements Screen {
           "The key is kept in this browser and goes straight to Google — never to us.",
       ]),
       this.geminiKeyPicker.element,
+      this.keySyncBlock,
     ]);
 
     this.volumeInput = el("input", {
@@ -566,7 +623,55 @@ export class SettingsScreen implements Screen {
     this.store.emit();
   }
 
+  /// The one button, doing whatever this church's state means it should.
+  private async runKeySync(): Promise<void> {
+    const passphrase = this.keySyncPass.value;
+    const sync = this.store.keySync;
+    this.keySyncError.textContent = "";
+    this.keySyncAction.disabled = true;
+    // Deriving a key at 600k PBKDF2 rounds is a visible pause on a sound-desk
+    // laptop, and a button that looks inert is a button an operator presses
+    // again.
+    this.keySyncAction.textContent = sync.status === "locked" ? "Unlocking…" : "Storing…";
+    const result =
+      sync.status === "locked" ? await sync.unlock(passphrase) : await sync.enable(passphrase);
+    this.keySyncAction.disabled = false;
+    if (result.ok) this.keySyncPass.value = "";
+    else this.keySyncError.textContent = result.message;
+    this.store.emit();
+  }
+
+  private async stopKeySync(): Promise<void> {
+    const result = await this.store.keySync.disable();
+    this.keySyncError.textContent = result.ok ? "" : result.message;
+    this.store.emit();
+  }
+
+  /// Three states, and the copy is the feature: an operator has to be able to
+  /// tell from this paragraph whether the church's keys are on this machine
+  /// only, waiting to be fetched, or being kept current.
+  private updateKeySync(): void {
+    const signedIn = this.store.account.state.kind === "signed-in";
+    this.keySyncBlock.style.display = signedIn ? "" : "none";
+    if (!signedIn) return;
+    const status = this.store.keySync.status;
+    this.keySyncPass.style.display = status === "unlocked" ? "none" : "";
+    this.keySyncAction.style.display = status === "unlocked" ? "none" : "";
+    this.keySyncOff.style.display = status === "off" ? "none" : "";
+    this.keySyncAction.textContent = status === "locked" ? "Unlock" : "Back up keys";
+    this.keySyncPass.placeholder =
+      status === "locked" ? "Church passphrase" : "Choose a passphrase";
+    this.keySyncHint.textContent = {
+      off: "Keys stay in this browser. Choose a passphrase and this church's keys travel to any machine you sign in on — encrypted here first, so we store them without being able to read them. Forget the passphrase and they cannot be recovered; you would paste the key again, which is where you are now.",
+      locked:
+        "This church has keys stored. Enter the passphrase to bring them onto this machine. The console works meanwhile with whatever keys this browser already has.",
+      unlocked:
+        "Stored for this church and kept up to date as keys change. Sign in on another machine and enter the passphrase to get them there.",
+    }[status];
+  }
+
   update(): void {
+    this.updateKeySync();
     const s = this.store.settings;
     const active = this.store.channel?.isActive ?? false;
 

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { Settings, type KeyValueStorage } from "../../lib/settings";
 import { AppStore, type ChannelHandle } from "../store";
 import { LiveScreen } from "./liveScreen";
+import { SettingsScreen } from "./settingsScreen";
 
 const fakeStorage = (): KeyValueStorage => {
   const map = new Map<string, string>();
@@ -291,5 +292,60 @@ describe("Live rail on-demand feeds", () => {
     );
     expect(line?.textContent).toContain("Korean");
     expect(line?.textContent).toContain(`1/${store.settings.onDemandFeedLimit} extra feeds`);
+  });
+});
+
+// The key-sync block's whole job is telling an operator, in a sentence, where
+// this church's keys currently live. The state machine is tested in
+// keySync.test.ts; this checks the paragraph an operator actually reads.
+describe("SettingsScreen key backup", () => {
+  const mount = (): { root: HTMLElement; store: AppStore; screen: SettingsScreen } => {
+    const store = new AppStore({
+      settings: new Settings(fakeStorage()),
+      audioElement: document.createElement("audio"),
+    });
+    const screen = new SettingsScreen(store);
+    const root = document.createElement("div");
+    document.body.append(root);
+    screen.mount(root);
+    screen.update();
+    return { root, store, screen };
+  };
+
+  const block = (root: HTMLElement) => root.querySelector<HTMLElement>(".key-sync")!;
+
+  it("says nothing at all to a console with no account", () => {
+    // Sign-in is what makes "another machine" mean anything. Offering to store
+    // keys for a church that has no row to store them against would be an
+    // invitation to nowhere.
+    const { root } = mount();
+    expect(block(root).style.display).toBe("none");
+  });
+
+  it("distinguishes never-stored from stored-but-not-here", () => {
+    const { root, store, screen } = mount();
+    (store.account as unknown as { state: unknown }).state = {
+      kind: "signed-in",
+      church: { id: "c1", name: "Test" },
+      email: "a@b.c",
+    };
+
+    screen.update();
+    const off = block(root).querySelector(".section-hint")!.textContent ?? "";
+    expect(block(root).style.display).not.toBe("none");
+    // The irreversibility has to be on screen before the passphrase is chosen,
+    // not discovered afterwards.
+    expect(off).toContain("cannot be recovered");
+
+    (store.keySync as unknown as { state: string }).state = "locked";
+    screen.update();
+    const locked = block(root).querySelector(".section-hint")!.textContent ?? "";
+    expect(locked).not.toBe(off);
+    // A locked backup must never read as the console being unusable.
+    expect(locked).toContain("works meanwhile");
+
+    (store.keySync as unknown as { state: string }).state = "unlocked";
+    screen.update();
+    expect(block(root).querySelector(".section-hint")!.textContent).toContain("kept up to date");
   });
 });

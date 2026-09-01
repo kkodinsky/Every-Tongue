@@ -374,6 +374,21 @@ header.console h1 {
 /* The way into the revision history, labelled in words. It sits after the nav
    and is deliberately quieter than it: Live, Setup and Settings are where the
    service is run, and this is reading matter. */
+/* Backing the church's keys up. Its own block under the picker rather than a
+   row inside it: the picker is the key itself, and this is a decision about
+   where a copy of it is allowed to live. */
+.key-sync {
+  border-top: 1px solid var(--hairline);
+  margin-top: 14px;
+  padding-top: 14px;
+}
+.key-sync .room-code-row {
+  margin-top: 8px;
+}
+.key-sync button {
+  margin-top: 8px;
+}
+
 .notes-button {
   margin-left: 18px;
   padding: 4px 10px;

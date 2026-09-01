@@ -103,9 +103,19 @@ every table the publishable key reaches is behind row-level security.
 Since the built-in key was removed, an account buys a church exactly one thing:
 its console setup follows it to another laptop. It grants no access to anything
 of ours, because we hold nothing a church needs — which is why the sign-in door
-still has a way past it. **The API key is deliberately not synced**, so a
-volunteer signing in on a fresh laptop gets every setting back except the key,
-and has to paste that once. Worth saying out loud when onboarding someone.
+still has a way past it.
+
+**The API key is not synced with the settings, and never will be** — that blob
+is plaintext in `console_config`, and a table of provider keys is what an
+attacker with read access would come for. Since 2026-08-31 a church can opt in
+separately: Settings → API key → *Keys on other machines* seals them in the
+browser under a passphrase the church chooses and stores only the ciphertext,
+in `console_keys`. We cannot open it. There is no recovery — a church that
+forgets the passphrase pastes its key again, which is exactly where it stood
+before the feature existed.
+
+Worth saying out loud when onboarding someone: if they skip it, a volunteer on
+a fresh laptop still gets every setting back except the key.
 
 Supabase project `church-live-translate` (`your-project-ref`, eu-north-1)
 lives in Kyler's **personal** Supabase org, never the Serve Funding one. Schema

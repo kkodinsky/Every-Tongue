@@ -8,16 +8,18 @@
 ///
 /// Three things are deliberately NOT synced:
 ///
-/// - **Secrets.** The church's provider API keys stay in the browser that
-///   typed them. They are the credentials this table would otherwise let
-///   anyone with read access collect, and holding them server-side is its own
-///   piece of work (encryption at rest, key rotation) that has not been done
-///   yet. A key still goes straight from the browser to the provider.
+/// - **Secrets.** The church's provider API keys are not in this blob and must
+///   never be added to it. They are the credentials this table would otherwise
+///   let anyone with read access collect, and a key still goes straight from
+///   the browser to the provider.
 ///
-///   This is the one real cost of bring-your-own-key: signing in on a fresh
-///   laptop restores the church's whole setup EXCEPT the key, which somebody
-///   has to paste again. Worth saying out loud to a volunteer, because it is
-///   the one thing sign-in does not hand them.
+///   Since 2026-08-31 a church can OPT IN to carrying them between machines
+///   anyway, and it does not go through here: the browser seals them under a
+///   passphrase this deployment never receives and stores the ciphertext in
+///   `console_keys`, a separate table for a separate sensitivity (see
+///   lib/keyVault.ts). What travels is bytes nobody on this side can open,
+///   which is a different thing from a synced setting and is kept in a
+///   different place so it stays different.
 /// - **Device ids.** `inputDeviceId` is a browser-scoped identifier: the same
 ///   interface has a different id in a different browser, and on a different
 ///   laptop it names nothing at all. Syncing it would point a fresh machine at
