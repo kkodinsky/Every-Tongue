@@ -19,8 +19,8 @@ class FakeRow implements KeySyncTransport {
   sealed: string | null = null;
   reachable = true;
   pushes = 0;
-  async pullSealedKeys(): Promise<string | null> {
-    return this.reachable ? this.sealed : null;
+  async pullSealedKeys(): Promise<string | null | undefined> {
+    return this.reachable ? this.sealed : undefined;
   }
   async pushSealedKeys(sealed: string): Promise<boolean> {
     if (!this.reachable) return false;
@@ -144,5 +144,83 @@ describe("KeySync", () => {
     // Downgrading to locked here would drop the passphrase, and every key added
     // later in the morning would quietly stop being backed up.
     expect(sync.status).toBe("unlocked");
+  });
+});
+
+/// Two laptops, one church row. Each of these is a thing the OTHER laptop did
+/// after this one unlocked, and the rule under test is the same every time: the
+/// row is the church's, so this browser follows it rather than overwriting it.
+describe("KeySync against another laptop", () => {
+  const unlockedHere = async () => {
+    keys.selectedId = keys.add("Main", "AIza-main").id;
+    await sync.enable(PASS);
+    expect(sync.status).toBe("unlocked");
+  };
+
+  it("stands down when the other laptop switched the backup off", async () => {
+    await unlockedHere();
+    row.sealed = null; // "Stop storing" on the other machine
+    keys.add("Youth", "AIza-youth"); // an edit here, which used to re-create the row
+    await sync.resync();
+
+    expect(sync.status).toBe("off");
+    expect(row.sealed).toBeNull();
+  });
+
+  it("locks itself out when the other laptop re-sealed under a new passphrase", async () => {
+    await unlockedHere();
+    // The other laptop: unlock, then disable and re-enable under a new phrase.
+    const otherKeys = store(new Memory());
+    otherKeys.selectedId = otherKeys.add("Main", "AIza-main").id;
+    const other = new KeySync(otherKeys, row);
+    await other.enable("a different phrase entirely");
+    const theirs = row.sealed;
+
+    keys.add("Youth", "AIza-youth");
+    await sync.resync();
+
+    expect(sync.status).toBe("locked");
+    // Their blob is untouched — writing ours back would have locked THEM out.
+    expect(row.sealed).toBe(theirs);
+  });
+
+  it("takes the other laptop's key list on refresh while unlocked", async () => {
+    await unlockedHere();
+    const otherKeys = store(new Memory());
+    const other = new KeySync(otherKeys, row);
+    await other.unlock(PASS);
+    otherKeys.remove(otherKeys.list()[0]!.id); // a leaked key, pulled everywhere
+    otherKeys.selectedId = otherKeys.add("Fresh", "AIza-fresh").id;
+    await other.resync();
+
+    await sync.refresh();
+
+    expect(sync.status).toBe("unlocked");
+    expect(keys.list().map((k) => k.key)).toEqual(["AIza-fresh"]);
+  });
+
+  it("changes nothing when the row cannot be read", async () => {
+    await unlockedHere();
+    const before = row.sealed;
+    row.reachable = false;
+
+    await sync.refresh();
+    keys.add("Youth", "AIza-youth");
+    await sync.resync();
+
+    // Still unlocked, still the passphrase, and the row exactly as it was: a
+    // flaky connection must not be mistaken for "no backup" and sealed over.
+    expect(sync.status).toBe("unlocked");
+    expect(row.sealed).toBe(before);
+    row.reachable = true;
+    await sync.resync();
+    expect(row.pushes).toBe(2);
+  });
+
+  it("says so when an unlock cannot reach the row", async () => {
+    row.reachable = false;
+    const result = await sync.unlock(PASS);
+    expect(result).toEqual({ ok: false, message: expect.stringContaining("Could not reach") });
+    expect(sync.status).toBe("off");
   });
 });

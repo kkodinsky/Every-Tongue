@@ -31,6 +31,28 @@ export function resolveExtractChannel(
   return { index: 0, fallbackFrom: channelIndex };
 }
 
+/// How many channels the input really has, from the sources that can know.
+///
+/// NOT the source node's `channelCount`. That is the AudioNode mixing
+/// attribute — 2 by default, whatever the stream carries — and reading it as
+/// the device's width (#33) made channel 3 of an 8-in Dante interface
+/// "not on this device": the splitter was built two wide, the desk's send fell
+/// back to channel 1, and the engine translated whatever was there. The
+/// track's own settings report what the capture actually opened; the console's
+/// probe of the device is the fallback when a browser leaves that unset; the
+/// node's attribute is the last resort, never the first.
+export function availableInputChannels(
+  trackChannelCount: number | undefined,
+  probedChannelCount: number | undefined,
+  nodeChannelCount: number,
+): number {
+  const positive = (n: number | undefined): n is number =>
+    typeof n === "number" && Number.isInteger(n) && n > 0;
+  if (positive(trackChannelCount)) return trackChannelCount;
+  if (positive(probedChannelCount)) return probedChannelCount;
+  return Math.max(1, nodeChannelCount);
+}
+
 /// Channels are 0-based in code and 1-based on every surface an operator reads.
 function describeFallback(fallbackFrom: number, available: number): string {
   return (
@@ -45,6 +67,9 @@ export function extractInputChannel(
   /// Where a fallback is reported. Wired to the event log by every caller: a
   /// silent correction would be indistinguishable from the bug it replaces.
   onFallback?: (message: string) => void,
+  /// The console's own probe of the device's input width, for browsers whose
+  /// track settings do not say (see availableInputChannels).
+  probedChannelCount?: number,
 ): ExtractedInput {
   if (channelIndex === null) {
     return { stream: rawStream, close: () => {} };
@@ -52,7 +77,11 @@ export function extractInputChannel(
 
   const context = new AudioContext();
   const source = context.createMediaStreamSource(rawStream);
-  const available = Math.max(1, source.channelCount);
+  const available = availableInputChannels(
+    rawStream.getAudioTracks()[0]?.getSettings().channelCount,
+    probedChannelCount,
+    source.channelCount,
+  );
   const { index, fallbackFrom } = resolveExtractChannel(channelIndex, available);
   if (fallbackFrom !== null) onFallback?.(describeFallback(fallbackFrom, available));
 

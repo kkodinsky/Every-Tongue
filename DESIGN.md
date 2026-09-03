@@ -70,9 +70,11 @@ wherever it carries no text — focus rings, the ember caret, rules.
 
 **Graphite (console + landing dark side):** ground `#0e0f11`, panels
 `#16181b`/`#1d2024`, hairlines `#262a2f`/`#363b42`, ink `#f0efe9`, muted
-`#97948b`, dim `#686459`, wells `#08090b`. Deliberately neutral — an early
-warm-brown ground read as sepia; the candlelight only works as the sole
-warm thing against neutral.
+`#97948b`, dim `#686459`, dim-text `#8c887f` (the quietest ink that still
+clears 4.5:1 on both panels — `dim` is 3.01:1 and 2.77:1 there, so it is for
+rules, unlit dots and stamps, never for a sentence), wells `#08090b`.
+Deliberately neutral — an early warm-brown ground read as sepia; the
+candlelight only works as the sole warm thing against neutral.
 
 **Signals (encode state, never decoration):**
 
@@ -80,8 +82,9 @@ warm thing against neutral.
   LIVE tally, armed transport, ok-dots, meter's healthy range, room code.
 - **Flame `#e4572e`** — interaction: focus rings, the caption caret, the
   listener/landing primary action, checkbox accent.
-- Caution `#f0b429` (amber), failure `#d9553f` (paper: `#bb342f`). Every
-  state color is always paired with a word.
+- Caution `#f0b429` (amber), failure `#d9553f` (paper, and as the console
+  tally's fill under white text: `#bb342f` — the bright red is 3.95:1 under
+  white). Every state color is always paired with a word.
 
 Radii: 6px controls / 10px cards on the console; 12/16–18px on the paper
 surfaces. Depth: console keeps edge-light + inset wells; paper surfaces may
@@ -251,8 +254,8 @@ internal rigs). Mobile-first, controls ≥56px:
   language to *hear* re-typesets everything around it — labels, buttons, status
   words, notes — and language names are written the way their own speakers write
   them (*Eesti keel*, never *Estonian*). Half-translating this surface fails the
-  only person who needs it. The `Diagnostics` rig stays English: it is the
-  volunteers' instrument, not a congregant's.
+  only person who needs it. Nothing on the page is exempt: the one deliberate
+  English island, the volunteers' `Diagnostics` rig, was removed 2026-08-30.
 - **The greeting speaks first:** enormous Piazzolla *Tere tulemast*, with the
   other scripts on the alt line (*Welcome · Добро пожаловать*). The big line is
   whichever language the page is currently speaking.
@@ -279,8 +282,10 @@ internal rigs). Mobile-first, controls ≥56px:
   the words already readable, and the sound control is lamp-lit — the state the
   page is *in*, not a disabled thing. A speaker icon (waves / crossed out) sits
   with the label so the state survives any language.
-- The volunteers' lock-screen test rig lives unchanged inside the dashed
-  `Diagnostics` disclosure (unfolds via `interpolate-size`).
+- There is no test rig on the page. The volunteers' lock-screen tester, once a
+  dashed `Diagnostics` disclosure, is gone (2026-08-30, decisions log): its log
+  lines went to the browser console, and the page carries only what a
+  congregant reads.
 
 ## Landing page (`server/web/index.html`, Persuade)
 

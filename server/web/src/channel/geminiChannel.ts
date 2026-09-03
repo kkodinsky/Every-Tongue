@@ -26,17 +26,17 @@ import { captureConstraintsFor } from "./audioDevices";
 import { extractInputChannel, type ExtractedInput } from "./channelExtract";
 import type { OutputRouter } from "./outputRouter";
 
-/// The Gemini Live Translate engine, browser side. Speech in, translated
-/// speech out over one WebSocket — the Google analogue of the OpenAI realtime
-/// path. Lost the 2026-07-31 benchmark on code-switched bilingual church
-/// audio, but WON the 2026-08-09 re-benchmark on clean single-language
-/// English (the conference condition) against Azure on translation quality —
-/// see docs/asr-benchmark-2026-07-30/gemini-live-translate-notes.md.
+/// The Gemini Live Translate engine, browser side — and since 2026-08-20 the
+/// only engine there is. Speech in, translated speech out over one WebSocket.
+/// Lost the 2026-07-31 benchmark on code-switched bilingual church audio, but
+/// WON the 2026-08-09 re-benchmark on clean single-language English (the
+/// conference condition) on translation quality — see
+/// docs/asr-benchmark-2026-07-30/gemini-live-translate-notes.md.
 ///
 /// Runs one feed per instance; simultaneous languages are N instances, each
 /// its own WebSocket session (the API takes exactly one targetLanguageCode
-/// per session), routed to its own output channel via the shared router —
-/// the same shape as the Azure multi-feed path. No session rotation yet.
+/// per session), routed to its own output channel via the shared router.
+/// Sessions are capped by the server and reconnect themselves (handleDrop).
 export interface GeminiDeps {
   targetLanguage: string;
   /// The church's own Gemini API key, read at connect time rather than held —
@@ -86,16 +86,33 @@ export interface GeminiDeps {
   /// setting changed between services is picked up by the next session.
   interpreterInRoom?: boolean;
   onDiag?: (message: string) => void;
+  /// How many caption lines to keep for this feed's pane; the buffer's own
+  /// default when absent. The Settings control for this was wired to storage
+  /// and synced between laptops for two weeks before anything read it.
+  captionLines?: number;
 }
 
 /// ~250 ms of input per socket message: small enough to stay conversational,
 /// large enough that a background-tab timer throttle can't starve the stream.
 const SEND_BATCH_SAMPLES = GEMINI_INPUT_RATE / 4;
 
+/// How long after sending the setup message to wait for the server to accept
+/// it before treating the socket as dropped. A healthy acknowledgement is one
+/// round trip; a socket that opens and never acknowledges used to sit on
+/// ON AIR indefinitely with nothing coming back.
+const SETUP_ACK_TIMEOUT_MS = 10000;
+
+/// The WebSocket close code Gemini uses for a setup it does not understand.
+/// The only close that means "the model refused a field" — every other code
+/// before the acknowledgement is a network or server problem, and must not be
+/// read as a refusal.
+const CLOSE_UNSUPPORTED_DATA = 1007;
+
+let nextOwnerId = 0;
+
 export class GeminiChannel implements ChannelHandle {
-  captions = new CaptionBuffer();
+  readonly captions: CaptionBuffer;
   lastError: string | null = null;
-  readonly isRotating = false;
   targetLanguage: string;
   onChange: (() => void) | null = null;
   /// Output telemetry (see ChannelHandle): what the room has actually been
@@ -106,9 +123,24 @@ export class GeminiChannel implements ChannelHandle {
   lastUtteranceAtMs: number | null = null;
 
   private _state: TranslationState = { kind: "idle" };
-  /// stop() bumps this; start() re-checks after every await, so a session torn
-  /// down mid-handshake cannot come back to life.
+  /// stop() and handleDrop() bump this; start() re-checks after every await, so
+  /// a session torn down mid-handshake cannot come back to life — and cannot
+  /// tear down the session that replaced it.
   private startEpoch = 0;
+  /// Which feed this is, for the shared router. Two feeds on the same output
+  /// (both "whole device", say) used to share one queue, one resampler and one
+  /// listener tap under the router's spec-only key: their audio interleaved
+  /// through a single filter, each waited behind the other's chunks, and phones
+  /// heard both languages. Unique per instance rather than per language so two
+  /// slots on one language stay apart too.
+  private readonly owner = `feed${++nextOwnerId}`;
+  /// The operator's Hold, remembered across reconnects. `holding` is a socket
+  /// state and the socket is replaced every ~10 minutes; without this a hold
+  /// that outlived the session cap came back live and translating with nobody
+  /// having pressed anything.
+  private holdRequested = false;
+  /// Watchdog between sending the setup and hearing it accepted.
+  private setupTimer: ReturnType<typeof setTimeout> | null = null;
   private startedAtMs = 0;
   private diagBudget = 8;
   private ws: WebSocket | null = null;
@@ -116,6 +148,13 @@ export class GeminiChannel implements ChannelHandle {
   private extracted: ExtractedInput | null = null;
   private gate: NoiseGate | null = null;
   private captureContext: AudioContext | null = null;
+  /// The whole-device playback graph. CHANNEL-lifetime, not socket-lifetime:
+  /// built on the first start, kept across every reconnect, closed only by
+  /// stop() (or a give-up). A phone's track comes off `listenerTap` exactly
+  /// once, when it joins; a graph rebuilt per socket handed every phone already
+  /// listening an ended track, and a phones-only feed went silent for the rest
+  /// of the service at its first session cap, with nothing in the booth able
+  /// to hear that it had.
   private playContext: AudioContext | null = null;
   private playGain: GainNode | null = null;
   /// Listener-phone tap off the playback gain; built lazily on first join.
@@ -161,6 +200,7 @@ export class GeminiChannel implements ChannelHandle {
 
   constructor(private readonly deps: GeminiDeps) {
     this.targetLanguage = deps.targetLanguage;
+    this.captions = new CaptionBuffer(deps.captionLines);
   }
 
   get state(): TranslationState {
@@ -178,7 +218,10 @@ export class GeminiChannel implements ChannelHandle {
     this.setState({ kind: "connecting" });
     this.lastError = null;
     this.setupAcknowledged = false; // per socket, not per channel
-    this.captions.reset();
+    // Close the line, keep the pane. A reconnect every ~10 minutes is ordinary
+    // operation here, and wiping the captions each time made a routine event
+    // look like a fault to anyone reading along.
+    this.captions.closeLine();
     this.playbackReady = new Promise((resolve) => {
       this.playbackReadyResolve = resolve;
     });
@@ -201,8 +244,11 @@ export class GeminiChannel implements ChannelHandle {
         return;
       }
       this.rawStream = rawStream;
-      this.extracted = extractInputChannel(rawStream, this.deps.inputChannel, (message) =>
-        this.diag(message, true),
+      this.extracted = extractInputChannel(
+        rawStream,
+        this.deps.inputChannel,
+        (message) => this.diag(message, true),
+        this.deps.inputChannelCount,
       );
       this.deps.onLocalStream?.(this.extracted.stream);
 
@@ -232,18 +278,37 @@ export class GeminiChannel implements ChannelHandle {
           : geminiWsUrl(apiKey),
       );
       this.ws = ws;
+      // ArrayBuffer rather than Blob: a Blob has to be read asynchronously, and
+      // audio chunks scheduled in the order those reads happened to resolve —
+      // not the order they arrived. A buffer decodes synchronously, so arrival
+      // order is playback order by construction.
+      ws.binaryType = "arraybuffer";
       ws.onclose = (e) => {
         if (this._state.kind === "idle") return; // our own stop()
-        this.handleDrop(`Gemini socket closed (${e.code}${e.reason ? ` ${e.reason}` : ""})`);
+        if (this.ws !== ws) return; // a socket already replaced
+        this.handleDrop(
+          `Gemini socket closed (${e.code}${e.reason ? ` ${e.reason}` : ""})`,
+          e.code,
+        );
       };
-      ws.onmessage = (e) => void this.onSocketMessage(e.data as string | Blob);
+      ws.onmessage = (e) => {
+        // A message from a socket this channel has moved on from — it cannot
+        // be allowed to flip state or schedule audio for the current one.
+        if (this.ws !== ws) return;
+        this.onSocketMessage(e.data as string | ArrayBuffer);
+      };
 
       await new Promise<void>((resolve, reject) => {
         ws.onopen = () => resolve();
         ws.onerror = () => reject(new Error("Gemini socket failed to connect"));
         setTimeout(() => reject(new Error("Gemini socket open timed out")), 15000);
       });
-      if (this.cancelled(epoch)) return; // stop() closed the socket already
+      if (this.cancelled(epoch)) {
+        // stop() closed this.ws; a drop mid-handshake only nulled it. Either
+        // way an open socket nobody owns is a billed session, so close it.
+        closeQuietly(ws);
+        return;
+      }
       // Ask for the duration cap to be lifted unless this model has already
       // refused; handleDrop watches for that refusal and clears the flag.
       this.askedToLiftCap = !this.capLiftRefused;
@@ -258,34 +323,66 @@ export class GeminiChannel implements ChannelHandle {
 
       await this.startCapturePump(engineStream);
       if (this.cancelled(epoch)) return;
-      await this.startPlayback();
+      await this.ensurePlayback();
       if (this.cancelled(epoch)) return;
 
-      this.startedAtMs = Date.now();
-      // A session that reached live paid off whatever backoff got us here, so
-      // the NEXT drop starts its ladder from the bottom again. Gemini's
-      // duration cap fires every ~10 min forever; without this reset the
-      // delays would compound until the gap was minutes long.
-      this.reconnectAttempt = 0;
-      this.setState({ kind: "live" });
-      this.diag(
-        `live: auto→${this.targetLanguage} ` +
-          `path=${
-            this.deps.router
-              ? `router(${this.deps.output?.mode}:${this.deps.output?.base})`
-              : this.deps.listenersOnly
-                ? "phones-only"
-                : "whole-device"
-          } ` +
-          `auth=own-key${this.deps.glossary ? " glossary" : ""}`,
-        true,
-      );
+      // Not live yet. The graph is built and the setup sent, but nothing goes
+      // up the socket until the server says the setup was accepted — that is
+      // `setupComplete` in onSocketMessage, where this feed turns live and the
+      // reconnect ladder is paid off. Declaring live here, one round trip
+      // early, meant a setup the model refused (it closes 1007 on any field it
+      // does not know) still counted as a successful connect, reset the
+      // ladder, and reconnected at 0 ms forever without ever reaching FAILED.
+      this.setupTimer = setTimeout(() => {
+        this.setupTimer = null;
+        if (this.cancelled(epoch) || this.setupAcknowledged) return;
+        this.handleDrop("Gemini never acknowledged the setup");
+      }, SETUP_ACK_TIMEOUT_MS);
     } catch (e) {
-      this.releaseEverything();
+      // A stop() or a drop that arrived mid-handshake has already released
+      // everything this attempt held and may own a replacement by now; tearing
+      // down here would take the new session's mic with it.
       if (this.cancelled(epoch)) return;
+      // The socket may have opened before something local failed. Left open it
+      // is a billed session with no feed, and its eventual close would arrive
+      // as a drop on a channel that already reported failure.
+      closeQuietly(this.ws);
+      this.ws = null;
+      this.releaseEverything();
       this.lastError = e instanceof Error ? e.message : "Gemini start failed";
       this.setState({ kind: "failed", message: this.lastError });
     }
+  }
+
+  /// The server accepted the setup: this socket is now a session.
+  private goLive(): void {
+    this.setupAcknowledged = true;
+    this.clearSetupTimer();
+    this.startedAtMs = Date.now();
+    // A session that reached live paid off whatever backoff got us here, so
+    // the NEXT drop starts its ladder from the bottom again. Gemini's duration
+    // cap fires every ~10 min forever; without this reset the delays would
+    // compound until the gap was minutes long.
+    this.reconnectAttempt = 0;
+    this.setState({ kind: this.holdRequested ? "holding" : "live" });
+    this.diag(
+      `live: auto→${this.targetLanguage} ` +
+        `path=${
+          this.deps.router
+            ? `router(${this.deps.output?.mode}:${this.deps.output?.base})`
+            : this.deps.listenersOnly
+              ? "phones-only"
+              : "whole-device"
+        } ` +
+        `auth=own-key${this.deps.glossary ? " glossary" : ""}` +
+        `${this.askedToLiftCap ? " cap-lifted" : ""}${this.holdRequested ? " (held)" : ""}`,
+      true,
+    );
+  }
+
+  private clearSetupTimer(): void {
+    if (this.setupTimer !== null) clearTimeout(this.setupTimer);
+    this.setupTimer = null;
   }
 
   /// True when stop() has run since this start() attempt began — checked
@@ -311,17 +408,21 @@ export class GeminiChannel implements ChannelHandle {
   /// Everything the old session held is released first. start() only releases
   /// on its own failure path, so without this each cycle would strand a mic
   /// stream and two AudioContexts — an hour of service is six leaks.
-  private handleDrop(message: string): void {
+  private handleDrop(message: string, code?: number): void {
     if (this.reconnectTimer !== null) return; // one restart per drop
+    this.clearSetupTimer();
     this.lastError = message;
 
-    // Closed before the setup was ever acknowledged, having asked for the cap
-    // lift: the model refused the field (it closes 1007 on anything it does
-    // not know). Drop the request for good and come straight back on the
-    // field-verified baseline. The ladder is reset rather than advanced —
-    // this is a self-correcting first connect, not a failure to back off
-    // from, and it can only happen once because capLiftRefused is sticky.
-    if (this.askedToLiftCap && !this.setupAcknowledged) {
+    // Closed 1007 before the setup was ever acknowledged, having asked for the
+    // cap lift: the model refused the field (1007 is what it sends for
+    // anything it does not know). Drop the request for good and come straight
+    // back on the field-verified baseline. The ladder is reset rather than
+    // advanced — this is a self-correcting first connect, not a failure to
+    // back off from, and it can only happen once because capLiftRefused is
+    // sticky. The code matters: a wifi blip during the first handshake closes
+    // 1006, and reading that as a refusal put the session cap back for the
+    // whole service on a model that accepts the field.
+    if (code === CLOSE_UNSUPPORTED_DATA && this.askedToLiftCap && !this.setupAcknowledged) {
       this.capLiftRefused = true;
       this.reconnectAttempt = 0;
       this.diag(`${message} — model refused contextWindowCompression, retrying without it`, true);
@@ -330,11 +431,22 @@ export class GeminiChannel implements ChannelHandle {
     const plan = planReconnect(this.reconnectAttempt);
     if (plan.kind === "giveUp") {
       this.diag(`${message} — giving up after ${this.reconnectAttempt} attempts`, true);
+      // A failed feed holds nothing: no mic (the tab's recording indicator
+      // would otherwise stay lit on a dead feed), no contexts, no phone taps.
+      this.startEpoch += 1;
+      this.ws = null;
+      this.releaseEverything();
+      this.closePlayback();
       this.setState({ kind: "failed", message });
       return;
     }
     const { attempt, delayMs } = plan;
     this.reconnectAttempt = attempt;
+    // Cancel any start() still in flight for the dead socket. Without this a
+    // handshake interrupted by the drop would resume after the replacement had
+    // acquired the mic, throw on its own closed context, and release the
+    // replacement's capture on the way out: ON AIR, with no input.
+    this.startEpoch += 1;
     this.ws = null; // the dead socket, so the capture pump stops offering it audio
     this.releaseEverything();
     this.setState({ kind: "reconnecting", attempt });
@@ -396,8 +508,18 @@ export class GeminiChannel implements ChannelHandle {
   /// browser allows it; chunks are scheduled gaplessly from `playHead`.
   /// With a router, playback (and the listener tap) lives in the router's
   /// graph instead — nothing to build here.
-  private async startPlayback(): Promise<void> {
+  ///
+  /// Built once per channel (see `playContext`): a reconnect finds the graph
+  /// from the last session and keeps it, so the phones tapped off it keep
+  /// hearing the feed.
+  private async ensurePlayback(): Promise<void> {
     if (this.deps.router) {
+      this.playbackReadyResolve?.();
+      this.playbackReadyResolve = null;
+      return;
+    }
+    if (this.playContext) {
+      await this.playContext.resume().catch(() => {});
       this.playbackReadyResolve?.();
       this.playbackReadyResolve = null;
       return;
@@ -430,7 +552,7 @@ export class GeminiChannel implements ChannelHandle {
   /// hold exactly like the room does.
   async listenerStream(): Promise<MediaStream | null> {
     const { router, output } = this.deps;
-    if (router && output) return router.listenerStream(output);
+    if (router && output) return router.listenerStream(output, this.owner);
     await this.playbackReady;
     const context = this.playContext;
     const gain = this.playGain;
@@ -442,8 +564,8 @@ export class GeminiChannel implements ChannelHandle {
     return this.listenerTap.stream;
   }
 
-  private async onSocketMessage(data: string | Blob): Promise<void> {
-    const text = typeof data === "string" ? data : await data.text();
+  private onSocketMessage(data: string | ArrayBuffer): void {
+    const text = typeof data === "string" ? data : new TextDecoder().decode(data);
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
@@ -471,9 +593,18 @@ export class GeminiChannel implements ChannelHandle {
         case "setupComplete":
           // Proof the setup was accepted whole — including the cap lift, if we
           // asked for it. handleDrop reads this to tell a refused field apart
-          // from a session that simply ran its course.
-          this.setupAcknowledged = true;
-          this.diag(`setup acknowledged${this.askedToLiftCap ? " (session cap lifted)" : ""}`);
+          // from a session that simply ran its course. Only a connecting
+          // socket can go live off it: anything else is a stray.
+          if (this._state.kind === "connecting") this.goLive();
+          break;
+        case "goAway":
+          // The server's notice that it will hang up: the session cap. The
+          // close that follows is handled as a drop; this just puts the
+          // warning in the log ahead of it, so the two read as one event.
+          this.diag(
+            `server ending the session${event.timeLeft ? ` in ${event.timeLeft}` : ""}`,
+            true,
+          );
           break;
         default:
           break;
@@ -523,8 +654,11 @@ export class GeminiChannel implements ChannelHandle {
   private schedule(samples: Float32Array): void {
     const { router, output } = this.deps;
     if (router && output) {
-      router.schedulePcm(samples, GEMINI_OUTPUT_RATE, output);
-      this.noteSpoken(samples.length);
+      // Counted only if the router took it: a router with no audio context
+      // drops the chunk, and counting it would report a silent feed as Flowing.
+      if (router.schedulePcm(samples, GEMINI_OUTPUT_RATE, output, this.owner)) {
+        this.noteSpoken(samples.length);
+      }
       return;
     }
     const context = this.playContext;
@@ -564,7 +698,10 @@ export class GeminiChannel implements ChannelHandle {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+    this.clearSetupTimer();
     this.reconnectAttempt = 0;
+    this.holdRequested = false;
+    this.captions.reset();
     // Per-session totals: a reconnect keeps counting, ending the service does not.
     this.spoken = NO_SPOKEN_AUDIO;
     this.utterancesSpoken = 0;
@@ -575,14 +712,13 @@ export class GeminiChannel implements ChannelHandle {
     const ws = this.ws;
     this.ws = null;
     this.setState({ kind: "idle" }); // before close() so onclose sees idle
-    try {
-      ws?.close();
-    } catch {
-      /* already closed */
-    }
+    closeQuietly(ws);
     this.releaseEverything();
+    this.closePlayback();
   }
 
+  /// Everything a SOCKET held: capture, gate, contexts, pending input. The
+  /// playback graph is not here on purpose — see `playContext`.
   private releaseEverything(): void {
     this.gate?.close();
     this.gate = null;
@@ -592,12 +728,9 @@ export class GeminiChannel implements ChannelHandle {
     this.rawStream = null;
     void this.captureContext?.close().catch(() => {});
     this.captureContext = null;
-    void this.playContext?.close().catch(() => {});
-    this.playContext = null;
-    this.playGain = null;
-    this.listenerTap = null;
-    // Settle any join still waiting on the graph — it reads the nulls above
-    // and correctly yields no feed, rather than hanging that phone forever.
+    // Settle any join still waiting on the graph: it gets the graph if this
+    // channel has one, and correctly yields no feed if the start failed before
+    // building it — rather than hanging that phone forever.
     this.playbackReadyResolve?.();
     this.playbackReadyResolve = null;
     this.pending = [];
@@ -605,9 +738,22 @@ export class GeminiChannel implements ChannelHandle {
     this.playHead = 0;
   }
 
+  /// The end of the feed, as far as the phones are concerned.
+  private closePlayback(): void {
+    void this.playContext?.close().catch(() => {});
+    this.playContext = null;
+    this.playGain = null;
+    this.listenerTap = null;
+  }
+
+  /// Hold is a request that outlives the socket (see `holdRequested`). It is
+  /// applied at once when the feed is live, and remembered for the moment it
+  /// next is — a feed mid-reconnect comes back held if the operator asked.
   toggleHold(): void {
-    if (this._state.kind === "live") this.setState({ kind: "holding" });
-    else if (this._state.kind === "holding") this.setState({ kind: "live" });
+    if (this._state.kind === "idle" || this._state.kind === "failed") return;
+    this.holdRequested = !this.holdRequested;
+    if (this._state.kind === "live" && this.holdRequested) this.setState({ kind: "holding" });
+    else if (this._state.kind === "holding" && !this.holdRequested) this.setState({ kind: "live" });
   }
 
   setVolume(volume: number): void {
@@ -630,5 +776,17 @@ export class GeminiChannel implements ChannelHandle {
 
   private notify(): void {
     this.onChange?.();
+  }
+}
+
+/// Close a socket without hearing about it: its onclose is what turns a close
+/// into a drop, and this is a close we chose.
+function closeQuietly(ws: WebSocket | null): void {
+  if (!ws) return;
+  ws.onclose = null;
+  try {
+    ws.close();
+  } catch {
+    /* already closed */
   }
 }

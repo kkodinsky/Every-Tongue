@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   connectionAction,
+  generateHostSecret,
   generatePeerId,
   generateRoomCode,
   isValidRoomCode,
   normalizeRoomCode,
+  rateLimitWaitMs,
   ROOM_CODE_LENGTH,
   SignalClient,
   SignalError,
@@ -59,6 +61,40 @@ describe("peer ids", () => {
   it("differs between joins", () => {
     const ids = new Set(Array.from({ length: 100 }, () => generatePeerId()));
     expect(ids.size).toBeGreaterThan(90);
+  });
+});
+
+/// The room code is on a door sign; this is what actually authorizes the
+/// console. It has to be long enough to be unguessable and shaped so the
+/// server's HOST_PATTERN accepts it.
+describe("host secrets", () => {
+  it("is 16 bytes of hex", () => {
+    expect(generateHostSecret()).toMatch(/^[0-9a-f]{32}$/);
+  });
+
+  it("never repeats", () => {
+    const secrets = new Set(Array.from({ length: 100 }, () => generateHostSecret()));
+    expect(secrets.size).toBe(100);
+  });
+});
+
+/// A 429 means the room is busy, not that this phone's join failed. The page
+/// leans on this to wait instead of spending a reconnect rung.
+describe("rateLimitWaitMs", () => {
+  it("returns the server's Retry-After when it sent one", () => {
+    expect(rateLimitWaitMs(new SignalError("busy", "rate_limited", 7000), 10_000)).toBe(7000);
+  });
+
+  it("falls back when the server gave no figure", () => {
+    expect(rateLimitWaitMs(new SignalError("busy", "rate_limited"), 10_000)).toBe(10_000);
+    // A 429 whose body never arrived still reads as a throttle.
+    expect(rateLimitWaitMs(new SignalError("busy", "http_429"), 10_000)).toBe(10_000);
+  });
+
+  it("is null for anything that is not a throttle", () => {
+    expect(rateLimitWaitMs(new SignalError("down", "store_error"), 10_000)).toBeNull();
+    expect(rateLimitWaitMs(new Error("network"), 10_000)).toBeNull();
+    expect(rateLimitWaitMs("nope", 10_000)).toBeNull();
   });
 });
 
@@ -136,6 +172,61 @@ describe("SignalClient", () => {
     await expect(client.sendOffer("ABCDEF", "p", "v=0")).rejects.toMatchObject({
       code: "http_504",
     });
+  });
+
+  it("carries the server's Retry-After on a throttle, in milliseconds", async () => {
+    const fetcher = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: "rate_limited" }), {
+          status: 429,
+          headers: { "Retry-After": "12" },
+        }),
+    );
+    const client = new SignalClient("/api/signal", fetcher);
+    await expect(client.pullAnswer("ABCDEF", "p")).rejects.toMatchObject({
+      code: "rate_limited",
+      retryAfterMs: 12_000,
+    });
+  });
+
+  it("leaves the wait undefined when a 429 names none", async () => {
+    const fetcher = vi.fn(async () => new Response("", { status: 429 }));
+    const client = new SignalClient("/api/signal", fetcher);
+    await expect(client.pullAnswer("ABCDEF", "p")).rejects.toMatchObject({
+      code: "http_429",
+      retryAfterMs: undefined,
+    });
+  });
+
+  it("claims a room under the console's secret", async () => {
+    const fetcher = ok({ ok: true });
+    await new SignalClient("/api/signal", fetcher).claimRoom("ABCDEF", "s3cret");
+    const [, init] = fetcher.mock.calls[0]!;
+    expect(JSON.parse(String(init?.body))).toEqual({
+      action: "claim-room",
+      room: "ABCDEF",
+      host: "s3cret",
+    });
+  });
+
+  // The server refuses a claimed room without it, so every console-side action
+  // has to carry it — and none of the phone-side ones ever does.
+  it("presents the secret on every console action", async () => {
+    const fetcher = ok({ offers: [] });
+    const client = new SignalClient("/api/signal", fetcher);
+    await client.pullOffers("ABCDEF", "s3cret");
+    await client.sendAnswer("ABCDEF", "p", "v=0", "s3cret");
+    await client.publishFeeds("ABCDEF", [{ code: "et", name: "Estonian" }], "s3cret");
+    for (const [, init] of fetcher.mock.calls) {
+      expect(JSON.parse(String(init?.body))).toMatchObject({ host: "s3cret" });
+    }
+  });
+
+  it("sends no host field when none is given", async () => {
+    const fetcher = ok({ offers: [] });
+    await new SignalClient("/api/signal", fetcher).pullOffers("ABCDEF");
+    const [, init] = fetcher.mock.calls[0]!;
+    expect(JSON.parse(String(init?.body))).toEqual({ action: "pull-offers", room: "ABCDEF" });
   });
 });
 

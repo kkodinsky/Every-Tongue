@@ -1,4 +1,6 @@
 <!doctype html>
+<!-- English until the script runs; applyLanguage() in listen.ts moves this
+     to whatever the page is actually written in. -->
 <html lang="en">
   <head>
     <meta charset="utf-8" />
@@ -23,7 +25,7 @@
         <input
           id="codeEntry"
           class="code-entry"
-          inputmode="latin"
+          inputmode="text"
           autocomplete="off"
           autocapitalize="characters"
           spellcheck="false"
@@ -39,7 +41,10 @@
              which of the two they are looking at. -->
         <p class="note" id="langNote"></p>
         <button id="join" class="transport">Start listening</button>
-        <div class="state"><span id="statusLabel">Status</span>: <b id="status">not joined</b></div>
+        <!-- role="status": the join's progress is the one thing a congregant
+             who cannot see the screen needs read to them. The live panel's
+             tally carries its own; the two are never shown together. -->
+        <div class="state" role="status"><span id="statusLabel">Status</span>: <b id="status">not joined</b></div>
         <p class="note" id="joinNote">
           The code is on the screen at the sound desk. Put your earbuds in — you can
           lock your phone, the audio keeps playing.

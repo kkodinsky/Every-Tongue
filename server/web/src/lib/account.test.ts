@@ -1,27 +1,152 @@
 // @vitest-environment happy-dom
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Account } from "./account";
 
-/// A Supabase client stand-in, no network.
+/// A Supabase stand-in with a small in-memory database, no network.
 ///
 /// Hand-built rather than mocked wholesale because the behaviour under test is
-/// how Account REACTS to auth events — so the fake's job is to let a test fire
-/// one and then assert on Account's own state, never on the fake's calls.
-function fakeClient(overrides: Record<string, unknown> = {}) {
-  let listener: ((event: string, session: unknown) => void) | null = null;
+/// how Account REACTS — to auth events, and to what another laptop wrote to the
+/// church's row. So the fake keeps real rows, honours the `.eq("updated_at")`
+/// condition the way Postgres would, and lets two Accounts share one database.
+type Row = Record<string, unknown>;
+
+class Db {
+  tables = new Map<string, Row[]>();
+  clock = 0;
+  writes = 0;
+  constructor() {
+    this.tables.set("memberships", [
+      { church_id: "c1", churches: { id: "c1", name: "Example Church" } },
+    ]);
+    this.tables.set("console_config", []);
+    this.tables.set("console_keys", []);
+  }
+  rows(table: string): Row[] {
+    return this.tables.get(table) ?? [];
+  }
+  stamp(): string {
+    this.clock += 1;
+    return `t${this.clock}`;
+  }
+}
+
+type Op =
+  | { kind: "select" }
+  | { kind: "insert"; row: Row }
+  | { kind: "update"; patch: Row }
+  | { kind: "upsert"; row: Row }
+  | { kind: "delete" };
+
+/// Just enough of PostgrestBuilder: chainable, thenable, one table at a time.
+class Query implements PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }> {
+  private op: Op = { kind: "select" };
+  private filters: [string, unknown][] = [];
+  private single = false;
+  constructor(
+    private readonly db: Db,
+    private readonly table: string,
+  ) {}
+  select(): this {
+    return this;
+  }
+  limit(): this {
+    return this;
+  }
+  eq(column: string, value: unknown): this {
+    this.filters.push([column, value]);
+    return this;
+  }
+  insert(row: Row): this {
+    this.op = { kind: "insert", row };
+    return this;
+  }
+  update(patch: Row): this {
+    this.op = { kind: "update", patch };
+    return this;
+  }
+  upsert(row: Row): this {
+    this.op = { kind: "upsert", row };
+    return this;
+  }
+  delete(): this {
+    this.op = { kind: "delete" };
+    return this;
+  }
+  maybeSingle(): this {
+    this.single = true;
+    return this;
+  }
+  private matches(row: Row): boolean {
+    return this.filters.every(([column, value]) => row[column] === value);
+  }
+  private run(): { data: unknown; error: { message: string; code?: string } | null } {
+    const rows = this.db.rows(this.table);
+    const op = this.op;
+    let result: Row[];
+    switch (op.kind) {
+      case "select":
+        result = rows.filter((r) => this.matches(r));
+        break;
+      case "insert": {
+        this.db.writes += 1;
+        if (rows.some((r) => r["church_id"] === op.row["church_id"])) {
+          return { data: null, error: { message: "duplicate key", code: "23505" } };
+        }
+        const row = { ...op.row, updated_at: this.db.stamp() };
+        rows.push(row);
+        result = [row];
+        break;
+      }
+      case "update":
+        this.db.writes += 1;
+        result = rows.filter((r) => this.matches(r));
+        for (const row of result) Object.assign(row, op.patch, { updated_at: this.db.stamp() });
+        break;
+      case "upsert": {
+        this.db.writes += 1;
+        const existing = rows.find((r) => r["church_id"] === op.row["church_id"]);
+        if (existing) Object.assign(existing, op.row, { updated_at: this.db.stamp() });
+        else rows.push({ ...op.row, updated_at: this.db.stamp() });
+        result = [];
+        break;
+      }
+      case "delete": {
+        this.db.writes += 1;
+        const keep = rows.filter((r) => !this.matches(r));
+        this.db.tables.set(this.table, keep);
+        result = [];
+        break;
+      }
+    }
+    // Rows are handed out as copies, so a stale reference in one Account cannot
+    // see another's write — the same as a real client that only ever has JSON.
+    const copies = result.map((r) => ({ ...r }));
+    return { data: this.single ? (copies[0] ?? null) : copies, error: null };
+  }
+  then<R1 = unknown, R2 = never>(
+    onfulfilled?: ((value: { data: unknown; error: { message: string; code?: string } | null }) => R1 | PromiseLike<R1>) | null,
+    onrejected?: ((reason: unknown) => R2 | PromiseLike<R2>) | null,
+  ): PromiseLike<R1 | R2> {
+    return Promise.resolve(this.run()).then(onfulfilled, onrejected);
+  }
+}
+
+type Listener = (event: string, session: unknown) => void;
+const sessionFor = (email: string) => ({ access_token: "tok", user: { email } });
+
+function fakeClient(db = new Db(), overrides: Record<string, unknown> = {}) {
+  let listener: Listener | null = null;
   const calls: {
     resetFor?: string;
     resetOptions?: unknown;
     updated?: unknown;
-    upserts: number;
-  } = { upserts: 0 };
-
-  const membershipRows = [{ church_id: "c1", churches: { id: "c1", name: "Example Church" } }];
+    signOut?: unknown;
+  } = {};
 
   const client = {
     auth: {
       getSession: async () => ({ data: { session: null } }),
-      onAuthStateChange: (fn: (event: string, session: unknown) => void) => {
+      onAuthStateChange: (fn: Listener) => {
         listener = fn;
         return { data: { subscription: { unsubscribe() {} } } };
       },
@@ -35,28 +160,23 @@ function fakeClient(overrides: Record<string, unknown> = {}) {
         calls.updated = attrs;
         return { error: null };
       },
-      ...(overrides.auth as object | undefined),
-    },
-    from: () => ({
-      select: () => ({
-        limit: async () => ({ data: membershipRows, error: null }),
-        eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }),
-      }),
-      upsert: async () => {
-        calls.upserts += 1;
+      signOut: async (options: unknown) => {
+        calls.signOut = options;
         return { error: null };
       },
-    }),
+      ...(overrides.auth as object | undefined),
+    },
+    from: (table: string) => new Query(db, table),
   };
 
   return {
-    client: client as never,
+    // Loosely typed on purpose: tests reach in and replace auth methods.
+    client: client as unknown as { auth: Record<string, unknown>; from: (table: string) => unknown },
     calls,
+    db,
+    hasListener: () => listener !== null,
     fire(event: string, email: string | null) {
-      listener?.(
-        event,
-        email === null ? null : { access_token: "tok", user: { email } },
-      );
+      listener?.(event, email === null ? null : sessionFor(email));
     },
   };
 }
@@ -70,9 +190,24 @@ const storage = () => {
   };
 };
 
+/// Fake timers for the whole file, not per step: the account's debounce and
+/// lookup timeout are real timers, and a test that flips between fake and real
+/// clocks mid-flight strands whichever timer was armed under the other one.
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  location.hash = "";
+});
+
 /// The account's event handling is async inside a sync callback, so a tick has
 /// to pass before its state is settled.
-const settle = () => new Promise((r) => setTimeout(r, 0));
+const settle = () => vi.advanceTimersByTimeAsync(1);
+
+/// Run the debounce out and let the write land.
+async function flushSync(account: Account): Promise<void> {
+  account.scheduleSync();
+  await vi.advanceTimersByTimeAsync(2100);
+}
 
 describe("password recovery", () => {
   /// THE ONE THAT MATTERS. A recovery link carries a real session, and
@@ -82,7 +217,7 @@ describe("password recovery", () => {
   /// the link was spent.
   it("does not sign the operator in when they arrive on a recovery link", async () => {
     const fake = fakeClient();
-    const account = new Account({ storage: storage(), client: fake.client });
+    const account = new Account({ storage: storage(), client: fake.client as never });
     await account.init();
 
     fake.fire("PASSWORD_RECOVERY", "operator@example.org");
@@ -91,9 +226,42 @@ describe("password recovery", () => {
     expect(account.state.kind).toBe("recovering");
   });
 
+  /// The second way the same bug came back. The library fires PASSWORD_RECOVERY
+  /// as soon as it has parsed the link — while getSession() is still being
+  /// awaited — and the console used to subscribe only after that. The event went
+  /// to nobody; the test above passed because its fake fired late.
+  it("hears a recovery that fires before the session lookup returns", async () => {
+    const fake = fakeClient();
+    fake.client.auth["getSession"] = async () => {
+      // The library's real ordering: the event goes out during initialisation.
+      fake.fire("PASSWORD_RECOVERY", "operator@example.org");
+      return { data: { session: sessionFor("operator@example.org") } };
+    };
+    const account = new Account({ storage: storage(), client: fake.client as never });
+    await account.init();
+    await settle();
+
+    expect(account.state).toEqual({ kind: "recovering", email: "operator@example.org" });
+  });
+
+  /// And the third: no event at all, only an unlabelled session from a page whose
+  /// URL says what it is. The console must not need the event to get this right.
+  it("treats the session on a recovery URL as a recovery, event or not", async () => {
+    location.hash = "#access_token=abc&type=recovery&refresh_token=def";
+    const fake = fakeClient();
+    fake.client.auth["getSession"] = async () => ({ data: { session: sessionFor("operator@example.org") } });
+    const account = new Account({ storage: storage(), client: fake.client as never });
+    await account.init();
+    fake.fire("INITIAL_SESSION", "operator@example.org");
+    await settle();
+
+    expect(account.state).toEqual({ kind: "recovering", email: "operator@example.org" });
+    expect(fake.db.writes).toBe(0);
+  });
+
   it("carries the address through, so the form can say whose password this is", async () => {
     const fake = fakeClient();
-    const account = new Account({ storage: storage(), client: fake.client });
+    const account = new Account({ storage: storage(), client: fake.client as never });
     await account.init();
 
     fake.fire("PASSWORD_RECOVERY", "operator@example.org");
@@ -106,7 +274,7 @@ describe("password recovery", () => {
   /// must not swallow every session.
   it("still adopts an ordinary sign-in", async () => {
     const fake = fakeClient();
-    const account = new Account({ storage: storage(), client: fake.client });
+    const account = new Account({ storage: storage(), client: fake.client as never });
     await account.init();
 
     fake.fire("SIGNED_IN", "operator@example.org");
@@ -117,7 +285,7 @@ describe("password recovery", () => {
 
   it("asks Supabase to send the reset, and points the link at this console", async () => {
     const fake = fakeClient();
-    const account = new Account({ storage: storage(), client: fake.client });
+    const account = new Account({ storage: storage(), client: fake.client as never });
     await account.init();
 
     await account.sendPasswordReset("operator@example.org");
@@ -131,10 +299,10 @@ describe("password recovery", () => {
   /// reachable by anyone, and a different answer for a known address turns the
   /// form into a way to enumerate a church's operators.
   it("says the same thing whether or not the address has an account", async () => {
-    const fake = fakeClient({
+    const fake = fakeClient(new Db(), {
       auth: { resetPasswordForEmail: async () => ({ error: { message: "User not found" } }) },
     });
-    const account = new Account({ storage: storage(), client: fake.client });
+    const account = new Account({ storage: storage(), client: fake.client as never });
     await account.init();
 
     await account.sendPasswordReset("nobody@example.com");
@@ -143,23 +311,27 @@ describe("password recovery", () => {
   });
 
   it("sets the new password and leaves the operator signed in", async () => {
+    location.hash = "#access_token=abc&type=recovery";
     const fake = fakeClient();
-    const account = new Account({ storage: storage(), client: fake.client });
+    const account = new Account({ storage: storage(), client: fake.client as never });
     await account.init();
     fake.fire("PASSWORD_RECOVERY", "operator@example.org");
     await settle();
 
     await account.updatePassword("a-long-enough-passphrase");
+    // The library reports the change back through the same listener.
+    fake.fire("USER_UPDATED", "operator@example.org");
+    await settle();
 
     expect(fake.calls.updated).toEqual({ password: "a-long-enough-passphrase" });
     expect(account.state.kind).toBe("signed-in");
   });
 
   it("reports a refused password instead of pretending it was set", async () => {
-    const fake = fakeClient({
+    const fake = fakeClient(new Db(), {
       auth: { updateUser: async () => ({ error: { message: "Password should be at least 6 characters" } }) },
     });
-    const account = new Account({ storage: storage(), client: fake.client });
+    const account = new Account({ storage: storage(), client: fake.client as never });
     await account.init();
     fake.fire("PASSWORD_RECOVERY", "operator@example.org");
     await settle();
@@ -181,17 +353,16 @@ describe("password recovery", () => {
   /// went through.
   it("does not write the church's settings while a reset is in progress", async () => {
     const fake = fakeClient();
-    const account = new Account({ storage: storage(), client: fake.client });
+    const store = storage();
+    store.setItem("inputFloorDb", "-45");
+    const account = new Account({ storage: store, client: fake.client as never });
     await account.init();
     fake.fire("PASSWORD_RECOVERY", "operator@example.org");
     await settle();
 
-    vi.useFakeTimers();
-    account.scheduleSync();
-    await vi.advanceTimersByTimeAsync(2100); // past the push debounce
-    vi.useRealTimers();
+    await flushSync(account);
 
-    expect(fake.calls.upserts).toBe(0);
+    expect(fake.db.writes).toBe(0);
   });
 
   /// The mirror of the above: once the password is set and the operator is
@@ -199,17 +370,118 @@ describe("password recovery", () => {
   /// would silently stop a church's settings from ever being saved.
   it("resumes writing settings once the reset completes", async () => {
     const fake = fakeClient();
-    const account = new Account({ storage: storage(), client: fake.client });
+    const store = storage();
+    store.setItem("inputFloorDb", "-45");
+    const account = new Account({ storage: store, client: fake.client as never });
     await account.init();
     fake.fire("PASSWORD_RECOVERY", "operator@example.org");
     await settle();
     await account.updatePassword("a-long-enough-passphrase");
 
-    vi.useFakeTimers();
-    account.scheduleSync();
-    await vi.advanceTimersByTimeAsync(2100);
-    vi.useRealTimers();
+    await flushSync(account);
 
-    expect(fake.calls.upserts).toBe(1);
+    expect(fake.db.writes).toBe(1);
+    expect(fake.db.rows("console_config")[0]?.["config"]).toEqual({ inputFloorDb: "-45" });
+  });
+});
+
+describe("the door", () => {
+  /// The gate hides everything but "Working…" while the account loads. If the
+  /// church lookup never answers — a wifi that swallows a hostname has happened
+  /// in this building — that must resolve to something an operator can act on
+  /// rather than stand between them and the sound desk.
+  it("gives up on a church lookup that never answers", async () => {
+    const fake = fakeClient(new Db(), {
+      auth: { getSession: async () => ({ data: { session: sessionFor("operator@example.org") } }) },
+    });
+    fake.client.from = (table: string) => {
+      const query = new Query(fake.db, table);
+      if (table === "memberships") query.then = () => new Promise(() => {});
+      return query;
+    };
+    const account = new Account({ storage: storage(), client: fake.client as never });
+    void account.init();
+    await vi.advanceTimersByTimeAsync(8100);
+
+    expect(account.state.kind).toBe("error");
+    expect((account.state as { message: string }).message).toContain("works without it");
+  });
+
+  /// Signing out here must not sign out the booth laptop across town.
+  it("signs out this browser only", async () => {
+    const fake = fakeClient();
+    const account = new Account({ storage: storage(), client: fake.client as never });
+    await account.init();
+
+    await account.signOut();
+
+    expect(fake.calls.signOut).toEqual({ scope: "local" });
+  });
+});
+
+describe("two laptops on one church", () => {
+  /// The office laptop and the booth laptop are both signed in. Each changes a
+  /// different setting. Before the write was conditional, whichever pushed
+  /// second flattened the other's change with its own stale copy of the row —
+  /// and the operator at the desk never learned their gate floor had moved.
+  it("keeps both machines' changes instead of the last writer's copy", async () => {
+    const db = new Db();
+    const signedIn = (email: string) => ({
+      auth: { getSession: async () => ({ data: { session: sessionFor(email) } }) },
+    });
+    const officeStore = storage();
+    const boothStore = storage();
+    const office = new Account({
+      storage: officeStore,
+      client: fakeClient(db, signedIn("a@church.org")).client as never,
+    });
+    const booth = new Account({
+      storage: boothStore,
+      client: fakeClient(db, signedIn("b@church.org")).client as never,
+    });
+
+    // The office seeds the row, and the booth signs in and receives it.
+    officeStore.setItem("inputFloorDb", "-45");
+    officeStore.setItem("captionLineCount", "6");
+    await office.init();
+    await flushSync(office);
+    await booth.init();
+    expect(boothStore.getItem("inputFloorDb")).toBe("-45");
+
+    // Office moves the floor; booth, unaware, changes the caption count.
+    officeStore.setItem("inputFloorDb", "-50");
+    await flushSync(office);
+    boothStore.setItem("captionLineCount", "8");
+    await flushSync(booth);
+    // The booth's first write lost the race; its merge write follows.
+    await flushSync(booth);
+
+    const row = db.rows("console_config")[0]?.["config"] as Record<string, string>;
+    expect(row).toEqual({ inputFloorDb: "-50", captionLineCount: "8" });
+    // And the booth now holds the office's change too.
+    expect(boothStore.getItem("inputFloorDb")).toBe("-50");
+  });
+
+  /// The hourly token refresh re-pulls the row. An edit made in the two seconds
+  /// before that must not be thrown away by the pull.
+  it("does not lose an edit still inside the debounce when the row is re-read", async () => {
+    const db = new Db();
+    const store = storage();
+    store.setItem("inputFloorDb", "-45");
+    const fake = fakeClient(db);
+    const account = new Account({ storage: store, client: fake.client as never });
+    await account.init();
+    fake.fire("SIGNED_IN", "a@church.org");
+    await settle();
+    await flushSync(account);
+
+    store.setItem("inputFloorDb", "-52"); // pending, not yet pushed
+    fake.fire("TOKEN_REFRESHED", "a@church.org"); // re-pulls the row
+    await settle();
+    await settle();
+
+    expect(store.getItem("inputFloorDb")).toBe("-52");
+    await flushSync(account);
+    expect((db.rows("console_config")[0]?.["config"] as Record<string, string>)["inputFloorDb"]).toBe("-52");
   });
 });

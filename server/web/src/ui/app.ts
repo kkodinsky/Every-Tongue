@@ -197,16 +197,27 @@ class App {
   /// Opening it IS reading it: the dot clears here rather than on a "mark as
   /// read" control, because an operator who opened the panel and then had to
   /// dismiss a badge separately would rightly wonder what else they had missed.
+  ///
+  /// While it is up, the console beneath it is `inert`: not focusable, not
+  /// clickable, not read by a screen reader. Without that, Tab walked straight
+  /// out of the panel and onto the transport behind the scrim — an invisible
+  /// focus ring on GO LIVE, one Enter away. Focus is handed to the panel's own
+  /// Close on open and back to wherever it came from on close, so a keyboard
+  /// operator is never left pointing at nothing.
   private showNotes(): void {
     if (this.notesOverlay) return;
+    const previouslyFocused = document.activeElement;
     const close = (): void => {
       this.notesOverlay?.remove();
       this.notesOverlay = null;
       document.removeEventListener("keydown", onKey);
+      this.root.removeAttribute("inert");
+      if (previouslyFocused instanceof HTMLElement) previouslyFocused.focus();
     };
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === "Escape") close();
     };
+    const closeButton = el("button", { class: "subtle", onclick: () => close() }, ["Close"]);
     const overlay = el("div", { class: "notes-overlay", onclick: () => close() }, [
       el(
         "div",
@@ -216,7 +227,7 @@ class App {
         [
           el("div", { class: "notes-head" }, [
             el("span", { class: "silkscreen" }, ["Patch notes"]),
-            el("button", { class: "subtle", onclick: () => close() }, ["Close"]),
+            closeButton,
           ]),
           ...RELEASE_NOTES.map((note) =>
             el("div", { class: "notes-entry" }, [
@@ -235,6 +246,12 @@ class App {
     document.body.append(overlay);
     document.addEventListener("keydown", onKey);
     this.notesOverlay = overlay;
+    // setAttribute rather than the `inert` property: the overlay hangs off
+    // <body>, outside the app root, so this covers exactly the console and
+    // nothing else — and the attribute form works in every DOM, test DOMs
+    // included, where the property may not exist.
+    this.root.setAttribute("inert", "");
+    closeButton.focus();
 
     this.store.settings.notesSeenDate = latestNoteDate();
     this.markNotes();

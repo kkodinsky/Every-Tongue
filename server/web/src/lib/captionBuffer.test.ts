@@ -54,3 +54,23 @@ describe("CaptionBuffer", () => {
     expect(buffer.lines).toEqual([]);
   });
 });
+
+/// A reconnect closes the open line so the replacement socket's first words
+/// start a fresh one — instead of being glued to a sentence the old socket never
+/// finished, or the pane being wiped as if the service had restarted.
+it("closes the open line without dropping it", () => {
+  const buffer = new CaptionBuffer();
+  buffer.applyDelta("For God so loved");
+  buffer.closeLine();
+  buffer.applyDelta(" the world.");
+  expect(buffer.lines.map((l) => [l.text, l.isFinal])).toEqual([
+    ["For God so loved", true],
+    [" the world.", true],
+  ]);
+});
+
+it("closeLine on an empty buffer is a no-op", () => {
+  const buffer = new CaptionBuffer();
+  buffer.closeLine();
+  expect(buffer.lines).toEqual([]);
+});

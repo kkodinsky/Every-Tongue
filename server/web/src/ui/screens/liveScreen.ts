@@ -78,10 +78,14 @@ export class LiveScreen implements Screen {
   private qrWifiArt!: HTMLElement;
   private qrWifiName!: HTMLElement;
   private qrJoinStepLabel!: HTMLElement;
-  /// The wifi payload currently drawn, for the same reason as renderedQrUrl:
+  /// The wifi payload currently drawn, for the same reason as renderedQrUrl.
+  /// Starts UNDEFINED, not null: null is a real value here ("no wifi
+  /// configured"), and a fresh mount that begins on null would find nothing
+  /// changed and skip the very pass that hides the empty wifi step. That is
+  /// how a church with no wifi field got a numbered sheet with a blank plate.
   /// the network can change without the room changing, and encoding is not
   /// free on a laptop already running two translation sockets.
-  private renderedWifiPayload: string | null = null;
+  private renderedWifiPayload: string | null | undefined = undefined;
   /// The URL the rendered QR encodes, so an unchanged room does not re-encode
   /// on every tick of the elapsed clock.
   private renderedQrUrl: string | null = null;
@@ -101,6 +105,11 @@ export class LiveScreen implements Screen {
 
   mount(root: HTMLElement): void {
     this.root = root;
+    // The meter reports levels to the store from here too. Setup and Settings
+    // always did; Live did not, so a console that loads straight onto Live
+    // never measured its input, and the "no level has been measured" warning
+    // under the fader stayed up all service while the meter bounced above it.
+    this.meter.onLevel = (dbfs) => this.store.noteInputLevel(dbfs);
 
     // The tally is a physical light: a solid block with the state word on it,
     // readable from across the booth. The transport (Go Live / End Session)
@@ -554,8 +563,14 @@ export class LiveScreen implements Screen {
     this.qrWifiName.textContent = ssid ?? "";
   }
 
+  /// The sheet is parented to body and covers the console; while it is up the
+  /// console beneath it is `inert`, so Tab cannot reach End Session behind a
+  /// projected QR code. Same treatment as the patch-notes overlay in app.ts.
   private showQrOverlay(visible: boolean): void {
     this.qrOverlay.style.display = visible ? "" : "none";
+    const app = document.getElementById("app") ?? this.root;
+    if (visible) app.setAttribute("inert", "");
+    else app.removeAttribute("inert");
   }
 
   update(): void {
@@ -573,13 +588,14 @@ export class LiveScreen implements Screen {
     this.stopButton.style.display = active ? "" : "none";
     this.liveControls.style.display = active ? "" : "none";
 
-    this.applyStatus(channel?.state ?? { kind: "idle" }, channel?.isRotating ?? false);
+    this.applyStatus(this.store.worstState);
 
     this.elapsed.textContent = formatElapsed(
       this.store.liveSinceMs ? Date.now() - this.store.liveSinceMs : 0,
     );
-    // On failure the whole strip changes state, not a corner of it.
-    const failed = channel?.state.kind === "failed";
+    // On failure the whole strip changes state, not a corner of it — and any
+    // configured feed failing is a failure of the service.
+    const failed = this.store.worstState.kind === "failed";
     this.band.className = `statusband${active ? "" : " state-idle"}${failed ? " failed" : ""}`;
 
     // Constant since 2026-08-20, and kept rather than dropped: it names the
@@ -596,13 +612,15 @@ export class LiveScreen implements Screen {
       el("span", {}, [`targets `, el("b", {}, [this.describeTargets()])]),
     );
 
-    this.holdButton.textContent = channel?.state.kind === "holding" ? "Resume" : "Hold";
+    this.holdButton.textContent = this.store.channels.some((c) => c.state.kind === "holding")
+      ? "Resume"
+      : "Hold";
 
     this.updateListeners(settings.listenersEnabled, active);
 
     // Why it stopped, next to the fact that it stopped. The event log carries
     // it too, but on a narrow screen the rail is a long scroll away.
-    const error = channel?.state.kind === "failed" ? channel.lastError : null;
+    const error = this.store.bandError;
     this.bandError.textContent = error ?? "";
     this.bandError.style.display = error ? "" : "none";
 
@@ -714,14 +732,12 @@ export class LiveScreen implements Screen {
     if (appended) this.logList.scrollTop = this.logList.scrollHeight;
   }
 
-  private applyStatus(state: TranslationState, rotating: boolean): void {
-    const rot = rotating ? " · refreshing" : "";
+  private applyStatus(state: TranslationState): void {
     const map: Record<string, [string, string]> = {
       idle: ["idle", "Standby"],
-      fetchingSecret: ["warn", "Connecting"],
       connecting: ["warn", "Connecting"],
-      live: ["live", `On air${rot}`],
-      holding: ["warn", `On hold${rot}`],
+      live: ["live", "On air"],
+      holding: ["warn", "On hold"],
       reconnecting: ["warn", `Reconnecting ${(state as { attempt?: number }).attempt}`],
       failed: ["danger", "Failed"],
     };
@@ -734,9 +750,13 @@ export class LiveScreen implements Screen {
   /// healthy while the room hears nothing, which is exactly how a silent
   /// service went undiagnosed — so this is measured separately and shown
   /// whether or not anything is wrong.
+  ///
+  /// EVERY configured feed has to be flowing. Summing the utterances and taking
+  /// the most recent timestamp across feeds read "Flowing" while one of two
+  /// languages had been dead for the whole sermon — the healthy one kept the
+  /// readout green. Now a feed that has gone quiet is named.
   private applyOutputTelemetry(): void {
     const channels = this.store.channels;
-    const supported = channels.some((c) => c.utterancesSpoken !== undefined);
 
     if (channels.length === 0) {
       this.outState.className = "outstate";
@@ -744,28 +764,32 @@ export class LiveScreen implements Screen {
       this.outDetail.textContent = "audio starts on Go Live";
       return;
     }
-    if (!supported) {
-      // The OpenAI engine streams continuously; there are no utterances to
-      // count. An honest dash beats an invented zero.
-      this.outState.className = "outstate";
-      this.outStateText.textContent = "streaming";
-      this.outDetail.textContent = "no utterance data on this engine";
-      return;
-    }
 
-    const spoken = channels.reduce((n, c) => n + (c.utterancesSpoken ?? 0), 0);
-    const stamps = channels
-      .map((c) => c.lastUtteranceAtMs)
-      .filter((t): t is number => typeof t === "number");
-    const last = stamps.length > 0 ? Math.max(...stamps) : null;
-    const ageS = last === null ? null : (Date.now() - last) / 1000;
-    const flowing = ageS !== null && ageS < FLOWING_WINDOW_S;
+    const now = Date.now();
+    const ageOf = (c: (typeof channels)[number]): number | null =>
+      typeof c.lastUtteranceAtMs === "number" ? (now - c.lastUtteranceAtMs) / 1000 : null;
+    // A dash, not an invented zero, when no feed reports a count at all.
+    const counted = channels.filter((c) => c.utterancesSpoken !== undefined);
+    const spoken =
+      counted.length === 0
+        ? "—"
+        : String(counted.reduce((n, c) => n + (c.utterancesSpoken ?? 0), 0));
+    const quiet = channels.filter((c) => {
+      const age = ageOf(c);
+      return age === null || age >= FLOWING_WINDOW_S;
+    });
+    const flowing = quiet.length === 0;
+    const ages = channels.map(ageOf).filter((a): a is number => a !== null);
+    const newest = ages.length > 0 ? Math.min(...ages) : null;
 
     this.outState.className = `outstate ${flowing ? "ok" : "warn"}`;
     this.outStateText.textContent = flowing ? "Flowing" : "Silent";
-    this.outDetail.textContent = `${spoken} spoken · ${
-      ageS === null ? "none yet" : `last ${Math.round(ageS)}s ago`
-    }`;
+    const recency = newest === null ? "none yet" : `last ${Math.round(newest)}s ago`;
+    const named =
+      !flowing && channels.length > 1
+        ? ` · silent: ${quiet.map((c) => geminiTargetName(c.targetLanguage)).join(", ")}`
+        : "";
+    this.outDetail.textContent = `${spoken} spoken · ${recency}${named}`;
   }
 
   /// Every remaining engine detects the speaker's language itself; none of
@@ -911,15 +935,18 @@ export class LiveScreen implements Screen {
 
   unmount(): void {
     this.meter.detach();
+    this.meter.onLevel = null;
     // The QR overlay is parented to document.body, NOT to root, so clearing
     // root leaves it (and its key handler) behind. Without this, every trip to
     // Settings and back would add another overlay and another listener.
+    this.showQrOverlay(false);
     this.qrOverlay?.remove();
     if (this.escapeQrOverlay) {
       document.removeEventListener("keydown", this.escapeQrOverlay);
       this.escapeQrOverlay = null;
     }
     this.renderedQrUrl = null;
+    this.renderedWifiPayload = undefined; // the wifi nodes are rebuilt too
     this.root.replaceChildren();
     // Every cached node reference is now detached, and mount() builds fresh
     // ones. Leaving these populated means the reconcilers think their rows

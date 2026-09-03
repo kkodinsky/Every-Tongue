@@ -50,7 +50,10 @@ export const TOUR_STEPS: readonly TourStep[] = [
     screen: "settings",
     target: "key",
     title: "Add your API key",
-    body: "Translation is a paid service, billed by the provider to whoever owns the key. Add your church's own key here and it goes straight to them — it never touches our server, and it stays in this browser. No key yet? The line under this field links straight to where your provider hands them out — about five minutes, and Google's is free to start.",
+    // "Never touches our server" has to stay true alongside the key backup
+    // one card down: only ciphertext ever travels, sealed under a passphrase
+    // the deployment never receives. So the promise is about the key itself.
+    body: "Translation is a paid service, billed by the provider to whoever owns the key. Add your church's own key here and it goes straight to them — nobody running this console ever sees it. No key yet? The line under this field links straight to where your provider hands them out — about five minutes, and Google's is free to start.",
     satisfied: (s) => credentialFor(s) !== null,
   },
   {

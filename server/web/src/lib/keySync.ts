@@ -22,7 +22,10 @@ import { openKeys, passphraseProblem, sealKeys } from "./keyVault";
 export type KeySyncState = "off" | "locked" | "unlocked";
 
 export interface KeySyncTransport {
-  pullSealedKeys(): Promise<string | null>;
+  /// The stored ciphertext; null when the church has no backup; undefined when
+  /// the row could not be read. The two non-answers are different: "none" is
+  /// acted on, "unknown" changes nothing (see Account.pullSealedKeys).
+  pullSealedKeys(): Promise<string | null | undefined>;
   pushSealedKeys(sealed: string): Promise<boolean>;
   clearSealedKeys(): Promise<boolean>;
 }
@@ -52,12 +55,30 @@ export class KeySync {
   /// An unlocked session survives a refresh: re-reading the row does not mean
   /// the operator has to re-enter anything, and downgrading them to `locked`
   /// would drop the passphrase that keeps later key edits backed up.
+  ///
+  /// But an unlocked session is not taken on trust either. Another laptop may
+  /// have re-sealed the backup under a new passphrase, or removed a key from
+  /// it, since this one unlocked. So while unlocked, the held passphrase is
+  /// tried against the row: if it opens, whatever is in there becomes this
+  /// browser's keys (the backup is the shared truth); if it does not, this
+  /// session is `locked` again and says so, rather than carrying on and
+  /// overwriting the other laptop's work on the next edit. A row that could
+  /// not be read changes nothing.
   async refresh(): Promise<void> {
     const sealed = await this.transport.pullSealedKeys();
+    if (sealed === undefined) return;
     if (sealed === null) {
       this.state = "off";
       this.passphrase = null;
-    } else if (this.state !== "unlocked") {
+    } else if (this.state === "unlocked" && this.passphrase !== null) {
+      const payload = await openKeys(this.passphrase, sealed);
+      if (payload === null) {
+        this.state = "locked";
+        this.passphrase = null;
+      } else {
+        this.keys.restore(payload.keys, payload.selectedId);
+      }
+    } else {
       this.state = "locked";
     }
     this.onChange();
@@ -95,6 +116,9 @@ export class KeySync {
   /// browser already had.
   async unlock(passphrase: string): Promise<KeySyncResult> {
     const sealed = await this.transport.pullSealedKeys();
+    if (sealed === undefined) {
+      return { ok: false, message: "Could not reach the account. Try again in a moment." };
+    }
     if (sealed === null) {
       this.state = "off";
       this.onChange();
@@ -116,10 +140,31 @@ export class KeySync {
   /// the backup. A failure leaves the stored blob as it was, which is stale
   /// rather than wrong — and `status` still reads unlocked, so the next edit
   /// tries again.
+  ///
+  /// Looks before it writes. The row is the church's, not this laptop's: if
+  /// another machine has switched the backup off since this one unlocked, the
+  /// answer is to follow suit, not to re-create the row it just deleted; and if
+  /// the blob no longer opens under the held passphrase, another machine has
+  /// re-sealed it under a new one, and writing the old one back would lock
+  /// THEM out. Both cases downgrade this session and stop.
   async resync(): Promise<void> {
     if (this.state !== "unlocked" || this.passphrase === null) return;
     // An emptied picker is not a backup instruction. Turning it off is.
     if (this.keys.list().length === 0) return;
+    const current = await this.transport.pullSealedKeys();
+    if (current === undefined) return; // could not look; leave the row alone
+    if (current === null) {
+      this.state = "off";
+      this.passphrase = null;
+      this.onChange();
+      return;
+    }
+    if ((await openKeys(this.passphrase, current)) === null) {
+      this.state = "locked";
+      this.passphrase = null;
+      this.onChange();
+      return;
+    }
     const sealed = await sealKeys(this.passphrase, {
       keys: this.keys.list(),
       selectedId: this.keys.selectedId,

@@ -41,6 +41,34 @@ domain does not exist. Remove the placeholder rather than acting on it:
 `vercel.json` is schema-validated and takes no comment keys, so explanations
 live here.
 
+## Security headers
+
+`vercel.json` sets five response headers on every route. All of them are safe
+in the sense that matters here: none can stop the app working.
+
+- `X-Content-Type-Options: nosniff` — the browser trusts the declared type, so
+  an asset mislabelled as text cannot be sniffed into a script.
+- `Referrer-Policy: strict-origin-when-cross-origin` — a URL carrying a room
+  code travels no further than our origin when a listener follows a link out.
+- `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`
+  — the same rule for old browsers and new: no page elsewhere may frame the
+  console or the listener page, so nobody can lay an invisible copy of the
+  console over their own buttons. Nothing of ours is meant to be embedded; the
+  QR goes straight to `/listen`.
+- `Permissions-Policy: microphone=(self), camera=(), geolocation=(), payment=()`
+  — the microphone stays available to our own pages, because the console
+  captures the desk, and the three things this app never asks for are off.
+
+**There is deliberately no `script-src` / `connect-src` policy.** A full CSP
+has to name every source the console legitimately reaches, and getting one
+wrong does not fail loudly — it silences a live service. For whoever revisits
+this, the list is: `'self'`; `blob:` for the AudioWorklets the console loads
+from generated URLs; `wss://generativelanguage.googleapis.com` for Gemini Live;
+the `VITE_SUPABASE_URL` host over both `https:` and `wss:` for accounts and
+settings sync; and the landing page's inline `<script>`, which needs a nonce or
+a hash. Add one only with a service's worth of testing behind it, and start
+with `Content-Security-Policy-Report-Only`.
+
 ## Credentials: bring-your-own-key only
 
 **There are no server-side provider keys, and no operator passphrase.** As of
@@ -91,6 +119,26 @@ credential. Read the header comment there before changing its rate limit.
 **Never put a credential in a source file.** `AppConfig.swift` held one, so it is
 in the history of a public repository for good. Secrets belong in Vercel env
 vars, in the gitignored `server/.env.local`, or in a run scheme's environment.
+
+## Signalling store (Upstash Redis)
+
+`api/signal.ts` needs one thing from the environment: a Redis store for the
+few hundred bytes of WebRTC setup each phone exchanges with the console. It
+reads the credentials under either pair of names —
+
+```
+UPSTASH_REDIS_REST_URL    or  KV_REST_API_URL
+UPSTASH_REDIS_REST_TOKEN  or  KV_REST_API_TOKEN
+```
+
+— because the Vercel Marketplace integration injects Upstash under `UPSTASH_*`
+or the older `KV_*` aliases depending on how the store was created, and a
+function that accepted only one spelling would fail with a misleading
+`not_configured` on a store that was provisioned correctly. Adding the Upstash
+integration to the Vercel project (Storage → Upstash → Redis) sets them in
+every environment; nothing else needs a value. Without them the function has
+nowhere to put an offer and no phone can join, which from the room looks like
+a dead QR.
 
 ## Church accounts (optional)
 

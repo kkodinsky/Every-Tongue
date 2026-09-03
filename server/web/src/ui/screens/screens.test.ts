@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { SignalClient } from "../../lib/signaling";
 import { Settings, type KeyValueStorage } from "../../lib/settings";
+import type { OutputRouter } from "../../channel/outputRouter";
 import { AppStore, type ChannelHandle } from "../store";
 import { LiveScreen } from "./liveScreen";
 import { SettingsScreen } from "./settingsScreen";
@@ -18,7 +20,6 @@ class FakeChannel implements ChannelHandle {
   state: ChannelHandle["state"] = { kind: "live" };
   captions = { lines: [] as { id: number; text: string; isFinal: boolean }[] };
   lastError: string | null = null;
-  isRotating = false;
   targetLanguage = "en";
   onChange: (() => void) | null = null;
   /// Undefined until set, exactly like an engine that reports no utterances —
@@ -192,9 +193,54 @@ describe("Live rail output telemetry", () => {
     store.goLive();
     screen.update();
 
+    // A dash for the count and no recency: the fake reports neither.
+    expect(host.querySelector(".outdetail")!.textContent).toBe("— spoken · none yet");
+  });
+
+  /// Two feeds, one dead. The readout used to sum the counts and take the
+  /// newest timestamp, so the healthy feed kept it green for both.
+  it("names the feed that has gone quiet instead of averaging it away", () => {
+    const settings = new Settings(fakeStorage());
+    settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
+    settings.channelSlots = [
+      { enabled: true, targetLanguage: "en", output: "m0" },
+      { enabled: true, targetLanguage: "ru", output: "m1" },
+    ];
+    const feeds: FakeChannel[] = [];
+    const store = new AppStore({
+      settings,
+      audioElement: document.createElement("audio"),
+      createRouter: silentRouter,
+      createChannel: (slot, onChange) => {
+        const feed = new FakeChannel();
+        feed.targetLanguage = slot.targetLanguage;
+        feed.onChange = onChange;
+        feeds.push(feed);
+        return feed;
+      },
+    });
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    const now = Date.now();
+    feeds[0]!.utterancesSpoken = 40;
+    feeds[0]!.lastUtteranceAtMs = now - 2_000;
+    feeds[1]!.utterancesSpoken = 3;
+    feeds[1]!.lastUtteranceAtMs = now - 300_000;
+    screen.update();
+
+    expect(host.querySelector(".outstate")!.textContent).toContain("Silent");
     expect(host.querySelector(".outdetail")!.textContent).toBe(
-      "no utterance data on this engine",
+      "43 spoken · last 2s ago · silent: Russian",
     );
+
+    // And the band: the second feed failing turns the whole strip.
+    feeds[1]!.state = { kind: "failed", message: "gave up" };
+    feeds[1]!.lastError = "gave up";
+    feeds[1]!.onChange?.();
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("Failed");
+    expect(host.querySelector(".band-error")!.textContent).toBe("Russian: gave up");
   });
 });
 
@@ -228,11 +274,44 @@ describe("Live rail input warning", () => {
 // to be readable off the operating surface, or the console is lying about what
 // it is running. Per PRODUCT.md the operator's job is to know at a glance that
 // it is working — which means knowing what "it" currently is.
+/// A signalling server that answers every request with an empty room. These
+/// tests turn listener streaming on (the Listeners card only renders then), and
+/// without this the store's default client would POST to a server that is not
+/// running and the poll loop would spend the test logging connection refusals.
+const offlineSignal = () =>
+  new SignalClient("/api/signal", async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ offers: [] }),
+  }) as unknown as Response);
+
+/// The test host has no AudioContext, so the real router would report "audio
+/// output unavailable" on every run — a true statement about vitest, not about
+/// the console.
+const silentRouter = () =>
+  ({
+    onError: null,
+    state: "test",
+    init: async () => {},
+    setVolume: () => {},
+    enqueue: () => {},
+    schedulePcm: () => {},
+    listenerStream: async () => null,
+    close: () => {},
+  }) as unknown as OutputRouter;
+
 describe("Live rail on-demand feeds", () => {
   let host: HTMLElement;
+  let store: AppStore | null = null;
   beforeEach(() => {
     host = document.createElement("div");
     document.body.replaceChildren(host);
+  });
+  afterEach(() => {
+    // The room's poll loop is a timer chain; leaving it running would carry
+    // one test's fetches into the next.
+    store?.stopListeners();
+    store = null;
   });
 
   const liveWithExtras = () => {
@@ -240,9 +319,11 @@ describe("Live rail on-demand feeds", () => {
     settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
     settings.listenersEnabled = true;
     const slot = new FakeChannel();
-    const store = new AppStore({
+    store = new AppStore({
       settings,
       audioElement: document.createElement("audio"),
+      signal: offlineSignal(),
+      createRouter: silentRouter,
       createChannel: (_slot, onChange) => {
         slot.onChange = onChange;
         return slot;

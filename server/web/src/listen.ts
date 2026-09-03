@@ -20,6 +20,7 @@ import {
   iceGathered,
   normalizeRoomCode,
   generatePeerId,
+  rateLimitWaitMs,
   SignalClient,
   SignalError,
   type RoomFeed,
@@ -28,7 +29,13 @@ import { GEMINI_TARGETS, planReconnect } from "./lib/geminiLive";
 import type { Language } from "./lib/languages";
 import { CAPTION_CHANNEL } from "./channel/listenerBroadcast";
 import type { CaptionLine } from "./lib/captionBuffer";
-import { nativeLanguageName, stringsFor, type ListenerStrings } from "./lib/listenerStrings";
+import {
+  baseLanguage,
+  canonicalLanguage,
+  nativeLanguageName,
+  stringsFor,
+  type ListenerStrings,
+} from "./lib/listenerStrings";
 import { soundIcon } from "./lib/soundIcon";
 
 /// FALLBACK ONLY. The picker is normally filled from the room itself — the
@@ -51,8 +58,22 @@ import { soundIcon } from "./lib/soundIcon";
 const LISTEN_LANGUAGES: Language[] = GEMINI_TARGETS.map((l) => ({ code: l.code, name: l.name }));
 
 const ICE_SERVERS: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
-const ANSWER_POLL_MS = 700;
+/// How often a phone asks whether the console has answered it yet. On a LAN the
+/// answer is there by the first poll — the console pulls offers once a second
+/// and answers in the same tick — so a faster poll buys nothing and costs the
+/// shared rate bucket: this was 700 ms until 2026-09-03, and thirty phones
+/// rebuilding at once after an access-point reboot could spend the whole
+/// congregation's minute on answer polls alone. The total wait is unchanged.
+const ANSWER_POLL_MS = 1500;
 const ANSWER_TIMEOUT_MS = 25000;
+/// What a throttled phone waits when the server did not say (an older deploy,
+/// or a proxy that dropped Retry-After). The rate window is a minute, so ten
+/// seconds re-asks a few times per window without adding to the storm.
+const RATE_LIMIT_WAIT_MS = 10_000;
+/// The most one join will spend waiting out throttles before that counts as
+/// the attempt failing. Two full rate windows: a room still refusing after that
+/// is not busy, it is broken, and the reconnect ladder is the right tool.
+const RATE_LIMIT_PATIENCE_MS = 120_000;
 /// How often a phone that already knows its room re-asks whether the service
 /// has started. The point of a printed QR is that it can be scanned before
 /// anyone goes live, so the page has to notice on its own when the room opens
@@ -211,6 +232,11 @@ function selectedIsOnDemand(): boolean {
 /// can run on every picker change.
 function applyLanguage(code: string): void {
   strings = stringsFor(code);
+  // The document's language follows its words. listen.html ships `lang="en"`,
+  // and a screen reader voices whatever the document claims — so a Russian
+  // page left tagged English was read aloud in an English voice, which is the
+  // one reader this surface most needs to get right.
+  document.documentElement.lang = baseLanguage(code) || "en";
 
   greetingEl.textContent = strings.greeting;
   const others = ["Welcome", "Tere tulemast", "Добро пожаловать"].filter(
@@ -243,8 +269,14 @@ const signal = new SignalClient();
 /// seconds after the tap that began the join. Playing silence during the tap
 /// unlocks the element; once unlocked it keeps the privilege, so swapping in
 /// the live stream later plays without a fresh gesture.
+///
+/// One object URL for the life of the page. The blob behind it never changes,
+/// and an object URL is only released by revoking it or unloading the document
+/// — so minting a fresh one on every Leave, as this did until 2026-09-03, held
+/// a new copy of the WAV per re-join for as long as the tab stayed open.
+const SILENCE_URL = silenceUrl(2);
 const player = document.createElement("audio");
-player.src = silenceUrl(2);
+player.src = SILENCE_URL;
 player.loop = true;
 player.autoplay = true;
 document.body.appendChild(player);
@@ -268,6 +300,11 @@ function unlockPlayback(): void {
   );
   player.muted = !soundOn;
 }
+/// Whether a tap has ever unlocked the element. The privilege iOS grants lasts
+/// for the life of the element, so once this is true the page may start a join
+/// on its own — which is what lets a phone that scanned the sign before the
+/// service, and tapped, begin listening the moment the desk goes live.
+let playbackUnlocked = false;
 
 let receiver: RTCPeerConnection | null = null;
 let stallTimer: number | null = null;
@@ -317,6 +354,7 @@ function stopStallWatch(): void {
 }
 
 function showListening(): void {
+  const firstShow = livePanel.hidden;
   joinPanel.hidden = true;
   livePanel.hidden = false;
   const room = normalizeRoomCode(codeEntry.value);
@@ -327,7 +365,12 @@ function showListening(): void {
   // Someone who reads no English still recognizes their language here.
   liveLang.textContent = selectedLanguageName();
   liveRoom.textContent = room ? `ROOM ${room}` : "";
-  setCaptionPlaceholder("connecting");
+  // Only on the way onto the panel. This also runs when a connection that
+  // wobbled through `disconnected` settles back to `connected` on the same
+  // peer, and resetting the pane then wiped the sermon out from under a
+  // reader — the console does not resend text that has not changed, so the
+  // words did not come back until somebody next spoke.
+  if (firstShow) setCaptionPlaceholder("connecting");
   startStallWatch();
 }
 
@@ -363,9 +406,10 @@ let offeredRoom: string | null = null;
 function fillLanguages(list: RoomFeed[], note: LangNote): void {
   const chosen = langSelect.value;
   langSelect.replaceChildren(...list.map((l) => el("option", l.code, l.name, l.onDemand === true)));
-  const phone = list.find((l) =>
-    navigator.language.toLowerCase().startsWith(l.code.toLowerCase()),
-  );
+  // Compared as languages, not as strings: a Norwegian phone says "nb-NO" and
+  // the menu says "no", and a prefix match between the two found nothing.
+  const phoneLanguage = canonicalLanguage(navigator.language);
+  const phone = list.find((l) => canonicalLanguage(l.code) === phoneLanguage);
   const keep = list.some((l) => l.code === chosen) ? chosen : (phone?.code ?? list[0]?.code);
   if (keep) langSelect.value = keep;
   setLangNote(note);
@@ -380,7 +424,10 @@ function fillLanguages(list: RoomFeed[], note: LangNote): void {
 /// signalling store can be down, and in both cases offering every language the
 /// build knows is how this page has always behaved. Losing the picker entirely
 /// because a lookup failed would be a worse trade than an over-long list.
-async function refreshLanguages(room: string): Promise<void> {
+///
+/// `fromWatch` marks a call made by the room watch rather than by the
+/// congregant typing: it is the one caller that may START a join, below.
+async function refreshLanguages(room: string, { fromWatch = false } = {}): Promise<void> {
   if (room === offeredRoom) return;
   let feeds: RoomFeed[] | null = null;
   let unreadable = false;
@@ -426,6 +473,28 @@ async function refreshLanguages(room: string): Promise<void> {
     `languages: room ${room} offers ${live.map((f) => f.code).join(", ") || "none live"}` +
       (onDemand > 0 ? ` (+${onDemand} on request)` : ""),
   );
+
+  // The room just opened under a phone that already tried it. "This service
+  // hasn't started yet" was true when it was said and is now false, and the
+  // operator notes promise that a phone which scanned the sign early starts
+  // listening by itself when the desk goes live — no re-scan, no refresh.
+  // Until 2026-09-03 this re-rendered the same stale status and did nothing.
+  //
+  // The join needs no gesture: the tap that produced "hasn't started" already
+  // unlocked the element, and the privilege outlives the attempt. It cannot
+  // loop — join() puts the status on "connecting" synchronously, so a second
+  // pass through here finds nothing to do, and the watch that gets here has
+  // just been stopped above. Only the WATCH may start a join: a congregant who
+  // retyped a different code is asking about a room, not joining it, and for
+  // them the stale line simply goes away.
+  if (statusKey === "notStarted") {
+    if (fromWatch && playbackUnlocked && livePanel.hidden) {
+      log("room opened — joining by itself");
+      void join().catch(joinFailed);
+    } else {
+      setStatus("notJoined");
+    }
+  }
 }
 
 /// A room that isn't open yet is re-checked on a slow timer until it is. This
@@ -444,7 +513,7 @@ function watchForRoom(room: string): void {
     // started; polling it would be an unauthenticated request a minute, all
     // week, from every phone that ever scanned the sign.
     if (document.visibilityState !== "visible") return;
-    void refreshLanguages(room);
+    void refreshLanguages(room, { fromWatch: true });
   }, ROOM_WATCH_MS);
 }
 
@@ -680,6 +749,15 @@ function scheduleReconnect(): void {
   const plan = planReconnect(reconnectAttempts);
   if (plan.kind === "giveUp") {
     log(`reconnect: gave up after ${reconnectAttempts} attempts`);
+    // The dead connection goes with the attempt, the same way Leave ends one:
+    // epoch first, so closing it cannot report itself as one more drop and
+    // start the ladder this just climbed off. Until 2026-09-03 the peer and
+    // the channel were left behind here, holding their sockets until the next
+    // tap happened to replace them.
+    joinRun++;
+    captionChannel = null;
+    receiver?.close();
+    receiver = null;
     setTally("lost");
     setStatus("failed");
     showJoin();
@@ -819,7 +897,13 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
   channel.onopen = () => {
     if (run !== joinRun) return;
     log("captions: channel open");
-    setCaptionPlaceholder("waiting");
+    // A placeholder only ever replaces a placeholder. On a rebuild the pane
+    // still holds the sermon from the last connection, and the console's
+    // first push on the new channel carries the current lines anyway — so
+    // clearing to "Waiting for the first words…" would blank a reader's page
+    // for a second for nothing.
+    const wordsOnScreen = captionKey === null && captionNodes.size > 0;
+    if (!wordsOnScreen) setCaptionPlaceholder("waiting");
   };
   channel.onmessage = (event) => {
     if (run !== joinRun) return;
@@ -843,7 +927,36 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
   // watch can refill the picker under a join that is already in flight, and the
   // question this answers is about the language actually asked for.
   const onDemand = selectedIsOnDemand();
-  await signal.sendOffer(room, peer, sdp, language);
+
+  // A 429 from the signalling server is "not now", never "no". The whole
+  // congregation shares one address, so a throttle means the room is busy —
+  // thirty phones rebuilding after an access-point reboot — not that anything
+  // about THIS join has failed. It is waited out here, inside the attempt, so
+  // it never reaches the reconnect ladder as a failure and never spends one of
+  // its rungs: those are for a network that is gone, and a busy minute is the
+  // opposite of that. The wait is the server's own Retry-After when it sent
+  // one, and it does not count against the answer deadline below, because the
+  // console was never asked during it. Bounded, so a server that refuses for
+  // minutes on end is eventually a failure like any other.
+  let throttledMs = 0;
+  async function waitOutThrottle(e: unknown): Promise<number> {
+    const wait = rateLimitWaitMs(e, RATE_LIMIT_WAIT_MS);
+    if (wait === null || throttledMs + wait > RATE_LIMIT_PATIENCE_MS) throw e;
+    throttledMs += wait;
+    log(`signalling busy — waiting ${wait} ms, not counted against this join`);
+    await new Promise((r) => setTimeout(r, wait));
+    return wait;
+  }
+
+  for (;;) {
+    if (run !== joinRun) return; // a newer attempt owns the page now
+    try {
+      await signal.sendOffer(room, peer, sdp, language);
+      break;
+    } catch (e) {
+      await waitOutThrottle(e);
+    }
+  }
   log(
     `offer sent to room ${room} (${language}${onDemand ? ", on request" : ""})` +
       `${reconnecting ? " [rebuild]" : ""}`,
@@ -856,10 +969,16 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
   // phone that is broken. So it is named: their language is being started.
   if (onDemand) setStatus("starting");
 
-  const deadline = Date.now() + ANSWER_TIMEOUT_MS;
+  let deadline = Date.now() + ANSWER_TIMEOUT_MS;
   while (Date.now() < deadline) {
     if (run !== joinRun) return; // a newer attempt owns the page now
-    const answer = await signal.pullAnswer(room, peer);
+    let answer: string | null;
+    try {
+      answer = await signal.pullAnswer(room, peer);
+    } catch (e) {
+      deadline += await waitOutThrottle(e);
+      continue;
+    }
     if (answer) {
       await pc.setRemoteDescription({ type: "answer", sdp: answer });
       log("answer applied");
@@ -895,25 +1014,31 @@ class NobodyAnswered extends Error {
   }
 }
 
+/// What the page says when a join it started does not end in a connection.
+/// Shared by the tap and by the room watch's own join (refreshLanguages), so
+/// both fail into the same states.
+function joinFailed(e: unknown): void {
+  joinBtn.disabled = false;
+  const message =
+    e instanceof SignalError && e.code === "not_configured"
+      ? "server has no signalling store yet"
+      : String(e);
+  setStatus(
+    e instanceof NobodyAnswered
+      ? e.wasOnDemand
+        ? "noLanguage"
+        : "notStarted"
+      : "failed",
+  );
+  log(`join failed — ${message}`);
+}
+
 joinBtn.addEventListener("click", () => {
   // First, before anything awaits — this is the only moment iOS will grant it.
   unlockPlayback();
+  playbackUnlocked = true;
   cancelReconnect();
-  void join().catch((e: unknown) => {
-    joinBtn.disabled = false;
-    const message =
-      e instanceof SignalError && e.code === "not_configured"
-        ? "server has no signalling store yet"
-        : String(e);
-    setStatus(
-      e instanceof NobodyAnswered
-        ? e.wasOnDemand
-          ? "noLanguage"
-          : "notStarted"
-        : "failed",
-    );
-    log(`join failed — ${message}`);
-  });
+  void join().catch(joinFailed);
 });
 
 codeEntry.addEventListener("keydown", (e) => {
@@ -934,7 +1059,7 @@ leaveBtn.addEventListener("click", () => {
   // length of the call, for the same reason as unlockPlayback — the privilege
   // granted is the one that was asked for, and the source is silence.
   player.srcObject = null;
-  player.src = silenceUrl(2);
+  player.src = SILENCE_URL;
   player.loop = true;
   player.muted = false;
   player.play().then(

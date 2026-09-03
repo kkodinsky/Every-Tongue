@@ -22,6 +22,7 @@
 import type { SupabaseClient, Session } from "@supabase/supabase-js";
 import {
   applyConfig,
+  changedKeys,
   configsEqual,
   snapshotConfig,
   type ConsoleConfig,
@@ -84,10 +85,22 @@ export class Account {
   /// The configuration as the server last confirmed it. Compared against the
   /// browser's on every push so an idle console never writes.
   private pushed: ConsoleConfig | null = null;
+  /// The row's `updated_at` as this browser last read it, or null when it has
+  /// never seen a row. Every write is conditional on it — see push() — which is
+  /// what turns two open laptops from last-writer-wins into a merge.
+  private seenAt: string | null = null;
   private pushTimer: ReturnType<typeof setTimeout> | null = null;
+  private pushing = false;
+  private pushQueued = false;
   /// The session a recovery link arrived with, kept so updatePassword can adopt
   /// it once the new password is set. Deliberately not adopted before then.
   private recoverySession: Session | null = null;
+  /// Whether this page load came from a recovery link, read from the URL once
+  /// before any auth event can fire. The library announces a recovery with a
+  /// PASSWORD_RECOVERY event, but it also hands the very same session back from
+  /// getSession() and INITIAL_SESSION with no such label — so the URL, not the
+  /// event, is what tells those two apart.
+  private arrivedOnRecoveryLink = false;
 
   constructor(deps: { storage: KeyValueStorage; client?: SupabaseClient | null }) {
     this.storage = deps.storage;
@@ -110,19 +123,36 @@ export class Account {
       const { createClient } = await import("@supabase/supabase-js");
       this.client = createClient(endpoint.url, endpoint.key);
     }
-    const { data } = await this.client.auth.getSession();
-    await this.adopt(data.session);
+    this.arrivedOnRecoveryLink = recoveryLinkInUrl();
+    // Subscribe BEFORE asking for the session. The library fires
+    // PASSWORD_RECOVERY on a timer as soon as it has parsed the link, and
+    // getSession() plus the church lookup below is a network round trip — long
+    // enough for that event to fire into an empty listener list and be gone.
+    // That was how the recovery form went missing in production while the
+    // test, whose fake fired the event late, stayed green.
     this.client.auth.onAuthStateChange((event, session) => {
       // The event kind matters, and ignoring it was a bug: PASSWORD_RECOVERY
       // carries a session like any other, so adopting it signed the operator
-      // straight into the console with their old password still in force.
-      if (event === "PASSWORD_RECOVERY" && session) {
-        this.recoverySession = session;
-        this.set({ kind: "recovering", email: session.user.email ?? "" });
+      // straight into the console with their old password still in force. The
+      // same session also arrives unlabelled as INITIAL_SESSION, hence the URL.
+      if (session && (event === "PASSWORD_RECOVERY" || this.arrivedOnRecoveryLink)) {
+        this.holdForRecovery(session);
         return;
       }
       void this.adopt(session);
     });
+    const { data } = await this.client.auth.getSession();
+    if (this.recoverySession) return; // the event beat us to it
+    if (data.session && this.arrivedOnRecoveryLink) {
+      this.holdForRecovery(data.session);
+      return;
+    }
+    await this.adopt(data.session);
+  }
+
+  private holdForRecovery(session: Session): void {
+    this.recoverySession = session;
+    this.set({ kind: "recovering", email: session.user.email ?? "" });
   }
 
   async signIn(email: string, password: string): Promise<void> {
@@ -189,15 +219,21 @@ export class Account {
     if (!this.client) return;
     const session = this.recoverySession;
     this.set({ kind: "loading" });
+    // Cleared before the call, not after: updateUser fires USER_UPDATED into
+    // the listener above before it returns, and with the flag still set that
+    // event would put the operator straight back on the recovery form.
+    this.recoverySession = null;
+    this.arrivedOnRecoveryLink = false;
     const { error } = await this.client.auth.updateUser({ password });
     if (error) {
       // Back to the form, not to the door: the link is still good, and sending
       // them to sign-in would strand someone whose password Supabase refused
       // for being too short.
+      this.recoverySession = session;
+      this.arrivedOnRecoveryLink = true;
       this.set({ kind: "error", message: error.message });
       return;
     }
-    this.recoverySession = null;
     await this.adopt(session);
   }
 
@@ -258,21 +294,42 @@ export class Account {
     // "wipe the desk" — the volunteer may be signing out to hand the laptop
     // over, and a console that forgets its languages and gate floor at that
     // moment is worse than useless.
-    await this.client.auth.signOut();
+    //
+    // `local`, not the library's default `global`: global revokes every
+    // device's refresh token, so signing out of the office laptop on Tuesday
+    // would sign the booth laptop out within the hour — with nothing on its
+    // screen to say why its settings had quietly stopped syncing.
+    await this.client.auth.signOut({ scope: "local" });
   }
 
   private async adopt(session: Session | null): Promise<void> {
+    // A recovery is in progress; whatever session this is, it is not one to
+    // sign in with. updatePassword clears the hold before it calls adopt.
+    if (this.recoverySession) return;
     this.accessToken = session?.access_token ?? null;
     if (!session) {
       this.pushed = null;
+      this.seenAt = null;
       this.set({ kind: "signed-out" });
       return;
     }
     const email = session.user.email ?? "";
-    const { data, error } = await this.client!
-      .from("memberships")
-      .select("church_id, churches(id, name)")
-      .limit(1);
+    // Bounded, because this is the first thing the gate waits on and a hung
+    // request here would leave it saying "Working…" with no way in. The church
+    // network has already been seen to swallow a hostname; the console must
+    // not depend on Supabase answering to let anyone reach the sound desk.
+    const lookup = await withTimeout(
+      this.client!.from("memberships").select("church_id, churches(id, name)").limit(1),
+      LOOKUP_TIMEOUT_MS,
+    );
+    if (lookup === TIMED_OUT) {
+      this.set({
+        kind: "error",
+        message: "Could not reach the account service. The console works without it.",
+      });
+      return;
+    }
+    const { data, error } = lookup;
 
     if (error) {
       this.set({ kind: "error", message: error.message });
@@ -291,6 +348,8 @@ export class Account {
 
     const church = { id, name };
     await this.pull(church);
+    // The recovery event can land while the church was being looked up.
+    if (this.recoverySession) return;
     this.set({ kind: "signed-in", church, email });
   }
 
@@ -301,18 +360,44 @@ export class Account {
   private async pull(church: Church): Promise<void> {
     const { data, error } = await this.client!
       .from("console_config")
-      .select("config")
+      .select("config, updated_at")
       .eq("church_id", church.id)
       .maybeSingle();
 
     if (error) return; // a failed read must never blank a working console
-    const remote = data?.config as ConsoleConfig | undefined;
+    const row = data as { config?: unknown; updated_at?: unknown } | null;
+    this.seenAt = typeof row?.updated_at === "string" ? row.updated_at : null;
+    const remote = row?.config as ConsoleConfig | undefined;
     if (remote && Object.keys(remote).length > 0) {
-      applyConfig(this.storage, remote);
-      this.pushed = snapshotConfig(this.storage);
+      this.takeRemote(remote);
     } else {
       this.pushed = null; // nothing upstream yet: this browser seeds it
     }
+  }
+
+  /// Make the church's stored setup this browser's — without losing an edit made
+  /// here that has not been written yet.
+  ///
+  /// A pull is not only a sign-in. It also runs on every token refresh and
+  /// whenever a write finds another laptop got there first, and at either
+  /// moment the operator may be mid-edit with the debounce still counting. The
+  /// keys that changed here since the last confirmed write are re-applied over
+  /// the remote copy and scheduled to go up, so the other laptop's change and
+  /// this one's both survive. On a first sign-in there is no confirmed write,
+  /// so nothing is pending and the church's setup replaces the browser's — the
+  /// contract that makes a new volunteer's machine the desk as it was left.
+  private takeRemote(remote: ConsoleConfig): void {
+    const local = snapshotConfig(this.storage);
+    const pending = this.pushed ? changedKeys(this.pushed, local) : [];
+    applyConfig(this.storage, remote);
+    this.pushed = snapshotConfig(this.storage);
+    if (pending.length === 0) return;
+    for (const key of pending) {
+      const value = local[key];
+      if (value === undefined) this.storage.removeItem(key);
+      else this.storage.setItem(key, value);
+    }
+    this.scheduleSync();
   }
 
   /// Note that settings may have changed. Cheap and safe to call on every store
@@ -327,27 +412,83 @@ export class Account {
     }, PUSH_DEBOUNCE_MS);
   }
 
+  /// One write in flight at a time. A slow network with a fast operator can
+  /// otherwise have two writes racing, and the one that started earlier — with
+  /// the older setup — can be the one that lands last.
   private async push(): Promise<void> {
+    if (this.pushing) {
+      this.pushQueued = true;
+      return;
+    }
+    this.pushing = true;
+    try {
+      await this.write();
+    } finally {
+      this.pushing = false;
+    }
+    if (this.pushQueued) {
+      this.pushQueued = false;
+      void this.push();
+    }
+  }
+
+  /// Write this browser's setup to the church's row — but only over the version
+  /// it last read. A row another laptop has changed since is not overwritten:
+  /// the write lands on zero rows, this browser pulls theirs, folds its own
+  /// pending edits over the top (takeRemote) and writes again. Without the
+  /// condition, two open consoles reverted each other's changes on every push
+  /// and the migration's `updated_at` was never read by anyone.
+  private async write(): Promise<void> {
     if (this.state.kind !== "signed-in" || !this.client) return;
     const config = snapshotConfig(this.storage);
     if (this.pushed && configsEqual(this.pushed, config)) return;
-    const { error } = await this.client
-      .from("console_config")
-      .upsert({ church_id: this.state.church.id, config }, { onConflict: "church_id" });
-    if (!error) this.pushed = config;
+    const church = this.state.church;
+    let landed: string | null = null;
+    if (this.seenAt !== null) {
+      const { data, error } = await this.client
+        .from("console_config")
+        .update({ config })
+        .eq("church_id", church.id)
+        .eq("updated_at", this.seenAt)
+        .select("updated_at")
+        .maybeSingle();
+      if (error) return;
+      landed = stampOf(data);
+    } else {
+      const { data, error } = await this.client
+        .from("console_config")
+        .insert({ church_id: church.id, config })
+        .select("updated_at")
+        .maybeSingle();
+      // 23505 is unique_violation: another laptop seeded the row first. Every
+      // other error is a failed write, left for the next debounce to retry.
+      if (error && error.code !== "23505") return;
+      landed = stampOf(data);
+    }
+    if (landed !== null) {
+      this.pushed = config;
+      this.seenAt = landed;
+      return;
+    }
+    if (this.state.kind !== "signed-in") return;
+    await this.pull(this.state.church);
   }
 
-  /// The church's sealed key blob, or null when it has never turned this on.
-  /// A read failure is also null: the console must fall back to the keys in
-  /// this browser, never to an error in front of a service.
-  async pullSealedKeys(): Promise<string | null> {
-    if (this.state.kind !== "signed-in" || !this.client) return null;
+  /// The church's sealed key blob; null when it has never turned this on; and
+  /// undefined when the row could not be read at all. The last two are kept
+  /// apart on purpose: "no backup" is a fact the caller acts on (it offers to
+  /// make one), while "could not ask" must change nothing — a console that
+  /// mistook a flaky connection for an empty row would seal a fresh backup over
+  /// the church's real one. Either way the console keeps working on the keys
+  /// already in this browser; this is never an error in front of a service.
+  async pullSealedKeys(): Promise<string | null | undefined> {
+    if (this.state.kind !== "signed-in" || !this.client) return undefined;
     const { data, error } = await this.client
       .from("console_keys")
       .select("sealed")
       .eq("church_id", this.state.church.id)
       .maybeSingle();
-    if (error) return null;
+    if (error) return undefined;
     const sealed = (data as { sealed?: unknown } | null)?.sealed;
     return typeof sealed === "string" ? sealed : null;
   }
@@ -385,3 +526,38 @@ export class Account {
 /// short enough that a volunteer who sets something and closes the laptop has
 /// it saved.
 const PUSH_DEBOUNCE_MS = 2000;
+
+/// How long the gate waits on the church lookup before giving the operator the
+/// console anyway. Generous for a working connection, short against a service.
+const LOOKUP_TIMEOUT_MS = 8000;
+
+const TIMED_OUT = Symbol("timed out");
+
+function withTimeout<T>(work: PromiseLike<T>, ms: number): Promise<T | typeof TIMED_OUT> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(TIMED_OUT), ms);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(TIMED_OUT);
+      },
+    );
+  });
+}
+
+function stampOf(data: unknown): string | null {
+  const stamp = (data as { updated_at?: unknown } | null)?.updated_at;
+  return typeof stamp === "string" ? stamp : null;
+}
+
+/// Whether the page was opened from a password-recovery email. The implicit
+/// flow puts the tokens and `type=recovery` in the fragment; nothing else the
+/// console does puts a fragment there at all.
+function recoveryLinkInUrl(): boolean {
+  if (typeof location === "undefined") return false;
+  return /(^#|&)type=recovery(&|$)/.test(location.hash);
+}

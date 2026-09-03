@@ -192,6 +192,9 @@ export function buildAudioChunk(base64Pcm: string): object {
 
 export type GeminiEvent =
   | { kind: "setupComplete" }
+  /// The server's advance notice that it will close the socket — the session
+  /// cap. `timeLeft` is its own duration string ("30s"), when it sends one.
+  | { kind: "goAway"; timeLeft: string | null }
   | { kind: "inputDelta"; text: string }
   | { kind: "outputDelta"; text: string }
   | { kind: "audio"; base64: string }
@@ -205,6 +208,10 @@ export function parseGeminiMessage(raw: unknown): GeminiEvent[] {
   if (typeof raw !== "object" || raw === null) return [{ kind: "ignored" }];
   const msg = raw as Record<string, unknown>;
   if ("setupComplete" in msg) return [{ kind: "setupComplete" }];
+  if ("goAway" in msg) {
+    const away = msg.goAway as { timeLeft?: unknown } | null;
+    return [{ kind: "goAway", timeLeft: typeof away?.timeLeft === "string" ? away.timeLeft : null }];
+  }
 
   const sc = msg.serverContent;
   if (typeof sc !== "object" || sc === null) return [{ kind: "ignored" }];

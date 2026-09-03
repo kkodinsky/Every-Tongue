@@ -70,31 +70,39 @@ wrong.
 
 ## The tests
 
-Each one prints its own verdict on the page. Screenshot it, or tap **Copy log**
-and send that.
+There is no test panel on the page any more — the page is only what a
+congregant sees. Every test below comes down to one question: **did the audio
+keep playing?** Note what you heard and roughly when, and if something stopped,
+what the page said when you looked at it: the Status line while joining, or the
+pill at the top once connected (`Connected`, `No audio`, `Reconnecting`, `Lost
+signal`).
 
 ### 1. Does it keep playing when the phone locks? (2 minutes)
 
 The important one. A sermon is long and people put their phones in a pocket.
 
-1. Join, and confirm you can hear the translation.
-2. Tap **Begin window**.
-3. **Lock your phone.** Wait at least 30 seconds. Keep listening.
-4. Unlock, go back to the page, tap **End window**.
-5. Read the verdict.
+1. Join, turn sound on, and confirm you can hear the translation.
+2. **Lock your phone.** Keep the earbuds in and keep listening for at least 30
+   seconds. Someone should keep talking into the laptop the whole time.
+3. Unlock and go back to the page. The pill should still say `Connected`.
 
-`survived a locked screen` is a pass. `suspended when locked` or `partial` is a
-fail — and a useful one, so report it either way.
+Audio that carried on through the whole locked stretch, without a gap, is a
+pass. Audio that stopped when the screen locked, or dropped out and came back,
+is a fail — and a useful one, so report it either way, with roughly how long
+after locking it stopped.
 
 ### 2. Does it last a whole service? (40 minutes, mostly unattended)
 
-Same as above but much longer. Tap **Begin window**, put the phone down and go do
-something else for 40 minutes, then come back and tap **End window**.
+Same as above but much longer. Join, lock the phone, put it down and go do
+something else for 40 minutes, then come back. Is it still playing, and does the
+pill still say `Connected`?
 
 Nobody needs to talk for 40 minutes — leave the console live and let the room be
-quiet. We are testing whether the phone stays connected, not what it hears. Do
-close it down afterwards, though: a live console is using paid translation
-credits the whole time it's on air.
+quiet. We are testing whether the phone stays connected, not what it hears. If
+the pill says `No audio` while the room is silent, note it, but the real
+question is whether the sound comes back: say a few words into the laptop when
+you return and confirm you hear them. Do close it down afterwards, though: a
+live console is using paid translation credits the whole time it's on air.
 
 ### 3. Low Power Mode (2 minutes)
 
@@ -139,9 +147,10 @@ not a surprise.
 For each test:
 
 - **Phone and OS version** (e.g. "iPhone 14, iOS 26.1" or "Pixel 8, Android 15")
-- Whether you actually **heard** audio
-- The **verdict** the page printed
-- The log, if it failed
+- Whether you actually **heard** audio, and whether it **kept playing** for the
+  whole test
+- If it stopped: roughly **when**, what you had just done, and what the page
+  said (the Status line, or the pill at the top)
 
 The phone/OS detail matters more than it looks. The only successful test so far
 was on a beta version of iOS, which nobody at the event will be running — so a
@@ -157,6 +166,7 @@ Not a problem, it's what testing is for. Useful things to note:
 - **Says "this service hasn't started yet"** — the console isn't on air yet. The
   page keeps checking on its own; leave it open.
 - **Says `Connected` but silent** — check you tapped **Turn sound on** first. If
-  you did, this is the most valuable failure to report. Send the log.
+  you did, this is the most valuable failure to report; the phone model and OS
+  version matter most here.
 - **Was working, then stopped** — note roughly when, and what you'd just done
   (locked it, switched apps, a call came in).

@@ -64,6 +64,20 @@ describe("what a church's config carries", () => {
     expect(fresh.getItem("targetLanguageCode")).toBeNull();
   });
 
+  // A laptop on an older build still snapshots keys this build has retired,
+  // and pushes them to the church's row. Each must be dropped on the way in —
+  // never written into localStorage under a name nothing here reads — and the
+  // keys that still matter must arrive untouched alongside them.
+  it("ignores a key an older laptop's config still carries", () => {
+    const fresh = fakeStorage();
+    applyConfig(fresh, { geminiTargetLanguage: "et", captionLineCount: "8" });
+    expect(fresh.getItem("geminiTargetLanguage")).toBeNull();
+    expect(fresh.getItem("captionLineCount")).toBe("8");
+    // And this build never sends it back, so the stale value dies out of the
+    // church's row the first time a current console writes.
+    expect(snapshotConfig(fakeStorage({ geminiTargetLanguage: "et" }))).toEqual({});
+  });
+
   it("omits unset keys rather than writing them as empty", () => {
     expect(snapshotConfig(fakeStorage())).toEqual({});
   });

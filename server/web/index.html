@@ -501,12 +501,15 @@ captions from a real service, labeled Replay.
         color: var(--booth-dim);
       }
 
+      /* Footnotes are still read. --booth-dim is a rule colour (3.25:1 on the
+         booth ground); the muted ink is the quietest that clears 4.5:1. The
+         link inside then steps up to ink so it is visibly a link. */
       .close .fine {
-        color: var(--booth-dim);
+        color: var(--booth-muted);
       }
 
       .close .fine a {
-        color: var(--booth-muted);
+        color: var(--booth-ink);
       }
 
       .close h2 {
@@ -521,9 +524,13 @@ captions from a real service, labeled Replay.
         flex: 0 0 auto;
       }
 
+      /* 13px prose in --dim was 2.61:1 on paper — a footnote nobody could
+         read is a footnote that was not published. --muted is the paper
+         palette's reading ink (4.67:1 on the surface tone, 4.45:1 at the very
+         top of the paper gradient). */
       .fine {
         font-size: 13px;
-        color: var(--dim);
+        color: var(--muted);
         margin-top: 22px;
       }
 
@@ -673,7 +680,8 @@ captions from a real service, labeled Replay.
           <div class="r">
             <span class="k">Out · ch 2</span>
             <span class="v">Second language, simultaneously
-              <small>Two feeds run at once, each with its own fixed voice and its own output channel.</small>
+              <small>Two feeds run at once, each on its own output channel. The voice follows the
+              speaker&rsquo;s own &mdash; there is nothing to choose.</small>
             </span>
           </div>
         </div>
@@ -684,12 +692,19 @@ captions from a real service, labeled Replay.
         <h2>Built for how services actually sound.</h2>
         <div class="evidence">
           <div class="tile">
-            <span class="state ok"><span class="dot"></span>Handled</span>
-            <h3>Two languages at the same mic</h3>
+            <!-- Truth rule: the console does not "handle" a second voice on its
+                 input — it notices, and says so. The fix is at the desk (an aux
+                 send carrying only the speaker's mic), and pretending otherwise
+                 would send a church into its first service expecting a thing the
+                 software does not do. See src/lib/interpreterBleed.ts. -->
+            <span class="state ok"><span class="dot"></span>Noticed</span>
+            <h3>Two voices on one send</h3>
             <p>
-              Many congregations already interpret in the room — preacher and interpreter sharing
-              one microphone. We test against recordings of real services like this, and choose
-              engines that survive the switching instead of guessing wrong.
+              Many congregations already interpret in the room, preacher and interpreter taking
+              turns. If the interpreter&rsquo;s microphone ends up in the feed the console is given,
+              it translates both &mdash; so the console listens to what is arriving and says so on
+              the Live screen the moment the speech starts switching alphabets. The fix is one aux
+              send at the desk, and now you find out during the first sentence, not from the pews.
             </p>
           </div>
           <div class="tile">
@@ -720,7 +735,10 @@ captions from a real service, labeled Replay.
           <div class="tile">
             <span class="microlabel">The speaker speaks</span>
             <p class="list">Eesti · Русский · Українська · English · Latviešu · Lietuvių</p>
-            <p class="note">Or let the engine detect the language automatically.</p>
+            <!-- There is no source-language setting anywhere in the console: the
+                 engine identifies the speaker as they talk. "Or let it detect"
+                 implied a choice that does not exist. -->
+            <p class="note">Detected as the speaker talks &mdash; there is no source language to set.</p>
           </div>
           <div class="tile">
             <span class="microlabel">Listeners hear</span>
@@ -824,7 +842,9 @@ captions from a real service, labeled Replay.
           // English already leads the default roster; anything we can't speak
           // falls through to the next preference the browser offered.
           if (base === "en") return null;
-          if (base in LANGS) return base;
+          // Own properties only: `in` walks the prototype, so `?lang=constructor`
+          // resolved to Object's constructor and the demo threw on first paint.
+          if (Object.hasOwn(LANGS, base)) return base;
         }
         return null;
       };

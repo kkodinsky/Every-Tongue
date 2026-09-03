@@ -16,7 +16,18 @@
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRTWXY3456789";
 export const ROOM_CODE_LENGTH = 6;
 
-export function generateRoomCode(random: () => number = Math.random): string {
+/// A uniform float in [0, 1) from the platform's CSPRNG, shaped like
+/// Math.random so the generators below keep their injectable `random` for
+/// tests. Math.random itself is not for this: a room code is the only gate on a
+/// room and a peer id names a listener to the console, and V8's xorshift128+
+/// state can be recovered from a handful of outputs — a page that had seen a
+/// few of either could predict the rest.
+function secureRandom(): number {
+  const [word] = crypto.getRandomValues(new Uint32Array(1));
+  return (word ?? 0) / 0x1_0000_0000;
+}
+
+export function generateRoomCode(random: () => number = secureRandom): string {
   let code = "";
   for (let i = 0; i < ROOM_CODE_LENGTH; i++) {
     const index = Math.min(CODE_ALPHABET.length - 1, Math.floor(random() * CODE_ALPHABET.length));
@@ -42,8 +53,20 @@ export function isValidRoomCode(input: string): boolean {
 
 /// Distinguishes one listener from another within a room. Not a secret and not
 /// persisted — a fresh one per join.
-export function generatePeerId(random: () => number = Math.random): string {
+export function generatePeerId(random: () => number = secureRandom): string {
   return Array.from({ length: 4 }, () => Math.floor(random() * 0xffff).toString(16).padStart(4, "0")).join("");
+}
+
+/// The secret a console claims its room with: 16 random bytes as hex. Unlike a
+/// room code it is never read aloud or typed, so it can be as long as it needs
+/// to be unguessable, and unlike a peer id it IS a secret — it is what stops
+/// somebody who has read the code off the door sign from answering a phone
+/// with their own audio (see api/signal.ts). Minted once per room code and
+/// kept by the console (listenerBroadcast.ts), so a restarted console presents
+/// the same one and re-claims its own room.
+export function generateHostSecret(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 export interface PendingOffer {
@@ -74,10 +97,33 @@ export class SignalError extends Error {
   constructor(
     message: string,
     readonly code: string,
+    /// Set on a 429, from the server's Retry-After: how long the caller should
+    /// wait before asking again. Carried rather than re-derived so the page can
+    /// treat a throttle as "not yet" instead of as a failed attempt.
+    readonly retryAfterMs?: number,
   ) {
     super(message);
     this.name = "SignalError";
   }
+}
+
+/// The wait a throttled caller owes, or null when `e` is not a throttle.
+///
+/// A 429 is the server saying "not now", never "no": the whole congregation
+/// shares one address, so one phone being told to wait means the room is busy,
+/// not that anything about THIS phone's join has failed. The listener page
+/// therefore waits it out without spending a reconnect rung — the rungs are for
+/// a network that is gone, and a busy minute after an access-point reboot is
+/// the opposite of that. The server's own figure is used when it sent one; a
+/// server that did not (an older deploy, or a proxy that ate the header) gets
+/// `fallbackMs`.
+///
+/// Both spellings of the code are matched: the server names it "rate_limited",
+/// and a 429 whose body never arrived reads as "http_429".
+export function rateLimitWaitMs(e: unknown, fallbackMs: number): number | null {
+  if (!(e instanceof SignalError)) return null;
+  if (e.code !== "rate_limited" && e.code !== "http_429") return null;
+  return e.retryAfterMs ?? fallbackMs;
 }
 
 type Fetcher = typeof fetch;
@@ -115,9 +161,24 @@ export class SignalClient {
         code === "not_configured"
           ? "signalling store not configured on the server"
           : `signalling failed (${code})`;
-      throw new SignalError(message, code);
+      // Retry-After is whole seconds (RFC 9110 also allows a date, which this
+      // server never sends and a phone has no business parsing).
+      const retryAfter = response.status === 429 ? Number(response.headers.get("Retry-After")) : NaN;
+      throw new SignalError(
+        message,
+        code,
+        Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : undefined,
+      );
     }
     return record;
+  }
+
+  /// Console → room, once, before anything else. Holds the room under `host`
+  /// so that only a console presenting the same secret may pull its offers,
+  /// answer its phones, or publish its languages. Throws SignalError
+  /// "room_taken" when another console already holds this code.
+  async claimRoom(room: string, host: string): Promise<void> {
+    await this.post({ action: "claim-room", room, host });
   }
 
   /// Listener → console. `lang` declares which feed the phone wants, so it
@@ -128,8 +189,13 @@ export class SignalClient {
 
   /// Console → listeners. Returns and consumes everyone waiting since the last
   /// call, so a slow poll picks up a backlog rather than dropping it.
-  async pullOffers(room: string): Promise<PendingOffer[]> {
-    const result = await this.post({ action: "pull-offers", room });
+  ///
+  /// `host` is the secret from claimRoom. Optional on every console-side call
+  /// only so a caller that has not claimed (none in this codebase, but an older
+  /// server ignores the field anyway) still type-checks; the server refuses a
+  /// claimed room without it.
+  async pullOffers(room: string, host?: string): Promise<PendingOffer[]> {
+    const result = await this.post({ action: "pull-offers", room, ...(host ? { host } : {}) });
     const offers = result["offers"];
     if (!Array.isArray(offers)) return [];
     return offers.flatMap((entry) => {
@@ -145,8 +211,8 @@ export class SignalClient {
   /// Console → room. Publishes what this console is broadcasting, so the phone
   /// can offer exactly those languages instead of a fixed list that promises
   /// what nobody is speaking.
-  async publishFeeds(room: string, feeds: RoomFeed[]): Promise<void> {
-    await this.post({ action: "publish-feeds", room, feeds });
+  async publishFeeds(room: string, feeds: RoomFeed[], host?: string): Promise<void> {
+    await this.post({ action: "publish-feeds", room, feeds, ...(host ? { host } : {}) });
   }
 
   /// Listener → room. Null when no console has published (an older console, or
@@ -172,8 +238,8 @@ export class SignalClient {
     return parsed.length > 0 ? parsed : null;
   }
 
-  async sendAnswer(room: string, peer: string, sdp: string): Promise<void> {
-    await this.post({ action: "answer", room, peer, sdp });
+  async sendAnswer(room: string, peer: string, sdp: string, host?: string): Promise<void> {
+    await this.post({ action: "answer", room, peer, sdp, ...(host ? { host } : {}) });
   }
 
   /// Null until the console has answered this particular listener.

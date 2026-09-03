@@ -16,6 +16,7 @@
 /// this targets that is roughly 1 Mbps upstream and 30 Opus encoders, which
 /// WebRTC runs off the main thread.
 import {
+  generateHostSecret,
   generateRoomCode,
   normalizeRoomCode,
   SignalError,
@@ -25,6 +26,7 @@ import {
 } from "../lib/signaling";
 import { iceGathered } from "../lib/signaling";
 import type { CaptionLine } from "../lib/captionBuffer";
+import type { KeyValueStorage } from "../lib/settings";
 
 /// Name of the data channel a phone opens to read along. The PHONE opens it,
 /// never this side: an answerer cannot add a media or data section the offer
@@ -44,6 +46,23 @@ const POLL_MS = 1000;
 /// Re-publish the language list this often even when it hasn't changed, so it
 /// outlives the room TTL for as long as the console is actually running.
 const FEED_REPUBLISH_MS = 60_000;
+/// Where this console keeps the secret it claimed each room code with, keyed
+/// by the code. A console that crashes mid-service and is reopened presents the
+/// same secret and takes its own room straight back — without this it would be
+/// told its printed code is "held by another console" for the three minutes
+/// until the old claim expired, which is exactly the moment nobody can wait.
+const HOST_SECRET_PREFIX = "clt.roomHost.";
+
+/// The browser's localStorage, when there is one this page may touch. Safari
+/// in private mode and some embedded contexts throw on access; a console with
+/// no storage still opens its room, it just mints a fresh secret each time.
+function browserStorage(): KeyValueStorage | null {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
 
 export interface ListenerFeed {
   /// Language code the listener asks for, e.g. "en".
@@ -93,6 +112,9 @@ export interface ListenerBroadcastDeps {
   onError: (message: string) => void;
   createPeer?: () => RTCPeerConnection;
   now?: () => number;
+  /// Where the per-room host secret is kept between console restarts. Defaults
+  /// to the browser's localStorage; injected by tests.
+  storage?: KeyValueStorage | null;
 }
 
 export interface ListenerInfo {
@@ -116,6 +138,9 @@ export class ListenerBroadcast {
   >();
   private polling = false;
   private roomCode: string | null = null;
+  /// The secret this console holds its room with (api/signal.ts, claim-room).
+  /// Presented on every console-side call; never handed to a phone.
+  private hostSecret: string | null = null;
   /// Last language list successfully published, and when — so an unchanged list
   /// costs one request a minute rather than one a second.
   private publishedFeeds: string | null = null;
@@ -149,10 +174,72 @@ export class ListenerBroadcast {
   start(preferred?: string | null): string {
     if (this.roomCode) return this.roomCode;
     this.roomCode = (preferred ? normalizeRoomCode(preferred) : null) ?? generateRoomCode();
+    this.hostSecret = this.hostSecretFor(this.roomCode);
     this.polling = true;
     void this.pollLoop();
     this.deps.onChange();
     return this.roomCode;
+  }
+
+  /// The secret this console uses for `room`: the one it used last time, or a
+  /// fresh one, remembered for next time. Per code, not per console — a random
+  /// room is never reopened, so only a permanent code ever reads one back.
+  private hostSecretFor(room: string): string {
+    const storage = this.deps.storage === undefined ? browserStorage() : this.deps.storage;
+    const key = HOST_SECRET_PREFIX + room;
+    try {
+      const kept = storage?.getItem(key);
+      // Shape-checked against what the server accepts, so a value somebody
+      // edited in devtools cannot make every claim fail with bad_host forever.
+      if (kept && /^[A-Za-z0-9_-]{22,128}$/.test(kept)) return kept;
+    } catch {
+      /* unreadable storage — mint below */
+    }
+    const secret = generateHostSecret();
+    try {
+      storage?.setItem(key, secret);
+    } catch {
+      // Quota, private mode: the room still opens on this secret. It just
+      // cannot be re-claimed after a crash until the old claim expires.
+      console.warn("[listeners] could not remember the room secret");
+    }
+    return secret;
+  }
+
+  /// Holds the room before the first poll. False when this console may not:
+  /// another console holds the code, which on a permanent code the operator
+  /// has to resolve by hand, so it is said plainly and the room is not opened.
+  ///
+  /// Any OTHER failure lets the loop go ahead unclaimed. A server from before
+  /// claims existed answers bad_action; a store blip is a store blip. The
+  /// listener path must never be the thing that keeps a room from opening for
+  /// a reason the operator cannot see or fix, so the protection is skipped
+  /// rather than the service.
+  private async claimRoom(room: string): Promise<boolean> {
+    if (!this.hostSecret) return true;
+    try {
+      await this.deps.signal.claimRoom(room, this.hostSecret);
+      return true;
+    } catch (e) {
+      if (e instanceof SignalError && e.code === "room_taken") {
+        this.roomTaken(room);
+        return false;
+      }
+      console.warn(`[listeners] could not claim room ${room}: ${String(e)}`);
+      return true;
+    }
+  }
+
+  /// Somebody else holds this code — at claim time, or discovered mid-service
+  /// when the server starts refusing this console's polls (a console that lost
+  /// its network for longer than the claim's TTL and came back to find another
+  /// in its place). Either way the room is not this console's to run.
+  private roomTaken(room: string): void {
+    this.deps.onError(
+      `room ${room} is held by another console — pick a different permanent room code ` +
+        `(Settings → Preferences), or wait a few minutes for the other console's claim to lapse`,
+    );
+    this.stop();
   }
 
   /// Unconditional, and safe to call at any time — including from an error
@@ -160,6 +247,7 @@ export class ListenerBroadcast {
   stop(): void {
     this.polling = false;
     this.roomCode = null;
+    this.hostSecret = null;
     for (const { pc } of this.peers.values()) {
       try {
         pc.close();
@@ -172,6 +260,8 @@ export class ListenerBroadcast {
   }
 
   private async pollLoop(): Promise<void> {
+    const claimedRoom = this.roomCode;
+    if (!claimedRoom || !(await this.claimRoom(claimedRoom))) return;
     while (this.polling) {
       const room = this.roomCode;
       if (!room) break;
@@ -188,12 +278,16 @@ export class ListenerBroadcast {
         console.warn(`[listeners] tick failed: ${String(e)}`);
       }
       try {
-        const offers = await this.deps.signal.pullOffers(room);
+        const offers = await this.deps.signal.pullOffers(room, this.hostSecret ?? undefined);
         for (const offer of offers) this.acceptOffer(offer);
       } catch (e) {
         if (e instanceof SignalError && e.code === "not_configured") {
           this.deps.onError("listener streaming needs the signalling store — stopping");
           this.stop();
+          return;
+        }
+        if (e instanceof SignalError && e.code === "not_host") {
+          this.roomTaken(room);
           return;
         }
         // Any other signalling failure is transient by assumption. Retrying
@@ -252,7 +346,7 @@ export class ListenerBroadcast {
     const fresh = now - this.publishedAt < FEED_REPUBLISH_MS;
     if (signature === this.publishedFeeds && fresh) return;
     try {
-      await this.deps.signal.publishFeeds(room, languages);
+      await this.deps.signal.publishFeeds(room, languages, this.hostSecret ?? undefined);
       this.publishedFeeds = signature;
       this.publishedAt = now;
     } catch (e) {
@@ -341,7 +435,7 @@ export class ListenerBroadcast {
     await iceGathered(pc);
     const sdp = pc.localDescription?.sdp;
     if (!sdp) throw new Error("no local description after createAnswer");
-    await this.deps.signal.sendAnswer(room, offer.peer, sdp);
+    await this.deps.signal.sendAnswer(room, offer.peer, sdp, this.hostSecret ?? undefined);
     this.deps.onChange();
   }
 

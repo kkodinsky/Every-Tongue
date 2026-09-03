@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   baseLanguage,
+  canonicalLanguage,
   hasStringsFor,
   localizedLanguages,
   nativeLanguageName,
@@ -46,6 +47,16 @@ describe("listener strings", () => {
   it("treats nb and no as the same language", () => {
     expect(stringsFor("nb")).toEqual(stringsFor("no"));
     expect(nativeLanguageName("nb", "Norwegian")).toBe("Norsk");
+  });
+
+  // A Norwegian phone reports "nb-NO"; the console's menu says "no". The
+  // picker's auto-select has to see those as one language, or the one
+  // congregant whose phone already knows what they speak gets English.
+  it("folds aliases so a phone's tag matches the menu's code", () => {
+    expect(canonicalLanguage("nb-NO")).toBe("no");
+    expect(canonicalLanguage("no")).toBe("no");
+    expect(canonicalLanguage("et-EE")).toBe("et");
+    expect(canonicalLanguage("pt_BR")).toBe("pt");
   });
 
   it("falls back to English rather than to a blank", () => {
