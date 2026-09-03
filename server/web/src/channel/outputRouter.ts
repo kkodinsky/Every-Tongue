@@ -39,11 +39,10 @@ export class OutputRouter {
   private readonly resamplers = new Map<string, Resampler>();
   private resumeOnGesture: (() => void) | null = null;
   private diagBudget = 4;
-  /// Set by close(); a queued chunk that lands afterwards is not a fault.
-  private closed = false;
   /// The one report of PCM being dropped for want of a context. Once, not per
   /// chunk — chunks arrive four times a second — but once is not never: a feed
-  /// whose every chunk vanished used to leave no line anywhere.
+  /// whose every chunk vanished used to leave no line anywhere. close() sets
+  /// it too: a queued chunk that lands after End Session is not a fault.
   private droppedReported = false;
   /// Listener-streaming taps, one per output channel. Additive only — a tap is
   /// a second connection off the existing gain node, so nothing about how the
@@ -286,7 +285,7 @@ export class OutputRouter {
   }
 
   private reportDropped(): void {
-    if (this.closed || this.droppedReported) return;
+    if (this.droppedReported) return;
     this.droppedReported = true;
     this.report("no audio context — translated audio is being dropped");
   }
@@ -357,7 +356,7 @@ export class OutputRouter {
   }
 
   close(): void {
-    this.closed = true;
+    this.droppedReported = true; // nothing that lands from here on is news
     if (this.resumeOnGesture) {
       for (const evt of ["pointerdown", "keydown"]) {
         document.removeEventListener(evt, this.resumeOnGesture);

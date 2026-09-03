@@ -18,6 +18,9 @@
 /// config.toml's [auth.email.smtp]; only the password is taken from outside the
 /// repo — RESEND_SMTP_PASSWORD in the environment or in server/.env.local, the
 /// same place config.toml's `env(RESEND_SMTP_PASSWORD)` reads it for local runs.
+/// The API never reads the password back, so it cannot be diffed; whenever one
+/// is available it is re-sent on every --apply. That is the only way a rotated
+/// Resend key ever reaches the project.
 ///
 ///   SUPABASE_ACCESS_TOKEN=sbp_… node scripts/push-auth-mail.mjs          # show the diff
 ///   SUPABASE_ACCESS_TOKEN=sbp_… node scripts/push-auth-mail.mjs --apply  # push it
@@ -99,48 +102,52 @@ async function patch(fields) {
   if (!response.ok) throw new Error(`PATCH ${response.status}: ${await response.text()}`);
 }
 
-// ---- 1. SMTP ---------------------------------------------------------------
-const smtpChanges = diff(smtp);
-const smtpMissing = current.smtp_host == null;
-if (smtpChanges.length > 0) {
-  console.log("SMTP:");
-  for (const [key, value] of smtpChanges) console.log(`  ${key}: ${show(current[key] ?? null)} → ${show(value)}`);
-  const password = resendPassword();
-  if (!password) {
-    console.log(
-      "\nRESEND_SMTP_PASSWORD is not set (environment or server/.env.local), so SMTP cannot be\n" +
-        "pushed — and on the free tier the templates below cannot be changed until it is.\n" +
-        "Create an API key at resend.com → API Keys (the domain must be verified first;\n" +
-        "DEPLOY.md, \"Account email\") and re-run with RESEND_SMTP_PASSWORD=re_… in front.",
-    );
-    process.exit(1);
+/// Print one section's diff and, under --apply, PATCH it. `extra` rides along
+/// in the request without appearing in the diff — that is the SMTP password,
+/// which the API never returns and so can never be compared.
+async function pushSection(label, changes, extra = {}) {
+  const fields = { ...Object.fromEntries(changes), ...extra };
+  if (Object.keys(fields).length === 0) {
+    console.log(`${label}: nothing to change.`);
+    return;
+  }
+  if (changes.length > 0) {
+    console.log(`${label}:`);
+    for (const [key, value] of changes) console.log(`  ${key}: ${show(current[key] ?? null)} → ${show(value)}`);
   }
   if (apply) {
-    await patch({ ...Object.fromEntries(smtpChanges), smtp_pass: password });
+    await patch(fields);
     console.log("  pushed.");
   }
-} else {
-  console.log("SMTP: already matches config.toml (password not compared).");
 }
+
+// ---- 1. SMTP ---------------------------------------------------------------
+// Before the templates, always (see the header). Host, port, user and sender are
+// diffed; the password is sent whenever there is one, because a rotated key
+// with everything else unchanged looks exactly like "nothing to do" from here.
+const smtpChanges = diff(smtp);
+const password = resendPassword();
+if (!password && smtpChanges.length > 0) {
+  console.log(
+    "RESEND_SMTP_PASSWORD is not set (environment or server/.env.local), so SMTP cannot be\n" +
+      "pushed — and on the free tier the templates below cannot be changed until it is.\n" +
+      "Create an API key at resend.com → API Keys (the domain must be verified first;\n" +
+      "DEPLOY.md, \"Account email\") and re-run with RESEND_SMTP_PASSWORD=re_… in front.",
+  );
+  process.exit(1);
+}
+if (password) {
+  console.log(`SMTP: ${apply ? "re-sending" : "would re-send"} the password (it cannot be compared).`);
+} else {
+  console.log("SMTP: RESEND_SMTP_PASSWORD is not set, so the password is not re-sent.");
+}
+await pushSection("SMTP", smtpChanges, password ? { smtp_pass: password } : {});
 
 // ---- 2. Templates, subjects, password minimum --------------------------------
 const mailChanges = diff(mail);
-if (mailChanges.length === 0) {
-  console.log("Mail templates: already match the repo.");
-} else {
-  console.log("Mail templates:");
-  for (const [key, value] of mailChanges) console.log(`  ${key}: ${show(current[key] ?? null)} → ${show(value)}`);
-  if (apply) {
-    if (smtpMissing && smtpChanges.length === 0) {
-      // Cannot happen — no host means a change — but the error would be opaque.
-      throw new Error("no SMTP host on the project; set SMTP before templates");
-    }
-    await patch(Object.fromEntries(mailChanges));
-    console.log("  pushed.");
-  }
-}
+await pushSection("Mail templates", mailChanges);
 
-if (!apply && (smtpChanges.length > 0 || mailChanges.length > 0)) {
+if (!apply && (smtpChanges.length > 0 || mailChanges.length > 0 || password)) {
   console.log("\nDry run. Re-run with --apply to push these.");
 } else if (apply) {
   console.log(

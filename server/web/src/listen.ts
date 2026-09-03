@@ -481,12 +481,26 @@ async function refreshLanguages(room: string, { fromWatch = false } = {}): Promi
   // Until 2026-09-03 this re-rendered the same stale status and did nothing.
   //
   // The join needs no gesture: the tap that produced "hasn't started" already
-  // unlocked the element, and the privilege outlives the attempt. It cannot
-  // loop — join() puts the status on "connecting" synchronously, so a second
-  // pass through here finds nothing to do, and the watch that gets here has
-  // just been stopped above. Only the WATCH may start a join: a congregant who
-  // retyped a different code is asking about a room, not joining it, and for
-  // them the stale line simply goes away.
+  // unlocked the element, and the privilege outlives the attempt.
+  //
+  // It cannot loop TIGHTLY: join() puts the status on "connecting"
+  // synchronously and stops the watch, so nothing fires during the attempt.
+  // It CAN come back here — deliberately. When the attempt ends with nobody
+  // answering again (a console that opened its room a few seconds before its
+  // first feed was ready, and refused or was too slow), join() re-arms the
+  // watch and forgets `offeredRoom`, so the next tick re-reads the room and
+  // passes through here once more: one attempt per ~30 s (a 25 s wait plus
+  // the watch's own 5 s cadence) for as long as the room says it is open and
+  // nobody answers. Until 2026-09-03 the second pass found the room already
+  // offered and returned at the top, and a phone whose one automatic join was
+  // a few seconds early sat on "hasn't started yet" with the service on air.
+  //
+  // Only `notStarted` re-joins. A language the console REFUSED to start
+  // (`noLanguage`) will not be started by asking again; that state waits for
+  // the congregant to pick one of the others, and the re-read that lands here
+  // has already refilled the picker with what the room offers now. Only the
+  // WATCH may start a join: a congregant who retyped a different code is asking
+  // about a room, not joining it, and for them the stale line simply goes away.
   if (statusKey === "notStarted") {
     if (fromWatch && playbackUnlocked && livePanel.hidden) {
       log("room opened — joining by itself");
@@ -1003,7 +1017,18 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
   // this page is already listening, and the ladder above keeps asking rather
   // than handing the phone back to its owner — so it does not also start
   // watching for a room it is mid-conversation with.
-  if (!reconnecting) watchForRoom(room);
+  //
+  // The room is FORGOTTEN as well as watched. refreshLanguages returns at the
+  // top for a room whose languages are already in the picker — right for the
+  // congregant retyping a code, wrong for the watch: this join may have been
+  // the watch's own, started the moment the room published, and if the console
+  // was not ready to answer yet the watch would tick for the rest of the
+  // service finding nothing to do. Clearing it makes the next tick re-read the
+  // room and, if it is still open, join again (see refreshLanguages).
+  if (!reconnecting) {
+    offeredRoom = null;
+    watchForRoom(room);
+  }
   throw new NobodyAnswered(onDemand);
 }
 

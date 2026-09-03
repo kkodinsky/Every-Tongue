@@ -147,12 +147,12 @@ describe("Settings", () => {
     expect(new Settings(storage).channelSlots[0]?.enabled).toBe(true);
   });
 
-  // A slot's language is sent to the engine verbatim, and the engine speaks a
-  // fixed list. A code outside it — an older engine's, a hand edit, a synced
-  // row from a build that offered a language this one does not — would fail
-  // at Go Live, in front of the congregation, with the picker unable to show
-  // what was wrong. So it reads as the slot's default instead.
-  it("reads a language the engine cannot speak as the slot's default", () => {
+  // A code this build does not speak — a synced row from a newer build that
+  // does — is the church's setting, and reads back exactly as stored. Reading
+  // it as the default and writing that back (which this did for a day) synced
+  // a silent revert to the laptop that could speak it. The store skips such a
+  // slot at Go Live and says so; Settings labels it. Neither rewrites it.
+  it("keeps a language this build does not know, rather than correcting it", () => {
     const storage = fakeStorage();
     storage.setItem(
       "channelSlots",
@@ -161,10 +161,11 @@ describe("Settings", () => {
         { enabled: true, targetLanguage: "et", output: "m1" },
       ]),
     );
-    const slots = new Settings(storage).channelSlots;
-    expect(slots[0]?.targetLanguage).toBe("en");
-    expect(slots[0]?.output).toBe("m0"); // only the language falls back
-    expect(slots[1]?.targetLanguage).toBe("et"); // a real one is kept
+    const settings = new Settings(storage);
+    expect(settings.channelSlots[0]?.targetLanguage).toBe("xx");
+    // And a round trip through the setter — any edit to any slot — leaves it.
+    settings.channelSlots = settings.channelSlots;
+    expect(JSON.parse(storage.getItem("channelSlots")!)[0].targetLanguage).toBe("xx");
   });
 
   // The voice picker went with the engines that had voices. A slot saved by an

@@ -4,6 +4,7 @@ import {
   generateHostSecret,
   generatePeerId,
   generateRoomCode,
+  isValidHostSecret,
   isValidRoomCode,
   normalizeRoomCode,
   rateLimitWaitMs,
@@ -75,6 +76,20 @@ describe("host secrets", () => {
   it("never repeats", () => {
     const secrets = new Set(Array.from({ length: 100 }, () => generateHostSecret()));
     expect(secrets.size).toBe(100);
+  });
+
+  // The validator mirrors the server's HOST_PATTERN, which cannot import it.
+  // Feeding the generator through it is what keeps the two from drifting: a
+  // generator the validator refuses would make every stored secret look edited.
+  it("mints secrets its own validator accepts", () => {
+    expect(isValidHostSecret(generateHostSecret())).toBe(true);
+  });
+
+  it("refuses anything too short, or outside hex/base64url, to be one", () => {
+    for (const bad of ["", "short", "has spaces in it and is long enough", "x".repeat(129)]) {
+      expect(isValidHostSecret(bad), bad).toBe(false);
+    }
+    expect(isValidHostSecret("A-Za-z0-9_-ok-base64url-shape")).toBe(true);
   });
 });
 
@@ -204,6 +219,17 @@ describe("SignalClient", () => {
     const [, init] = fetcher.mock.calls[0]!;
     expect(JSON.parse(String(init?.body))).toEqual({
       action: "claim-room",
+      room: "ABCDEF",
+      host: "s3cret",
+    });
+  });
+
+  it("releases a room under the same secret", async () => {
+    const fetcher = ok({ ok: true, released: true });
+    await new SignalClient("/api/signal", fetcher).releaseRoom("ABCDEF", "s3cret");
+    const [, init] = fetcher.mock.calls[0]!;
+    expect(JSON.parse(String(init?.body))).toEqual({
+      action: "release-room",
       room: "ABCDEF",
       host: "s3cret",
     });

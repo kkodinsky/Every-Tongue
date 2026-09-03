@@ -327,6 +327,33 @@ describe("password recovery", () => {
     expect(account.state.kind).toBe("signed-in");
   });
 
+  /// updateUser fires USER_UPDATED into the listener before it returns. With
+  /// the hold cleared early, that event adopted the session once and
+  /// updatePassword adopted it again — two church lookups, two pulls, racing.
+  it("adopts the session exactly once after the password is set", async () => {
+    const fake = fakeClient();
+    let lookups = 0;
+    const from = fake.client.from;
+    fake.client.from = (table: string) => {
+      if (table === "memberships") lookups += 1;
+      return from(table);
+    };
+    fake.client.auth["updateUser"] = async () => {
+      fake.fire("USER_UPDATED", "operator@example.org"); // the library's real ordering
+      return { error: null };
+    };
+    const account = new Account({ storage: storage(), client: fake.client as never });
+    await account.init();
+    fake.fire("PASSWORD_RECOVERY", "operator@example.org");
+    await settle();
+
+    await account.updatePassword("a-long-enough-passphrase");
+    await settle();
+
+    expect(account.state.kind).toBe("signed-in");
+    expect(lookups).toBe(1);
+  });
+
   it("reports a refused password instead of pretending it was set", async () => {
     const fake = fakeClient(new Db(), {
       auth: { updateUser: async () => ({ error: { message: "Password should be at least 6 characters" } }) },
@@ -460,6 +487,48 @@ describe("two laptops on one church", () => {
     expect(row).toEqual({ inputFloorDb: "-50", captionLineCount: "8" });
     // And the booth now holds the office's change too.
     expect(boothStore.getItem("inputFloorDb")).toBe("-50");
+  });
+
+  /// The booth laptop — the one with the real setup — signs in first, before any
+  /// row exists. The office laptop seeds the row with defaults a moment later.
+  /// The booth's setup must win, as its unconditional upsert used to: a pull
+  /// that found the office's row used to wipe every local key with nothing
+  /// pushed back.
+  it("does not let a second laptop's defaults replace the first laptop's setup", async () => {
+    const db = new Db();
+    const signedIn = (email: string) => ({
+      auth: { getSession: async () => ({ data: { session: sessionFor(email) } }) },
+    });
+    const boothStore = storage();
+    boothStore.setItem("inputFloorDb", "-45");
+    boothStore.setItem("captionLineCount", "8");
+    const booth = new Account({
+      storage: boothStore,
+      client: fakeClient(db, signedIn("booth@church.org")).client as never,
+    });
+    await booth.init(); // no row yet: the booth is the seed, and schedules itself
+
+    // Before the booth's debounce fires, the office seeds the row.
+    const officeStore = storage();
+    const office = new Account({
+      storage: officeStore,
+      client: fakeClient(db, signedIn("office@church.org")).client as never,
+    });
+    await office.init();
+    officeStore.setItem("defaultVolume", "0.5");
+    await flushSync(office);
+    expect(db.rows("console_config")).toHaveLength(1);
+
+    // Now the booth's seed lands on a row that exists: insert → 23505 → merge.
+    await flushSync(booth);
+    await flushSync(booth);
+
+    expect(boothStore.getItem("inputFloorDb")).toBe("-45");
+    expect(boothStore.getItem("captionLineCount")).toBe("8");
+    const row = db.rows("console_config")[0]?.["config"] as Record<string, string>;
+    expect(row["inputFloorDb"]).toBe("-45");
+    expect(row["captionLineCount"]).toBe("8");
+    expect(row["defaultVolume"]).toBe("0.5"); // the office's one setting survives too
   });
 
   /// The hourly token refresh re-pulls the row. An edit made in the two seconds

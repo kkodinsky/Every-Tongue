@@ -39,6 +39,12 @@ captions from a real service, labeled Replay.
         --surface: #fffdf6;
         --ink: #201c16;
         --muted: #7a7263;
+        /* For prose set straight on the body gradient rather than on a card.
+           --muted is the surface tone's reading ink (4.67:1 on --surface) but
+           the gradient runs darker than the surface — 4.45:1 at its top,
+           4.01:1 at --paper-deep — so bare-paper text takes a step down:
+           5.16:1 / 4.64:1 across the gradient, 5.42:1 on the surface. */
+        --muted-paper: #706858;
         --dim: #a39a87;
         --hairline: #e6dcc7;
         --hairline-strong: #d5c9ae;
@@ -159,7 +165,7 @@ captions from a real service, labeled Replay.
       .lede {
         font-size: 17px;
         line-height: 1.65;
-        color: var(--muted);
+        color: var(--muted-paper);
         margin: 0 0 30px;
       }
 
@@ -342,7 +348,7 @@ captions from a real service, labeled Replay.
 
       .body {
         max-width: 620px;
-        color: var(--muted);
+        color: var(--muted-paper);
         margin: 0 0 30px;
       }
 
@@ -525,12 +531,13 @@ captions from a real service, labeled Replay.
       }
 
       /* 13px prose in --dim was 2.61:1 on paper — a footnote nobody could
-         read is a footnote that was not published. --muted is the paper
-         palette's reading ink (4.67:1 on the surface tone, 4.45:1 at the very
-         top of the paper gradient). */
+         read is a footnote that was not published. And --muted only reads
+         4.5:1 on a card: the hero footnote sits on the bare body gradient,
+         which is fixed to the viewport and darkens towards the bottom, where
+         --muted drops to 4.01:1. The paper ink clears 4.5 along the whole run. */
       .fine {
         font-size: 13px;
-        color: var(--muted);
+        color: var(--muted-paper);
         margin-top: 22px;
       }
 
@@ -703,8 +710,8 @@ captions from a real service, labeled Replay.
               Many congregations already interpret in the room, preacher and interpreter taking
               turns. If the interpreter&rsquo;s microphone ends up in the feed the console is given,
               it translates both &mdash; so the console listens to what is arriving and says so on
-              the Live screen the moment the speech starts switching alphabets. The fix is one aux
-              send at the desk, and now you find out during the first sentence, not from the pews.
+              the Live screen once the speech keeps switching alphabets. The fix is one aux send
+              at the desk, and now you find out within the first minutes, not from the pews.
             </p>
           </div>
           <div class="tile">
@@ -844,7 +851,10 @@ captions from a real service, labeled Replay.
           if (base === "en") return null;
           // Own properties only: `in` walks the prototype, so `?lang=constructor`
           // resolved to Object's constructor and the demo threw on first paint.
-          if (Object.hasOwn(LANGS, base)) return base;
+          // The long form rather than Object.hasOwn, which is ES2022 and throws
+          // on Safari before 15.4 — a congregant's older iPhone opening the
+          // landing page would lose the whole demo to the fix for a hostile URL.
+          if (Object.prototype.hasOwnProperty.call(LANGS, base)) return base;
         }
         return null;
       };

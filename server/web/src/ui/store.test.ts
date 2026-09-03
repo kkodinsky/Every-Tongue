@@ -1,19 +1,11 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Settings, type KeyValueStorage } from "../lib/settings";
+import { Settings } from "../lib/settings";
 import { hasStringsFor } from "../lib/listenerStrings";
 import { ON_DEMAND_GRACE_MS } from "../lib/onDemand";
 import type { ChannelHandle } from "./store";
 import { AppStore } from "./store";
-
-const fakeStorage = (): KeyValueStorage => {
-  const map = new Map<string, string>();
-  return {
-    getItem: (k) => map.get(k) ?? null,
-    setItem: (k, v) => void map.set(k, v),
-    removeItem: (k) => void map.delete(k),
-  };
-};
+import { fakeStorage, silentRouter } from "./testing/fakes";
 
 // A hand-drivable channel: the store only reads these fields and calls these
 // methods, so this stands in for TranslationChannel without a peer connection.
@@ -123,23 +115,60 @@ describe("AppStore", () => {
   });
 
   /// A phone asking for the healthy language must not wait behind the broken
-  /// one: each feed's stream is asked for in parallel and given a deadline.
+  /// one. A feed that has failed or is between sockets has no stream to offer
+  /// and is not asked; a live one whose tap stalls is given a few seconds, not
+  /// the phone's whole answer window.
   it("does not let one feed that never answers hold up the others' streams", async () => {
     vi.useFakeTimers();
     try {
       const stuck = new FakeChannel();
       stuck.targetLanguage = "ru";
+      stuck.state = { kind: "live" };
       stuck.listenerStream = () => new Promise(() => {});
+      const dead = new FakeChannel();
+      dead.targetLanguage = "et";
+      dead.state = { kind: "reconnecting", attempt: 2 };
+      dead.listenerStream = () => new Promise(() => {});
       channel.feed = { id: "en-tap" } as unknown as MediaStream;
+      channel.state = { kind: "live" };
       store.goLive();
-      store.channels.push(stuck);
+      store.channels.push(stuck, dead);
 
       const feeds = store.listenerFeeds();
-      await vi.advanceTimersByTimeAsync(21_000);
+      await vi.advanceTimersByTimeAsync(4_500);
       expect(await feeds).toEqual([{ language: "en", stream: { id: "en-tap" } }]);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  /// A tap that throws is a fault worth a line — not a silent "no feed".
+  it("logs a listener tap that throws instead of swallowing it", async () => {
+    channel.state = { kind: "live" };
+    channel.listenerStream = async () => {
+      throw new Error("graph closed");
+    };
+    store.goLive();
+    expect(await store.listenerFeeds()).toEqual([]);
+    expect(store.errorLog.entries.map((e) => e.message)).toContain(
+      "English: listener tap failed: Error: graph closed",
+    );
+  });
+
+  /// A synced slot from a newer build may name a language this build cannot
+  /// speak. It is skipped and named, never started and never rewritten.
+  it("skips a slot whose language this build does not speak, and says so", () => {
+    store.settings.channelSlots = [
+      { enabled: true, targetLanguage: "en", output: "device" },
+      { enabled: true, targetLanguage: "xx", output: "device" },
+    ];
+    store.goLive();
+    expect(store.channels.map((c) => c.targetLanguage)).toEqual(["en"]);
+    expect(store.errorLog.entries.map((e) => e.message)).toContainEqual(
+      expect.stringContaining('feed skipped: "xx"'),
+    );
+    // The setting itself is untouched: it belongs to the church, not this build.
+    expect(store.settings.channelSlots[1]?.targetLanguage).toBe("xx");
   });
   it("stopLive stops the channel and clears it", () => {
     store.goLive();
@@ -484,17 +513,7 @@ describe("AppStore with two feeds", () => {
     store = new AppStore({
       settings,
       audioElement: document.createElement("audio"),
-      createRouter: () =>
-        ({
-          onError: null,
-          state: "test",
-          init: async () => {},
-          setVolume: () => {},
-          enqueue: () => {},
-          schedulePcm: () => true,
-          listenerStream: async () => null,
-          close: () => {},
-        }) as never,
+      createRouter: silentRouter,
       createChannel: (slot, onChange) => {
         const feed = new FakeChannel();
         feed.targetLanguage = slot.targetLanguage;

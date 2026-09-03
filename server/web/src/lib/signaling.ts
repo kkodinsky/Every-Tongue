@@ -61,12 +61,26 @@ export function generatePeerId(random: () => number = secureRandom): string {
 /// room code it is never read aloud or typed, so it can be as long as it needs
 /// to be unguessable, and unlike a peer id it IS a secret — it is what stops
 /// somebody who has read the code off the door sign from answering a phone
-/// with their own audio (see api/signal.ts). Minted once per room code and
-/// kept by the console (listenerBroadcast.ts), so a restarted console presents
-/// the same one and re-claims its own room.
+/// with their own audio (see api/signal.ts). Kept by the console for a
+/// PERMANENT code only (listenerBroadcast.ts), so a restarted console presents
+/// the same one and re-claims its own room; a random code is never reopened,
+/// so its secret is minted for the session and forgotten with it.
 export function generateHostSecret(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/// The shape the server accepts a room secret in: at least 16 random bytes as
+/// hex or base64url. PAIRED with HOST_PATTERN in api/signal.ts, which cannot
+/// import this (every api/ file builds alone); change both together, and the
+/// test that feeds generateHostSecret through this is what catches drift.
+const HOST_SECRET_PATTERN = /^[A-Za-z0-9_-]{22,128}$/;
+
+/// Whether a stored value can be presented as a room secret at all. The console
+/// checks what it reads back from localStorage against this, so a value somebody
+/// edited in devtools cannot make every claim fail with bad_host forever.
+export function isValidHostSecret(value: string): boolean {
+  return HOST_SECRET_PATTERN.test(value);
 }
 
 export interface PendingOffer {
@@ -179,6 +193,14 @@ export class SignalClient {
   /// "room_taken" when another console already holds this code.
   async claimRoom(room: string, host: string): Promise<void> {
     await this.post({ action: "claim-room", room, host });
+  }
+
+  /// Console → room, on stop. Lets go of the claim at once so the next console
+  /// to open this code (the booth laptop after the office laptop's rehearsal)
+  /// is not told the code is held for the minutes until the claim would have
+  /// lapsed. Only the holder's secret releases; anyone else's is a no-op.
+  async releaseRoom(room: string, host: string): Promise<void> {
+    await this.post({ action: "release-room", room, host });
   }
 
   /// Listener → console. `lang` declares which feed the phone wants, so it

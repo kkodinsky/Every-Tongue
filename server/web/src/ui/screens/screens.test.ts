@@ -1,20 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { SignalClient } from "../../lib/signaling";
-import { Settings, type KeyValueStorage } from "../../lib/settings";
-import type { OutputRouter } from "../../channel/outputRouter";
+import { Settings } from "../../lib/settings";
 import { AppStore, type ChannelHandle } from "../store";
+import { fakeStorage, offlineSignal, silentRouter } from "../testing/fakes";
 import { LiveScreen } from "./liveScreen";
 import { SettingsScreen } from "./settingsScreen";
-
-const fakeStorage = (): KeyValueStorage => {
-  const map = new Map<string, string>();
-  return {
-    getItem: (k) => map.get(k) ?? null,
-    setItem: (k, v) => void map.set(k, v),
-    removeItem: (k) => void map.delete(k),
-  };
-};
 
 class FakeChannel implements ChannelHandle {
   state: ChannelHandle["state"] = { kind: "live" };
@@ -274,32 +264,6 @@ describe("Live rail input warning", () => {
 // to be readable off the operating surface, or the console is lying about what
 // it is running. Per PRODUCT.md the operator's job is to know at a glance that
 // it is working — which means knowing what "it" currently is.
-/// A signalling server that answers every request with an empty room. These
-/// tests turn listener streaming on (the Listeners card only renders then), and
-/// without this the store's default client would POST to a server that is not
-/// running and the poll loop would spend the test logging connection refusals.
-const offlineSignal = () =>
-  new SignalClient("/api/signal", async () => ({
-    ok: true,
-    status: 200,
-    json: async () => ({ offers: [] }),
-  }) as unknown as Response);
-
-/// The test host has no AudioContext, so the real router would report "audio
-/// output unavailable" on every run — a true statement about vitest, not about
-/// the console.
-const silentRouter = () =>
-  ({
-    onError: null,
-    state: "test",
-    init: async () => {},
-    setVolume: () => {},
-    enqueue: () => {},
-    schedulePcm: () => {},
-    listenerStream: async () => null,
-    close: () => {},
-  }) as unknown as OutputRouter;
-
 describe("Live rail on-demand feeds", () => {
   let host: HTMLElement;
   let store: AppStore | null = null;

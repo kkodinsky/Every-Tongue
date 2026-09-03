@@ -1,7 +1,7 @@
 import { channelOptions, resolveDevice, type AudioDeviceInfo } from "../../channel/audioDevices";
 import { LISTEN_PATH } from "../../lib/joinQr";
 import { DBFS_FLOOR } from "../../lib/audioMath";
-import { GEMINI_TARGETS } from "../../lib/geminiLive";
+import { GEMINI_TARGETS, isGeminiTarget } from "../../lib/geminiLive";
 import { checkGlossaryFile, formatGlossarySize, GLOSSARY_ACCEPT } from "../../lib/glossaryFile";
 import { outputChannelOptions } from "../../lib/outputChannels";
 import { ON_DEMAND_LIMIT_MAX, SLOT_COUNT, type ChannelSlot } from "../../lib/settings";
@@ -789,7 +789,22 @@ export class SettingsScreen implements Screen {
       }
       controls.fields.style.display = slot.enabled ? "" : "none";
 
-      this.fillOptions(controls.language, languageOptions);
+      // A stored code this build does not speak (a synced row from a newer
+      // build) is shown as itself, greyed, rather than as a blank picker or a
+      // silent fall-back to English that would then sync everywhere.
+      this.fillOptions(
+        controls.language,
+        isGeminiTarget(slot.targetLanguage)
+          ? languageOptions
+          : [
+              ...languageOptions,
+              {
+                value: slot.targetLanguage,
+                label: `${slot.targetLanguage} — not available in this build`,
+                disabled: true,
+              },
+            ],
+      );
       controls.language.value = slot.targetLanguage;
       controls.language.disabled = active;
 
@@ -814,10 +829,15 @@ export class SettingsScreen implements Screen {
     const liveHold = "Not while a session is live — the tone would play into the listeners' feed.";
     this.audioTestButton.disabled = this.store.audioTestRunning || active;
     this.audioTestButton.title = active ? liveHold : "";
-    const testResult = this.store.audioTestResult;
+    // The reason is written on the result line while the hold is on, not only
+    // in the tooltip: a tooltip never shows on touch, and a state with no word
+    // beside it is the one thing DESIGN.md does not allow.
+    const testResult = active ? liveHold : this.store.audioTestResult;
     this.audioTestResult.style.display = testResult ? "" : "none";
     this.audioTestResult.textContent = testResult ?? "";
-    this.audioTestResult.className = `test-result ${testResult?.startsWith("✗") ? "bad" : "good"}`;
+    this.audioTestResult.className = `test-result ${
+      active ? "held" : testResult?.startsWith("✗") ? "bad" : "good"
+    }`;
 
     const hasDevices = this.store.devices !== null;
     this.deviceErrorBanner.style.display = this.store.deviceError ? "" : "none";
@@ -859,11 +879,20 @@ export class SettingsScreen implements Screen {
 
   /// Rebuild a select's options only when the set actually changed, so an open
   /// dropdown or focus is never yanked away by an unrelated update.
-  private fillOptions(select: HTMLSelectElement, options: { value: string; label: string }[]): void {
-    const want = options.map((o) => `${o.value}\u0000${o.label}`).join("|");
+  private fillOptions(
+    select: HTMLSelectElement,
+    options: { value: string; label: string; disabled?: boolean }[],
+  ): void {
+    const want = options.map((o) => `${o.value}\u0000${o.label}${o.disabled ? "\u0000-" : ""}`).join("|");
     if (select.dataset.options === want) return;
     select.dataset.options = want;
-    select.replaceChildren(...options.map((o) => el("option", { value: o.value }, [o.label])));
+    select.replaceChildren(
+      ...options.map((o) => {
+        const option = el("option", { value: o.value }, [o.label]);
+        if (o.disabled) option.disabled = true;
+        return option;
+      }),
+    );
   }
 
   private fillDevices(

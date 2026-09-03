@@ -1,4 +1,3 @@
-import { GEMINI_TARGETS } from "./geminiLive";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "./noiseGate";
 import { normalizeRoomCode } from "./signaling";
 
@@ -164,17 +163,17 @@ export class NamedKeyStore {
 /// them (2026-08-20). A stored slot that still has one is read without it.
 export interface ChannelSlot {
   enabled: boolean;
-  /// A code from GEMINI_TARGETS. Anything else stored here — an old engine's
-  /// code, a hand edit, a synced row from a build that spoke a language this
-  /// one does not — reads as the slot's default, because a feed configured
-  /// for a language the engine cannot speak fails at Go Live in front of the
-  /// congregation, and the picker could not even show what was wrong.
+  /// Normally a code from GEMINI_TARGETS, but stored and read back AS IS. A
+  /// code this build does not know — a synced row from a newer build that
+  /// speaks a language this one does not — is the church's setting, not this
+  /// laptop's to correct: reading it as the default and writing that back
+  /// would sync a silent revert to every other machine. The store skips such
+  /// a slot at Go Live and says so in the log; Settings shows the code and
+  /// that it is not available here (see isGeminiTarget in lib/geminiLive.ts).
   targetLanguage: string;
   /// Encoded output channel: "device" | "m<n>" | "s<n>" (see outputChannels.ts).
   output: string;
 }
-
-const isGeminiTarget = (code: string): boolean => GEMINI_TARGETS.some((t) => t.code === code);
 
 export const SLOT_COUNT = 2;
 
@@ -522,9 +521,7 @@ export class Settings {
             const e = entry as Partial<ChannelSlot>;
             const slot = slots[i]!;
             if (typeof e.enabled === "boolean") slot.enabled = e.enabled;
-            // Only a language the engine speaks (see ChannelSlot.targetLanguage);
-            // anything else keeps the slot's default.
-            if (typeof e.targetLanguage === "string" && isGeminiTarget(e.targetLanguage)) {
+            if (typeof e.targetLanguage === "string" && e.targetLanguage) {
               slot.targetLanguage = e.targetLanguage;
             }
             if (typeof e.output === "string" && e.output) slot.output = e.output;

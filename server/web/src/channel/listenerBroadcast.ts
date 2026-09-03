@@ -18,6 +18,7 @@
 import {
   generateHostSecret,
   generateRoomCode,
+  isValidHostSecret,
   normalizeRoomCode,
   SignalError,
   type PendingOffer,
@@ -46,11 +47,12 @@ const POLL_MS = 1000;
 /// Re-publish the language list this often even when it hasn't changed, so it
 /// outlives the room TTL for as long as the console is actually running.
 const FEED_REPUBLISH_MS = 60_000;
-/// Where this console keeps the secret it claimed each room code with, keyed
-/// by the code. A console that crashes mid-service and is reopened presents the
-/// same secret and takes its own room straight back — without this it would be
-/// told its printed code is "held by another console" for the three minutes
-/// until the old claim expired, which is exactly the moment nobody can wait.
+/// Where this console keeps the secret it claimed a PERMANENT room code with,
+/// keyed by the code. A console that crashes mid-service and is reopened
+/// presents the same secret and takes its own room straight back — without this
+/// it would be told its printed code is "held by another console" for the three
+/// minutes until the old claim expired, which is exactly the moment nobody can
+/// wait. Random codes are never written here (see start).
 const HOST_SECRET_PREFIX = "clt.roomHost.";
 
 /// The browser's localStorage, when there is one this page may touch. Safari
@@ -173,17 +175,22 @@ export class ListenerBroadcast {
   /// console without a permanent code keeps behaving.
   start(preferred?: string | null): string {
     if (this.roomCode) return this.roomCode;
-    this.roomCode = (preferred ? normalizeRoomCode(preferred) : null) ?? generateRoomCode();
-    this.hostSecret = this.hostSecretFor(this.roomCode);
+    const permanent = preferred ? normalizeRoomCode(preferred) : null;
+    this.roomCode = permanent ?? generateRoomCode();
+    // Only a permanent code's secret is worth remembering: it is the one a
+    // restarted console has to present again to take its own room back. A
+    // random code is never reopened, so a secret kept for it would be one more
+    // localStorage entry per service, forever — minted here and forgotten.
+    this.hostSecret = permanent ? this.hostSecretFor(permanent) : generateHostSecret();
     this.polling = true;
     void this.pollLoop();
     this.deps.onChange();
     return this.roomCode;
   }
 
-  /// The secret this console uses for `room`: the one it used last time, or a
-  /// fresh one, remembered for next time. Per code, not per console — a random
-  /// room is never reopened, so only a permanent code ever reads one back.
+  /// The secret this console uses for the permanent code `room`: the one it
+  /// used last time, or a fresh one, remembered for next time. Per code, not
+  /// per console, because two churches' consoles on one laptop are two rooms.
   private hostSecretFor(room: string): string {
     const storage = this.deps.storage === undefined ? browserStorage() : this.deps.storage;
     const key = HOST_SECRET_PREFIX + room;
@@ -191,7 +198,7 @@ export class ListenerBroadcast {
       const kept = storage?.getItem(key);
       // Shape-checked against what the server accepts, so a value somebody
       // edited in devtools cannot make every claim fail with bad_host forever.
-      if (kept && /^[A-Za-z0-9_-]{22,128}$/.test(kept)) return kept;
+      if (kept && isValidHostSecret(kept)) return kept;
     } catch {
       /* unreadable storage — mint below */
     }
@@ -210,11 +217,14 @@ export class ListenerBroadcast {
   /// another console holds the code, which on a permanent code the operator
   /// has to resolve by hand, so it is said plainly and the room is not opened.
   ///
-  /// Any OTHER failure lets the loop go ahead unclaimed. A server from before
-  /// claims existed answers bad_action; a store blip is a store blip. The
-  /// listener path must never be the thing that keeps a room from opening for
-  /// a reason the operator cannot see or fix, so the protection is skipped
-  /// rather than the service.
+  /// Any OTHER failure lets the loop go ahead. A server from before claims
+  /// existed answers bad_action; a store blip is a store blip. The listener
+  /// path must never be the thing that keeps a room from opening for a reason
+  /// the operator cannot see or fix, so the protection is skipped rather than
+  /// the service — and only briefly, because every pull-offers that presents
+  /// the secret claims an unclaimed room itself (api/signal.ts). The operator
+  /// is told once, in the event log, so a claim that keeps failing is a thing
+  /// they can see rather than a warning in a devtools pane nobody has open.
   private async claimRoom(room: string): Promise<boolean> {
     if (!this.hostSecret) return true;
     try {
@@ -225,7 +235,9 @@ export class ListenerBroadcast {
         this.roomTaken(room);
         return false;
       }
-      console.warn(`[listeners] could not claim room ${room}: ${String(e)}`);
+      this.deps.onError(
+        `listeners: could not claim room ${room} — running unclaimed until the next poll succeeds`,
+      );
       return true;
     }
   }
@@ -245,6 +257,8 @@ export class ListenerBroadcast {
   /// Unconditional, and safe to call at any time — including from an error
   /// path. Never throws.
   stop(): void {
+    const room = this.roomCode;
+    const secret = this.hostSecret;
     this.polling = false;
     this.roomCode = null;
     this.hostSecret = null;
@@ -256,7 +270,32 @@ export class ListenerBroadcast {
       }
     }
     this.peers.clear();
+    this.releaseClaim(room, secret);
     this.deps.onChange();
+  }
+
+  /// Hands the code back the moment the console stops, so the next console to
+  /// open it — the booth laptop after the office laptop's rehearsal, a
+  /// different browser holding a different secret — is not told the church's
+  /// own code is somebody else's for the three minutes until this claim would
+  /// have lapsed on its own.
+  ///
+  /// Best-effort and unawaited: stop() is synchronous, is called from error
+  /// paths, and never throws, so nothing here may either. A release that fails
+  /// leaves the claim to its TTL, which is exactly what happened before this
+  /// existed. Sent for a random code as well — nobody will reopen one, but
+  /// telling the two apart would cost a flag for the sake of one request per
+  /// stop. Sent even when this console has just been told the room is not
+  /// its own: the server only deletes a claim that matches, so that is a no-op.
+  private releaseClaim(room: string | null, secret: string | null): void {
+    if (!room || !secret) return;
+    try {
+      void this.deps.signal.releaseRoom(room, secret).catch((e: unknown) => {
+        console.warn(`[listeners] could not release room ${room}: ${String(e)}`);
+      });
+    } catch {
+      /* stop() never throws, whatever the signal client does */
+    }
   }
 
   private async pollLoop(): Promise<void> {

@@ -189,9 +189,6 @@ export class GeminiChannel implements ChannelHandle {
   /// stopped feed can never come back to life on a timer.
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempt = 0;
-  /// True once the server acknowledged THIS socket's setup. A close before it
-  /// arrives means the setup itself was refused, not that the session ended.
-  private setupAcknowledged = false;
   /// Whether this socket asked for the session cap to be lifted, and whether
   /// the model has already refused it. Per-channel and sticky: once refused we
   /// never ask again for the life of the feed.
@@ -217,7 +214,6 @@ export class GeminiChannel implements ChannelHandle {
     const epoch = ++this.startEpoch;
     this.setState({ kind: "connecting" });
     this.lastError = null;
-    this.setupAcknowledged = false; // per socket, not per channel
     // Close the line, keep the pane. A reconnect every ~10 minutes is ordinary
     // operation here, and wiping the captions each time made a routine event
     // look like a fault to anyone reading along.
@@ -300,8 +296,8 @@ export class GeminiChannel implements ChannelHandle {
 
       await new Promise<void>((resolve, reject) => {
         ws.onopen = () => resolve();
-        ws.onerror = () => reject(new Error("Gemini socket failed to connect"));
-        setTimeout(() => reject(new Error("Gemini socket open timed out")), 15000);
+        ws.onerror = () => reject(new SocketNeverOpened("Gemini socket failed to connect"));
+        setTimeout(() => reject(new SocketNeverOpened("Gemini socket open timed out")), 15000);
       });
       if (this.cancelled(epoch)) {
         // stop() closed this.ws; a drop mid-handshake only nulled it. Either
@@ -335,7 +331,9 @@ export class GeminiChannel implements ChannelHandle {
       // ladder, and reconnected at 0 ms forever without ever reaching FAILED.
       this.setupTimer = setTimeout(() => {
         this.setupTimer = null;
-        if (this.cancelled(epoch) || this.setupAcknowledged) return;
+        // Still `connecting` means the acknowledgement never came: goLive()
+        // is the only way out of that state on a socket that stays open.
+        if (this.cancelled(epoch) || this._state.kind !== "connecting") return;
         this.handleDrop("Gemini never acknowledged the setup");
       }, SETUP_ACK_TIMEOUT_MS);
     } catch (e) {
@@ -343,9 +341,24 @@ export class GeminiChannel implements ChannelHandle {
       // everything this attempt held and may own a replacement by now; tearing
       // down here would take the new session's mic with it.
       if (this.cancelled(epoch)) return;
-      // The socket may have opened before something local failed. Left open it
-      // is a billed session with no feed, and its eventual close would arrive
-      // as a drop on a channel that already reported failure.
+      // A socket that never opened is a DROP, not a failure of this channel:
+      // the network is down or the service is unreachable, and the reconnect
+      // ladder exists for exactly that. It must go through handleDrop rather
+      // than to FAILED, because a reconnect attempt made while the wifi is
+      // still out fails to connect too — and ending the ladder there left the
+      // feed dead for the rest of the service the first time the room's wifi
+      // blinked for twenty seconds. (The browser fires `close` right after
+      // `error`, but this catch runs first and closeQuietly below silences it,
+      // so the drop has to be raised by hand.)
+      if (e instanceof SocketNeverOpened) {
+        this.handleDrop(e.message);
+        return;
+      }
+      // Anything else is local — no key, no microphone, a graph that would not
+      // build — and no amount of retrying fixes it. The socket may have opened
+      // before it failed; left open it is a billed session with no feed, and
+      // its eventual close would arrive as a drop on a channel that already
+      // reported failure.
       closeQuietly(this.ws);
       this.ws = null;
       this.releaseEverything();
@@ -356,7 +369,6 @@ export class GeminiChannel implements ChannelHandle {
 
   /// The server accepted the setup: this socket is now a session.
   private goLive(): void {
-    this.setupAcknowledged = true;
     this.clearSetupTimer();
     this.startedAtMs = Date.now();
     // A session that reached live paid off whatever backoff got us here, so
@@ -378,6 +390,17 @@ export class GeminiChannel implements ChannelHandle {
         `${this.askedToLiftCap ? " cap-lifted" : ""}${this.holdRequested ? " (held)" : ""}`,
       true,
     );
+  }
+
+  /// Let go of the current socket, closing it if it is still open. A drop
+  /// raised by the socket's own close finds it already dead and this is a
+  /// no-op; a drop raised by the setup watchdog or a give-up finds it OPEN —
+  /// a session Google is billing for, whose later events the `this.ws !== ws`
+  /// guards would swallow — so nulling the field alone would leak it. Nulled
+  /// so the capture pump stops offering it audio.
+  private dropSocket(): void {
+    closeQuietly(this.ws);
+    this.ws = null;
   }
 
   private clearSetupTimer(): void {
@@ -422,7 +445,9 @@ export class GeminiChannel implements ChannelHandle {
     // sticky. The code matters: a wifi blip during the first handshake closes
     // 1006, and reading that as a refusal put the session cap back for the
     // whole service on a model that accepts the field.
-    if (code === CLOSE_UNSUPPORTED_DATA && this.askedToLiftCap && !this.setupAcknowledged) {
+    // "Before the acknowledgement" is the state itself: a socket that was
+    // acknowledged went live, and only a live socket is ever reconnecting.
+    if (code === CLOSE_UNSUPPORTED_DATA && this.askedToLiftCap && this._state.kind === "connecting") {
       this.capLiftRefused = true;
       this.reconnectAttempt = 0;
       this.diag(`${message} — model refused contextWindowCompression, retrying without it`, true);
@@ -434,7 +459,7 @@ export class GeminiChannel implements ChannelHandle {
       // A failed feed holds nothing: no mic (the tab's recording indicator
       // would otherwise stay lit on a dead feed), no contexts, no phone taps.
       this.startEpoch += 1;
-      this.ws = null;
+      this.dropSocket();
       this.releaseEverything();
       this.closePlayback();
       this.setState({ kind: "failed", message });
@@ -447,7 +472,7 @@ export class GeminiChannel implements ChannelHandle {
     // acquired the mic, throw on its own closed context, and release the
     // replacement's capture on the way out: ON AIR, with no input.
     this.startEpoch += 1;
-    this.ws = null; // the dead socket, so the capture pump stops offering it audio
+    this.dropSocket();
     this.releaseEverything();
     this.setState({ kind: "reconnecting", attempt });
     this.diag(`${message} — reconnecting in ${delayMs} ms (attempt ${attempt})`, true);
@@ -778,6 +803,10 @@ export class GeminiChannel implements ChannelHandle {
     this.onChange?.();
   }
 }
+
+/// The handshake never completed: connection refused, DNS, or the open timed
+/// out. Named so start()'s catch can tell a drop from a local failure.
+class SocketNeverOpened extends Error {}
 
 /// Close a socket without hearing about it: its onclose is what turns a close
 /// into a drop, and this is a close we chose.

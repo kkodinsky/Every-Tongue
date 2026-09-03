@@ -90,6 +90,13 @@ export function geminiTargetName(code: string): string {
   return GEMINI_TARGETS.find((l) => l.code === code)?.name ?? code;
 }
 
+/// Whether this build's engine speaks `code`. The one place that question is
+/// answered — the store asks it at Go Live and for on-demand requests, Settings
+/// asks it to label a slot — so the gates cannot drift apart.
+export function isGeminiTarget(code: string): boolean {
+  return GEMINI_TARGETS.some((l) => l.code === code);
+}
+
 /// Asks the model, in words, for the thing `echoTargetLanguage: false` asks for
 /// as a flag: leave alone what the room has already said in the target language.
 ///

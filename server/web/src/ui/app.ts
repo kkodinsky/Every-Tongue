@@ -1,6 +1,6 @@
 import { Settings } from "../lib/settings";
 import { shouldOfferTour } from "../lib/tour";
-import { el } from "./dom";
+import { el, holdInert } from "./dom";
 import { appVersion, hasUnreadNotes, latestNoteDate, RELEASE_NOTES } from "../lib/releaseNotes";
 import type { ScreenId } from "./router";
 import type { Screen } from "./screens/screen";
@@ -207,11 +207,12 @@ class App {
   private showNotes(): void {
     if (this.notesOverlay) return;
     const previouslyFocused = document.activeElement;
+    let releaseInert: (() => void) | null = null;
     const close = (): void => {
       this.notesOverlay?.remove();
       this.notesOverlay = null;
       document.removeEventListener("keydown", onKey);
-      this.root.removeAttribute("inert");
+      releaseInert?.();
       if (previouslyFocused instanceof HTMLElement) previouslyFocused.focus();
     };
     const onKey = (e: KeyboardEvent): void => {
@@ -246,11 +247,7 @@ class App {
     document.body.append(overlay);
     document.addEventListener("keydown", onKey);
     this.notesOverlay = overlay;
-    // setAttribute rather than the `inert` property: the overlay hangs off
-    // <body>, outside the app root, so this covers exactly the console and
-    // nothing else — and the attribute form works in every DOM, test DOMs
-    // included, where the property may not exist.
-    this.root.setAttribute("inert", "");
+    releaseInert = holdInert(this.root);
     closeButton.focus();
 
     this.store.settings.notesSeenDate = latestNoteDate();

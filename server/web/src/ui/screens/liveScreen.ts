@@ -5,7 +5,7 @@ import { DBFS_FLOOR } from "../../lib/audioMath";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "../../lib/noiseGate";
 import { formatOutputSpec } from "../../lib/outputChannels";
 import type { TranslationState } from "../../lib/stateMachine";
-import { clockTime, el, formatElapsed } from "../dom";
+import { clockTime, el, formatElapsed, holdInert } from "../dom";
 import type { AppStore } from "../store";
 import { VuMeter } from "../vuMeter";
 import type { Screen } from "./screen";
@@ -90,6 +90,10 @@ export class LiveScreen implements Screen {
   /// on every tick of the elapsed clock.
   private renderedQrUrl: string | null = null;
   private escapeQrOverlay: ((e: KeyboardEvent) => void) | null = null;
+  /// Set while the QR sheet is up: releases the console from `inert` and
+  /// remembers where focus was, so closing the sheet puts a keyboard operator
+  /// back on the control they came from rather than on nothing.
+  private closeQrSheet: (() => void) | null = null;
   private emptyRow: HTMLElement | null = null;
   private lastRenderedSeq = -1;
   private readonly lineNodes = new Map<number, HTMLElement>();
@@ -565,12 +569,25 @@ export class LiveScreen implements Screen {
 
   /// The sheet is parented to body and covers the console; while it is up the
   /// console beneath it is `inert`, so Tab cannot reach End Session behind a
-  /// projected QR code. Same treatment as the patch-notes overlay in app.ts.
+  /// projected QR code. Same hold as the patch-notes overlay in app.ts — and
+  /// counted with it, so closing one never frees the console under the other.
   private showQrOverlay(visible: boolean): void {
     this.qrOverlay.style.display = visible ? "" : "none";
-    const app = document.getElementById("app") ?? this.root;
-    if (visible) app.setAttribute("inert", "");
-    else app.removeAttribute("inert");
+    if (visible) {
+      if (this.closeQrSheet) return;
+      const app = document.getElementById("app") ?? this.root;
+      const release = holdInert(app);
+      const previouslyFocused = document.activeElement;
+      this.qrOverlay.tabIndex = -1;
+      this.qrOverlay.focus();
+      this.closeQrSheet = () => {
+        release();
+        if (previouslyFocused instanceof HTMLElement) previouslyFocused.focus();
+      };
+      return;
+    }
+    this.closeQrSheet?.();
+    this.closeQrSheet = null;
   }
 
   update(): void {

@@ -6,14 +6,19 @@ const PEER = "0123456789abcdef";
 /// A console's room secret: 16 bytes as hex, the shape signaling.ts mints.
 const HOST = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
 const OTHER_HOST = "ffffffffffffffffffffffffffffffff";
+const HOST_KEY = `sig:${ROOM}:host`;
 
 /// Stands in for Upstash's REST endpoint, which takes a command array and
 /// answers `{result}`. Records commands so tests can assert on TTLs and on the
 /// read-and-clear behaviour that keeps two consoles from double-answering.
 ///
-/// Results are handed out in order, one per command. Every console-side action
-/// now begins with a GET of the room's host key, so those tests queue a `null`
-/// (nobody has claimed the room) ahead of the result they are really testing.
+/// Results are handed out in order, one per command; an empty queue answers
+/// "OK". Every console-side action begins with a look at the room's host key —
+/// GET when no secret is presented, GETEX (renewing) for a pull-offers that
+/// presents one — so those tests queue that answer (`null`: nobody holds the
+/// room) ahead of the result they are really testing. A request with an
+/// address then spends one INCR (and an EXPIRE when the counter is new) before
+/// its own commands.
 function fakeRedis(results: unknown[] = []) {
   const commands: unknown[][] = [];
   const queue = [...results];
@@ -107,10 +112,25 @@ describe("POST /api/signal", () => {
   it("drops offers older than the phone's answer window", async () => {
     const stale = storedOffer({ peer: "aaaaaaaa", at: Date.now() - 46_000 });
     const fresh = storedOffer({ peer: "bbbbbbbb", at: Date.now() - 20_000 });
-    const { fetcher } = fakeRedis([null, [stale, fresh]]);
+    // GET host, LPOP, then one EXISTS for the stale offer's wait mark: 0.
+    const { commands, fetcher } = fakeRedis([null, [stale, fresh], 0]);
     vi.stubGlobal("fetch", fetcher);
     const res = await POST(request({ action: "pull-offers", room: ROOM }));
     expect(await res.json()).toEqual({ offers: [{ peer: "bbbbbbbb", sdp: "v=0" }] });
+    // Only the stale one was asked about; a fresh offer pays nothing for this.
+    expect(commands.map((c) => c[0])).toEqual(["GET", "LPOP", "EXISTS"]);
+    expect(commands[2]?.[1]).toBe(`sig:${ROOM}:wait:aaaaaaaa`);
+  });
+
+  // A phone told to wait by a 429 extends its own deadline by the Retry-After,
+  // so its offer can be past the allowance with a congregant still holding the
+  // phone. Its answer polls leave a mark; the mark keeps the offer.
+  it("keeps a stale offer whose phone says it is still waiting", async () => {
+    const stale = storedOffer({ peer: "aaaaaaaa", at: Date.now() - 90_000 });
+    const { fetcher } = fakeRedis([null, [stale], 1]);
+    vi.stubGlobal("fetch", fetcher);
+    const res = await POST(request({ action: "pull-offers", room: ROOM }));
+    expect(await res.json()).toEqual({ offers: [{ peer: "aaaaaaaa", sdp: "v=0" }] });
   });
 
   // Pushed by the deploy before stamping existed: it can only be seconds old,
@@ -130,13 +150,16 @@ describe("POST /api/signal", () => {
     expect(commands[1]?.[3]).toBe("EX");
   });
 
-  it("returns null while the console has not answered", async () => {
+  it("returns null while the console has not answered, and marks the phone as waiting", async () => {
     const { commands, fetcher } = fakeRedis([null]);
     vi.stubGlobal("fetch", fetcher);
     const res = await POST(request({ action: "pull-answer", room: ROOM, peer: PEER }));
     expect(await res.json()).toEqual({ sdp: null });
-    // Nothing to delete, so no second round trip.
-    expect(commands).toHaveLength(1);
+    // Nothing to delete; instead the mark that lets pull-offers keep this
+    // phone's offer past its age allowance, expiring on that same allowance.
+    expect(commands).toHaveLength(2);
+    expect(commands[1]?.slice(0, 4)).toEqual(["SET", `sig:${ROOM}:wait:${PEER}`, "1", "EX"]);
+    expect(commands[1]?.[4]).toBe(45);
   });
 
   it("consumes the answer on read so a reconnect cannot replay a dead session", async () => {
@@ -145,6 +168,8 @@ describe("POST /api/signal", () => {
     const res = await POST(request({ action: "pull-answer", room: ROOM, peer: PEER }));
     expect(await res.json()).toEqual({ sdp: "v=0" });
     expect(commands[1]).toEqual(["DEL", `sig:${ROOM}:ans:${PEER}`]);
+    // No wait mark on the answered path: the phone is about to stop asking.
+    expect(commands).toHaveLength(2);
   });
 
   // The room code is the only gate on this endpoint, so its shape is enforced
@@ -177,6 +202,16 @@ describe("POST /api/signal", () => {
       request({ action: "offer", room: ROOM, peer: PEER, sdp: "x".repeat(64 * 1024 + 1) }),
     );
     expect(await huge.json()).toEqual({ error: "bad_sdp" });
+    expect(fetcher.mock.calls).toHaveLength(0);
+  });
+
+  // The console's answer is held to the same shape as the phone's offer, and
+  // refused before the room's claim is even looked at.
+  it("rejects a malformed answer without touching the store", async () => {
+    const { fetcher } = fakeRedis();
+    vi.stubGlobal("fetch", fetcher);
+    const res = await POST(request({ action: "answer", room: ROOM, peer: "nope!", sdp: "v=0" }));
+    expect(await res.json()).toEqual({ error: "bad_peer" });
     expect(fetcher.mock.calls).toHaveLength(0);
   });
 
@@ -338,7 +373,7 @@ describe("room claims", () => {
     expect(res.status).toBe(200);
     // NX: first come, first held. EX: a console that vanishes lets go of its
     // code within minutes rather than holding it until somebody clears Redis.
-    expect(commands[0]).toEqual(["SET", `sig:${ROOM}:host`, HOST, "NX", "EX", expect.any(Number)]);
+    expect(commands[0]).toEqual(["SET", HOST_KEY, HOST, "NX", "EX", expect.any(Number)]);
     expect(commands).toHaveLength(1);
   });
 
@@ -352,8 +387,8 @@ describe("room claims", () => {
     const res = await POST(request({ action: "claim-room", room: ROOM, host: HOST }));
 
     expect(res.status).toBe(200);
-    expect(commands[1]).toEqual(["GET", `sig:${ROOM}:host`]);
-    expect(commands[2]?.slice(0, 2)).toEqual(["EXPIRE", `sig:${ROOM}:host`]);
+    expect(commands[1]).toEqual(["GET", HOST_KEY]);
+    expect(commands[2]?.slice(0, 2)).toEqual(["EXPIRE", HOST_KEY]);
   });
 
   it("refuses a room another console holds, with the status the operator can act on", async () => {
@@ -376,12 +411,20 @@ describe("room claims", () => {
     expect(res.status).toBe(200);
   });
 
-  it("rejects a secret too short to be one", async () => {
+  it("rejects a secret too short to be one, on every action that carries one", async () => {
     const { fetcher } = fakeRedis();
     vi.stubGlobal("fetch", fetcher);
     for (const host of ["", "short", "has spaces in it and is long enough", 42]) {
-      const res = await POST(request({ action: "claim-room", room: ROOM, host }));
-      expect(res.status).toBe(400);
+      for (const action of ["claim-room", "release-room", "pull-offers"]) {
+        const res = await POST(request({ action, room: ROOM, host }));
+        expect(res.status, `${action} ${String(host)}`).toBe(400);
+        expect(await res.json()).toEqual({ error: "bad_host" });
+      }
+    }
+    // Absent is not malformed on the two that need one: it is still refused,
+    // but for the missing secret, and still before the store is touched.
+    for (const action of ["claim-room", "release-room"]) {
+      const res = await POST(request({ action, room: ROOM }));
       expect(await res.json()).toEqual({ error: "bad_host" });
     }
     expect(fetcher.mock.calls).toHaveLength(0);
@@ -391,34 +434,66 @@ describe("room claims", () => {
   // room so nobody joins, put their own audio in a congregant's ears, or hand
   // the phones a menu of their choosing.
   it("refuses console actions that present the wrong secret for a held room", async () => {
-    const actions: Record<string, unknown>[] = [
-      { action: "pull-offers", room: ROOM, host: OTHER_HOST },
-      { action: "pull-offers", room: ROOM },
-      { action: "answer", room: ROOM, peer: PEER, sdp: "v=0", host: OTHER_HOST },
-      { action: "answer", room: ROOM, peer: PEER, sdp: "v=0" },
-      { action: "publish-feeds", room: ROOM, feeds: [{ code: "ru", name: "Russian" }] },
+    const actions: [Record<string, unknown>, string][] = [
+      // A poll that presents a secret renews-or-claims in one command; every
+      // other look at the claim is a plain GET.
+      [{ action: "pull-offers", room: ROOM, host: OTHER_HOST }, "GETEX"],
+      [{ action: "pull-offers", room: ROOM }, "GET"],
+      [{ action: "answer", room: ROOM, peer: PEER, sdp: "v=0", host: OTHER_HOST }, "GET"],
+      [{ action: "answer", room: ROOM, peer: PEER, sdp: "v=0" }, "GET"],
+      [{ action: "publish-feeds", room: ROOM, feeds: [{ code: "ru", name: "Russian" }] }, "GET"],
     ];
-    for (const body of actions) {
+    for (const [body, look] of actions) {
       const { commands, fetcher } = fakeRedis([HOST]);
       vi.stubGlobal("fetch", fetcher);
       const res = await POST(request(body));
       expect(res.status, body["action"] as string).toBe(403);
       expect(await res.json()).toEqual({ error: "not_host" });
       // Looked, and touched nothing else.
-      expect(commands.map((c) => c[0])).toEqual(["GET"]);
+      expect(commands.map((c) => c[0])).toEqual([look]);
+      expect(commands[0]?.[1]).toBe(HOST_KEY);
     }
   });
 
-  it("serves the holder, and keeps its claim alive on every poll", async () => {
-    const { commands, fetcher } = fakeRedis([HOST, 1, [storedOffer()]]);
+  it("serves the holder, renewing its claim in the same command that reads it", async () => {
+    const { commands, fetcher } = fakeRedis([HOST, [storedOffer()]]);
     vi.stubGlobal("fetch", fetcher);
 
     const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
 
     expect(await res.json()).toEqual({ offers: [{ peer: PEER, sdp: "v=0" }] });
-    // The claim lives exactly as long as the console keeps polling.
-    expect(commands.map((c) => c[0])).toEqual(["GET", "EXPIRE", "LPOP"]);
-    expect(commands[1]?.[1]).toBe(`sig:${ROOM}:host`);
+    // GETEX reads and pushes the expiry out in one trip — two commands per
+    // poll in the steady state where GET + EXPIRE + LPOP was three. The claim
+    // lives exactly as long as the console keeps polling.
+    expect(commands.map((c) => c[0])).toEqual(["GETEX", "LPOP"]);
+    expect(commands[0]).toEqual(["GETEX", HOST_KEY, "EX", expect.any(Number)]);
+    expect(commands[0]?.[3]).toBeGreaterThan(0);
+  });
+
+  // The claim is carried by the poll, not by claim-room alone: a console whose
+  // claim-room was lost to a store blip, or whose claim lapsed during an outage
+  // longer than the TTL, takes the room on its first poll rather than running
+  // an open room until somebody else asks for it.
+  it("takes an unclaimed room on the first poll that presents a secret", async () => {
+    const { commands, fetcher } = fakeRedis([null, "OK", [storedOffer()]]);
+    vi.stubGlobal("fetch", fetcher);
+
+    const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
+
+    expect(res.status).toBe(200);
+    expect(commands.map((c) => c[0])).toEqual(["GETEX", "SET", "LPOP"]);
+    // The same NX-with-expiry claim-room would have made.
+    expect(commands[1]).toEqual(["SET", HOST_KEY, HOST, "NX", "EX", expect.any(Number)]);
+  });
+
+  // Two consoles polling an empty room in the same instant: the SET NX decides,
+  // and the loser is told so rather than both serving the room.
+  it("refuses the poll that lost the race to claim", async () => {
+    const { fetcher } = fakeRedis([null, null, OTHER_HOST]);
+    vi.stubGlobal("fetch", fetcher);
+    const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "not_host" });
   });
 
   it("lets the holder answer and publish", async () => {
@@ -446,28 +521,51 @@ describe("room claims", () => {
 
   // A console tab from before claims existed sends no secret. Refusing it would
   // take that church's room down in the middle of a deploy; the protection
-  // arrives with its next restart instead.
-  it("allows console actions on a room nobody has claimed, secret or not", async () => {
-    for (const host of [undefined, HOST]) {
-      const { commands, fetcher } = fakeRedis([null, [storedOffer()]]);
+  // arrives with its next restart instead. (Removable after 2026-10-01.)
+  it("allows console actions on a room nobody has claimed when no secret is sent", async () => {
+    const { commands, fetcher } = fakeRedis([null, [storedOffer()]]);
+    vi.stubGlobal("fetch", fetcher);
+    const res = await POST(request({ action: "pull-offers", room: ROOM }));
+    expect(res.status).toBe(200);
+    // Nothing to renew and nothing to claim with: a plain look, then the poll.
+    expect(commands.map((c) => c[0])).toEqual(["GET", "LPOP"]);
+  });
+
+  // The office laptop rehearsed on the permanent code and stopped; the booth
+  // laptop, a different browser with a different secret, goes live minutes
+  // later and must not be told the church's own code is somebody else's.
+  it("releases the claim when the holder stops", async () => {
+    const { commands, fetcher } = fakeRedis([HOST, 1]);
+    vi.stubGlobal("fetch", fetcher);
+    const res = await POST(request({ action: "release-room", room: ROOM, host: HOST }));
+    expect(await res.json()).toEqual({ ok: true, released: true });
+    expect(commands).toEqual([
+      ["GET", HOST_KEY],
+      ["DEL", HOST_KEY],
+    ]);
+  });
+
+  it("does not release a claim that is not the caller's", async () => {
+    for (const held of [OTHER_HOST, null]) {
+      const { commands, fetcher } = fakeRedis([held]);
       vi.stubGlobal("fetch", fetcher);
-      const res = await POST(
-        request({ action: "pull-offers", room: ROOM, ...(host ? { host } : {}) }),
-      );
+      const res = await POST(request({ action: "release-room", room: ROOM, host: HOST }));
+      // ok, not an error: a console that lost its claim while stopping has
+      // nothing to release, and is stopping regardless.
       expect(res.status).toBe(200);
-      // Nothing to refresh: EXPIRE on a key nobody holds would be a wasted trip.
-      expect(commands.map((c) => c[0])).toEqual(["GET", "LPOP"]);
+      expect(await res.json()).toEqual({ ok: true, released: false });
+      expect(commands.map((c) => c[0])).toEqual(["GET"]);
     }
   });
 
   // The phone side never learns the secret and never needs it.
   it("never asks a phone for a secret", async () => {
-    const { fetcher } = fakeRedis([null]);
+    const { commands, fetcher } = fakeRedis([null]);
     vi.stubGlobal("fetch", fetcher);
     const res = await POST(request({ action: "pull-answer", room: ROOM, peer: PEER }));
     expect(res.status).toBe(200);
-    // No GET of the host key ahead of the answer lookup.
-    expect(fetcher.mock.calls).toHaveLength(1);
+    // No look at the host key ahead of the answer lookup.
+    expect(commands.some((c) => c[1] === HOST_KEY)).toBe(false);
   });
 });
 
@@ -493,29 +591,54 @@ describe("rate limiting", () => {
   // at once after an access-point reboot can spend the phones' whole bucket;
   // the one thing that must survive that is the console's pull-offers, because
   // it is the only way any of those phones gets an answer.
-  it("counts the console's actions in a bucket the phones cannot empty", async () => {
+  it("counts the verified console's actions in a bucket the phones cannot empty", async () => {
     for (const body of [
-      { action: "pull-offers", room: ROOM },
-      { action: "answer", room: ROOM, peer: PEER, sdp: "v=0" },
-      { action: "publish-feeds", room: ROOM, feeds: [{ code: "ru", name: "Russian" }] },
-      { action: "claim-room", room: ROOM, host: HOST },
+      { action: "pull-offers", room: ROOM, host: HOST },
+      { action: "answer", room: ROOM, peer: PEER, sdp: "v=0", host: HOST },
+      { action: "publish-feeds", room: ROOM, feeds: [{ code: "ru", name: "Russian" }], host: HOST },
     ]) {
-      const { commands, fetcher } = fakeRedis([1]);
+      // The room is held by HOST, so the secret verifies; then the count.
+      const { commands, fetcher } = fakeRedis([HOST, 1]);
       vi.stubGlobal("fetch", fetcher);
       await POST(request(body, "203.0.113.7"));
-      expect(commands[0]?.[0], body.action).toBe("INCR");
-      expect(String(commands[0]?.[1]), body.action).toContain("sig:rl:host:203.0.113.7:");
+      expect(commands[1]?.[0], body.action).toBe("INCR");
+      expect(String(commands[1]?.[1]), body.action).toContain("sig:rl:host:203.0.113.7:");
     }
     for (const body of [
       offer,
       { action: "pull-answer", room: ROOM, peer: PEER },
       { action: "feeds", room: ROOM },
+      // Made before there is a claim to check against, and one per stop:
+      // neither proves anything, so neither counts as the console.
+      { action: "claim-room", room: ROOM, host: HOST },
+      { action: "release-room", room: ROOM, host: HOST },
     ]) {
       const { commands, fetcher } = fakeRedis([1]);
       vi.stubGlobal("fetch", fetcher);
       await POST(request(body, "203.0.113.7"));
+      expect(commands[0]?.[0], body.action).toBe("INCR");
       expect(String(commands[0]?.[1]), body.action).not.toContain(":host:");
     }
+  });
+
+  // The bucket follows the proof, not the action name: before this, any client
+  // on the church's address could spend the console's bucket by posting
+  // "pull-offers" without a secret. Now it spends its own.
+  it("counts an unauthenticated console action with the phones", async () => {
+    // No secret at all, on an unclaimed room: allowed, but not as the console.
+    const bare = fakeRedis([null, 1]);
+    vi.stubGlobal("fetch", bare.fetcher);
+    expect((await POST(request({ action: "pull-offers", room: ROOM }, "203.0.113.7"))).status).toBe(200);
+    expect(bare.commands[1]?.[0]).toBe("INCR");
+    expect(String(bare.commands[1]?.[1])).toContain("sig:rl:203.0.113.7:");
+    expect(String(bare.commands[1]?.[1])).not.toContain(":host:");
+
+    // The wrong secret for a held room: counted with the phones, then refused.
+    const wrong = fakeRedis([HOST, 1, 1]);
+    vi.stubGlobal("fetch", wrong.fetcher);
+    const res = await POST(request({ action: "pull-offers", room: ROOM, host: OTHER_HOST }, "203.0.113.7"));
+    expect(res.status).toBe(403);
+    expect(String(wrong.commands[1]?.[1])).not.toContain(":host:");
   });
 
   it("keeps serving the console while the phones are over their limit", async () => {
@@ -524,9 +647,11 @@ describe("rate limiting", () => {
     vi.stubGlobal("fetch", phones.fetcher);
     expect((await POST(request(offer, "203.0.113.7"))).status).toBe(429);
 
-    const console_ = fakeRedis([1, null, null]);
+    const console_ = fakeRedis([HOST, 1, 1, null]);
     vi.stubGlobal("fetch", console_.fetcher);
-    expect((await POST(request({ action: "pull-offers", room: ROOM }, "203.0.113.7"))).status).toBe(200);
+    expect(
+      (await POST(request({ action: "pull-offers", room: ROOM, host: HOST }, "203.0.113.7"))).status,
+    ).toBe(200);
   });
 
   it("takes the client from the left of x-forwarded-for, not a proxy", async () => {
@@ -552,6 +677,39 @@ describe("rate limiting", () => {
     expect(retryAfter).toBeGreaterThanOrEqual(1);
     expect(retryAfter).toBeLessThanOrEqual(60);
     expect(await res.json()).toEqual({ error: "rate_limited" });
+  });
+
+  // A throttled phone polls nothing until its Retry-After is up, so the mark
+  // its last poll left could lapse under a long wait — and the console, back
+  // from the restart that caused the storm, would drop the offer of a phone
+  // doing exactly as it was told. The refusal marks the phone for the wait.
+  it("marks a throttled phone as waiting for the whole of its Retry-After", async () => {
+    const { commands, fetcher } = fakeRedis([9999, "OK"]);
+    vi.stubGlobal("fetch", fetcher);
+
+    const res = await POST(request({ action: "pull-answer", room: ROOM, peer: PEER }, "203.0.113.7"));
+
+    expect(res.status).toBe(429);
+    const retryAfter = Number(res.headers.get("Retry-After"));
+    expect(commands[1]?.slice(0, 4)).toEqual(["SET", `sig:${ROOM}:wait:${PEER}`, "1", "EX"]);
+    expect(commands[1]?.[4]).toBe(retryAfter + 45);
+    // Only the phone's answer poll earns this; a throttled offer does not.
+    const other = fakeRedis([9999]);
+    vi.stubGlobal("fetch", other.fetcher);
+    await POST(request(offer, "203.0.113.7"));
+    expect(other.commands).toHaveLength(1);
+  });
+
+  it("still answers 429 when the waiting mark cannot be written", async () => {
+    const fetcher = vi.fn(async (_url: string, init?: RequestInit) => {
+      const command = JSON.parse(String(init?.body)) as unknown[];
+      if (command[0] === "INCR") return new Response(JSON.stringify({ result: 9999 }), { status: 200 });
+      return new Response("nope", { status: 500 });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const res = await POST(request({ action: "pull-answer", room: ROOM, peer: PEER }, "203.0.113.7"));
+    // A 502 here would read to the phone as a failed join, not a busy minute.
+    expect(res.status).toBe(429);
   });
 
   // A whole congregation behind one address must not be throttled on a normal

@@ -92,6 +92,8 @@ function harness(
     storage?: KeyValueStorage | null;
     /// What the server says to claim-room. Default: the room is ours.
     claim?: () => Promise<void>;
+    /// Whether release-room fails, as it would with the store down at stop.
+    releaseFails?: boolean;
   } = {},
 ) {
   const peers: FakePeer[] = [];
@@ -101,6 +103,9 @@ function harness(
   const offerQueue = [...(options.offers ?? [])];
   const signal = {
     claimRoom: vi.fn(async (_room: string, _host: string) => options.claim?.()),
+    releaseRoom: vi.fn(async (_room: string, _host: string) => {
+      if (options.releaseFails) throw new Error("store down");
+    }),
     pullOffers: vi.fn(async (_room: string, _host?: string) => offerQueue.shift() ?? []),
     sendAnswer: vi.fn(async (_room: string, peer: string, sdp: string, host?: string) => {
       answers.push({ peer, sdp, ...(host ? { host } : {}) });
@@ -699,22 +704,72 @@ describe("room claims", () => {
 
   // A server from before claims existed answers bad_action, and a store blip
   // is a store blip. Neither may stop a room from opening: the listener path
-  // must never be what silences a service for a reason nobody can see.
-  it("opens the room unclaimed when the claim fails for any other reason", async () => {
+  // must never be what silences a service for a reason nobody can see. The
+  // operator IS told, once — the poll claims the room itself on the server, so
+  // the line is a note about a gap of one tick, not a fault to act on.
+  it("opens the room unclaimed, and says so once, when the claim fails for any other reason", async () => {
     const { broadcast, signal, errors } = harness({
       offers: [[offer("aaaaaaaa")]],
       claim: async () => {
         throw new SignalError("old server", "bad_action");
       },
     });
-    broadcast.start();
+    const room = broadcast.start();
     await settle();
 
     expect(broadcast.room).not.toBeNull();
     expect(signal.pullOffers).toHaveBeenCalled();
     expect(broadcast.listenerCount).toBe(1);
-    expect(errors).toEqual([]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain(`could not claim room ${room}`);
+    expect(errors[0]).toContain("unclaimed");
     broadcast.stop();
+  });
+
+  // The office laptop rehearsed on the permanent code and stopped; the booth
+  // laptop — a different browser, holding a different secret — goes live
+  // minutes later. It must not be told the church's own code is somebody
+  // else's for the three minutes the old claim would otherwise have lasted.
+  it("releases its claim on stop, under the secret that made it", async () => {
+    const { broadcast, signal } = harness();
+    broadcast.start("J4K7PQ");
+    await settle();
+    const host = signal.claimRoom.mock.calls[0]![1];
+    expect(signal.releaseRoom).not.toHaveBeenCalled();
+
+    broadcast.stop();
+
+    expect(signal.releaseRoom).toHaveBeenCalledOnce();
+    expect(signal.releaseRoom).toHaveBeenCalledWith("J4K7PQ", host);
+  });
+
+  // stop() is called from error paths and must never throw; a release the
+  // store refuses just leaves the claim to lapse on its own, as it always did.
+  it("survives a release that fails, without a word to the operator", async () => {
+    const { broadcast, errors } = harness({ releaseFails: true });
+    broadcast.start("J4K7PQ");
+    await settle();
+    expect(() => broadcast.stop()).not.toThrow();
+    await settle();
+    expect(broadcast.room).toBeNull();
+    expect(errors).toEqual([]);
+  });
+
+  // A random code is never reopened, so a secret kept for it would be one more
+  // localStorage entry per service, forever.
+  it("remembers the secret only for a permanent code", async () => {
+    const storage = fakeStorage();
+    const random = harness({ storage });
+    random.broadcast.start();
+    await settle();
+    expect(storage.map.size).toBe(0);
+    random.broadcast.stop();
+
+    const fixed = harness({ storage });
+    fixed.broadcast.start("J4K7PQ");
+    await settle();
+    expect([...storage.map.keys()]).toEqual(["clt.roomHost.J4K7PQ"]);
+    fixed.broadcast.stop();
   });
 
   // Mid-service: the console lost its network for longer than the claim's

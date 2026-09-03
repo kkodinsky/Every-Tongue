@@ -19,12 +19,34 @@
 /// had read the sign could drain the room's offers so nobody joined, answer a
 /// phone with their own SDP and put their own audio in a congregant's ears, or
 /// publish a language menu of their choosing. So a console now CLAIMS its room
-/// with a random secret it minted itself (`claim-room`), and pull-offers, answer
-/// and publish-feeds must present that secret for as long as the claim stands.
-/// The secret never reaches a phone. A room nobody has claimed still accepts
-/// those actions without one, so a console tab opened before this deploy keeps
-/// working — the protection arrives with the next console restart, which is
-/// every Sunday.
+/// with a random secret it minted itself, and pull-offers, answer and
+/// publish-feeds must present that secret for as long as the claim stands. The
+/// secret never reaches a phone.
+///
+/// The claim is CARRIED BY THE POLL. `claim-room` exists so a console learns
+/// "somebody else has this code" before it opens, in words an operator can act
+/// on; but the thing that actually holds the room is every pull-offers, which
+/// renews the claim if it is this console's and takes it if nobody holds it. So
+/// a room is unclaimed for at most one poll tick, and a console whose claim
+/// lapsed during a long outage takes its code back on its first poll home
+/// instead of leaving it open. `release-room` lets a console that STOPS give the
+/// code up at once, rather than making the next console wait out the TTL.
+///
+/// The trade-off this accepts, on purpose: anyone who has read the printed code
+/// can claim it FIRST, before the church's console goes live, and hold it. What
+/// they get for that is not the room — no phone hears them — it is a denial, and
+/// a loud one: the console's event log names the code, says another console
+/// holds it, and states the fix (Settings, a different code, reprint the sign).
+/// The alternative this replaced, on main, was the same person silently
+/// draining offers or answering phones with their own audio while the console
+/// reported nothing wrong. A stated denial beats an unstated takeover.
+///
+/// A room nobody has claimed still accepts console actions without a secret, so
+/// a console tab opened before this deploy keeps working — the protection
+/// arrives with the next console restart, which is every Sunday. That allowance
+/// can be removed after 2026-10-01, by which point every console has restarted
+/// on a build that claims. Removing it means: `checkHost` refuses an absent
+/// host outright, and the "legacy" branches and tests below go.
 ///
 /// The rate limit below is in code rather than a Vercel Firewall rule because
 /// it has to be reasoned about alongside the polling rates it governs — and
@@ -53,7 +75,18 @@ const MAX_SDP_BYTES = 64 * 1024;
 /// start, open a billed Gemini session for nobody. Forty-five seconds is the
 /// phone's window plus slack for a slow poll on either side; past it nobody is
 /// waiting for the answer.
-const OFFER_MAX_AGE_MS = 45_000;
+///
+/// UNLESS the phone says it still is. A phone that was told to wait by a 429
+/// extends its own deadline by the Retry-After (up to two minutes of patience),
+/// so its offer can be older than this with a real congregant still holding
+/// the phone. Every pull-answer that finds no answer yet leaves a "still
+/// waiting" mark (`waitKey`), and a stale offer whose phone has such a mark is
+/// kept. The mark lasts these same 45 seconds past the phone's last poll — or
+/// past the end of a wait it was told to keep, when the poll was a 429 — so an
+/// un-throttled phone that gave up is forgotten on the same clock as before,
+/// and the ghost-answer bug above does not come back through this door.
+const OFFER_MAX_AGE_S = 45;
+const OFFER_MAX_AGE_MS = OFFER_MAX_AGE_S * 1000;
 
 /// A console publishes the languages a phone may join in, so the phone offers
 /// exactly those rather than a fixed list that promises what nobody is speaking.
@@ -99,6 +132,12 @@ const MAX_FEED_NAME = 48;
 /// their own: the phones can exhaust theirs, and the console keeps answering
 /// the ones that get through.
 ///
+/// The console's bucket is keyed on VERIFIED identity, not on the action name.
+/// A request only counts there once its secret has been checked against the
+/// claim it holds — so a reconnect storm cannot lock the console out, and a
+/// deliberate same-address attacker cannot spend the console's bucket either,
+/// because without the secret their "pull-offers" is counted with the phones.
+///
 /// It costs nothing in guessing terms: a room lives 180 seconds, so even
 /// spending a room's entire lifetime at this rate buys ~7,200 attempts against
 /// 387 million codes — a 0.002% chance. The keyspace defends the rooms; this
@@ -110,14 +149,23 @@ const ROOM_PATTERN = /^[ABCDEFGHJKLMNPQRTWXY3456789]{6}$/;
 const PEER_PATTERN = /^[0-9a-f]{8,64}$/;
 /// The console's room secret: at least 16 random bytes, as hex or base64url.
 /// Unlike a room code it is never read aloud or printed, so it can be long.
+///
+/// PAIRED with `isValidHostSecret` in web/src/lib/signaling.ts, which the
+/// console checks its stored secret against before presenting it. Kept inlined
+/// here because api/ files cannot import (see the header); change both together.
 const HOST_PATTERN = /^[A-Za-z0-9_-]{22,128}$/;
 /// BCP-47-ish language tag the listener wants. Kept opaque here — the console
 /// decides whether it has a feed for it; this only bounds what can be stored.
 const LANG_PATTERN = /^[A-Za-z]{2,8}(-[A-Za-z0-9]{2,8})?$/;
 
-/// The actions only a console takes. They share the console's rate bucket, and
-/// (claim-room aside) they must present the room's secret once one is held.
-const HOST_ACTIONS = new Set(["claim-room", "pull-offers", "answer", "publish-feeds"]);
+/// The actions that act AS the console on a room, and so are checked against
+/// its claim before anything else — including before they are counted, since
+/// which rate bucket they belong to depends on whether the check passed.
+///
+/// Not `claim-room` or `release-room`: the first is by nature made before there
+/// is a claim to check against, and the second is one request per stop. Both
+/// count with the phones.
+const VERIFIED_HOST_ACTIONS = new Set(["pull-offers", "answer", "publish-feeds"]);
 
 /// The Vercel Marketplace integration injects Upstash credentials under either
 /// UPSTASH_* or the older KV_* aliases depending on how the store was created.
@@ -158,7 +206,10 @@ function clientAddress(request: Request): string | null {
 ///
 /// Two sides, two keys: the console's actions are counted apart from the
 /// phones', so a congregation's reconnect storm can never 429 the console that
-/// is trying to answer it (see RATE_LIMIT_MAX).
+/// is trying to answer it (see RATE_LIMIT_MAX). "host" here means the caller
+/// has already PROVED it is the console — the secret it presented matched the
+/// room's claim — so a same-address client without the secret cannot spend the
+/// console's bucket by naming a console action.
 ///
 /// FAILS OPEN. If the store cannot be reached, the request is allowed: this
 /// limit protects a bill, and no bill is worth a congregation losing the
@@ -189,22 +240,61 @@ const offersKey = (room: string) => `sig:${room}:offers`;
 const answerKey = (room: string, peer: string) => `sig:${room}:ans:${peer}`;
 const feedsKey = (room: string) => `sig:${room}:feeds`;
 const hostKey = (room: string) => `sig:${room}:host`;
+/// Set by a phone's pull-answer while it is still waiting; read by pull-offers
+/// before it throws a stale offer away (see OFFER_MAX_AGE_S).
+const waitKey = (room: string, peer: string) => `sig:${room}:wait:${peer}`;
 
-/// The secret currently holding this room, or null when no console has claimed
-/// it (a console from before claims existed, or a room that is not open).
-async function heldHost(room: string): Promise<string | null> {
-  const held = await redis(["GET", hostKey(room)]);
-  return typeof held === "string" ? held : null;
+/// The outcome of checking a console-side request against the room's claim.
+///
+/// `allowed` is whether the action may go ahead. `verified` is the stronger
+/// statement that the presented secret IS the room's claim — the only basis on
+/// which a request is counted in the console's rate bucket. An unclaimed room
+/// allows an action without verifying anyone.
+interface HostCheck {
+  allowed: boolean;
+  verified: boolean;
 }
 
-/// Whether a console-side action may go ahead.
+/// Checks `host` against the room's claim, and — when `renew` is set, which is
+/// pull-offers — keeps the claim alive or takes the room if it is free.
 ///
-/// An UNCLAIMED room says yes to anyone: refusing would take down the room of
-/// every church whose console tab predates claims, and the whole point of the
-/// listener path is that it never becomes the thing that silences a service. A
-/// CLAIMED room says yes only to the secret that claimed it.
-function hostAllowed(held: string | null, host: unknown): boolean {
-  return held === null || (typeof host === "string" && sameSecret(held, host));
+/// An UNCLAIMED room says yes to a request with NO secret: refusing would take
+/// down the room of every church whose console tab predates claims, and the
+/// whole point of the listener path is that it never becomes the thing that
+/// silences a service. (Allowance removable after 2026-10-01; see the header.)
+/// A CLAIMED room says yes only to the secret that claimed it.
+///
+/// The renewing path is one command in the steady state: GETEX reads the
+/// claim and pushes its expiry out in the same trip, where the earlier GET +
+/// EXPIRE was two. On a room nobody holds GETEX returns null and sets nothing,
+/// and the request's own secret is then written with SET NX — so the console
+/// takes an empty room on its first poll, and a claim that lapsed during a
+/// long outage is re-taken by the console coming home rather than left open
+/// for whoever asks next. If that SET loses a race with another console, one
+/// GET settles whose the room is.
+async function checkHost(room: string, host: string | undefined, renew: boolean): Promise<HostCheck> {
+  if (host === undefined) {
+    // Legacy: a console from before claims existed. Allowed while the room is
+    // nobody's; never renewing, never verified.
+    const held = await redis(["GET", hostKey(room)]);
+    return { allowed: typeof held !== "string", verified: false };
+  }
+  let held: unknown;
+  if (renew) {
+    held = await redis(["GETEX", hostKey(room), "EX", ROOM_TTL_SECONDS]);
+    if (held == null) {
+      const set = await redis(["SET", hostKey(room), host, "NX", "EX", ROOM_TTL_SECONDS]);
+      if (set === "OK") return { allowed: true, verified: true };
+      held = await redis(["GET", hostKey(room)]);
+    }
+  } else {
+    held = await redis(["GET", hostKey(room)]);
+  }
+  // Still nobody's (the race above lost AND the winner lapsed in the same
+  // microseconds): treated as the unclaimed room it is. The next poll claims.
+  if (typeof held !== "string") return { allowed: true, verified: false };
+  const match = sameSecret(held, host);
+  return { allowed: match, verified: match };
 }
 
 /// Constant-time over equal lengths, so a comparison cannot leak how much of a
@@ -237,6 +327,17 @@ function parseFeeds(value: unknown): { code: string; name: string; onDemand?: bo
   return feeds;
 }
 
+/// The peer id and SDP an offer or answer carries, or the 400 that refuses
+/// them. Shared by the two actions so a console's answer and a phone's offer
+/// are held to exactly the same shape.
+function parsePeerSdp(body: Record<string, unknown>): { peer: string; sdp: string } | Response {
+  const peer = body["peer"];
+  const sdp = body["sdp"];
+  if (typeof peer !== "string" || !PEER_PATTERN.test(peer)) return bad("bad_peer");
+  if (typeof sdp !== "string" || sdp.length === 0 || sdp.length > MAX_SDP_BYTES) return bad("bad_sdp");
+  return { peer, sdp };
+}
+
 function bad(error: string, status = 400): Response {
   return Response.json({ error }, { status });
 }
@@ -253,26 +354,65 @@ export async function POST(request: Request): Promise<Response> {
   const room = body["room"];
   if (typeof room !== "string" || !ROOM_PATTERN.test(room)) return bad("bad_room");
 
-  // Counted after parsing, because which bucket a request belongs to depends
-  // on what it asks for. A request that never parsed costs the store nothing
-  // and needs no counting.
-  const wait = await rateLimitWait(request, HOST_ACTIONS.has(String(action)) ? "host" : "phone");
-  if (wait !== null) {
-    return Response.json(
-      { error: "rate_limited" },
-      { status: 429, headers: { "Retry-After": String(wait) } },
-    );
+  // A malformed secret is refused before the store is touched, on every action
+  // that carries one. An absent secret is a different thing: on the actions
+  // that allow it, it means "a console from before claims" (see checkHost).
+  const host = body["host"];
+  if (host !== undefined && (typeof host !== "string" || !HOST_PATTERN.test(host))) {
+    return bad("bad_host");
   }
 
   try {
+    // Console-side actions are checked against the claim BEFORE they are
+    // counted, because the check decides which bucket they count in: a
+    // verified console in its own, everyone else with the phones. Their
+    // payloads are validated first so a malformed request costs the store
+    // nothing at all — the same order every other action has always had.
+    let check: HostCheck | null = null;
+    if (VERIFIED_HOST_ACTIONS.has(String(action))) {
+      if (action === "answer") {
+        const parsed = parsePeerSdp(body);
+        if (parsed instanceof Response) return parsed;
+      } else if (action === "publish-feeds" && !parseFeeds(body["feeds"])) {
+        return bad("bad_feeds");
+      }
+      check = await checkHost(room, host, action === "pull-offers");
+    }
+
+    // Counted after parsing, because which bucket a request belongs to depends
+    // on what it asks for — and, for the console's actions, on whether it
+    // proved who it is. A request that never parsed costs the store nothing
+    // and needs no counting.
+    const wait = await rateLimitWait(request, check?.verified ? "host" : "phone");
+    if (wait !== null) {
+      // A phone told to wait polls nothing until the wait is over, so its last
+      // "still waiting" mark (pull-answer, below) would lapse under a
+      // Retry-After longer than the mark — and the console, coming back from
+      // the very restart that caused the storm, would throw away the offer of
+      // a phone that is doing exactly what it was told. So the refusal itself
+      // marks the phone, for the wait plus the usual allowance. One command
+      // per THROTTLED answer poll only; best-effort, because a 502 here would
+      // read to the phone as a failed join rather than a busy minute.
+      const peer = body["peer"];
+      if (action === "pull-answer" && typeof peer === "string" && PEER_PATTERN.test(peer)) {
+        try {
+          await redis(["SET", waitKey(room, peer), "1", "EX", wait + OFFER_MAX_AGE_S]);
+        } catch {
+          /* the mark is a courtesy; the 429 is the answer */
+        }
+      }
+      return Response.json(
+        { error: "rate_limited" },
+        { status: 429, headers: { "Retry-After": String(wait) } },
+      );
+    }
+    if (check && !check.allowed) return bad("not_host", 403);
+
     switch (action) {
       case "offer": {
-        const peer = body["peer"];
-        const sdp = body["sdp"];
-        if (typeof peer !== "string" || !PEER_PATTERN.test(peer)) return bad("bad_peer");
-        if (typeof sdp !== "string" || sdp.length === 0 || sdp.length > MAX_SDP_BYTES) {
-          return bad("bad_sdp");
-        }
+        const parsed = parsePeerSdp(body);
+        if (parsed instanceof Response) return parsed;
+        const { peer, sdp } = parsed;
         const lang = body["lang"];
         if (lang !== undefined && (typeof lang !== "string" || !LANG_PATTERN.test(lang))) {
           return bad("bad_lang");
@@ -291,16 +431,20 @@ export async function POST(request: Request): Promise<Response> {
       }
 
       case "claim-room": {
-        const host = body["host"];
-        if (typeof host !== "string" || !HOST_PATTERN.test(host)) return bad("bad_host");
+        if (typeof host !== "string") return bad("bad_host");
         // NX: the first console to claim a room holds it. Same TTL as the room's
         // other keys and refreshed by every pull-offers, so a console that
         // vanishes releases its code within minutes — and one that comes back
         // sooner re-claims below, because it presents the same secret.
+        //
+        // This is the console's EARLY answer, asked before it opens so that a
+        // taken code is reported before anyone is listening. The poll would
+        // claim the room anyway (checkHost); what this adds is the 409 in
+        // time for the operator to act on it.
         const set = await redis(["SET", hostKey(room), host, "NX", "EX", ROOM_TTL_SECONDS]);
         if (set === "OK") return Response.json({ ok: true });
-        const held = await heldHost(room);
-        if (held === null) {
+        const held = await redis(["GET", hostKey(room)]);
+        if (typeof held !== "string") {
           // Expired between the SET and the GET — a gap of microseconds, but a
           // console told "taken" about a room nobody holds would be told to go
           // change its printed code for no reason. One more try settles it.
@@ -318,54 +462,73 @@ export async function POST(request: Request): Promise<Response> {
         return bad("room_taken", 409);
       }
 
+      case "release-room": {
+        if (typeof host !== "string") return bad("bad_host");
+        // Only the holder may let go, so the check is GET-and-compare rather
+        // than a bare DEL. Not atomic: the claim could lapse and be re-taken by
+        // another console between the two commands, and this DEL would then
+        // take that console's fresh claim. The window is microseconds and the
+        // cost is nil — its next poll re-claims (checkHost) — so a Lua script
+        // would buy exactness nobody would ever notice.
+        //
+        // Why this exists: a permanent code rehearsed on the office laptop
+        // used to be held for up to three minutes after that console stopped,
+        // and the booth laptop — a different browser, a different secret —
+        // that went live minutes later was told the church's own code was
+        // somebody else's. Stopping now hands the code back at once.
+        const held = await redis(["GET", hostKey(room)]);
+        const ours = typeof held === "string" && sameSecret(held, host);
+        if (ours) await redis(["DEL", hostKey(room)]);
+        // ok either way: a console that lost its claim while stopping has
+        // nothing to release, and is stopping regardless.
+        return Response.json({ ok: true, released: ours });
+      }
+
       case "pull-offers": {
-        const held = await heldHost(room);
-        if (!hostAllowed(held, body["host"])) return bad("not_host", 403);
-        // The claim lives exactly as long as the console keeps polling: this
-        // runs once a second while the room is open and stops the moment the
-        // console does, which is when the code should become claimable again.
-        if (held !== null) await redis(["EXPIRE", hostKey(room), ROOM_TTL_SECONDS]);
+        // The claim was checked — and renewed or taken — in checkHost above.
         // LPOP with a count both reads and clears in one round trip, so two
         // consoles polling the same room cannot hand back the same offer twice.
         const raw = await redis(["LPOP", offersKey(room), MAX_OFFERS_PER_PULL]);
         const entries = Array.isArray(raw) ? raw : raw == null ? [] : [raw];
         const now = Date.now();
-        const offers = entries.flatMap((entry) => {
+        const offers: { peer: string; sdp: string; lang?: string }[] = [];
+        for (const entry of entries) {
+          let parsed: Record<string, unknown>;
           try {
-            const parsed = JSON.parse(String(entry)) as Record<string, unknown>;
-            if (typeof parsed["peer"] !== "string" || typeof parsed["sdp"] !== "string") return [];
-            // The phone behind this stopped waiting long ago; answering it would
-            // cost a listener slot and possibly a billed feed for nobody. An
-            // entry with no stamp predates stamping and is kept, since it could
-            // only have been pushed in the seconds around a deploy.
-            const at = parsed["at"];
-            if (typeof at === "number" && now - at > OFFER_MAX_AGE_MS) return [];
-            const lang = parsed["lang"];
-            return [
-              {
-                peer: parsed["peer"],
-                sdp: parsed["sdp"],
-                ...(typeof lang === "string" ? { lang } : {}),
-              },
-            ];
+            parsed = JSON.parse(String(entry)) as Record<string, unknown>;
           } catch {
-            return [];
+            continue;
           }
-        });
+          const peer = parsed["peer"];
+          const sdp = parsed["sdp"];
+          if (typeof peer !== "string" || typeof sdp !== "string") continue;
+          // The phone behind this stopped waiting long ago; answering it would
+          // cost a listener slot and possibly a billed feed for nobody. An
+          // entry with no stamp predates stamping and is kept, since it could
+          // only have been pushed in the seconds around a deploy.
+          //
+          // Unless the phone is still asking: a phone waiting out a 429 has a
+          // deadline longer than this allowance, and says so with its wait
+          // mark. One EXISTS per STALE offer only — the ordinary, fresh offer
+          // pays nothing for this.
+          const at = parsed["at"];
+          if (typeof at === "number" && now - at > OFFER_MAX_AGE_MS) {
+            const waiting = await redis(["EXISTS", waitKey(room, peer)]);
+            if (waiting !== 1) continue;
+          }
+          const lang = parsed["lang"];
+          offers.push({ peer, sdp, ...(typeof lang === "string" ? { lang } : {}) });
+        }
         return Response.json({ offers });
       }
 
       case "answer": {
-        const peer = body["peer"];
-        const sdp = body["sdp"];
-        if (typeof peer !== "string" || !PEER_PATTERN.test(peer)) return bad("bad_peer");
-        if (typeof sdp !== "string" || sdp.length === 0 || sdp.length > MAX_SDP_BYTES) {
-          return bad("bad_sdp");
-        }
-        // The one action that puts audio in a congregant's ears, so the one
-        // where an impostor with the door-sign code would do the most harm.
-        if (!hostAllowed(await heldHost(room), body["host"])) return bad("not_host", 403);
-        await redis(["SET", answerKey(room, peer), sdp, "EX", ROOM_TTL_SECONDS]);
+        // Validated and checked against the claim above: the one action that
+        // puts audio in a congregant's ears, so the one where an impostor with
+        // the door-sign code would do the most harm.
+        const parsed = parsePeerSdp(body);
+        if (parsed instanceof Response) return parsed;
+        await redis(["SET", answerKey(room, parsed.peer), parsed.sdp, "EX", ROOM_TTL_SECONDS]);
         return Response.json({ ok: true });
       }
 
@@ -373,7 +536,15 @@ export async function POST(request: Request): Promise<Response> {
         const peer = body["peer"];
         if (typeof peer !== "string" || !PEER_PATTERN.test(peer)) return bad("bad_peer");
         const sdp = await redis(["GET", answerKey(room, peer)]);
-        if (typeof sdp !== "string") return Response.json({ sdp: null });
+        if (typeof sdp !== "string") {
+          // Still waiting, and saying so: this mark is what lets pull-offers
+          // keep an offer older than OFFER_MAX_AGE_S whose phone is in fact
+          // still holding on (a throttled phone extends its own deadline by the
+          // Retry-After). One extra command per poll, and only while a phone
+          // is waiting — the answered path below pays nothing.
+          await redis(["SET", waitKey(room, peer), "1", "EX", OFFER_MAX_AGE_S]);
+          return Response.json({ sdp: null });
+        }
         // Consumed on read: a listener applies an answer exactly once, and
         // leaving it behind would let a reconnect pick up a dead session.
         await redis(["DEL", answerKey(room, peer)]);
@@ -381,9 +552,9 @@ export async function POST(request: Request): Promise<Response> {
       }
 
       case "publish-feeds": {
+        // Validated and checked against the claim above.
         const feeds = parseFeeds(body["feeds"]);
         if (!feeds) return bad("bad_feeds");
-        if (!hostAllowed(await heldHost(room), body["host"])) return bad("not_host", 403);
         // Same TTL as the offer list, refreshed on every publish: the languages
         // are only meaningful while the console that serves them is running, and
         // a stale list would offer a phone a language nobody is speaking.

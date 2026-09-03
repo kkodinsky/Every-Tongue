@@ -102,7 +102,7 @@ export function applyConfig(storage: KeyValueStorage, config: unknown): void {
 /// fixed by SYNCED_KEYS, so this is an honest comparison rather than a
 /// stringify that could differ on ordering alone.
 export function configsEqual(a: ConsoleConfig, b: ConsoleConfig): boolean {
-  return SYNCED_KEYS.every((key) => a[key] === b[key]);
+  return changedKeys(a, b).length === 0;
 }
 
 /// The keys whose value differs between two snapshots — what this browser has

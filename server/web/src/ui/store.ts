@@ -11,7 +11,8 @@ import { ListenerBroadcast, type ListenerFeed } from "../channel/listenerBroadca
 import { SignalClient, type RoomFeed } from "../lib/signaling";
 import { GeminiChannel } from "../channel/geminiChannel";
 import { OutputRouter } from "../channel/outputRouter";
-import { GEMINI_TARGETS, geminiTargetName } from "../lib/geminiLive";
+import { GEMINI_TARGETS, geminiTargetName, isGeminiTarget } from "../lib/geminiLive";
+import { withinMs } from "../lib/timing";
 import {
   listenerMenu,
   ON_DEMAND_START_TIMEOUT_MS,
@@ -648,7 +649,25 @@ export class AppStore {
     // One WebSocket session per feed: the API takes exactly one target language
     // per session, so N languages is N sessions, each on its own output channel.
     // Slot 0 is always enabled, so this is never empty.
-    const slots = this.settings.channelSlots.filter((s) => s.enabled);
+    const enabled = this.settings.channelSlots.filter((s) => s.enabled);
+    // A slot whose language this build cannot speak (a synced row from a newer
+    // build, say) is left out and named, rather than started and refused by
+    // the engine in front of the congregation — and rather than silently
+    // rewritten to a default, which Settings used to do and which synced the
+    // rewrite back to the laptop that could speak it.
+    const slots = enabled.filter((s) => isGeminiTarget(s.targetLanguage));
+    for (const s of enabled) {
+      if (isGeminiTarget(s.targetLanguage)) continue;
+      this.errorLog.record(
+        this.now(),
+        "error",
+        `feed skipped: "${s.targetLanguage}" is not a language this build speaks — choose another in Settings`,
+      );
+    }
+    if (slots.length === 0) {
+      this.emit();
+      return;
+    }
     // The router is the playback path whenever a feed names a channel, and also
     // whenever listener streaming is on — the phone feeds are taps off its
     // graph, and a whole-device <audio> path has nothing to tap (the reason
@@ -702,19 +721,36 @@ export class AppStore {
   /// is picked up without a restart. (Public: it is the broadcast's feed
   /// resolver, and tests exercise it directly.)
   ///
-  /// Each feed is asked in parallel and given a deadline. A feed's stream is
-  /// not available until its socket has connected, and a slot that never
-  /// connects (a refused key, an engine outage) never answers — asked one after
-  /// another with no deadline, one stuck slot made every phone's join wait
-  /// behind it and time out, in every language, including the healthy one.
+  /// Each feed is asked in parallel, and only a feed that could answer is
+  /// asked at all. A slot that has failed, or is between sockets, has no
+  /// stream to offer right now; waiting on it — as this once did, for twenty
+  /// seconds, one slot after another — made every phone's join queue behind
+  /// the broken language, and an on-demand join then spent its whole budget
+  /// here before its own feed had even been started. The phone that asked for
+  /// the missing language is told there is no feed and re-asks on its watch;
+  /// the phone that asked for a healthy one is answered at once. A live slot
+  /// whose tap still takes longer than a few seconds is treated the same way.
   async listenerFeeds(): Promise<ListenerFeed[]> {
     const resolved = await Promise.all(
       this.channels.map(async (channel) => {
-        const stream = await settleWithin(
-          channel.listenerStream?.() ?? Promise.resolve(null),
-          LISTENER_FEED_WAIT_MS,
-        );
-        return stream ? { language: channel.targetLanguage, stream } : null;
+        const kind = channel.state.kind;
+        if (kind !== "live" && kind !== "holding" && kind !== "connecting") return null;
+        try {
+          const stream = await withinMs(
+            channel.listenerStream?.() ?? Promise.resolve(null),
+            LISTENER_FEED_WAIT_MS,
+            null,
+          );
+          return stream ? { language: channel.targetLanguage, stream } : null;
+        } catch (e) {
+          // A tap that throws is a fault worth a line, not a silent "no feed".
+          this.errorLog.record(
+            this.now(),
+            "error",
+            `${geminiTargetName(channel.targetLanguage)}: listener tap failed: ${String(e)}`,
+          );
+          return null;
+        }
       }),
     );
     return resolved.filter((feed): feed is ListenerFeed => feed !== null);
@@ -814,7 +850,7 @@ export class AppStore {
     // sermon AND hide a broken headset feed behind a working phone one. That
     // failure belongs on the operator's rail, where they can fix it.
     if (this.channels.some((c) => c.targetLanguage === language)) return null;
-    if (!GEMINI_TARGETS.some((l) => l.code === language)) {
+    if (!isGeminiTarget(language)) {
       // A language this build can neither speak nor explain itself in. Only
       // reachable by a hand-made request — the published menu never offers one.
       this.errorLog.record(this.now(), "error", `listeners: cannot speak ${language}`);
@@ -866,18 +902,12 @@ export class AppStore {
   /// Wait for a feed's audio graph, but not longer than a phone will wait for
   /// an answer. See ON_DEMAND_START_TIMEOUT_MS for why giving up first is the
   /// better failure.
-  private async awaitFeedStream(channel: ChannelHandle): Promise<MediaStream | null> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      return await Promise.race([
-        channel.listenerStream?.() ?? Promise.resolve(null),
-        new Promise<null>((resolve) => {
-          timer = setTimeout(() => resolve(null), ON_DEMAND_START_TIMEOUT_MS);
-        }),
-      ]);
-    } finally {
-      if (timer !== undefined) clearTimeout(timer);
-    }
+  private awaitFeedStream(channel: ChannelHandle): Promise<MediaStream | null> {
+    return withinMs(
+      channel.listenerStream?.() ?? Promise.resolve(null),
+      ON_DEMAND_START_TIMEOUT_MS,
+      null,
+    );
   }
 
   /// Stop any on-demand feed whose listeners have all gone and stayed gone.
@@ -1172,24 +1202,9 @@ const STATE_SEVERITY: Record<TranslationState["kind"], number> = {
   failed: 5,
 };
 
-/// How long a phone's join waits for a configured feed's stream. Matches the
-/// on-demand start timeout: a socket that has not connected in this long is
-/// not about to.
-const LISTENER_FEED_WAIT_MS = ON_DEMAND_START_TIMEOUT_MS;
-
-/// The value, or null once `ms` have passed without one.
-function settleWithin<T>(work: Promise<T | null>, ms: number): Promise<T | null> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(null), ms);
-    work.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      () => {
-        clearTimeout(timer);
-        resolve(null);
-      },
-    );
-  });
-}
+/// How long a phone's join waits for a LIVE slot's tap. Short on purpose: a
+/// live feed's graph is already built, so its tap is a formality, and this
+/// wait sits in series with the on-demand start (ON_DEMAND_START_TIMEOUT_MS)
+/// inside the phone's 25-second answer window (listen.ts ANSWER_TIMEOUT_MS).
+/// The two together must leave that window room for the ICE exchange.
+const LISTENER_FEED_WAIT_MS = 4000;

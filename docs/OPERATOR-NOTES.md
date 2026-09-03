@@ -121,8 +121,10 @@ crashes mid-service and is reopened on the same laptop takes its room straight
 back. And if the event log ever says **room XXXXXX is held by another
 console**, some other console is live on your permanent code right now — a
 second laptop at the desk, or another church that picked the same six letters.
-Close the other one, or pick a different code and reprint the sign; a claim
-nobody is polling lapses on its own in about three minutes.
+Stop the other one — stopping hands the code back at once, so a rehearsal on
+the office laptop does not block the booth laptop minutes later — or pick a
+different code and reprint the sign. A console that vanished without stopping
+(a crash, a shut lid) lets go on its own in about three minutes.
 
 > `/broadcast.html` is a **test rig**, not the service — it sends a blip tone,
 > not the translation. Use the console.

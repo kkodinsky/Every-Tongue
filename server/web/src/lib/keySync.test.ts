@@ -19,7 +19,9 @@ class FakeRow implements KeySyncTransport {
   sealed: string | null = null;
   reachable = true;
   pushes = 0;
+  pulls = 0;
   async pullSealedKeys(): Promise<string | null | undefined> {
+    this.pulls++;
     return this.reachable ? this.sealed : undefined;
   }
   async pushSealedKeys(sealed: string): Promise<boolean> {
@@ -197,6 +199,55 @@ describe("KeySync against another laptop", () => {
 
     expect(sync.status).toBe("unlocked");
     expect(keys.list().map((k) => k.key)).toEqual(["AIza-fresh"]);
+  });
+
+  /// The other laptop removed a key, but THIS one is on air on a key the other
+  /// had not selected. The list follows the row; the selection stays here —
+  /// the engine re-reads it at every reconnect, and an hourly token refresh
+  /// must not move a live service onto another account.
+  it("takes the other laptop's list but keeps this desk's selection", async () => {
+    keys.selectedId = keys.add("Main", "AIza-main").id;
+    const youth = keys.add("Youth", "AIza-youth");
+    keys.selectedId = youth.id; // on air on Youth
+    await sync.enable(PASS);
+
+    const otherKeys = store(new Memory());
+    const other = new KeySync(otherKeys, row);
+    await other.unlock(PASS);
+    otherKeys.selectedId = otherKeys.list()[0]!.id; // the office prefers Main
+    otherKeys.add("Guest", "AIza-guest");
+    await other.resync();
+
+    await sync.refresh();
+
+    expect(keys.list().map((k) => k.name)).toEqual(["Main", "Youth", "Guest"]);
+    expect(keys.selectedId).toBe(youth.id);
+  });
+
+  /// Our own last write needs no proof. Opening it costs a 600k-round
+  /// derivation and, before this, ran on every hourly token refresh.
+  it("does not decrypt a blob it wrote itself", async () => {
+    keys.selectedId = keys.add("Main", "AIza-main").id;
+    await sync.enable(PASS);
+    const before = performance.now();
+    await sync.refresh();
+    await sync.refresh();
+    // Two refreshes on a known blob: two pulls, no key derivation. A derivation
+    // is hundreds of milliseconds even in a test; two of them would be obvious.
+    expect(performance.now() - before).toBeLessThan(150);
+    expect(sync.status).toBe("unlocked");
+  });
+
+  /// A refresh that lands while a resync is between reading and writing must
+  /// not restore the old blob over the key the operator just added.
+  it("does not restore an old blob over a resync in flight", async () => {
+    keys.selectedId = keys.add("Main", "AIza-main").id;
+    await sync.enable(PASS);
+    keys.add("Youth", "AIza-youth");
+    const resync = sync.resync(); // pulls, opens, seals — several awaits
+    await sync.refresh(); // arrives in the middle
+    await resync;
+    expect(keys.list().map((k) => k.name)).toEqual(["Main", "Youth"]);
   });
 
   it("changes nothing when the row cannot be read", async () => {

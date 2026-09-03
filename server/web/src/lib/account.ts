@@ -28,6 +28,7 @@ import {
   type ConsoleConfig,
 } from "./consoleConfig";
 import type { KeyValueStorage } from "./settings";
+import { withinMs } from "./timing";
 
 export interface Church {
   id: string;
@@ -90,8 +91,10 @@ export class Account {
   /// what turns two open laptops from last-writer-wins into a merge.
   private seenAt: string | null = null;
   private pushTimer: ReturnType<typeof setTimeout> | null = null;
-  private pushing = false;
-  private pushQueued = false;
+  /// Writes, one after another. A slow network with a fast operator can
+  /// otherwise have two writes racing, and the one that started earlier — with
+  /// the older setup — can be the one that lands last.
+  private pushChain: Promise<void> = Promise.resolve();
   /// The session a recovery link arrived with, kept so updatePassword can adopt
   /// it once the new password is set. Deliberately not adopted before then.
   private recoverySession: Session | null = null;
@@ -121,7 +124,14 @@ export class Account {
       const endpoint = accountEndpoint();
       if (!endpoint) return;
       const { createClient } = await import("@supabase/supabase-js");
-      this.client = createClient(endpoint.url, endpoint.key);
+      // Pinned, not defaulted: recoveryLinkInUrl() below reads the recovery
+      // marker out of the URL fragment, which is where the IMPLICIT flow puts
+      // it. Under PKCE the link carries `?code=` and the type lives in
+      // storage, so the two must change together — naming the flow here is
+      // what makes that a one-line edit rather than a silent regression.
+      this.client = createClient(endpoint.url, endpoint.key, {
+        auth: { flowType: "implicit" },
+      });
     }
     this.arrivedOnRecoveryLink = recoveryLinkInUrl();
     // Subscribe BEFORE asking for the session. The library fires
@@ -131,6 +141,10 @@ export class Account {
     // That was how the recovery form went missing in production while the
     // test, whose fake fired the event late, stayed green.
     this.client.auth.onAuthStateChange((event, session) => {
+      // While a recovery is held, nothing else moves the account: the
+      // USER_UPDATED that updateUser fires before it returns would otherwise
+      // adopt the session a second time, alongside updatePassword's own.
+      if (this.recoverySession && event !== "PASSWORD_RECOVERY") return;
       // The event kind matters, and ignoring it was a bug: PASSWORD_RECOVERY
       // carries a session like any other, so adopting it signed the operator
       // straight into the console with their old password still in force. The
@@ -219,21 +233,19 @@ export class Account {
     if (!this.client) return;
     const session = this.recoverySession;
     this.set({ kind: "loading" });
-    // Cleared before the call, not after: updateUser fires USER_UPDATED into
-    // the listener above before it returns, and with the flag still set that
-    // event would put the operator straight back on the recovery form.
-    this.recoverySession = null;
-    this.arrivedOnRecoveryLink = false;
+    // The hold stays up through the call: updateUser fires USER_UPDATED into
+    // the listener before it returns, and the hold is what makes the listener
+    // leave that event alone so the session is adopted exactly once, here.
     const { error } = await this.client.auth.updateUser({ password });
     if (error) {
       // Back to the form, not to the door: the link is still good, and sending
       // them to sign-in would strand someone whose password Supabase refused
       // for being too short.
-      this.recoverySession = session;
-      this.arrivedOnRecoveryLink = true;
       this.set({ kind: "error", message: error.message });
       return;
     }
+    this.recoverySession = null;
+    this.arrivedOnRecoveryLink = false;
     await this.adopt(session);
   }
 
@@ -318,39 +330,53 @@ export class Account {
     // request here would leave it saying "Working…" with no way in. The church
     // network has already been seen to swallow a hostname; the console must
     // not depend on Supabase answering to let anyone reach the sound desk.
-    const lookup = await withTimeout(
-      this.client!.from("memberships").select("church_id, churches(id, name)").limit(1),
-      LOOKUP_TIMEOUT_MS,
-    );
+    let lookup: { data: unknown; error: { message: string } | null } | typeof TIMED_OUT;
+    try {
+      lookup = await withinMs(
+        this.client!.from("memberships").select("church_id, churches(id, name)").limit(1),
+        LOOKUP_TIMEOUT_MS,
+        TIMED_OUT,
+      );
+    } catch (e) {
+      lookup = { data: null, error: { message: e instanceof Error ? e.message : String(e) } };
+    }
     if (lookup === TIMED_OUT) {
-      this.set({
+      this.settle({
         kind: "error",
         message: "Could not reach the account service. The console works without it.",
       });
       return;
     }
-    const { data, error } = lookup;
+    const { data: rows, error } = lookup;
+    const data = rows as { churches?: { id?: unknown; name?: unknown } }[] | null;
 
     if (error) {
-      this.set({ kind: "error", message: error.message });
+      this.settle({ kind: "error", message: error.message });
       return;
     }
     // `churches` comes back as the joined row; a membership whose church has
     // been deleted is treated as no church rather than crashing the console an
     // hour before a service.
-    const row = data?.[0] as { churches?: { id?: unknown; name?: unknown } } | undefined;
+    const row = data?.[0];
     const id = row?.churches?.id;
     const name = row?.churches?.name;
     if (typeof id !== "string" || typeof name !== "string") {
-      this.set({ kind: "no-church", email });
+      this.settle({ kind: "no-church", email });
       return;
     }
 
     const church = { id, name };
     await this.pull(church);
-    // The recovery event can land while the church was being looked up.
+    this.settle({ kind: "signed-in", church, email });
+  }
+
+  /// set(), for the states adopt() reaches after an await. A recovery event can
+  /// land while the church was being looked up, and every one of those
+  /// branches — timed out, error, no church, signed in — would otherwise write
+  /// over the recovery form. One guard here instead of one per branch.
+  private settle(state: AccountState): void {
     if (this.recoverySession) return;
-    this.set({ kind: "signed-in", church, email });
+    this.set(state);
   }
 
   /// Bring the church's saved setup into this browser. A church with no row yet
@@ -371,7 +397,13 @@ export class Account {
     if (remote && Object.keys(remote).length > 0) {
       this.takeRemote(remote);
     } else {
-      this.pushed = null; // nothing upstream yet: this browser seeds it
+      // Nothing upstream yet: this browser seeds it — and seeds it NOW, not on
+      // its next edit. While the row is empty, nothing here counts as pending
+      // (see takeRemote), so a second laptop seeding first would have replaced
+      // this one's whole setup at its next pull. Writing at once closes that
+      // window to the debounce.
+      this.pushed = null;
+      if (Object.keys(snapshotConfig(this.storage)).length > 0) this.scheduleSync();
     }
   }
 
@@ -408,28 +440,12 @@ export class Account {
     if (this.pushTimer !== null) return;
     this.pushTimer = setTimeout(() => {
       this.pushTimer = null;
-      void this.push();
+      this.push();
     }, PUSH_DEBOUNCE_MS);
   }
 
-  /// One write in flight at a time. A slow network with a fast operator can
-  /// otherwise have two writes racing, and the one that started earlier — with
-  /// the older setup — can be the one that lands last.
-  private async push(): Promise<void> {
-    if (this.pushing) {
-      this.pushQueued = true;
-      return;
-    }
-    this.pushing = true;
-    try {
-      await this.write();
-    } finally {
-      this.pushing = false;
-    }
-    if (this.pushQueued) {
-      this.pushQueued = false;
-      void this.push();
-    }
+  private push(): void {
+    this.pushChain = this.pushChain.then(() => this.write()).catch(() => {});
   }
 
   /// Write this browser's setup to the church's row — but only over the version
@@ -464,6 +480,12 @@ export class Account {
       // other error is a failed write, left for the next debounce to retry.
       if (error && error.code !== "23505") return;
       landed = stampOf(data);
+      // Lost the seeding race. This browser believed it was the seed, so its
+      // whole setup is what it has to say — every local key counts as pending
+      // over the row it is about to pull, exactly as the old unconditional
+      // upsert would have made it. Without this, `pushed` is null, nothing is
+      // pending, and the other laptop's defaults replace a configured desk.
+      if (landed === null) this.pushed = {};
     }
     if (landed !== null) {
       this.pushed = config;
@@ -532,22 +554,6 @@ const PUSH_DEBOUNCE_MS = 2000;
 const LOOKUP_TIMEOUT_MS = 8000;
 
 const TIMED_OUT = Symbol("timed out");
-
-function withTimeout<T>(work: PromiseLike<T>, ms: number): Promise<T | typeof TIMED_OUT> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(TIMED_OUT), ms);
-    work.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      () => {
-        clearTimeout(timer);
-        resolve(TIMED_OUT);
-      },
-    );
-  });
-}
 
 function stampOf(data: unknown): string | null {
   const stamp = (data as { updated_at?: unknown } | null)?.updated_at;
