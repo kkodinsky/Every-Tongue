@@ -214,13 +214,16 @@ port on the recipient's own laptop. It is corrected now, but read the whole
 `[auth]` block before pushing, and prefer setting SMTP and templates in the
 dashboard until someone has audited the rest.
 
-For the templates, subjects and password minimum specifically there is a
-narrower tool: `SUPABASE_ACCESS_TOKEN=sbp_… node scripts/push-auth-mail.mjs`
-diffs those fields against the hosted project and pushes only them with
-`--apply`. On 2026-09-03 the hosted project was found still on Supabase's stock
-recovery email and a 6-character minimum, with no custom SMTP host — the
-templates in this repo had never been applied. SMTP still has to be set in the
-dashboard, because the Resend password lives nowhere in the repo.
+For the mail setup specifically there is a narrower tool:
+`SUPABASE_ACCESS_TOKEN=sbp_… node scripts/push-auth-mail.mjs` diffs SMTP, the
+templates, their subjects and the password minimum against the hosted project
+and pushes only those with `--apply`. It takes the Resend password from
+`RESEND_SMTP_PASSWORD` (environment or `server/.env.local`) and everything else
+from `config.toml`. SMTP is pushed first, in its own request, because Supabase
+refuses template changes on a free-tier project that still uses its default
+sender. On 2026-09-03 the hosted project was found in exactly that state —
+stock recovery email, 6-character minimum, no custom SMTP — so the templates in
+this repo had never been applied.
 
 **The reset email is reachable; the other three are not.** "Forgot your
 password?" on the sign-in door sends `recovery.html` (added 2026-08-20), so that
