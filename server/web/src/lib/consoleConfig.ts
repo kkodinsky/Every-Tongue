@@ -35,12 +35,15 @@ import type { KeyValueStorage } from "./settings";
 /// be added here on purpose, not synced because nobody remembered to exclude it.
 ///
 /// `translationEngine` and `targetLanguageCode` were dropped on 2026-08-20 with
-/// the OpenAI engine. A church row written before then still carries them;
-/// applyConfig only applies keys on this list, so the stale values are ignored
-/// on the way in, and Settings deletes them locally on load (RETIRED_KEYS).
+/// the OpenAI engine, and `geminiTargetLanguage` on 2026-09-03 (the per-feed
+/// slots had replaced it; nothing read it). A church row written before then
+/// still carries them; applyConfig only applies keys on this list, so the stale
+/// values are ignored on the way in, and Settings deletes them locally on load
+/// (RETIRED_KEYS). That is the contract for retiring any key here: remove it
+/// from this list, add it to RETIRED_KEYS, and older laptops' rows sort
+/// themselves out.
 export const SYNCED_KEYS = [
   "channelSlots",
-  "geminiTargetLanguage",
   "geminiGlossary",
   "geminiGlossaryName",
   // Whether the church runs a human interpreter on stage. A fact about how this
@@ -99,5 +102,12 @@ export function applyConfig(storage: KeyValueStorage, config: unknown): void {
 /// fixed by SYNCED_KEYS, so this is an honest comparison rather than a
 /// stringify that could differ on ordering alone.
 export function configsEqual(a: ConsoleConfig, b: ConsoleConfig): boolean {
-  return SYNCED_KEYS.every((key) => a[key] === b[key]);
+  return changedKeys(a, b).length === 0;
+}
+
+/// The keys whose value differs between two snapshots — what this browser has
+/// changed since the server last confirmed it, when `before` is that
+/// confirmation. Lets a pull keep local edits instead of flattening them.
+export function changedKeys(before: ConsoleConfig, after: ConsoleConfig): string[] {
+  return SYNCED_KEYS.filter((key) => before[key] !== after[key]);
 }

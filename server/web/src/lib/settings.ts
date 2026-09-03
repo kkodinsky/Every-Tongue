@@ -25,7 +25,6 @@ const KEYS = {
   geminiKey: "geminiApiKey",
   geminiKeys: "geminiApiKeys",
   geminiKeyId: "geminiApiKeyId",
-  geminiTarget: "geminiTargetLanguage",
   geminiGlossary: "geminiGlossary",
   geminiGlossaryName: "geminiGlossaryName",
   interpreterInRoom: "interpreterInRoom",
@@ -52,12 +51,15 @@ function isNamedKey(value: unknown): value is NamedKey {
 }
 
 /// The church's own API keys for one provider, plus which one is selected.
-/// Browser-local — a key here is never sent to our server, it goes straight to
-/// the provider, and usage lands on that account. No selection (null) means no
+/// Browser-local — a key here goes straight to the provider, and usage lands
+/// on that account. The only copy that ever reaches our server is the
+/// ciphertext the church may opt to store (lib/keyVault.ts), sealed under a
+/// passphrase this deployment never sees. No selection (null) means no
 /// credential at all, which is what the setup checklist gates Go Live on.
 ///
-/// One store per provider, never shared: a Gemini key is not an OpenAI key, and
-/// letting the two lists mix would offer a credential that can only 401.
+/// Keyed by the provider's own storage names, even though Google has been the
+/// only provider since 2026-08-20: a future second provider must start with an
+/// empty list rather than inherit credentials that can only 401 against it.
 export class NamedKeyStore {
   constructor(
     private readonly storage: KeyValueStorage,
@@ -151,14 +153,24 @@ export class NamedKeyStore {
   }
 }
 
-/// One simultaneous translation feed: a target language spoken by a fixed voice
-/// onto a chosen output channel. The church runs two of these today (e.g.
-/// English on Dante channel 1, Russian on channel 2). Slot 0 is always on;
-/// slot 1 is opt-in, so the single-language setup keeps working unchanged.
+/// One simultaneous translation feed: a target language onto a chosen output
+/// channel. The church runs two of these today (e.g. English on Dante channel
+/// 1, Russian on channel 2). Slot 0 is always on; slot 1 is opt-in, so the
+/// single-language setup keeps working unchanged.
+///
+/// No voice. The engine mimics the speaker; the `voiceId` a slot used to carry
+/// belonged to the engines that offered a fixed neural voice, and went with
+/// them (2026-08-20). A stored slot that still has one is read without it.
 export interface ChannelSlot {
   enabled: boolean;
+  /// Normally a code from GEMINI_TARGETS, but stored and read back AS IS. A
+  /// code this build does not know — a synced row from a newer build that
+  /// speaks a language this one does not — is the church's setting, not this
+  /// laptop's to correct: reading it as the default and writing that back
+  /// would sync a silent revert to every other machine. The store skips such
+  /// a slot at Go Live and says so in the log; Settings shows the code and
+  /// that it is not available here (see isGeminiTarget in lib/geminiLive.ts).
   targetLanguage: string;
-  voiceId: string | null;
   /// Encoded output channel: "device" | "m<n>" | "s<n>" (see outputChannels.ts).
   output: string;
 }
@@ -202,9 +214,11 @@ export const ON_DEMAND_LIMIT_DEFAULT = 2;
 /// - `openaiApiKey`, `openaiApiKeys`, `openaiApiKeyId` — the church's OpenAI
 ///   keys and selection, orphaned when the OpenAI engine went (2026-08-20).
 /// - `translationEngine` — which engine to run, when there was a choice.
-/// - `targetLanguageCode` — the OpenAI engine's single target language. Gemini
-///   keeps its own (`geminiTargetLanguage`) and its per-feed slots, so this one
-///   configures nothing.
+/// - `targetLanguageCode` — the OpenAI engine's single target language.
+/// - `geminiTargetLanguage` — Gemini's single target, from before it ran
+///   per-feed slots. Nothing read it for weeks while it still synced with the
+///   church's config (consoleConfig.ts), so a stale value was being faithfully
+///   carried to every new laptop and applied to nothing. Retired 2026-09-03.
 const RETIRED_KEYS = [
   "operatorToken",
   "openaiApiKey",
@@ -212,12 +226,13 @@ const RETIRED_KEYS = [
   "openaiApiKeyId",
   "translationEngine",
   "targetLanguageCode",
+  "geminiTargetLanguage",
 ] as const;
 
 function defaultSlots(): ChannelSlot[] {
   return [
-    { enabled: true, targetLanguage: "en", voiceId: null, output: "device" },
-    { enabled: false, targetLanguage: "ru", voiceId: null, output: "device" },
+    { enabled: true, targetLanguage: "en", output: "device" },
+    { enabled: false, targetLanguage: "ru", output: "device" },
   ];
 }
 
@@ -382,13 +397,6 @@ export class Settings {
     this.storage.setItem(KEYS.defaultVolume, String(clampVolume(value)));
   }
 
-  /// How many caption lines to keep on screen (feeds CaptionBuffer). Default 6.
-  /// Whether the first-run walkthrough has been shown on THIS machine.
-  ///
-  /// Deliberately not synced with the church's configuration: the tour teaches
-  /// a person, not a desk. A volunteer opening the console on a laptop that
-  /// has never run it should get the walkthrough even though the church
-  /// finished setting up months ago.
   /// The date of the newest release note this console has been shown, or null
   /// if nobody here has ever opened them. Stored as the note's own ISO date
   /// rather than a boolean, so shipping a NEW note re-raises the dot without
@@ -401,6 +409,12 @@ export class Settings {
     else this.storage.setItem(KEYS.notesSeen, date);
   }
 
+  /// Whether the first-run walkthrough has been shown on THIS machine.
+  ///
+  /// Deliberately not synced with the church's configuration: the tour teaches
+  /// a person, not a desk. A volunteer opening the console on a laptop that
+  /// has never run it should get the walkthrough even though the church
+  /// finished setting up months ago.
   get tourSeen(): boolean {
     return this.storage.getItem(KEYS.tourSeen) === "1";
   }
@@ -409,6 +423,8 @@ export class Settings {
     else this.storage.removeItem(KEYS.tourSeen);
   }
 
+  /// How many caption lines to keep on screen (feeds CaptionBuffer). Default 6,
+  /// clamped to 1…20 on both read and write.
   get captionLineCount(): number {
     const raw = this.storage.getItem(KEYS.captionLineCount);
     if (raw === null) return 6;
@@ -417,17 +433,6 @@ export class Settings {
   }
   set captionLineCount(value: number) {
     this.storage.setItem(KEYS.captionLineCount, String(clampLineCount(value)));
-  }
-
-
-  /// Target language for the experimental Gemini engine. Its own key, not
-  /// `targetLanguage`: Gemini can output languages OpenAI can't (et, uk…),
-  /// and switching engines must not corrupt the other engine's saved choice.
-  get geminiTarget(): string {
-    return this.storage.getItem(KEYS.geminiTarget) ?? "en";
-  }
-  set geminiTarget(code: string) {
-    this.storage.setItem(KEYS.geminiTarget, code);
   }
 
   /// Operator-authored terminology guidance for the Gemini engine — religious
@@ -519,7 +524,6 @@ export class Settings {
             if (typeof e.targetLanguage === "string" && e.targetLanguage) {
               slot.targetLanguage = e.targetLanguage;
             }
-            if (typeof e.voiceId === "string" || e.voiceId === null) slot.voiceId = e.voiceId;
             if (typeof e.output === "string" && e.output) slot.output = e.output;
           });
         }
@@ -531,7 +535,14 @@ export class Settings {
     return slots;
   }
   set channelSlots(slots: ChannelSlot[]) {
-    const normalized = slots.slice(0, SLOT_COUNT);
+    // Written field by field, not spread: a slot object that arrived carrying
+    // extra properties (a `voiceId` from an older build, say) would otherwise
+    // be stored with them and outlive the code that dropped them.
+    const normalized = slots.slice(0, SLOT_COUNT).map(({ enabled, targetLanguage, output }) => ({
+      enabled,
+      targetLanguage,
+      output,
+    }));
     if (normalized[0]) normalized[0].enabled = true;
     this.storage.setItem(KEYS.channelSlots, JSON.stringify(normalized));
   }

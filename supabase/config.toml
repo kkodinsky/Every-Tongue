@@ -201,8 +201,14 @@ enable_signup = true
 enable_anonymous_sign_ins = false
 # Allow/disallow testing manual linking of accounts
 enable_manual_linking = false
-# Passwords shorter than this value will be rejected as weak. Minimum 6, recommended 8 or more.
-minimum_password_length = 6
+# Passwords shorter than this value will be rejected as weak. Twelve, to match
+# what scripts/new-church.mjs already demands of the accounts it creates: this
+# password is the outer door to the church's sealed API keys (console_keys), so
+# the reset flow must not let an operator pick a shorter one than onboarding
+# would have. Applies to new passwords only; existing sign-ins are unaffected.
+# The hosted project takes this from the dashboard or scripts/push-auth-mail.mjs,
+# not from this file (see server/DEPLOY.md, "Account email").
+minimum_password_length = 12
 # Passwords that do not meet the following requirements will be rejected as weak. Supported values
 # are: `letters_digits`, `lower_upper_letters_digits`, `lower_upper_letters_digits_symbols`
 password_requirements = ""

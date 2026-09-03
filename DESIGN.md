@@ -45,7 +45,9 @@ but appear on no congregant- or operator-facing surface.)
 Two grounds, one world. Ember is the temperature of *light*, never of walls.
 
 **Paper (listener page + landing light side):** ground `#fbf7ee→#f3ebd9`,
-surface `#fffdf6`, ink `#201c16`, muted `#7a7263`, hairlines
+surface `#fffdf6`, ink `#201c16`, muted `#7a7263`, muted-paper `#706858` for
+prose set straight on the ground (the gradient's bottom end is darker than the
+surface tone, and muted only reaches 4.01:1 there), hairlines
 `#e6dcc7`/`#d5c9ae`.
 
 **The listener page follows the phone.** It is the only surface read in
@@ -56,6 +58,9 @@ console's `#f0efe9`: long serif lines halo against pure white on black).
 Signals become the console's own — lamp `#ffc875`, amber `#f0b429` — because
 one world means the light means the same thing wherever it lands; failure
 lifts to `#e0654e`, since the console's `#d9553f` only reaches 4.32:1 here.
+The failure pill's ink follows it (`--danger-ink`): white on `#e0654e` is 3.42:1,
+so in the dark the pill carries a warm near-black `#1a0c09` (5.58:1) — the pill
+is lit red on both grounds; only the ink changes.
 A dim sanctuary makes a paper-white phone light up the faces around it; a
 bright morning service makes a dark one unreadable. Both are real, so the
 page answers to the device rather than to us. **The console does not follow
@@ -70,9 +75,11 @@ wherever it carries no text — focus rings, the ember caret, rules.
 
 **Graphite (console + landing dark side):** ground `#0e0f11`, panels
 `#16181b`/`#1d2024`, hairlines `#262a2f`/`#363b42`, ink `#f0efe9`, muted
-`#97948b`, dim `#686459`, wells `#08090b`. Deliberately neutral — an early
-warm-brown ground read as sepia; the candlelight only works as the sole
-warm thing against neutral.
+`#97948b`, dim `#686459`, dim-text `#8c887f` (the quietest ink that still
+clears 4.5:1 on both panels — `dim` is 3.01:1 and 2.77:1 there, so it is for
+rules, unlit dots and stamps, never for a sentence), wells `#08090b`.
+Deliberately neutral — an early warm-brown ground read as sepia; the
+candlelight only works as the sole warm thing against neutral.
 
 **Signals (encode state, never decoration):**
 
@@ -80,8 +87,9 @@ warm thing against neutral.
   LIVE tally, armed transport, ok-dots, meter's healthy range, room code.
 - **Flame `#e4572e`** — interaction: focus rings, the caption caret, the
   listener/landing primary action, checkbox accent.
-- Caution `#f0b429` (amber), failure `#d9553f` (paper: `#bb342f`). Every
-  state color is always paired with a word.
+- Caution `#f0b429` (amber), failure `#d9553f` (paper, and as the console
+  tally's fill under white text: `--danger-fill` `#bb342f` — the bright red is
+  3.95:1 under white). Every state color is always paired with a word.
 
 Radii: 6px controls / 10px cards on the console; 12/16–18px on the paper
 surfaces. Depth: console keeps edge-light + inset wells; paper surfaces may
@@ -123,8 +131,11 @@ remembered for the session only, so a new tab asks again.
 ## The walkthrough (`src/ui/tour.ts`, Learn)
 
 The first hour, for someone who has never seen this. It dims the console, cuts
-a lamp-gold ring around **one real control**, and puts a card beside it —
-Skip / Back / Next, and a step count. Steps run in signal order: key,
+a lamp-gold ring around **one real control** — or around the one section, when
+the lesson is the section itself: the languages step rings the whole two-feed
+grid because the thing being taught is that there are two, and the key step
+rings the whole API-key quadrant because the key and its backup belong
+together — and puts a card beside it: Skip / Back / Next, and a step count. Steps run in signal order: key,
 languages, sound in, the meter, sound out, the tone, phones.
 
 It points at the actual Settings controls rather than reproducing them, and
@@ -251,8 +262,8 @@ internal rigs). Mobile-first, controls ≥56px:
   language to *hear* re-typesets everything around it — labels, buttons, status
   words, notes — and language names are written the way their own speakers write
   them (*Eesti keel*, never *Estonian*). Half-translating this surface fails the
-  only person who needs it. The `Diagnostics` rig stays English: it is the
-  volunteers' instrument, not a congregant's.
+  only person who needs it. Nothing on the page is exempt: the one deliberate
+  English island, the volunteers' `Diagnostics` rig, was removed 2026-08-30.
 - **The greeting speaks first:** enormous Piazzolla *Tere tulemast*, with the
   other scripts on the alt line (*Welcome · Добро пожаловать*). The big line is
   whichever language the page is currently speaking.
@@ -279,8 +290,10 @@ internal rigs). Mobile-first, controls ≥56px:
   the words already readable, and the sound control is lamp-lit — the state the
   page is *in*, not a disabled thing. A speaker icon (waves / crossed out) sits
   with the label so the state survives any language.
-- The volunteers' lock-screen test rig lives unchanged inside the dashed
-  `Diagnostics` disclosure (unfolds via `interpolate-size`).
+- There is no test rig on the page. The volunteers' lock-screen tester, once a
+  dashed `Diagnostics` disclosure, is gone (2026-08-30, decisions log): its log
+  lines went to the browser console, and the page carries only what a
+  congregant reads.
 
 ## Landing page (`server/web/index.html`, Persuade)
 
@@ -333,3 +346,4 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-08-30 | The sheet may carry a second code for the church wifi | Listener audio goes phone-to-laptop and never leaves the building, so a visitor on cellular hears nothing — getting them onto the network is part of getting them the sermon, and today it is a password read aloud across a foyer. It cannot be one code: a QR carries a single payload and both `WIFI:` and `https:` are terminal. Two codes in scan order is the whole of what is possible |
 | 2026-08-30 | The listener page's locked-screen tester is gone | It existed to answer whether WebRTC audio survives an iPhone locking. It answered yes, and a measurement rig folded into a congregant-facing page is a surface with a reason nobody left in the room can read. Its log lines moved to the browser console, where a dropped connection is actually diagnosed |
 | 2026-08-30 | A congregant may ask for a language the operator did not configure | A Korean family visited and sat through the service in English, because nobody had put Korean on a slot last Tuesday. The picker is now every language the page can speak; the console starts a feed on request, phone-only, and drops it when the last listener leaves. Two decisions follow from money: the extras appear as ordinary feed tiles because they are ordinary billed sessions and the operator must see every session running, and a language the room would refuse is never offered at all |
+| 2026-09-03 | The walkthrough may ring a section, not only a control | Ringing one feed's dropdown for "languages" taught the dropdown; the lesson is that there are two feeds. Ringing the key picker alone taught a field; the lesson is that the key and the line saying where to get one (and its backup) are one thing. The ring lands on whatever the step is about, and that is sometimes a section |

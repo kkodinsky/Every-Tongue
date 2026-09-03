@@ -1,7 +1,7 @@
 import { channelOptions, resolveDevice, type AudioDeviceInfo } from "../../channel/audioDevices";
 import { LISTEN_PATH } from "../../lib/joinQr";
 import { DBFS_FLOOR } from "../../lib/audioMath";
-import { GEMINI_TARGETS } from "../../lib/geminiLive";
+import { GEMINI_TARGETS, isGeminiTarget } from "../../lib/geminiLive";
 import { checkGlossaryFile, formatGlossarySize, GLOSSARY_ACCEPT } from "../../lib/glossaryFile";
 import { outputChannelOptions } from "../../lib/outputChannels";
 import { ON_DEMAND_LIMIT_MAX, SLOT_COUNT, type ChannelSlot } from "../../lib/settings";
@@ -13,11 +13,12 @@ import { VuMeter } from "../vuMeter";
 import type { Screen } from "./screen";
 
 /// Pre-service setup, and the first-run landing (a selected API key is required
-/// before Live/Diagnostics are reachable). Device changes are disabled while a
-/// session is live because swapping the device mid-session would force a
-/// reconnect; language/voice changes apply on the next Go Live.
+/// before Live is reachable). Device changes and the test tone are disabled
+/// while a session is live — swapping the device mid-session would force a
+/// reconnect, and the tone would play to the listeners; language changes
+/// apply on the next Go Live.
 ///
-/// On Gemini the card becomes per-feed: the church runs two simultaneous
+/// The Translation card is per-feed: the church runs two simultaneous
 /// translations (e.g. English on Dante channel 1, Russian on channel 2), so
 /// each feed gets its own language and output channel. There is no voice
 /// picker — Gemini mimics the speaker.
@@ -71,6 +72,18 @@ export class SettingsScreen implements Screen {
   private wifiSsidInput!: HTMLInputElement;
   private wifiPasswordInput!: HTMLInputElement;
   private lineCountInput!: HTMLInputElement;
+  /// The key store as the backup last heard about it — list and selection,
+  /// serialised. The picker calls onChange for every event it has, including
+  /// opening its form and cancelling it, and each of those used to cost a
+  /// 600k-round PBKDF2 derivation and an upload. Comparing against this
+  /// makes "changed" mean the keys changed. It holds the same plaintext the
+  /// store already holds in this process, so it adds no exposure.
+  private keySnapshot = "";
+  /// One re-seal at a time. A second change arriving mid-flight is remembered
+  /// and run once after — never in parallel, where two uploads could land in
+  /// either order and leave the church's row one edit behind.
+  private resyncInFlight = false;
+  private resyncQueued = false;
 
   constructor(private readonly store: AppStore) {}
 
@@ -175,9 +188,9 @@ export class SettingsScreen implements Screen {
     // option is a decision the operator cannot make, presented as though they
     // could.
 
-    // Gemini: languages live in the per-feed blocks (it multi-feeds), so its
-    // own piece here is the terminology glossary — a dropped text file. Its
-    // API key sits in the credential quadrant beside OpenAI's.
+    // Languages live in the per-feed blocks (Gemini multi-feeds), so the
+    // engine's own piece here is the terminology glossary — a dropped text
+    // file. Its API key has the credential quadrant to itself.
     this.glossaryFileInput = el("input", { type: "file", accept: GLOSSARY_ACCEPT, hidden: true });
     this.glossaryFileInput.addEventListener("change", () => {
       const file = this.glossaryFileInput.files?.[0];
@@ -268,6 +281,9 @@ export class SettingsScreen implements Screen {
       this.keySyncOff,
     ]);
 
+    // The backup is told about the picker as it stands NOW, so the first
+    // picker event after mount only re-seals if something has really changed.
+    this.keySnapshot = this.snapshotKeys();
     this.geminiKeyPicker = new KeyPicker({
       keys: s.geminiKeys,
       provider: "Google",
@@ -277,8 +293,10 @@ export class SettingsScreen implements Screen {
         // A key added or removed while the backup is unlocked keeps the
         // church's copy current without asking for the passphrase again.
         // Silent and best-effort: this rides on an edit the operator made for
-        // another reason entirely.
-        void this.store.keySync.resync();
+        // another reason entirely. Gated on the keys actually differing — the
+        // picker fires this for "+ Add a key", Cancel, and a validation error
+        // too, and each re-seal is 600k PBKDF2 rounds plus an upload.
+        this.resyncKeysIfChanged();
         this.store.emit();
       },
     });
@@ -332,8 +350,14 @@ export class SettingsScreen implements Screen {
 
     this.slots = Array.from({ length: SLOT_COUNT }, (_, i) => this.buildSlot(i));
     // Feeds sit side by side rather than stacked: they're peers, and a
-    // two-language service should be comparable at a glance.
-    this.feedsSection = el("div", { class: "feed-grid" }, this.slots.map((c) => c.block));
+    // two-language service should be comparable at a glance. The walkthrough's
+    // "languages" step rings the whole grid, not one feed's dropdown — the
+    // thing being taught is that there are two.
+    this.feedsSection = el(
+      "div",
+      { class: "feed-grid", "data-tour": "languages" },
+      this.slots.map((c) => c.block),
+    );
 
     // MARK: API key + preferences
 
@@ -346,11 +370,23 @@ export class SettingsScreen implements Screen {
     // the ONE thing without which nothing runs, so it gets the quadrant. It
     // held two pickers until 2026-08-20, shown by engine; with Gemini the only
     // engine there is one account to name.
-    const keyCard = el("div", { class: "chassis-section" }, [
+    //
+    // `data-tour="key"`: the walkthrough's first real step rings this whole
+    // quadrant, because "add your key" is the picker AND the line under it that
+    // says where to get one.
+    //
+    // The prose has to be exact about where the key goes, because the block
+    // beneath it offers to send a copy to the server. What travels there is
+    // ciphertext sealed under a passphrase this deployment never receives —
+    // so "never to us" was true until 2026-08-31 and is now a half-truth, and
+    // a half-truth about a credential is the kind an operator remembers.
+    const keyCard = el("div", { class: "chassis-section", "data-tour": "key" }, [
       el("span", { class: "silkscreen" }, ["API key"]),
       el("p", { class: "section-hint" }, [
         "Translation is paid, and it bills to this church's own Google account. " +
-          "The key is kept in this browser and goes straight to Google — never to us.",
+          "The key is kept in this browser and goes straight to Google. Nothing we run " +
+          "ever sees it in the clear: the only copy that can reach our servers is the " +
+          "encrypted backup below, sealed under a passphrase that stays with the church.",
       ]),
       this.geminiKeyPicker.element,
       this.keySyncBlock,
@@ -369,7 +405,15 @@ export class SettingsScreen implements Screen {
       min: 1,
       max: 20,
       value: s.captionLineCount,
-      onchange: (e) => (s.captionLineCount = Number((e.target as HTMLInputElement).value)),
+      onchange: (e) => {
+        s.captionLineCount = Number((e.target as HTMLInputElement).value);
+        // Rewritten to what was actually stored — the setter clamps, and a
+        // field showing 40 over a stored 20 is a lie about the Live screen.
+        // Emitted so the rest of the console (and the church's synced config)
+        // hears about it; this used to write storage and tell nobody.
+        this.lineCountInput.value = String(s.captionLineCount);
+        this.store.emit();
+      },
     });
     // Setup, not an operating control: switching listener streaming off mid
     // service would cut every phone at once, so it lives here rather than on
@@ -555,8 +599,8 @@ export class SettingsScreen implements Screen {
             onchange: (e) => this.patchSlot(index, { enabled: (e.target as HTMLInputElement).checked }),
           });
 
-    // No voice picker: Gemini mimics the speaker, and it was Azure that let
-    // you choose a fixed neural voice.
+    // No voice picker: Gemini mimics the speaker. The engines that offered a
+    // fixed neural voice are gone (2026-08-20), and so is the slot's voiceId.
     const fields = el("div", {}, [
       el("div", { class: "field" }, [el("label", {}, ["Listeners hear"]), language]),
       el("div", { class: "field" }, [
@@ -623,6 +667,41 @@ export class SettingsScreen implements Screen {
     this.store.emit();
   }
 
+  private snapshotKeys(): string {
+    const keys = this.store.settings.geminiKeys;
+    return JSON.stringify({ keys: keys.list(), selectedId: keys.selectedId });
+  }
+
+  /// Re-seal the backup if, and only if, the picker's contents moved since the
+  /// backup last saw them. Serialised: see `resyncInFlight`.
+  private resyncKeysIfChanged(): void {
+    const now = this.snapshotKeys();
+    if (now === this.keySnapshot) return;
+    this.keySnapshot = now;
+    if (this.resyncInFlight) {
+      this.resyncQueued = true;
+      return;
+    }
+    void this.runResync();
+  }
+
+  private async runResync(): Promise<void> {
+    this.resyncInFlight = true;
+    try {
+      do {
+        this.resyncQueued = false;
+        try {
+          await this.store.keySync.resync();
+        } catch {
+          // Best-effort by design (see KeySync.resync): the stored blob is
+          // stale rather than wrong, and the next real change tries again.
+        }
+      } while (this.resyncQueued);
+    } finally {
+      this.resyncInFlight = false;
+    }
+  }
+
   /// The one button, doing whatever this church's state means it should.
   private async runKeySync(): Promise<void> {
     const passphrase = this.keySyncPass.value;
@@ -636,8 +715,15 @@ export class SettingsScreen implements Screen {
     const result =
       sync.status === "locked" ? await sync.unlock(passphrase) : await sync.enable(passphrase);
     this.keySyncAction.disabled = false;
-    if (result.ok) this.keySyncPass.value = "";
-    else this.keySyncError.textContent = result.message;
+    if (result.ok) {
+      this.keySyncPass.value = "";
+      // Both paths leave the backup and the picker agreeing — enable sealed
+      // what is here, unlock restored what was stored — so the next picker
+      // event must not re-seal the same list again.
+      this.keySnapshot = this.snapshotKeys();
+    } else {
+      this.keySyncError.textContent = result.message;
+    }
     this.store.emit();
   }
 
@@ -703,7 +789,22 @@ export class SettingsScreen implements Screen {
       }
       controls.fields.style.display = slot.enabled ? "" : "none";
 
-      this.fillOptions(controls.language, languageOptions);
+      // A stored code this build does not speak (a synced row from a newer
+      // build) is shown as itself, greyed, rather than as a blank picker or a
+      // silent fall-back to English that would then sync everywhere.
+      this.fillOptions(
+        controls.language,
+        isGeminiTarget(slot.targetLanguage)
+          ? languageOptions
+          : [
+              ...languageOptions,
+              {
+                value: slot.targetLanguage,
+                label: `${slot.targetLanguage} — not available in this build`,
+                disabled: true,
+              },
+            ],
+      );
       controls.language.value = slot.targetLanguage;
       controls.language.disabled = active;
 
@@ -717,11 +818,26 @@ export class SettingsScreen implements Screen {
     // Disabled while a tone is in flight: the tone is long enough now that an
     // operator who hasn't heard it yet WILL click again, and overlapping runs
     // raced each other's verdict onto the shared result line.
-    this.audioTestButton.disabled = this.store.audioTestRunning;
-    const testResult = this.store.audioTestResult;
+    //
+    // Also disabled while a session is live. The tone goes down the real
+    // output path — that is the whole point of it — and during a service the
+    // real output path ends in the congregation's headsets. A setup control
+    // that can beep into a sermon is a live control in disguise (PRODUCT.md:
+    // live and setup controls do not mix). The reason is on the button, not
+    // only in its greyness, because a disabled control with no word beside
+    // it reads as broken rather than as deliberately held.
+    const liveHold = "Not while a session is live — the tone would play into the listeners' feed.";
+    this.audioTestButton.disabled = this.store.audioTestRunning || active;
+    this.audioTestButton.title = active ? liveHold : "";
+    // The reason is written on the result line while the hold is on, not only
+    // in the tooltip: a tooltip never shows on touch, and a state with no word
+    // beside it is the one thing DESIGN.md does not allow.
+    const testResult = active ? liveHold : this.store.audioTestResult;
     this.audioTestResult.style.display = testResult ? "" : "none";
     this.audioTestResult.textContent = testResult ?? "";
-    this.audioTestResult.className = `test-result ${testResult?.startsWith("✗") ? "bad" : "good"}`;
+    this.audioTestResult.className = `test-result ${
+      active ? "held" : testResult?.startsWith("✗") ? "bad" : "good"
+    }`;
 
     const hasDevices = this.store.devices !== null;
     this.deviceErrorBanner.style.display = this.store.deviceError ? "" : "none";
@@ -763,11 +879,20 @@ export class SettingsScreen implements Screen {
 
   /// Rebuild a select's options only when the set actually changed, so an open
   /// dropdown or focus is never yanked away by an unrelated update.
-  private fillOptions(select: HTMLSelectElement, options: { value: string; label: string }[]): void {
-    const want = options.map((o) => `${o.value} ${o.label}`).join("|");
+  private fillOptions(
+    select: HTMLSelectElement,
+    options: { value: string; label: string; disabled?: boolean }[],
+  ): void {
+    const want = options.map((o) => `${o.value}\u0000${o.label}${o.disabled ? "\u0000-" : ""}`).join("|");
     if (select.dataset.options === want) return;
     select.dataset.options = want;
-    select.replaceChildren(...options.map((o) => el("option", { value: o.value }, [o.label])));
+    select.replaceChildren(
+      ...options.map((o) => {
+        const option = el("option", { value: o.value }, [o.label]);
+        if (o.disabled) option.disabled = true;
+        return option;
+      }),
+    );
   }
 
   private fillDevices(

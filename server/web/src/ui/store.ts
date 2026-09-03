@@ -11,7 +11,8 @@ import { ListenerBroadcast, type ListenerFeed } from "../channel/listenerBroadca
 import { SignalClient, type RoomFeed } from "../lib/signaling";
 import { GeminiChannel } from "../channel/geminiChannel";
 import { OutputRouter } from "../channel/outputRouter";
-import { GEMINI_TARGETS, geminiTargetName } from "../lib/geminiLive";
+import { GEMINI_TARGETS, geminiTargetName, isGeminiTarget } from "../lib/geminiLive";
+import { withinMs } from "../lib/timing";
 import {
   listenerMenu,
   ON_DEMAND_START_TIMEOUT_MS,
@@ -49,14 +50,11 @@ export interface ChannelHandle {
   readonly state: TranslationState;
   readonly captions: Pick<CaptionBuffer, "lines">;
   readonly lastError: string | null;
-  readonly isRotating: boolean;
   readonly isActive: boolean;
   readonly sessionAgeS: number | null;
-  /// Output telemetry, optional because it is engine-specific: an engine that
-  /// speaks in discrete utterances can count them, while the OpenAI engine
-  /// streams continuous speech-to-speech with no boundaries to count.
-  /// Undefined means "this engine has no utterance data" — the UI must render
-  /// a dash, not 0.
+  /// Output telemetry: how much translated audio has actually been handed to
+  /// an output, and when it last was. Optional only so a hand-rolled test fake
+  /// without it keeps compiling; undefined renders as a dash, never as 0.
   readonly utterancesSpoken?: number;
   readonly lastUtteranceAtMs?: number | null;
   /// Whether this feed's SOURCE transcript looks like two languages on one
@@ -97,6 +95,14 @@ export interface StoreDeps {
   /// createChannel so that the configured path — the one carrying the service —
   /// is not touched at all by a congregant's request.
   createOnDemandChannel?: (language: string, onChange: () => void) => ChannelHandle;
+  /// The signalling client the listener room talks through. Injected so a test
+  /// that turns listeners on is not quietly POSTing to a server that is not
+  /// there; the default is the deployment's own /api/signal.
+  signal?: SignalClient;
+  /// Builds the multi-channel playback graph. Injected for the same reason: a
+  /// test host has no AudioContext, and the router's "output unavailable" is
+  /// the console's honest report of that, not something a test should provoke.
+  createRouter?: () => OutputRouter;
 }
 
 /// App-level state that outlives any single screen. Crucially the channel and
@@ -116,9 +122,8 @@ export class AppStore {
   /// tests build a store with no UI around it at all.
   tour: { start(): void; readonly isRunning: boolean } | null = null;
   readonly errorLog = new ErrorLog();
-  /// Every running translation feed. One for OpenAI;
-  /// two when the church runs simultaneous languages on separate Dante
-  /// channels. Empty when idle.
+  /// Every running translation feed the operator configured: one per enabled
+  /// slot, each on its own Dante channel. Empty when idle.
   channels: ChannelHandle[] = [];
   /// Feeds a phone asked for, by language. Deliberately NOT in `channels`:
   /// that array is the operator's configured slots, and half the console reads
@@ -151,14 +156,28 @@ export class AppStore {
   private readonly audioElement: HTMLAudioElement | null;
   private readonly now: () => number;
   private readonly createChannel: (slot: ChannelSlot, onChange: () => void) => ChannelHandle;
+  private readonly signal: SignalClient;
+  private readonly createRouter: () => OutputRouter;
   private readonly createOnDemandChannel: (
     language: string,
     onChange: () => void,
   ) => ChannelHandle;
   private readonly subscribers = new Set<() => void>();
-  private lastLoggedStateKind: string | null = null;
-  private lastLoggedError: string | null = null;
+  /// What the event log last heard from each feed, so a change is logged once
+  /// and per FEED. Keyed by channel rather than held as one pair of fields:
+  /// with one pair, only slot 0 was ever compared, and a second language could
+  /// fail — or come back — without a line in the log.
+  private readonly lastLogged = new WeakMap<
+    ChannelHandle,
+    { kind: string | null; error: string | null }
+  >();
   private lastLoggedBleed: string | null = null;
+  /// Bumped by every preview start and stop; a capture that resolves for a
+  /// stale value is stopped rather than kept. Two overlapping starts (an input
+  /// device changed twice, or a device refresh racing a pick) used to both
+  /// call getUserMedia and keep only the second stream — the first stayed
+  /// open, mic indicator lit, for the rest of the session.
+  private previewEpoch = 0;
   /// Preview capture (idle) kept separate from the live channel's capture so
   /// the raw device stream can be stopped even when the meter shows an
   /// isolated channel.
@@ -169,11 +188,6 @@ export class AppStore {
   /// Listener streaming to phones. Strictly additive: it reads taps off the
   /// feeds and can be stopped at any moment without touching the house feed.
   private broadcast: ListenerBroadcast | null = null;
-  /// The OpenAI engine's listener tap. Its remote stream is played on the
-  /// <audio> element and never routed, so listeners need this persistent
-  /// WebAudio tap of it — created per Go Live (inside the click; a context
-  /// born outside a gesture starts suspended = every phone silent), re-pointed
-  /// on every rotation, closed in stopLive.
   /// Live noise-gate handles, one per running capture path, so the Live
   /// screen's floor slider moves every feed's gate at once. Engine rotations
   /// add fresh handles; closed ones are dropped on the next adjustment.
@@ -183,6 +197,30 @@ export class AppStore {
   /// kept as a getter so single-channel screens work unchanged.
   get channel(): ChannelHandle | null {
     return this.channels[0] ?? null;
+  }
+
+  /// The state the status band shows: the WORST of the configured feeds, not
+  /// the first. With two languages on air the band used to follow slot 0
+  /// alone, so the second language could give up entirely while the one
+  /// surface that has to land from across the booth kept saying ON AIR. A
+  /// congregant's on-demand feed is not in this: it is nobody in the room,
+  /// and its tile carries its own state.
+  get worstState(): TranslationState {
+    let worst: TranslationState = { kind: "idle" };
+    for (const channel of this.channels) {
+      if (STATE_SEVERITY[channel.state.kind] > STATE_SEVERITY[worst.kind]) worst = channel.state;
+    }
+    return worst;
+  }
+
+  /// Why the band is red, for the band itself: the first failed feed's error,
+  /// named by language when there is more than one feed to tell apart.
+  get bandError(): string | null {
+    const failed = this.channels.find((c) => c.state.kind === "failed");
+    if (!failed?.lastError) return null;
+    return this.channels.length > 1
+      ? `${geminiTargetName(failed.targetLanguage)}: ${failed.lastError}`
+      : failed.lastError;
   }
 
   // MARK: - Readiness
@@ -340,6 +378,14 @@ export class AppStore {
   /// silent service is an output problem or an upstream one.
   async testAudioOutput(): Promise<void> {
     if (this.audioTestRunning) return;
+    // A setup control, kept off the live path: the beep goes down the very
+    // channels the congregation's headsets are on. Settings disables the
+    // button while live; this is the guard behind the button.
+    if (this.channels.length > 0) {
+      this.audioTestResult = "✗ not while live — end the session first";
+      this.emit();
+      return;
+    }
     this.audioTestRunning = true;
     try {
       await this.runAudioTest();
@@ -373,7 +419,7 @@ export class AppStore {
     this.emit();
 
     if (usesRouter) {
-      const router = new OutputRouter();
+      const router = this.createRouter();
       const problems: string[] = [];
       router.onError = (message) => problems.push(message);
       await router.init(deviceId, this.outputChannelCount, specs);
@@ -432,6 +478,8 @@ export class AppStore {
     this.createOnDemandChannel =
       deps.createOnDemandChannel ??
       ((language, onChange) => this.buildOnDemandChannel(language, onChange));
+    this.signal = deps.signal ?? new SignalClient();
+    this.createRouter = deps.createRouter ?? (() => new OutputRouter());
   }
 
   subscribe(fn: () => void): void {
@@ -546,15 +594,25 @@ export class AppStore {
   async startPreview(): Promise<void> {
     if (this.channel) return; // live capture owns the device
     this.stopPreview();
+    const epoch = this.previewEpoch;
     const input = resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []);
     try {
       const raw = await navigator.mediaDevices.getUserMedia(
         await captureConstraintsFor(input.deviceId, this.inputChannelCount),
       );
+      // Superseded while the browser was asking: by another preview, or by Go
+      // Live, whose own capture now owns the device and the meter.
+      if (epoch !== this.previewEpoch || this.channel) {
+        for (const track of raw.getTracks()) track.stop();
+        return;
+      }
       this.previewRaw = raw;
-      this.previewExtract = extractInputChannel(raw, this.settings.inputChannel, (message) => {
-        this.errorLog.record(this.now(), "device", `input: ${message}`);
-      });
+      this.previewExtract = extractInputChannel(
+        raw,
+        this.settings.inputChannel,
+        (message) => this.errorLog.record(this.now(), "device", `input: ${message}`),
+        this.inputChannelCount,
+      );
       this.inputStream = this.previewExtract.stream;
       this.emit();
     } catch {
@@ -563,6 +621,7 @@ export class AppStore {
   }
 
   stopPreview(): void {
+    this.previewEpoch += 1; // cancels a preview still waiting on getUserMedia
     if (this.channel) return;
     this.previewExtract?.close();
     this.previewExtract = null;
@@ -574,9 +633,9 @@ export class AppStore {
   // MARK: - Session lifecycle
 
   goLive(): void {
-    // A credential, not the passphrase specifically: a church running on its
-    // own OpenAI or Gemini key never needs ours, and holding them at this line
-    // was what made bring-your-own-billing unreachable for a new church.
+    // canOperate is "has a key", nothing more: the console has run on the
+    // church's own key alone since 2026-08-19, and this line must never grow a
+    // second condition a new church cannot meet.
     if (!this.canOperate || this.channels.length > 0) return;
     // Written down at the moment it matters. The console has always known this
     // and never said it: the operator who goes live into a closed gate reads
@@ -585,21 +644,37 @@ export class AppStore {
     const risk = this.inputSilenceRisk;
     if (risk !== null) this.errorLog.record(this.now(), "device", `input: ${risk}`);
     this.stopPreview();
-    this.lastLoggedStateKind = null;
-    this.lastLoggedError = null;
     this.lastLoggedBleed = null;
 
     // One WebSocket session per feed: the API takes exactly one target language
     // per session, so N languages is N sessions, each on its own output channel.
     // Slot 0 is always enabled, so this is never empty.
-    const slots = this.settings.channelSlots.filter((s) => s.enabled);
+    const enabled = this.settings.channelSlots.filter((s) => s.enabled);
+    // A slot whose language this build cannot speak (a synced row from a newer
+    // build, say) is left out and named, rather than started and refused by
+    // the engine in front of the congregation — and rather than silently
+    // rewritten to a default, which Settings used to do and which synced the
+    // rewrite back to the laptop that could speak it.
+    const slots = enabled.filter((s) => isGeminiTarget(s.targetLanguage));
+    for (const s of enabled) {
+      if (isGeminiTarget(s.targetLanguage)) continue;
+      this.errorLog.record(
+        this.now(),
+        "error",
+        `feed skipped: "${s.targetLanguage}" is not a language this build speaks — choose another in Settings`,
+      );
+    }
+    if (slots.length === 0) {
+      this.emit();
+      return;
+    }
     // The router is the playback path whenever a feed names a channel, and also
     // whenever listener streaming is on — the phone feeds are taps off its
     // graph, and a whole-device <audio> path has nothing to tap (the reason
     // phones connected and heard silence at church, 2026-08-09).
     const { usesRouter: needsRouter, specs } = this.planRouting();
     if (needsRouter) {
-      const router = new OutputRouter();
+      const router = this.createRouter();
       // Playback problems land in the Diagnostics event log instead of being
       // silence with no explanation.
       router.onError = (message) => {
@@ -645,13 +720,40 @@ export class AppStore {
   /// (2026-08-09). Resolved per join so a feed that becomes ready mid-service
   /// is picked up without a restart. (Public: it is the broadcast's feed
   /// resolver, and tests exercise it directly.)
+  ///
+  /// Each feed is asked in parallel, and only a feed that could answer is
+  /// asked at all. A slot that has failed, or is between sockets, has no
+  /// stream to offer right now; waiting on it — as this once did, for twenty
+  /// seconds, one slot after another — made every phone's join queue behind
+  /// the broken language, and an on-demand join then spent its whole budget
+  /// here before its own feed had even been started. The phone that asked for
+  /// the missing language is told there is no feed and re-asks on its watch;
+  /// the phone that asked for a healthy one is answered at once. A live slot
+  /// whose tap still takes longer than a few seconds is treated the same way.
   async listenerFeeds(): Promise<ListenerFeed[]> {
-    const feeds: ListenerFeed[] = [];
-    for (const channel of this.channels) {
-      const stream = (await channel.listenerStream?.()) ?? null;
-      if (stream) feeds.push({ language: channel.targetLanguage, stream });
-    }
-    return feeds;
+    const resolved = await Promise.all(
+      this.channels.map(async (channel) => {
+        const kind = channel.state.kind;
+        if (kind !== "live" && kind !== "holding" && kind !== "connecting") return null;
+        try {
+          const stream = await withinMs(
+            channel.listenerStream?.() ?? Promise.resolve(null),
+            LISTENER_FEED_WAIT_MS,
+            null,
+          );
+          return stream ? { language: channel.targetLanguage, stream } : null;
+        } catch (e) {
+          // A tap that throws is a fault worth a line, not a silent "no feed".
+          this.errorLog.record(
+            this.now(),
+            "error",
+            `${geminiTargetName(channel.targetLanguage)}: listener tap failed: ${String(e)}`,
+          );
+          return null;
+        }
+      }),
+    );
+    return resolved.filter((feed): feed is ListenerFeed => feed !== null);
   }
 
   /// The languages a phone can ask this console for, named as a congregant
@@ -748,7 +850,7 @@ export class AppStore {
     // sermon AND hide a broken headset feed behind a working phone one. That
     // failure belongs on the operator's rail, where they can fix it.
     if (this.channels.some((c) => c.targetLanguage === language)) return null;
-    if (!GEMINI_TARGETS.some((l) => l.code === language)) {
+    if (!isGeminiTarget(language)) {
       // A language this build can neither speak nor explain itself in. Only
       // reachable by a hand-made request — the published menu never offers one.
       this.errorLog.record(this.now(), "error", `listeners: cannot speak ${language}`);
@@ -800,18 +902,12 @@ export class AppStore {
   /// Wait for a feed's audio graph, but not longer than a phone will wait for
   /// an answer. See ON_DEMAND_START_TIMEOUT_MS for why giving up first is the
   /// better failure.
-  private async awaitFeedStream(channel: ChannelHandle): Promise<MediaStream | null> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      return await Promise.race([
-        channel.listenerStream?.() ?? Promise.resolve(null),
-        new Promise<null>((resolve) => {
-          timer = setTimeout(() => resolve(null), ON_DEMAND_START_TIMEOUT_MS);
-        }),
-      ]);
-    } finally {
-      if (timer !== undefined) clearTimeout(timer);
-    }
+  private awaitFeedStream(channel: ChannelHandle): Promise<MediaStream | null> {
+    return withinMs(
+      channel.listenerStream?.() ?? Promise.resolve(null),
+      ON_DEMAND_START_TIMEOUT_MS,
+      null,
+    );
   }
 
   /// Stop any on-demand feed whose listeners have all gone and stayed gone.
@@ -874,7 +970,7 @@ export class AppStore {
       return;
     }
     this.broadcast = new ListenerBroadcast({
-      signal: new SignalClient(),
+      signal: this.signal,
       feeds: () => this.listenerFeeds(),
       startFeed: (language) => this.startOnDemandFeed(language),
       languages: () => this.listenerLanguages(),
@@ -914,11 +1010,10 @@ export class AppStore {
   /// The one place a feed is constructed.
   ///
   /// There were two until 2026-08-20 — this one, and a near-duplicate inside the
-  /// constructor for the single-feed path — because the OpenAI engine could only
-  /// ever run one language and took a different route to playback. Gemini takes
-  /// one target language per socket, so N languages is N sessions, and slot 0 is
-  /// always enabled: every session is a slot, and there is no second shape to
-  /// keep in step.
+  /// constructor for a single-feed engine that took a different route to
+  /// playback. Gemini takes one target language per socket, so N languages is N
+  /// sessions, and slot 0 is always enabled: every session is a slot, and there
+  /// is no second shape to keep in step.
   private buildChannel(slot: ChannelSlot, onChange: () => void): ChannelHandle {
     const channel = new GeminiChannel({
       targetLanguage: slot.targetLanguage,
@@ -936,6 +1031,7 @@ export class AppStore {
       ...(this.router ? { router: this.router, output: parseOutputSpec(slot.output) } : {}),
       label: geminiTargetName(slot.targetLanguage),
       glossary: this.settings.geminiGlossary,
+      captionLines: this.settings.captionLineCount,
       interpreterInRoom: this.settings.interpreterInRoom,
       onDiag: (message) => {
         this.errorLog.record(this.now(), "state", message);
@@ -981,6 +1077,7 @@ export class AppStore {
       onGate: (gate) => this.registerGate(gate),
       label: geminiTargetName(language),
       glossary: this.settings.geminiGlossary,
+      captionLines: this.settings.captionLineCount,
       onDiag: (message) => {
         this.errorLog.record(this.now(), "state", `on request: ${message}`);
         this.emit();
@@ -991,9 +1088,9 @@ export class AppStore {
   }
 
   stopLive(): void {
-    // Instantaneous by design: silence the sink synchronously so the operator
-    // never hears translated audio play on after Stop, independent of the
-    // WebRTC peer.close() that channel.stop() kicks off.
+    // The element carries nothing during a service any more — Gemini plays
+    // through its own graph — but the test tone still uses it, and silencing
+    // it here costs nothing.
     if (this.audioElement) {
       this.audioElement.pause();
       this.audioElement.srcObject = null;
@@ -1061,16 +1158,21 @@ export class AppStore {
   }
 
   private onChannelChange(): void {
-    const channel = this.channel;
-    if (channel) {
-      if (channel.state.kind !== this.lastLoggedStateKind) {
-        this.lastLoggedStateKind = channel.state.kind;
-        this.errorLog.record(this.now(), "state", this.describeState(channel.state));
+    // Every feed, each against its own last-logged pair, and named: the log
+    // is read after the service to explain it, and "reconnecting" is only an
+    // explanation when it says which language.
+    for (const channel of [...this.channels, ...this.onDemandChannels]) {
+      const seen = this.lastLogged.get(channel) ?? { kind: null, error: null };
+      const name = geminiTargetName(channel.targetLanguage);
+      if (channel.state.kind !== seen.kind) {
+        seen.kind = channel.state.kind;
+        this.errorLog.record(this.now(), "state", `${name}: ${this.describeState(channel.state)}`);
       }
-      if (channel.lastError && channel.lastError !== this.lastLoggedError) {
-        this.lastLoggedError = channel.lastError;
-        this.errorLog.record(this.now(), "error", channel.lastError);
+      if (channel.lastError && channel.lastError !== seen.error) {
+        seen.error = channel.lastError;
+        this.errorLog.record(this.now(), "error", `${name}: ${channel.lastError}`);
       }
+      this.lastLogged.set(channel, seen);
     }
     // Written down the moment the pattern establishes itself, so the service is
     // explained afterwards even if nobody was looking at the rail at the time.
@@ -1089,3 +1191,20 @@ export class AppStore {
     return state.kind === "reconnecting" ? `reconnecting (attempt ${state.attempt})` : state.kind;
   }
 }
+
+/// Ordering for `worstState`: what the band must show when feeds disagree.
+const STATE_SEVERITY: Record<TranslationState["kind"], number> = {
+  idle: 0,
+  live: 1,
+  holding: 2,
+  connecting: 3,
+  reconnecting: 4,
+  failed: 5,
+};
+
+/// How long a phone's join waits for a LIVE slot's tap. Short on purpose: a
+/// live feed's graph is already built, so its tap is a formality, and this
+/// wait sits in series with the on-demand start (ON_DEMAND_START_TIMEOUT_MS)
+/// inside the phone's 25-second answer window (listen.ts ANSWER_TIMEOUT_MS).
+/// The two together must leave that window room for the ICE exchange.
+const LISTENER_FEED_WAIT_MS = 4000;

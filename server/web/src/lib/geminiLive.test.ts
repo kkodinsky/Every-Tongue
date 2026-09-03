@@ -252,3 +252,12 @@ describe("planReconnect", () => {
     expect(planReconnect(MAX_RECONNECT_ATTEMPTS + 5)).toEqual({ kind: "giveUp" });
   });
 });
+
+describe("parseGeminiMessage goAway", () => {
+  it("surfaces the server's notice that the session is ending", () => {
+    expect(parseGeminiMessage({ goAway: { timeLeft: "30s" } })).toEqual([
+      { kind: "goAway", timeLeft: "30s" },
+    ]);
+    expect(parseGeminiMessage({ goAway: {} })).toEqual([{ kind: "goAway", timeLeft: null }]);
+  });
+});

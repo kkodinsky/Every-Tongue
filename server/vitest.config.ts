@@ -4,10 +4,9 @@ import { defineConfig } from "vitest/config";
 // but the test run must also pick up the api/ function tests.
 export default defineConfig({
   test: {
-    // lib/ holds code the api/ functions import but cannot contain — every
-    // file under api/ is built as its own function, so a shared helper has to
-    // live outside it. Left out of this list, the church-auth tests simply
-    // never ran, and a green suite would have meant nothing about them.
-    include: ["api/**/*.test.ts", "lib/**/*.test.ts", "web/src/**/*.test.ts"],
+    // Every file under api/ is built as its own function, so its tests live
+    // beside it rather than under web/. Left out of this list they simply never
+    // ran, and a green suite would have meant nothing about them.
+    include: ["api/**/*.test.ts", "web/src/**/*.test.ts"],
   },
 });

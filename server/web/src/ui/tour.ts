@@ -1,5 +1,6 @@
 import { remainingSteps, type TourStep } from "../lib/tour";
 import { el } from "./dom";
+import { resolveScreen } from "./router";
 import type { AppStore } from "./store";
 
 /// The walkthrough, running over the real console.
@@ -17,6 +18,12 @@ import type { AppStore } from "./store";
 export class Tour {
   private steps: TourStep[] = [];
   private index = 0;
+  /// Which step the page was last scrolled to. render() runs on every store
+  /// emit — the operator toggling the very control the ring is on — and a
+  /// scroll on each of those would yank the page back to the target every
+  /// time a setting changed mid-step. Scrolling belongs to ARRIVING at a step,
+  /// so it happens only when this index moves.
+  private scrolledTo: number | null = null;
   private running = false;
   private host: HTMLElement | null = null;
   /// Bound once so the same reference can be removed again.
@@ -42,6 +49,7 @@ export class Tour {
     this.steps = remainingSteps(this.store.setupSnapshot);
     if (this.steps.length === 0) return;
     this.index = 0;
+    this.scrolledTo = null;
     this.running = true;
     this.build();
     this.store.emit();
@@ -192,15 +200,26 @@ export class Tour {
       this.stop();
       return;
     }
-    if (this.store.screen !== step.screen) this.store.navigate(step.screen);
+    // Ask for the screen the step wants — as the router will actually grant
+    // it. `store.screen` already has the guard applied, so comparing it to the
+    // raw `step.screen` and navigating on a mismatch would, for a gated screen
+    // the console cannot show, navigate on every emit and never converge: the
+    // store says "setup", the tour says "live", forever. Resolving first means
+    // the comparison is between two things that can be equal.
+    const wanted = resolveScreen(step.screen, this.store.canOperate);
+    if (this.store.screen !== wanted) this.store.navigate(wanted);
 
     this.title.textContent = step.title;
     this.body.textContent = step.body;
     this.progress.textContent = `${this.index + 1}/${this.steps.length}`;
     this.backButton.style.display = this.index === 0 ? "none" : "";
     this.nextButton.textContent = this.index === this.steps.length - 1 ? "Done" : "Next";
+    // Scroll only on arrival at this step (see `scrolledTo`); every later
+    // render re-measures in place.
+    const arriving = this.scrolledTo !== this.index;
+    this.scrolledTo = this.index;
     // A frame late on purpose: the screen may have just changed, and the
     // target's position is meaningless until it has been laid out.
-    requestAnimationFrame(() => this.place(step));
+    requestAnimationFrame(() => this.place(step, { scroll: arriving }));
   }
 }

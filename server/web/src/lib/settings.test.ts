@@ -122,7 +122,7 @@ describe("Settings", () => {
   it("defaults to two slots with only the first enabled", () => {
     const slots = new Settings(fakeStorage()).channelSlots;
     expect(slots).toHaveLength(2);
-    expect(slots[0]).toEqual({ enabled: true, targetLanguage: "en", voiceId: null, output: "device" });
+    expect(slots[0]).toEqual({ enabled: true, targetLanguage: "en", output: "device" });
     expect(slots[1]?.enabled).toBe(false);
   });
 
@@ -130,26 +130,59 @@ describe("Settings", () => {
     const storage = fakeStorage();
     const settings = new Settings(storage);
     settings.channelSlots = [
-      { enabled: true, targetLanguage: "en", voiceId: "en-US-GuyNeural", output: "m0" },
-      { enabled: true, targetLanguage: "ru", voiceId: "ru-RU-DmitryNeural", output: "m1" },
+      { enabled: true, targetLanguage: "en", output: "m0" },
+      { enabled: true, targetLanguage: "ru", output: "m1" },
     ];
     const reloaded = new Settings(storage).channelSlots;
     expect(reloaded[0]?.output).toBe("m0");
-    expect(reloaded[1]).toEqual({
-      enabled: true,
-      targetLanguage: "ru",
-      voiceId: "ru-RU-DmitryNeural",
-      output: "m1",
-    });
+    expect(reloaded[1]).toEqual({ enabled: true, targetLanguage: "ru", output: "m1" });
   });
 
   it("always keeps slot 0 enabled even if stored as disabled", () => {
     const storage = fakeStorage();
     storage.setItem(
       "channelSlots",
-      JSON.stringify([{ enabled: false, targetLanguage: "en", voiceId: null, output: "device" }]),
+      JSON.stringify([{ enabled: false, targetLanguage: "en", output: "device" }]),
     );
     expect(new Settings(storage).channelSlots[0]?.enabled).toBe(true);
+  });
+
+  // A code this build does not speak — a synced row from a newer build that
+  // does — is the church's setting, and reads back exactly as stored. Reading
+  // it as the default and writing that back (which this did for a day) synced
+  // a silent revert to the laptop that could speak it. The store skips such a
+  // slot at Go Live and says so; Settings labels it. Neither rewrites it.
+  it("keeps a language this build does not know, rather than correcting it", () => {
+    const storage = fakeStorage();
+    storage.setItem(
+      "channelSlots",
+      JSON.stringify([
+        { enabled: true, targetLanguage: "xx", output: "m0" },
+        { enabled: true, targetLanguage: "et", output: "m1" },
+      ]),
+    );
+    const settings = new Settings(storage);
+    expect(settings.channelSlots[0]?.targetLanguage).toBe("xx");
+    // And a round trip through the setter — any edit to any slot — leaves it.
+    settings.channelSlots = settings.channelSlots;
+    expect(JSON.parse(storage.getItem("channelSlots")!)[0].targetLanguage).toBe("xx");
+  });
+
+  // The voice picker went with the engines that had voices. A slot saved by an
+  // older build still carries `voiceId`; it must neither surface nor be
+  // written back out once this build touches the slots.
+  it("drops the retired voiceId from stored slots", () => {
+    const storage = fakeStorage();
+    storage.setItem(
+      "channelSlots",
+      JSON.stringify([
+        { enabled: true, targetLanguage: "en", voiceId: "en-US-GuyNeural", output: "m0" },
+      ]),
+    );
+    const settings = new Settings(storage);
+    expect(settings.channelSlots[0]).toEqual({ enabled: true, targetLanguage: "en", output: "m0" });
+    settings.channelSlots = settings.channelSlots;
+    expect(storage.getItem("channelSlots")).not.toContain("voiceId");
   });
 
   it("falls back to defaults on corrupt slot data", () => {
@@ -165,9 +198,9 @@ describe("Settings", () => {
     storage.setItem(
       "channelSlots",
       JSON.stringify([
-        { enabled: true, targetLanguage: "en", voiceId: null, output: "m0" },
-        { enabled: true, targetLanguage: "ru", voiceId: null, output: "m1" },
-        { enabled: true, targetLanguage: "uk", voiceId: null, output: "m2" },
+        { enabled: true, targetLanguage: "en", output: "m0" },
+        { enabled: true, targetLanguage: "ru", output: "m1" },
+        { enabled: true, targetLanguage: "uk", output: "m2" },
       ]),
     );
     expect(new Settings(storage).channelSlots).toHaveLength(2);
@@ -376,6 +409,7 @@ describe("named API keys", () => {
       openaiApiKeyId: "1",
       translationEngine: "openai",
       targetLanguageCode: "ru",
+      geminiTargetLanguage: "et",
     };
     for (const [k, v] of Object.entries(retired)) storage.setItem(k, v);
     new Settings(storage);

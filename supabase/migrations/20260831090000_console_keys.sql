@@ -24,9 +24,11 @@
 
 create table if not exists public.console_keys (
   church_id uuid primary key references public.churches (id) on delete cascade,
-  -- Opaque to the server: base64 of salt + iv + AES-GCM ciphertext, whose
-  -- format is the console's business (see lib/keyVault.ts). Postgres is a
-  -- courier here, not a participant.
+  -- Opaque to the server. The console writes a small JSON envelope,
+  -- { v: 1, kdf: <PBKDF2 rounds>, salt, iv, data }, the last three base64;
+  -- `data` is the AES-GCM ciphertext of the key list. The format is the
+  -- console's business (see web/src/lib/keyVault.ts, which versions it so an
+  -- older blob stays readable). Postgres is a courier here, not a participant.
   sealed text not null,
   updated_at timestamptz not null default now()
 );

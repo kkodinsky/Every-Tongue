@@ -24,6 +24,7 @@ export class VuMeter {
   private rafHandle = 0;
   private peakDbfs = DBFS_FLOOR;
   private floorDb: number | null = null;
+  private currentStream: MediaStream | null = null;
 
   /// Show the gate floor on the scale (null = no marker). The meter reads the
   /// PRE-gate signal, so the marker is what makes "signal present but gated"
@@ -33,7 +34,12 @@ export class VuMeter {
   }
 
   attach(stream: MediaStream, canvas: HTMLCanvasElement): void {
+    // Called from every screen update — once a second while live. Re-attaching
+    // the same stream to the same canvas rebuilt the source node each time and
+    // reset the peak hold, so the white peak line never held anything.
+    if (stream === this.currentStream && canvas === this.canvas && this.rafHandle !== 0) return;
     this.detachSource();
+    this.currentStream = stream;
     this.canvas = canvas;
     this.context ??= new AudioContext();
     void this.context.resume().catch(() => {});
@@ -79,6 +85,7 @@ export class VuMeter {
   private detachSource(): void {
     this.source?.disconnect();
     this.source = null;
+    this.currentStream = null;
   }
 
   private loop = (): void => {

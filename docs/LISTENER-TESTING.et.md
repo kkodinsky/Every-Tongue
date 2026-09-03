@@ -1,8 +1,9 @@
 # Tõlkeheli testimine telefonis
 
-> Estonian translation of `LISTENER-TESTING.md`. Button and status names are left
-> in English on purpose — the app's own interface is in English, so the testers
-> need to recognise the words they will actually see on screen.
+> Estonian translation of `LISTENER-TESTING.md`. Console button names are left
+> in English on purpose — the console's own interface is in English. The phone
+> page speaks Estonian, so its buttons and status words appear here as the
+> testers will actually see them on screen.
 
 ## Mis see on
 
@@ -73,32 +74,38 @@ mitte sinu viga.
 
 ## Testid
 
-Iga test näitab tulemust ise. Tee ekraanipilt või vajuta **Copy log** ja saada
-see.
+Lehel ei ole enam eraldi testipaneeli — leht on ainult see, mida koguduseliige
+näeb. Iga alltoodud test taandub ühele küsimusele: **kas heli jäi mängima?**
+Pane kirja, mida kuulsid ja umbes millal, ning kui midagi jäi vait, mida leht
+sel hetkel näitas: liitumise ajal olekurida, ühendatuna ülemine silt
+(`Ühendatud`, `Heli puudub`, `Taasühendan`, `Ühendus katkes`).
 
 ### 1. Kas heli jääb mängima, kui telefon lukustub? (2 minutit)
 
 Kõige tähtsam test. Jutlus on pikk ja inimesed panevad telefoni tasku.
 
-1. Liitu ja veendu, et kuuled heli.
-2. Vajuta **Begin window**.
-3. **Lukusta telefon.** Oota vähemalt 30 sekundit. Kuula edasi.
-4. Ava lukk, mine lehele tagasi, vajuta **End window**.
-5. Vaata tulemust.
+1. Liitu, lülita heli sisse ja veendu, et kuuled tõlget.
+2. **Lukusta telefon.** Jäta kõrvaklapid kõrva ja kuula edasi vähemalt 30
+   sekundit. Keegi peaks kogu selle aja sülearvutisse rääkima.
+3. Ava lukk ja mine lehele tagasi. Silt peaks endiselt näitama `Ühendatud`.
 
-`survived a locked screen` tähendab, et õnnestus. `suspended when locked` või
-`partial` tähendab, et ei õnnestunud — anna teada mõlemal juhul, mõlemad on meile
-vajalikud.
+Kui heli mängis kogu lukus oldud aja katkematult, on test õnnestunud. Kui heli
+jäi ekraani lukustumisel vait või katkes ja tuli tagasi, on test ebaõnnestunud —
+ja see on meile kasulik, seega anna teada mõlemal juhul ning märgi, umbes kui
+kaua pärast lukustamist heli katkes.
 
 ### 2. Kas see peab vastu terve teenistuse? (40 minutit, taustal)
 
-Sama mis eelmine, ainult palju pikem. Vajuta **Begin window**, pane telefon
-kuhugi ära, tegele 40 minutit millegi muuga, siis tule tagasi ja vajuta **End
-window**.
+Sama mis eelmine, ainult palju pikem. Liitu, lukusta telefon, pane see kuhugi
+ära ja tegele 40 minutit millegi muuga, siis tule tagasi. Kas heli mängib veel
+ja kas silt näitab endiselt `Ühendatud`?
 
 Keegi ei pea 40 minutit rääkima — jäta pult tööle ja lase ruumis vaikus olla. Me
-testime, kas telefon püsib ühenduses, mitte seda, mida see kuuleb. Lõpuks pane
-pult kinni: töötav pult kulutab kogu selle aja tasulist tõlkekrediiti.
+testime, kas telefon püsib ühenduses, mitte seda, mida see kuuleb. Kui silt
+näitab vaikuse ajal `Heli puudub`, märgi see üles, aga päris küsimus on, kas heli
+tuleb tagasi: ütle tagasi tulles sülearvutisse mõni sõna ja veendu, et kuuled
+neid. Lõpuks pane pult kinni: töötav pult kulutab kogu selle aja tasulist
+tõlkekrediiti.
 
 ### 3. Energiasäästurežiim (2 minutit)
 
@@ -120,9 +127,9 @@ Iga testi kohta:
 
 - **Telefoni mudel ja süsteemi versioon** (nt „iPhone 14, iOS 26.1" või
   „Pixel 8, Android 15")
-- Kas sa **kuulsid** heli
-- **Tulemus**, mille leht näitas
-- Logi, kui test ebaõnnestus
+- Kas sa **kuulsid** heli ja kas see **jäi mängima** terve testi ajaks
+- Kui heli katkes: umbes **millal**, mida sa vahetult enne tegid ja mida leht
+  näitas (olekurida või ülemine silt)
 
 Telefoni ja versiooni info on tähtsam, kui esmapilgul tundub. Ainus seni
 õnnestunud test tehti iOS-i beetaversiooniga, mida üritusel kellelgi ei ole —
@@ -139,6 +146,6 @@ Pole midagi hullu, testimine on täpselt selle jaoks. Kasulik on ära märkida:
   kontrollib ise edasi; jäta see lahti.
 - **Näitab `Ühendatud`, aga heli ei ole** — kontrolli kõigepealt, kas vajutasid
   **Lülita heli sisse**. Kui vajutasid, on see kõige väärtuslikum viga, millest
-  teada anda. Saada kindlasti logi.
+  teada anda; kõige tähtsam on siin telefoni mudel ja süsteemi versioon.
 - **Töötas ja jäi siis vait** — märgi umbkaudu, millal see juhtus ja mida sa
   vahetult enne tegid (lukustasid telefoni, vahetasid rakendust, tuli kõne).

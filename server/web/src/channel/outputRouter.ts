@@ -15,6 +15,15 @@ import { Resampler } from "../lib/resample";
 /// multi-channel hardware, so there's no cleverness to go wrong in it.
 const specKey = (spec: OutputSpec) => `${spec.mode}:${spec.base}`;
 
+/// What a feed's per-channel state is filed under. The output spec alone was
+/// the key until two feeds on the same output — both "whole device" — turned
+/// out to share one playback cursor, one resampler's filter history and one
+/// listener tap: their chunks queued behind each other, the filter carried one
+/// language's tail into the other's, and phones on either language heard
+/// both. A feed that names itself gets its own everything; the test tone,
+/// which has no owner, keeps the bare spec.
+const stateKey = (spec: OutputSpec, owner?: string) =>
+  owner ? `${owner}|${specKey(spec)}` : specKey(spec);
 
 export class OutputRouter {
   private context: AudioContext | null = null;
@@ -30,6 +39,11 @@ export class OutputRouter {
   private readonly resamplers = new Map<string, Resampler>();
   private resumeOnGesture: (() => void) | null = null;
   private diagBudget = 4;
+  /// The one report of PCM being dropped for want of a context. Once, not per
+  /// chunk — chunks arrive four times a second — but once is not never: a feed
+  /// whose every chunk vanished used to leave no line anywhere. close() sets
+  /// it too: a queued chunk that lands after End Session is not a fault.
+  private droppedReported = false;
   /// Listener-streaming taps, one per output channel. Additive only — a tap is
   /// a second connection off the existing gain node, so nothing about how the
   /// house output is produced changes, and a tap failing cannot silence a feed.
@@ -146,7 +160,10 @@ export class OutputRouter {
     for (const gain of this.gains.values()) gain.gain.value = this.volume;
   }
 
-  /// Queue one utterance (WAV bytes from the engine) on the given output channel.
+  /// Queue one WAV utterance on the given output channel. Since the engines
+  /// that spoke in WAV went, this carries only the test tone — the beep travels
+  /// the exact path the service does, which is what makes the test worth
+  /// running.
   ///
   /// Only the DECODE is serialized per channel; playback is scheduled on the
   /// AudioContext clock. An earlier version awaited each source's `onended`
@@ -154,8 +171,8 @@ export class OutputRouter {
   /// suspended: its clock stops, so `onended` never fires, the queue stalls,
   /// and every backed-up utterance floods out at once when it finally resumes
   /// (observed as ~30 s of silence then a burst).
-  enqueue(bytes: ArrayBuffer, spec: OutputSpec): void {
-    const key = specKey(spec);
+  enqueue(bytes: ArrayBuffer, spec: OutputSpec, owner?: string): void {
+    const key = stateKey(spec, owner);
     const previous = this.queues.get(key) ?? Promise.resolve();
     const next = previous
       .then(() => this.schedule(bytes, spec, key))
@@ -185,7 +202,7 @@ export class OutputRouter {
     const buffer = await context.decodeAudioData(bytes.slice(0));
     const source = context.createBufferSource();
     source.buffer = buffer;
-    source.connect(this.gainFor(spec));
+    source.connect(this.gainFor(spec, key));
 
     // Back-to-back with whatever is already scheduled on this channel, but
     // never in the past: after any gap the cursor is pulled up to "now", so a
@@ -222,15 +239,28 @@ export class OutputRouter {
   /// Chunks are ~250 ms, so the queue serialization is cheap; the 50 ms slack
   /// after a drained queue matches the Gemini engine's own player, keeping
   /// its cadence identical on both paths.
-  schedulePcm(samples: Float32Array, sampleRate: number, spec: OutputSpec): void {
-    if (samples.length === 0) return;
-    const key = specKey(spec);
+  ///
+  /// Returns whether the chunk was taken. False means there is no audio
+  /// context to play it on — init failed, or the router is closed — and the
+  /// caller must not count it as spoken: the OUTPUT readout saying "Flowing"
+  /// over chunks that went nowhere is the exact lie this console exists to
+  /// prevent.
+  schedulePcm(samples: Float32Array, sampleRate: number, spec: OutputSpec, owner?: string): boolean {
+    if (samples.length === 0) return false;
+    if (!this.context) {
+      this.reportDropped();
+      return false;
+    }
+    const key = stateKey(spec, owner);
     const previous = this.queues.get(key) ?? Promise.resolve();
     const next = previous
       .then(async () => {
         await this.ready.catch(() => {});
         const context = this.context;
-        if (!context) return;
+        if (!context) {
+          this.reportDropped();
+          return;
+        }
         if (context.state !== "running") await context.resume().catch(() => {});
         // Per channel, and stateful: the filter carries history across chunks,
         // so the queue's ordering is what keeps a feed's audio continuous.
@@ -242,7 +272,7 @@ export class OutputRouter {
         buffer.getChannelData(0).set(converted);
         const source = context.createBufferSource();
         source.buffer = buffer;
-        source.connect(this.gainFor(spec));
+        source.connect(this.gainFor(spec, key));
         const now = context.currentTime;
         const startAt = Math.max(now + 0.05, this.nextStart.get(key) ?? 0);
         source.start(startAt);
@@ -251,6 +281,13 @@ export class OutputRouter {
       })
       .catch((e) => this.report(`pcm playback failed on ${key}: ${String(e)}`));
     this.queues.set(key, next);
+    return true;
+  }
+
+  private reportDropped(): void {
+    if (this.droppedReported) return;
+    this.droppedReported = true;
+    this.report("no audio context — translated audio is being dropped");
   }
 
   /// A MediaStream carrying exactly what this channel sends to the house
@@ -263,15 +300,15 @@ export class OutputRouter {
   ///
   /// Tapped AFTER the gain, so listeners follow the operator's volume — one
   /// control for the room and the phones rather than two that can disagree.
-  async listenerStream(spec: OutputSpec): Promise<MediaStream | null> {
+  async listenerStream(spec: OutputSpec, owner?: string): Promise<MediaStream | null> {
     await this.ready.catch(() => {});
     const context = this.context;
     if (!context) return null;
-    const key = specKey(spec);
+    const key = stateKey(spec, owner);
     const existing = this.taps.get(key);
     if (existing) return existing.stream;
     const tap = context.createMediaStreamDestination();
-    this.gainFor(spec).connect(tap);
+    this.gainFor(spec, key).connect(tap);
     this.taps.set(key, tap);
     return tap.stream;
   }
@@ -290,9 +327,8 @@ export class OutputRouter {
     return resampler;
   }
 
-  private gainFor(spec: OutputSpec): GainNode {
+  private gainFor(spec: OutputSpec, key: string): GainNode {
     const context = this.context!;
-    const key = specKey(spec);
     const existing = this.gains.get(key);
     if (existing) return existing;
 
@@ -320,6 +356,7 @@ export class OutputRouter {
   }
 
   close(): void {
+    this.droppedReported = true; // nothing that lands from here on is news
     if (this.resumeOnGesture) {
       for (const evt of ["pointerdown", "keydown"]) {
         document.removeEventListener(evt, this.resumeOnGesture);

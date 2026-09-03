@@ -9,9 +9,12 @@
 // of a self-serve signup until there is a story for who pays.
 //
 // The operator gets a password you choose here and tell them out of band; they
-// change it in Supabase's own flow. No email is sent — this deployment has no
-// mail configured, and a signup that silently fails to send is worse than one
-// that never promised to.
+// change it with "Forgot your password?" on the sign-in door, which sends the
+// reset over Resend (supabase/config.toml [auth.email.smtp]; DEPLOY.md,
+// "Account email"). This script itself sends nothing: `email_confirm: true`
+// below marks the address confirmed, so there is no confirmation round trip
+// between a volunteer and a console they may be setting up an hour before a
+// service.
 //
 //   SUPABASE_URL=https://<ref>.supabase.co \
 //   SUPABASE_SECRET_KEY=sb_secret_... \

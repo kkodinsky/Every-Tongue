@@ -1,24 +1,15 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it } from "vitest";
-import { Settings, type KeyValueStorage } from "../../lib/settings";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Settings } from "../../lib/settings";
 import { AppStore, type ChannelHandle } from "../store";
+import { fakeStorage, offlineSignal, silentRouter } from "../testing/fakes";
 import { LiveScreen } from "./liveScreen";
 import { SettingsScreen } from "./settingsScreen";
-
-const fakeStorage = (): KeyValueStorage => {
-  const map = new Map<string, string>();
-  return {
-    getItem: (k) => map.get(k) ?? null,
-    setItem: (k, v) => void map.set(k, v),
-    removeItem: (k) => void map.delete(k),
-  };
-};
 
 class FakeChannel implements ChannelHandle {
   state: ChannelHandle["state"] = { kind: "live" };
   captions = { lines: [] as { id: number; text: string; isFinal: boolean }[] };
   lastError: string | null = null;
-  isRotating = false;
   targetLanguage = "en";
   onChange: (() => void) | null = null;
   /// Undefined until set, exactly like an engine that reports no utterances —
@@ -192,9 +183,54 @@ describe("Live rail output telemetry", () => {
     store.goLive();
     screen.update();
 
+    // A dash for the count and no recency: the fake reports neither.
+    expect(host.querySelector(".outdetail")!.textContent).toBe("— spoken · none yet");
+  });
+
+  /// Two feeds, one dead. The readout used to sum the counts and take the
+  /// newest timestamp, so the healthy feed kept it green for both.
+  it("names the feed that has gone quiet instead of averaging it away", () => {
+    const settings = new Settings(fakeStorage());
+    settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
+    settings.channelSlots = [
+      { enabled: true, targetLanguage: "en", output: "m0" },
+      { enabled: true, targetLanguage: "ru", output: "m1" },
+    ];
+    const feeds: FakeChannel[] = [];
+    const store = new AppStore({
+      settings,
+      audioElement: document.createElement("audio"),
+      createRouter: silentRouter,
+      createChannel: (slot, onChange) => {
+        const feed = new FakeChannel();
+        feed.targetLanguage = slot.targetLanguage;
+        feed.onChange = onChange;
+        feeds.push(feed);
+        return feed;
+      },
+    });
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    const now = Date.now();
+    feeds[0]!.utterancesSpoken = 40;
+    feeds[0]!.lastUtteranceAtMs = now - 2_000;
+    feeds[1]!.utterancesSpoken = 3;
+    feeds[1]!.lastUtteranceAtMs = now - 300_000;
+    screen.update();
+
+    expect(host.querySelector(".outstate")!.textContent).toContain("Silent");
     expect(host.querySelector(".outdetail")!.textContent).toBe(
-      "no utterance data on this engine",
+      "43 spoken · last 2s ago · silent: Russian",
     );
+
+    // And the band: the second feed failing turns the whole strip.
+    feeds[1]!.state = { kind: "failed", message: "gave up" };
+    feeds[1]!.lastError = "gave up";
+    feeds[1]!.onChange?.();
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("Failed");
+    expect(host.querySelector(".band-error")!.textContent).toBe("Russian: gave up");
   });
 });
 
@@ -230,9 +266,16 @@ describe("Live rail input warning", () => {
 // it is working — which means knowing what "it" currently is.
 describe("Live rail on-demand feeds", () => {
   let host: HTMLElement;
+  let store: AppStore | null = null;
   beforeEach(() => {
     host = document.createElement("div");
     document.body.replaceChildren(host);
+  });
+  afterEach(() => {
+    // The room's poll loop is a timer chain; leaving it running would carry
+    // one test's fetches into the next.
+    store?.stopListeners();
+    store = null;
   });
 
   const liveWithExtras = () => {
@@ -240,9 +283,11 @@ describe("Live rail on-demand feeds", () => {
     settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
     settings.listenersEnabled = true;
     const slot = new FakeChannel();
-    const store = new AppStore({
+    store = new AppStore({
       settings,
       audioElement: document.createElement("audio"),
+      signal: offlineSignal(),
+      createRouter: silentRouter,
       createChannel: (_slot, onChange) => {
         slot.onChange = onChange;
         return slot;

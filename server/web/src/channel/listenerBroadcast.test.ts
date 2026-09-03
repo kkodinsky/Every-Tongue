@@ -2,6 +2,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CAPTION_CHANNEL, ListenerBroadcast, MAX_LISTENERS, type ListenerFeed } from "./listenerBroadcast";
 import { SignalError, type PendingOffer, type RoomFeed } from "../lib/signaling";
 import type { CaptionLine } from "../lib/captionBuffer";
+import type { KeyValueStorage } from "../lib/settings";
+
+/// Stands in for the console's localStorage, where the room secret lives
+/// between restarts. Shared between two harnesses to play a console that
+/// crashed and was reopened on the same laptop.
+function fakeStorage(): KeyValueStorage & { map: Map<string, string> } {
+  const map = new Map<string, string>();
+  return {
+    map,
+    getItem: (k) => map.get(k) ?? null,
+    setItem: (k, v) => void map.set(k, v),
+    removeItem: (k) => void map.delete(k),
+  };
+}
 
 /// The phone's caption channel. Records what was written so tests can assert on
 /// the payload, and can be closed or made to throw like a real one on a phone
@@ -75,19 +89,28 @@ function harness(
     captions?: (language: string) => CaptionLine[];
     startFeed?: (language: string) => Promise<ListenerFeed | null>;
     onTick?: () => void;
+    storage?: KeyValueStorage | null;
+    /// What the server says to claim-room. Default: the room is ours.
+    claim?: () => Promise<void>;
+    /// Whether release-room fails, as it would with the store down at stop.
+    releaseFails?: boolean;
   } = {},
 ) {
   const peers: FakePeer[] = [];
   const errors: string[] = [];
-  const answers: { peer: string; sdp: string }[] = [];
+  const answers: { peer: string; sdp: string; host?: string }[] = [];
   const published: RoomFeed[][] = [];
   const offerQueue = [...(options.offers ?? [])];
   const signal = {
-    pullOffers: vi.fn(async () => offerQueue.shift() ?? []),
-    sendAnswer: vi.fn(async (_room: string, peer: string, sdp: string) => {
-      answers.push({ peer, sdp });
+    claimRoom: vi.fn(async (_room: string, _host: string) => options.claim?.()),
+    releaseRoom: vi.fn(async (_room: string, _host: string) => {
+      if (options.releaseFails) throw new Error("store down");
     }),
-    publishFeeds: vi.fn(async (_room: string, feeds: RoomFeed[]) => {
+    pullOffers: vi.fn(async (_room: string, _host?: string) => offerQueue.shift() ?? []),
+    sendAnswer: vi.fn(async (_room: string, peer: string, sdp: string, host?: string) => {
+      answers.push({ peer, sdp, ...(host ? { host } : {}) });
+    }),
+    publishFeeds: vi.fn(async (_room: string, feeds: RoomFeed[], _host?: string) => {
       if (options.publishFails) throw new Error("store down");
       published.push(feeds);
     }),
@@ -100,6 +123,10 @@ function harness(
     captions: options.captions ?? (() => []),
     ...(options.startFeed ? { startFeed: options.startFeed } : {}),
     ...(options.onTick ? { onTick: options.onTick } : {}),
+    // No browser here, so a test that does not care gets no storage at all —
+    // the console then mints a fresh secret per start, which is the fallback
+    // a real console without localStorage takes too.
+    storage: options.storage === undefined ? null : options.storage,
     onChange: () => {},
     onError: (m) => errors.push(m),
     createPeer: () => {
@@ -167,7 +194,7 @@ describe("ListenerBroadcast", () => {
     broadcast.start();
     await settle();
 
-    expect(answers).toEqual([{ peer: "aaaaaaaa", sdp: "v=0 answer" }]);
+    expect(answers).toEqual([{ peer: "aaaaaaaa", sdp: "v=0 answer", host: expect.any(String) }]);
     expect(broadcast.listenerCount).toBe(1);
     // addTrack without a stream makes the receiver's ontrack fire with an empty
     // streams array: audio decodes, stats look healthy, nothing is ever heard.
@@ -419,7 +446,7 @@ describe("ListenerBroadcast", () => {
     });
     broadcast.start();
     await settle();
-    expect(answers).toEqual([{ peer: "aaaaaaaa", sdp: "v=0 answer" }]);
+    expect(answers.map((a) => a.peer)).toEqual(["aaaaaaaa"]);
     // Not surfaced to the operator: one line a minute would bury the events
     // that actually need reading in the booth.
     expect(errors).toEqual([]);
@@ -583,5 +610,178 @@ describe("ListenerBroadcast", () => {
     const callsAtStop = signal.pullOffers.mock.calls.length;
     await settle();
     expect(signal.pullOffers.mock.calls.length).toBe(callsAtStop);
+  });
+});
+
+/// On a permanent code the room code is on a sign by the door, so what makes
+/// the room THIS console's is a secret it minted and holds (api/signal.ts).
+/// These pin the console's half: claim first, present it everywhere, keep it
+/// across a restart, and stand down — loudly — when the code is somebody else's.
+describe("room claims", () => {
+  it("claims the room before the first poll, with a secret the server accepts", async () => {
+    const { broadcast, signal } = harness();
+    const room = broadcast.start();
+    await settle();
+
+    expect(signal.claimRoom).toHaveBeenCalledOnce();
+    const [claimedRoom, host] = signal.claimRoom.mock.calls[0]!;
+    expect(claimedRoom).toBe(room);
+    expect(host).toMatch(/^[0-9a-f]{32}$/);
+    // The claim landed before anything else was asked of the room.
+    expect(signal.claimRoom.mock.invocationCallOrder[0]!).toBeLessThan(
+      signal.pullOffers.mock.invocationCallOrder[0]!,
+    );
+    broadcast.stop();
+  });
+
+  it("presents the same secret on every console-side call", async () => {
+    const { broadcast, signal, answers } = harness({ offers: [[offer("aaaaaaaa")]] });
+    broadcast.start();
+    await settle();
+
+    const host = signal.claimRoom.mock.calls[0]![1];
+    for (const call of signal.pullOffers.mock.calls) expect(call[1]).toBe(host);
+    for (const call of signal.publishFeeds.mock.calls) expect(call[2]).toBe(host);
+    expect(answers[0]?.host).toBe(host);
+    broadcast.stop();
+  });
+
+  // A console that crashes mid-service and is reopened must take its own room
+  // straight back, not be told its printed code is held by "another console"
+  // for the minutes until the old claim lapses.
+  it("keeps the secret per room code, so a restarted console re-claims its own room", async () => {
+    const storage = fakeStorage();
+    const first = harness({ storage });
+    first.broadcast.start("J4K7PQ");
+    await settle();
+    const host = first.signal.claimRoom.mock.calls[0]![1];
+    expect(storage.map.get("clt.roomHost.J4K7PQ")).toBe(host);
+    first.broadcast.stop();
+
+    const second = harness({ storage });
+    second.broadcast.start("J4K7PQ");
+    await settle();
+    expect(second.signal.claimRoom.mock.calls[0]![1]).toBe(host);
+    second.broadcast.stop();
+
+    // A different code is a different room, with a secret of its own.
+    const other = harness({ storage });
+    other.broadcast.start("ABCDEF");
+    await settle();
+    expect(other.signal.claimRoom.mock.calls[0]![1]).not.toBe(host);
+    other.broadcast.stop();
+  });
+
+  it("mints a fresh secret when storage holds something that is not one", async () => {
+    const storage = fakeStorage();
+    storage.setItem("clt.roomHost.J4K7PQ", "edited in devtools");
+    const { broadcast, signal } = harness({ storage });
+    broadcast.start("J4K7PQ");
+    await settle();
+    expect(signal.claimRoom.mock.calls[0]![1]).toMatch(/^[0-9a-f]{32}$/);
+    broadcast.stop();
+  });
+
+  // The operator can act on exactly one signalling refusal besides a missing
+  // store: their permanent code is somebody else's. It is said in words they
+  // can act on, and the room is not opened — polling a room this console does
+  // not hold would print a refusal a second for the rest of the service.
+  it("says so and stands down when another console holds the code", async () => {
+    const { broadcast, signal, errors } = harness({
+      claim: async () => {
+        throw new SignalError("taken", "room_taken");
+      },
+    });
+    broadcast.start("J4K7PQ");
+    await settle();
+
+    expect(broadcast.room).toBeNull();
+    expect(errors.join(" ")).toContain("J4K7PQ");
+    expect(errors.join(" ")).toContain("another console");
+    expect(signal.pullOffers).not.toHaveBeenCalled();
+    expect(signal.publishFeeds).not.toHaveBeenCalled();
+  });
+
+  // A server from before claims existed answers bad_action, and a store blip
+  // is a store blip. Neither may stop a room from opening: the listener path
+  // must never be what silences a service for a reason nobody can see. The
+  // operator IS told, once — the poll claims the room itself on the server, so
+  // the line is a note about a gap of one tick, not a fault to act on.
+  it("opens the room unclaimed, and says so once, when the claim fails for any other reason", async () => {
+    const { broadcast, signal, errors } = harness({
+      offers: [[offer("aaaaaaaa")]],
+      claim: async () => {
+        throw new SignalError("old server", "bad_action");
+      },
+    });
+    const room = broadcast.start();
+    await settle();
+
+    expect(broadcast.room).not.toBeNull();
+    expect(signal.pullOffers).toHaveBeenCalled();
+    expect(broadcast.listenerCount).toBe(1);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain(`could not claim room ${room}`);
+    expect(errors[0]).toContain("unclaimed");
+    broadcast.stop();
+  });
+
+  // The office laptop rehearsed on the permanent code and stopped; the booth
+  // laptop — a different browser, holding a different secret — goes live
+  // minutes later. It must not be told the church's own code is somebody
+  // else's for the three minutes the old claim would otherwise have lasted.
+  it("releases its claim on stop, under the secret that made it", async () => {
+    const { broadcast, signal } = harness();
+    broadcast.start("J4K7PQ");
+    await settle();
+    const host = signal.claimRoom.mock.calls[0]![1];
+    expect(signal.releaseRoom).not.toHaveBeenCalled();
+
+    broadcast.stop();
+
+    expect(signal.releaseRoom).toHaveBeenCalledOnce();
+    expect(signal.releaseRoom).toHaveBeenCalledWith("J4K7PQ", host);
+  });
+
+  // stop() is called from error paths and must never throw; a release the
+  // store refuses just leaves the claim to lapse on its own, as it always did.
+  it("survives a release that fails, without a word to the operator", async () => {
+    const { broadcast, errors } = harness({ releaseFails: true });
+    broadcast.start("J4K7PQ");
+    await settle();
+    expect(() => broadcast.stop()).not.toThrow();
+    await settle();
+    expect(broadcast.room).toBeNull();
+    expect(errors).toEqual([]);
+  });
+
+  // A random code is never reopened, so a secret kept for it would be one more
+  // localStorage entry per service, forever.
+  it("remembers the secret only for a permanent code", async () => {
+    const storage = fakeStorage();
+    const random = harness({ storage });
+    random.broadcast.start();
+    await settle();
+    expect(storage.map.size).toBe(0);
+    random.broadcast.stop();
+
+    const fixed = harness({ storage });
+    fixed.broadcast.start("J4K7PQ");
+    await settle();
+    expect([...storage.map.keys()]).toEqual(["clt.roomHost.J4K7PQ"]);
+    fixed.broadcast.stop();
+  });
+
+  // Mid-service: the console lost its network for longer than the claim's
+  // TTL and another console took the code meanwhile. The server refuses every
+  // poll from here on, so the room is somebody else's and this console stops.
+  it("stands down when the server stops recognizing it as the holder", async () => {
+    const { broadcast, signal, errors } = harness();
+    signal.pullOffers.mockRejectedValue(new SignalError("nope", "not_host"));
+    broadcast.start("J4K7PQ");
+    await settle();
+
+    expect(broadcast.room).toBeNull();
+    expect(errors.join(" ")).toContain("another console");
   });
 });

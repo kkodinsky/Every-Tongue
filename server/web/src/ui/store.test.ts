@@ -1,27 +1,18 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Settings, type KeyValueStorage } from "../lib/settings";
+import { Settings } from "../lib/settings";
 import { hasStringsFor } from "../lib/listenerStrings";
 import { ON_DEMAND_GRACE_MS } from "../lib/onDemand";
 import type { ChannelHandle } from "./store";
 import { AppStore } from "./store";
-
-const fakeStorage = (): KeyValueStorage => {
-  const map = new Map<string, string>();
-  return {
-    getItem: (k) => map.get(k) ?? null,
-    setItem: (k, v) => void map.set(k, v),
-    removeItem: (k) => void map.delete(k),
-  };
-};
+import { fakeStorage, silentRouter } from "./testing/fakes";
 
 // A hand-drivable channel: the store only reads these fields and calls these
 // methods, so this stands in for TranslationChannel without a peer connection.
 class FakeChannel implements ChannelHandle {
-  state: ChannelHandle["state"] = { kind: "fetchingSecret" };
+  state: ChannelHandle["state"] = { kind: "connecting" };
   captions = { lines: [] as { id: number; text: string; isFinal: boolean }[] };
   lastError: string | null = null;
-  isRotating = false;
   targetLanguage = "en";
   onChange: (() => void) | null = null;
   started = false;
@@ -102,8 +93,10 @@ describe("AppStore", () => {
     channel.drive({ state: { kind: "connecting" } });
     channel.drive({ state: { kind: "live" } });
     const messages = store.errorLog.entries.map((e) => e.message);
-    expect(messages).toContain("connecting");
-    expect(messages).toContain("live");
+    // Named by feed: with two languages on air, "reconnecting" alone explains
+    // nothing to whoever reads the log after the service.
+    expect(messages).toContain("English: connecting");
+    expect(messages).toContain("English: live");
   });
 
   it("logs a server error once, not on every unrelated change", () => {
@@ -112,9 +105,71 @@ describe("AppStore", () => {
     channel.drive({ state: { kind: "live" } }); // unrelated change, same error
     const errors = store.errorLog.entries.filter((e) => e.kind === "error");
     expect(errors).toHaveLength(1);
-    expect(errors[0]?.message).toBe("session expired");
+    expect(errors[0]?.message).toBe("English: session expired");
   });
 
+  it("refuses the test tone while live, and says so", async () => {
+    store.goLive();
+    await store.testAudioOutput();
+    expect(store.audioTestResult).toContain("not while live");
+  });
+
+  /// A phone asking for the healthy language must not wait behind the broken
+  /// one. A feed that has failed or is between sockets has no stream to offer
+  /// and is not asked; a live one whose tap stalls is given a few seconds, not
+  /// the phone's whole answer window.
+  it("does not let one feed that never answers hold up the others' streams", async () => {
+    vi.useFakeTimers();
+    try {
+      const stuck = new FakeChannel();
+      stuck.targetLanguage = "ru";
+      stuck.state = { kind: "live" };
+      stuck.listenerStream = () => new Promise(() => {});
+      const dead = new FakeChannel();
+      dead.targetLanguage = "et";
+      dead.state = { kind: "reconnecting", attempt: 2 };
+      dead.listenerStream = () => new Promise(() => {});
+      channel.feed = { id: "en-tap" } as unknown as MediaStream;
+      channel.state = { kind: "live" };
+      store.goLive();
+      store.channels.push(stuck, dead);
+
+      const feeds = store.listenerFeeds();
+      await vi.advanceTimersByTimeAsync(4_500);
+      expect(await feeds).toEqual([{ language: "en", stream: { id: "en-tap" } }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /// A tap that throws is a fault worth a line — not a silent "no feed".
+  it("logs a listener tap that throws instead of swallowing it", async () => {
+    channel.state = { kind: "live" };
+    channel.listenerStream = async () => {
+      throw new Error("graph closed");
+    };
+    store.goLive();
+    expect(await store.listenerFeeds()).toEqual([]);
+    expect(store.errorLog.entries.map((e) => e.message)).toContain(
+      "English: listener tap failed: Error: graph closed",
+    );
+  });
+
+  /// A synced slot from a newer build may name a language this build cannot
+  /// speak. It is skipped and named, never started and never rewritten.
+  it("skips a slot whose language this build does not speak, and says so", () => {
+    store.settings.channelSlots = [
+      { enabled: true, targetLanguage: "en", output: "device" },
+      { enabled: true, targetLanguage: "xx", output: "device" },
+    ];
+    store.goLive();
+    expect(store.channels.map((c) => c.targetLanguage)).toEqual(["en"]);
+    expect(store.errorLog.entries.map((e) => e.message)).toContainEqual(
+      expect.stringContaining('feed skipped: "xx"'),
+    );
+    // The setting itself is untouched: it belongs to the church, not this build.
+    expect(store.settings.channelSlots[1]?.targetLanguage).toBe("xx");
+  });
   it("stopLive stops the channel and clears it", () => {
     store.goLive();
     store.stopLive();
@@ -437,5 +492,55 @@ describe("on-demand feeds", () => {
     store.toggleHold();
     expect(extras[0]?.volumes).toContain(0.4);
     expect(extras[0]?.holds).toBe(1);
+  });
+});
+
+/// Two configured languages. The band and the log used to follow slot 0 only,
+/// so the second language could die with the one surface that must land from
+/// across the booth still saying ON AIR.
+describe("AppStore with two feeds", () => {
+  let store: AppStore;
+  let feeds: FakeChannel[];
+
+  beforeEach(() => {
+    feeds = [];
+    const settings = new Settings(fakeStorage());
+    settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
+    settings.channelSlots = [
+      { enabled: true, targetLanguage: "en", output: "m0" },
+      { enabled: true, targetLanguage: "ru", output: "m1" },
+    ];
+    store = new AppStore({
+      settings,
+      audioElement: document.createElement("audio"),
+      createRouter: silentRouter,
+      createChannel: (slot, onChange) => {
+        const feed = new FakeChannel();
+        feed.targetLanguage = slot.targetLanguage;
+        feed.onChange = onChange;
+        feeds.push(feed);
+        return feed;
+      },
+    });
+    store.goLive();
+    for (const feed of feeds) feed.drive({ state: { kind: "live" } });
+  });
+
+  it("shows the worst feed on the band, not the first", () => {
+    expect(store.worstState.kind).toBe("live");
+    feeds[1]!.drive({ state: { kind: "reconnecting", attempt: 2 } });
+    expect(store.worstState).toEqual({ kind: "reconnecting", attempt: 2 });
+    feeds[1]!.drive({ state: { kind: "failed", message: "gave up" }, lastError: "gave up" });
+    expect(store.worstState.kind).toBe("failed");
+    expect(store.bandError).toBe("Russian: gave up");
+  });
+
+  it("logs each feed's own transitions and errors", () => {
+    feeds[1]!.drive({ state: { kind: "reconnecting", attempt: 1 }, lastError: "socket closed" });
+    const messages = store.errorLog.entries.map((e) => e.message);
+    expect(messages).toContain("Russian: reconnecting (attempt 1)");
+    expect(messages).toContain("Russian: socket closed");
+    // The healthy feed's log is untouched by its neighbour.
+    expect(messages.filter((m) => m.startsWith("English:"))).toEqual(["English: live"]);
   });
 });

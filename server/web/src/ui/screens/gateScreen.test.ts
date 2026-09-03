@@ -96,6 +96,33 @@ describe("after the reset email is sent", () => {
   });
 });
 
+describe("while the account is still being looked up", () => {
+  /// `loading` is the state a configured deployment OPENS in, and it ends only
+  /// when the network answers. On a dead church network that is never — so the
+  /// local path has to be on offer here, or an operator with a working console
+  /// on disk is stranded behind a spinner at 10:55 on a Sunday.
+  it("still offers the console without an account", () => {
+    const { host } = mount({ kind: "loading" });
+    expect(visible(host.querySelector(".gate-skip"))).toBe(true);
+    expect(visible(host.querySelector(".gate-foot"))).toBe(true);
+    expect(button(host, /without an account/i)).toBeTruthy();
+  });
+
+  it("lets that button actually open the console", () => {
+    const { host, gate } = mount({ kind: "loading" });
+    expect(gate.blocks).toBe(true);
+    button(host, /without an account/i)!.click();
+    expect(gate.blocks).toBe(false);
+  });
+
+  // The forms themselves stay put until the lookup settles: a sign-in submitted
+  // against a session that is about to resolve would race it.
+  it("does not offer sign-in while a request is in flight", () => {
+    const { host } = mount({ kind: "loading" });
+    expect(button(host, /^Sign in$/)).toBeFalsy();
+  });
+});
+
 describe("arriving on a recovery link", () => {
   let host: HTMLElement;
 

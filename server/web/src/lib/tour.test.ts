@@ -1,6 +1,19 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
+import { AppStore } from "../ui/store";
+import { SettingsScreen } from "../ui/screens/settingsScreen";
+import { Settings, type KeyValueStorage } from "./settings";
 import type { SetupSnapshot } from "./setup";
 import { remainingSteps, shouldOfferTour, TOUR_STEPS } from "./tour";
+
+const fakeStorage = (): KeyValueStorage => {
+  const map = new Map<string, string>();
+  return {
+    getItem: (k) => map.get(k) ?? null,
+    setItem: (k, v) => void map.set(k, v),
+    removeItem: (k) => void map.delete(k),
+  };
+};
 
 const snapshot = (overrides: Partial<SetupSnapshot> = {}): SetupSnapshot => ({
   hasOwnKey: false,
@@ -33,20 +46,32 @@ describe("what a fresh console is walked through", () => {
   });
 
   // Every step points at a control that exists, or deliberately at nothing.
-  it("only points at controls the console actually tags", () => {
-    const tagged = new Set([
-      "key",
-      "device-access",
-      "languages",
-      "input",
-      "meter",
-      "output",
-      "test-tone",
-      "listeners",
-    ]);
+  //
+  // Checked against the REAL Settings screen, mounted. This used to compare
+  // the step list to a hand-typed set of tag names, and the set was wrong for
+  // weeks: "key" and "languages" were in it while no element carried either,
+  // so those two steps centred a card over nothing and the test stayed green.
+  // The only list that cannot drift from the DOM is the DOM.
+  it("only points at controls the Settings screen actually tags", () => {
+    const store = new AppStore({
+      settings: new Settings(fakeStorage()),
+      audioElement: document.createElement("audio"),
+    });
+    const root = document.createElement("div");
+    document.body.append(root);
+    new SettingsScreen(store).mount(root);
+
     for (const step of TOUR_STEPS) {
-      if (step.target !== null) expect(tagged.has(step.target)).toBe(true);
+      if (step.target === null) continue;
+      expect(step.screen, `${step.id} points at a screen this test does not mount`).toBe(
+        "settings",
+      );
+      expect(
+        root.querySelector(`[data-tour="${step.target}"]`),
+        `${step.id} points at data-tour="${step.target}", which nothing carries`,
+      ).not.toBeNull();
     }
+    root.remove();
   });
 });
 

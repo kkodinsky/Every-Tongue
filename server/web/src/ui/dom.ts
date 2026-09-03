@@ -45,3 +45,32 @@ export function clockTime(atMs: number): string {
   const ss = String(d.getSeconds()).padStart(2, "0");
   return `${hh}:${mm}:${ss}`;
 }
+
+/// How many overlays currently hold `target` inert. Counted rather than
+/// toggled: the patch-notes panel and the projected QR sheet both cover the
+/// console, and with a bare set/remove whichever closed first un-inerted the
+/// console under the other — Tab reached END SESSION behind a projected code.
+const inertHolds = new WeakMap<Element, number>();
+
+/// Make `target` inert — not focusable, not clickable, not read aloud — for as
+/// long as the returned release function has not been called. setAttribute
+/// rather than the `inert` property: the overlays hang off <body>, outside the
+/// app root, so this covers exactly the console and nothing else, and the
+/// attribute form works in every DOM, test DOMs included, where the property
+/// may not exist.
+export function holdInert(target: Element): () => void {
+  inertHolds.set(target, (inertHolds.get(target) ?? 0) + 1);
+  target.setAttribute("inert", "");
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const left = (inertHolds.get(target) ?? 1) - 1;
+    if (left > 0) {
+      inertHolds.set(target, left);
+      return;
+    }
+    inertHolds.delete(target);
+    target.removeAttribute("inert");
+  };
+}

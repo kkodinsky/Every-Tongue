@@ -104,13 +104,27 @@ on the bulletin, a sign by the door, or a card in the pew. The Live screen
 shows the code and its QR even before you go live, so **Show big** is where you
 photograph or screenshot the one to print.
 
-A phone that scans the sign before the service says so ("this service hasn't
-started yet") and starts listening by itself the moment you go live — no
-re-scan, no refresh.
+A phone that scans the sign before the service sees the languages appear by
+itself when you go live. One that also tapped **Start listening** early is
+told "this service hasn't started yet", and then starts listening by itself the
+moment you go live — no re-scan, no refresh, no second tap — as long as the
+page is still open on the screen.
 
 Leave the field blank to keep the old behaviour, a fresh code per service. The
 trade is yours to make: a permanent code is a permanent thing to guess, and
 what a guesser gets is the service you are already broadcasting to the room.
+
+The code on the sign does not let anyone *run* your room. When the console goes
+live it claims the code with a secret only it holds, and only that console can
+answer phones or publish languages under it. Two things follow. A console that
+crashes mid-service and is reopened on the same laptop takes its room straight
+back. And if the event log ever says **room XXXXXX is held by another
+console**, some other console is live on your permanent code right now — a
+second laptop at the desk, or another church that picked the same six letters.
+Stop the other one — stopping hands the code back at once, so a rehearsal on
+the office laptop does not block the booth laptop minutes later — or pick a
+different code and reprint the sign. A console that vanished without stopping
+(a crash, a shut lid) lets go on its own in about three minutes.
 
 > `/broadcast.html` is a **test rig**, not the service — it sends a blip tone,
 > not the translation. Use the console.

@@ -1,22 +1,28 @@
 import { resolve } from "node:path";
 import { defineConfig, type Plugin } from "vite";
 
-/// Serves /listen at the listener page in dev, matching the rewrite production
-/// gets from vercel.json.
+/// Serves /listen and /console at their pages in dev, matching the rewrites
+/// production gets from vercel.json.
 ///
 /// Without this, /listen is a 404 that only appears locally — and the one URL
 /// it is most important not to get wrong is the one printed on a sign in a
 /// church foyer. A route that exists in production and not in dev is a route
-/// nobody tests.
-function listenerRoute(): Plugin {
+/// nobody tests. /console is the same story one door in: without its rewrite
+/// the dev server's SPA fallback answers `/console` with the LANDING page, so
+/// the URL README gives for the console opened the wrong surface locally.
+function pageRoutes(): Plugin {
+  const pages: Record<string, string> = {
+    "/listen": "/listen.html",
+    "/console": "/console/index.html",
+  };
   return {
-    name: "listener-route",
+    name: "page-routes",
     configureServer(server) {
       server.middlewares.use((req, _res, next) => {
-        const path = req.url?.split("?")[0];
-        if (path === "/listen" || path === "/listen/") {
-          req.url = "/listen.html" + (req.url!.slice(path.length) || "");
-        }
+        const path = req.url?.split("?")[0] ?? "";
+        const bare = path.endsWith("/") && path.length > 1 ? path.slice(0, -1) : path;
+        const target = pages[bare];
+        if (target) req.url = target + (req.url!.slice(path.length) || "");
         next();
       });
     },
@@ -27,15 +33,14 @@ function listenerRoute(): Plugin {
 // functions directory outside Vite's world. In local dev, /api/* is proxied to
 // the deployment so listener signalling works without running Vercel locally.
 //
-// Three entries: the console at /, the public landing page at /landing.html,
-// and a diagnostic at /background-audio-test.html. The landing page is a static
-// Persuade surface with its own visual world; it deliberately imports nothing
-// from the console bundle. The diagnostic is a standalone spike page that has
-// to be reachable over HTTPS from a phone, so it ships with the build rather
-// than living in docs/.
-export default defineConfig({
+// Three production entries: the landing page at /, the console at /console,
+// and the listener page at /listen. The landing page is a static Persuade
+// surface with its own visual world; it deliberately imports nothing from the
+// console bundle. Two more entries, the test rigs, build only outside
+// production — see the note beside them.
+export default defineConfig(({ mode }) => ({
   root: "web",
-  plugins: [listenerRoute()],
+  plugins: [pageRoutes()],
   // Env files live beside package.json, not inside web/, so the one gitignored
   // secrets file this project has (server/.env.local, per DEPLOY.md) is also
   // the one Vite reads. Absolute, because a relative envDir resolves against
@@ -54,9 +59,21 @@ export default defineConfig({
         // already know.
         landing: resolve(__dirname, "web/index.html"),
         console: resolve(__dirname, "web/console/index.html"),
-        backgroundAudioTest: resolve(__dirname, "web/background-audio-test.html"),
-        broadcast: resolve(__dirname, "web/broadcast.html"),
         listen: resolve(__dirname, "web/listen.html"),
+        // The two test rigs — a phone-side background-audio diagnostic and a
+        // blip-tone broadcaster — measure things; neither is the service, and
+        // OPERATOR-NOTES has had to warn volunteers off /broadcast.html because
+        // it shipped to production alongside the real pages. They now build
+        // only outside production: `npm run dev`, or
+        // `npx vite build --mode development`. A Vercel preview deploy builds
+        // in production mode too, so reaching a rig over HTTPS from a phone
+        // means a development build behind a tunnel or `vite preview --host`.
+        ...(mode === "production"
+          ? {}
+          : {
+              backgroundAudioTest: resolve(__dirname, "web/background-audio-test.html"),
+              broadcast: resolve(__dirname, "web/broadcast.html"),
+            }),
       },
     },
   },
@@ -71,4 +88,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

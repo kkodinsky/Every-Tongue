@@ -2,8 +2,7 @@
    Warm paper, not dark glass: this page should read like beautifully
    typeset print from the service bulletin, not a miniature control panel.
    Spoken language is set in Piazzolla (serif, real Cyrillic); UI is Golos
-   Text; JetBrains Mono appears only for the room code and telemetry.
-   The test rig lives on behind the Diagnostics disclosure, untouched. */
+   Text; JetBrains Mono appears only for the room code and telemetry. */
 :root {
   color-scheme: light;
   --paper: #fbf7ee;
@@ -21,6 +20,10 @@
   --lamp-ink: #2a1d07;
   --warn: #b97f14;
   --danger: #bb342f;
+  /* Text on the danger fill. White clears 5.76:1 on paper's red; the dark
+     ground's lifted red (#e0654e) only gives white 3.42:1, so it takes a dark
+     ink there instead — see the dark block. */
+  --danger-ink: #fff;
 
   --ok: #266d43;
   --flame-hover: #d94e26;
@@ -99,6 +102,9 @@
        surface that lands at 4.32:1, under the 4.5 body-text floor, and
        "Lost signal" is precisely the line a listener must be able to read. */
     --danger: #e0654e;
+    /* "Lost signal" on that fill: white lands at 3.42:1, a warm near-black at
+       5.58:1. The pill is lit red either way; only the ink changes. */
+    --danger-ink: #1a0c09;
     --ok: #5fbe86;
     --on-signal: #fff;
 
@@ -213,8 +219,12 @@ body {
   transition: border-color 140ms var(--ease-out);
 }
 
+/* Muted, not dim, like the captions placeholder below: the hint is the one
+   instruction on the field. --dim is 2.61:1 on the paper input; the code face
+   is 34px bold, so --muted (4.45:1 on paper, 6.29:1 in the dark) clears the
+   3:1 large-text bar on both grounds with room to spare. */
 .code-entry::placeholder {
-  color: var(--dim);
+  color: var(--muted);
 }
 
 .lang-select {
@@ -291,15 +301,22 @@ select:focus-visible {
   outline-offset: 2px;
 }
 
+/* 15px, not 13: this line is what a congregant reads while a silent phone
+   decides whether it is connecting or broken, and the congregant is as likely
+   as not to be elderly. */
 .state {
-  font: 500 13px/1 var(--sans);
+  font: 500 15px/1 var(--sans);
   letter-spacing: 0.02em;
   padding-top: 14px;
   color: var(--muted);
 }
 
+/* The status word takes the warn PILL's ink, not the bare warn hue: #b97f14 on
+   paper is 3.38:1, under the 4.5 this surface promises for text, and this is
+   the one word on the join panel that carries information. The pill ink is
+   7.9:1 on paper and 9.2:1 in the dark. */
 .state b {
-  color: var(--warn);
+  color: var(--warn-ink);
   font-weight: 600;
 }
 
@@ -341,7 +358,7 @@ select:focus-visible {
 
 .tally.danger {
   background: var(--danger);
-  color: var(--on-signal);
+  color: var(--danger-ink);
   box-shadow: var(--danger-glow);
 }
 
@@ -415,9 +432,12 @@ select:focus-visible {
   opacity: 0.8;
 }
 
+/* Muted, not dim: a placeholder here is information, not decoration — "This
+   service isn't sending the words" is the whole answer for a reader with no
+   earbuds. --dim reads at 2.7:1 on paper; --muted clears 4.5 on both grounds. */
 .listen-captions .placeholder {
   font: 400 16px/1.5 var(--sans);
-  color: var(--dim);
+  color: var(--muted);
 }
 
 /* The one control that changes how the page is used, so it reads as a choice
@@ -463,145 +483,6 @@ select:focus-visible {
 #leave:hover {
   color: var(--ink);
   border-color: var(--muted);
-}
-
-/* MARK: Diagnostics (the tester rig, folded away) */
-
-details.diag {
-  box-shadow: none;
-  background: transparent;
-  border-style: dashed;
-}
-
-details.diag > summary {
-  list-style: none;
-  cursor: pointer;
-  padding: 16px 22px;
-  margin-bottom: 0;
-}
-
-details.diag > summary::-webkit-details-marker {
-  display: none;
-}
-
-details.diag > summary::before {
-  content: "▸ ";
-  color: var(--dim);
-}
-
-details.diag[open] > summary::before {
-  content: "▾ ";
-}
-
-details.diag[open] > summary {
-  border-bottom: 1px solid var(--hairline);
-}
-
-/* The disclosure unfolds instead of snapping (progressive enhancement). */
-@supports (interpolate-size: allow-keywords) {
-  details.diag {
-    interpolate-size: allow-keywords;
-  }
-
-  details.diag::details-content {
-    height: 0;
-    overflow: clip;
-    transition:
-      height var(--t-surface) var(--ease-out),
-      content-visibility var(--t-surface) allow-discrete;
-  }
-
-  details.diag[open]::details-content {
-    height: auto;
-  }
-}
-
-ol {
-  margin: 0;
-  padding-left: 20px;
-  color: var(--muted);
-  font-size: 14px;
-}
-
-ol li {
-  margin-bottom: 6px;
-}
-
-ol b {
-  color: var(--ink);
-  font-weight: 600;
-}
-
-.row {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.window-btns button {
-  flex: 1;
-  min-width: 130px;
-  font-size: 14px;
-  min-height: 48px;
-}
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-  font: 13px/1.4 var(--mono);
-}
-
-th {
-  text-align: left;
-  font: 600 10px/1 var(--sans);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--dim);
-  padding: 0 8px 8px 0;
-}
-
-td {
-  padding: 8px 8px 8px 0;
-  border-top: 1px solid var(--hairline);
-  font-variant-numeric: tabular-nums;
-}
-
-.big-verdict {
-  font: 600 15px/1.3 var(--sans);
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  text-align: center;
-  padding: 14px 0 4px;
-  transition: color var(--t-state) var(--ease-out);
-}
-
-.v-ok {
-  color: var(--ok);
-}
-
-.v-bad {
-  color: var(--danger);
-}
-
-.v-warn {
-  color: var(--warn);
-}
-
-.v-idle {
-  color: var(--dim);
-}
-
-#log {
-  font: 11.5px/1.55 var(--mono);
-  color: var(--muted);
-  background: var(--paper);
-  border: 1px solid var(--hairline);
-  border-radius: 8px;
-  padding: 12px;
-  height: 200px;
-  overflow-y: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
 }
 
 /* Reduced motion is not no feedback: state still lands through colour and

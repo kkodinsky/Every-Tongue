@@ -12,8 +12,9 @@
 /// therefore added in English first and translated afterwards without anything
 /// breaking in between.
 ///
-/// The diagnostics disclosure stays English on purpose: it is the volunteers'
-/// test rig, not a congregant surface.
+/// Nothing on the page is exempt. The one deliberate English island — the
+/// volunteers' lock-screen diagnostics rig — was removed on 2026-08-30, so
+/// every string a congregant can see is in here.
 
 export interface ListenerStrings {
   greeting: string;
@@ -926,6 +927,21 @@ const TABLES: Record<string, Partial<ListenerStrings>> = {
 /// "pt_BR", "ZH-Hans" all reduce to the entry they should read.
 export function baseLanguage(code: string): string {
   return code.toLowerCase().split(/[-_]/)[0] ?? "";
+}
+
+/// Two codes for one language, folded to the one this page uses. Norwegian is
+/// the case in hand: a phone reports `nb-NO`, the console's menu says `no`,
+/// and a congregant reading either wants the same "Norsk". Both spellings keep
+/// their own entries in the tables below so a caller that never canonicalizes
+/// still lands; this is for the caller that has to MATCH one against the other
+/// — the picker's auto-select — where a base-tag comparison alone would miss.
+const ALIASES: Record<string, string> = { nb: "no" };
+
+/// The base tag with aliases folded: what two codes must agree on to be the
+/// same language to the person holding the phone.
+export function canonicalLanguage(code: string): string {
+  const base = baseLanguage(code);
+  return ALIASES[base] ?? base;
 }
 
 /// The UI in `code`'s language, English filling any gap. Never throws and never

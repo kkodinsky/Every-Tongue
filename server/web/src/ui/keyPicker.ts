@@ -3,8 +3,9 @@ import { el } from "./dom";
 
 export interface KeyPickerDeps {
   keys: NamedKeyStore;
-  /// The provider as the booth says it — "Google", "OpenAI". Used in the prose,
-  /// so it names the account the money comes out of, not the vendor's product.
+  /// The provider as the booth says it — "Google", since 2026-08-20 the only
+  /// one. Used in the prose, so it names the account the money comes out of,
+  /// not the vendor's product.
   provider: string;
   /// Where this provider hands out keys. Shown as a real link, because "add
   /// your API key" is the step most likely to stop a church that has never
@@ -93,9 +94,14 @@ export class KeyPicker {
       el("div", { class: "field" }, [
         el("label", {}, ["API key"]),
         this.select,
+        // "Only in this browser" stopped being true on 2026-08-31, when a
+        // church could opt to carry keys between machines as ciphertext (see
+        // lib/keySync.ts). The sentence now says what actually leaves: the key
+        // goes to the provider, and at most a sealed copy goes to the server.
         el("label", { class: "hint" }, [
           `Which ${this.deps.provider} account this console's usage bills to. ` +
-            `Keys are stored in this browser only and go straight to ${this.deps.provider}. ` +
+            `Keys live in this browser and go straight to ${this.deps.provider}; if this church ` +
+            `backs them up, only an encrypted copy leaves, sealed under a passphrase we never hold. ` +
             `No key yet? Get one at `,
           el("a", { href: this.deps.keyUrl, target: "_blank", rel: "noopener" }, [
             this.deps.keyUrl.replace(/^https:\/\//, ""),

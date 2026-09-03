@@ -3,6 +3,10 @@
 .swiftpm/
 .xcode/
 DerivedData/
+# Both spellings. The app installs under server/, but tooling run from the repo
+# root (vitest's result cache, once) creates a root node_modules/ too, and one
+# of its files was committed before this line existed.
+node_modules/
 server/node_modules/
 server/.env
 

@@ -74,9 +74,13 @@ async function deriveKey(
   salt: Uint8Array,
   iterations: number,
 ): Promise<CryptoKey> {
+  // NFC first. The same Estonian phrase can arrive as composed characters from
+  // one keyboard and decomposed ones from a paste or another OS; both look
+  // identical on screen and derive different keys. Normalising means "the
+  // passphrase did not open the keys" is only ever said of a wrong passphrase.
   const material = await crypto.subtle.importKey(
     "raw",
-    new TextEncoder().encode(passphrase),
+    new TextEncoder().encode(passphrase.normalize("NFC")),
     "PBKDF2",
     false,
     ["deriveKey"],

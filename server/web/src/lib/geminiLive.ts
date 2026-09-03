@@ -90,6 +90,13 @@ export function geminiTargetName(code: string): string {
   return GEMINI_TARGETS.find((l) => l.code === code)?.name ?? code;
 }
 
+/// Whether this build's engine speaks `code`. The one place that question is
+/// answered — the store asks it at Go Live and for on-demand requests, Settings
+/// asks it to label a slot — so the gates cannot drift apart.
+export function isGeminiTarget(code: string): boolean {
+  return GEMINI_TARGETS.some((l) => l.code === code);
+}
+
 /// Asks the model, in words, for the thing `echoTargetLanguage: false` asks for
 /// as a flag: leave alone what the room has already said in the target language.
 ///
@@ -192,6 +199,9 @@ export function buildAudioChunk(base64Pcm: string): object {
 
 export type GeminiEvent =
   | { kind: "setupComplete" }
+  /// The server's advance notice that it will close the socket — the session
+  /// cap. `timeLeft` is its own duration string ("30s"), when it sends one.
+  | { kind: "goAway"; timeLeft: string | null }
   | { kind: "inputDelta"; text: string }
   | { kind: "outputDelta"; text: string }
   | { kind: "audio"; base64: string }
@@ -205,6 +215,10 @@ export function parseGeminiMessage(raw: unknown): GeminiEvent[] {
   if (typeof raw !== "object" || raw === null) return [{ kind: "ignored" }];
   const msg = raw as Record<string, unknown>;
   if ("setupComplete" in msg) return [{ kind: "setupComplete" }];
+  if ("goAway" in msg) {
+    const away = msg.goAway as { timeLeft?: unknown } | null;
+    return [{ kind: "goAway", timeLeft: typeof away?.timeLeft === "string" ? away.timeLeft : null }];
+  }
 
   const sc = msg.serverContent;
   if (typeof sc !== "object" || sc === null) return [{ kind: "ignored" }];

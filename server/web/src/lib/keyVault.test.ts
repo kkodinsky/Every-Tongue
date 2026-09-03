@@ -67,3 +67,16 @@ describe("keyVault", () => {
     expect(passphraseProblem("seven candles in the vestry")).toBeNull();
   });
 });
+
+/// The same Estonian phrase, typed on a Mac (composed ü) and pasted from a
+/// source that decomposes it (u + combining diaeresis). Identical on screen;
+/// different bytes. Both must open the other's blob, or a church that typed
+/// its passphrase on one laptop is told it is wrong on the next.
+it("opens under a passphrase whose accents were composed differently", async () => {
+  const composed = "k\u00fcmme k\u00fc\u00fcnalt altaril";
+  const decomposed = composed.normalize("NFD");
+  expect(decomposed).not.toBe(composed);
+  const payload = { keys: [{ id: "k1", label: "Main", key: "AIza-main" }], selectedId: "k1" };
+  const sealed = await sealKeys(composed, payload);
+  expect(await openKeys(decomposed, sealed)).toEqual(payload);
+});

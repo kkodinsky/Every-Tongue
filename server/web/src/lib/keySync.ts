@@ -22,7 +22,10 @@ import { openKeys, passphraseProblem, sealKeys } from "./keyVault";
 export type KeySyncState = "off" | "locked" | "unlocked";
 
 export interface KeySyncTransport {
-  pullSealedKeys(): Promise<string | null>;
+  /// The stored ciphertext; null when the church has no backup; undefined when
+  /// the row could not be read. The two non-answers are different: "none" is
+  /// acted on, "unknown" changes nothing (see Account.pullSealedKeys).
+  pullSealedKeys(): Promise<string | null | undefined>;
   pushSealedKeys(sealed: string): Promise<boolean>;
   clearSealedKeys(): Promise<boolean>;
 }
@@ -36,6 +39,18 @@ export class KeySync {
   /// is what lets a key added later in the morning be backed up without
   /// interrogating the operator again.
   private passphrase: string | null = null;
+  /// The sealed string this session last wrote or opened. Every seal uses a
+  /// fresh salt and iv, so only this browser's own successful write can ever
+  /// match the row again — and when it does, there is nothing to learn from
+  /// decrypting it: AES-GCM is deterministic and authenticated, so the same
+  /// bytes under the same passphrase are the same keys. Skipping the open on a
+  /// match is what keeps a key edit at one 600k-round derivation instead of
+  /// two, and an hourly token refresh at none.
+  private knownSealed: string | null = null;
+  /// True while resync() is between reading the row and writing it. A refresh
+  /// that lands inside that window must not restore the OLD blob over the key
+  /// the operator just added; the resync is about to replace it anyway.
+  private writing = false;
 
   constructor(
     private readonly keys: NamedKeyStore,
@@ -52,12 +67,46 @@ export class KeySync {
   /// An unlocked session survives a refresh: re-reading the row does not mean
   /// the operator has to re-enter anything, and downgrading them to `locked`
   /// would drop the passphrase that keeps later key edits backed up.
+  ///
+  /// But an unlocked session is not taken on trust either. Another laptop may
+  /// have re-sealed the backup under a new passphrase, or removed a key from
+  /// it, since this one unlocked. So while unlocked, the held passphrase is
+  /// tried against the row: if it opens, whatever is in there becomes this
+  /// browser's keys (the backup is the shared truth); if it does not, this
+  /// session is `locked` again and says so, rather than carrying on and
+  /// overwriting the other laptop's work on the next edit. A row that could
+  /// not be read changes nothing.
+  ///
+  /// What it takes from the row is the LIST. The selection stays this
+  /// laptop's: which key the feed on air bills to is decided at the desk, and
+  /// the engine re-reads it at every ~10-minute reconnect — an hourly token
+  /// refresh that adopted the office laptop's selection would move a live
+  /// service onto another account mid-sermon. Only a selection that no longer
+  /// exists in the list gives way.
   async refresh(): Promise<void> {
     const sealed = await this.transport.pullSealedKeys();
+    if (sealed === undefined) return;
     if (sealed === null) {
       this.state = "off";
       this.passphrase = null;
-    } else if (this.state !== "unlocked") {
+      this.knownSealed = null;
+    } else if (this.state === "unlocked" && this.passphrase !== null) {
+      if (sealed !== this.knownSealed && !this.writing) {
+        const payload = await openKeys(this.passphrase, sealed);
+        if (payload === null) {
+          this.state = "locked";
+          this.passphrase = null;
+          this.knownSealed = null;
+        } else {
+          const selected = this.keys.selectedId;
+          this.keys.restore(payload.keys, payload.selectedId);
+          if (selected !== null && this.keys.list().some((k) => k.id === selected)) {
+            this.keys.selectedId = selected;
+          }
+          this.knownSealed = sealed;
+        }
+      }
+    } else {
       this.state = "locked";
     }
     this.onChange();
@@ -81,6 +130,7 @@ export class KeySync {
     if (!(await this.transport.pushSealedKeys(sealed))) {
       return { ok: false, message: "Could not reach the account. Nothing was stored." };
     }
+    this.knownSealed = sealed;
     this.passphrase = passphrase;
     this.state = "unlocked";
     this.onChange();
@@ -95,6 +145,9 @@ export class KeySync {
   /// browser already had.
   async unlock(passphrase: string): Promise<KeySyncResult> {
     const sealed = await this.transport.pullSealedKeys();
+    if (sealed === undefined) {
+      return { ok: false, message: "Could not reach the account. Try again in a moment." };
+    }
     if (sealed === null) {
       this.state = "off";
       this.onChange();
@@ -105,6 +158,7 @@ export class KeySync {
       return { ok: false, message: "That passphrase did not open the keys." };
     }
     this.keys.restore(payload.keys, payload.selectedId);
+    this.knownSealed = sealed;
     this.passphrase = passphrase;
     this.state = "unlocked";
     this.onChange();
@@ -116,15 +170,44 @@ export class KeySync {
   /// the backup. A failure leaves the stored blob as it was, which is stale
   /// rather than wrong — and `status` still reads unlocked, so the next edit
   /// tries again.
+  ///
+  /// Looks before it writes. The row is the church's, not this laptop's: if
+  /// another machine has switched the backup off since this one unlocked, the
+  /// answer is to follow suit, not to re-create the row it just deleted; and if
+  /// the blob no longer opens under the held passphrase, another machine has
+  /// re-sealed it under a new one, and writing the old one back would lock
+  /// THEM out. Both cases downgrade this session and stop.
   async resync(): Promise<void> {
     if (this.state !== "unlocked" || this.passphrase === null) return;
     // An emptied picker is not a backup instruction. Turning it off is.
     if (this.keys.list().length === 0) return;
-    const sealed = await sealKeys(this.passphrase, {
-      keys: this.keys.list(),
-      selectedId: this.keys.selectedId,
-    });
-    await this.transport.pushSealedKeys(sealed);
+    this.writing = true;
+    try {
+      const current = await this.transport.pullSealedKeys();
+      if (current === undefined) return; // could not look; leave the row alone
+      if (current === null) {
+        this.state = "off";
+        this.passphrase = null;
+        this.knownSealed = null;
+        this.onChange();
+        return;
+      }
+      // Our own last write needs no proof; anything else has to open first.
+      if (current !== this.knownSealed && (await openKeys(this.passphrase, current)) === null) {
+        this.state = "locked";
+        this.passphrase = null;
+        this.knownSealed = null;
+        this.onChange();
+        return;
+      }
+      const sealed = await sealKeys(this.passphrase, {
+        keys: this.keys.list(),
+        selectedId: this.keys.selectedId,
+      });
+      if (await this.transport.pushSealedKeys(sealed)) this.knownSealed = sealed;
+    } finally {
+      this.writing = false;
+    }
   }
 
   /// Stop storing the church's keys. Local keys are untouched: this is "do not
@@ -134,6 +217,7 @@ export class KeySync {
       return { ok: false, message: "Could not reach the account. The stored keys are still there." };
     }
     this.passphrase = null;
+    this.knownSealed = null;
     this.state = "off";
     this.onChange();
     return { ok: true };
@@ -143,6 +227,7 @@ export class KeySync {
   /// browser, like every other setting (see AccountClient.signOut).
   forget(): void {
     this.passphrase = null;
+    this.knownSealed = null;
     this.state = "off";
     this.onChange();
   }

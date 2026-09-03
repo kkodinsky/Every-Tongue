@@ -298,15 +298,21 @@ export class GateScreen {
     this.newPasswordForm.style.display = recovering ? "" : "none";
     this.nameForm.style.display = naming ? "" : "none";
     this.signOutRow.style.display = naming ? "" : "none";
-    // Nothing to escape to while a request is in flight, and an account that
-    // just needs a name is one step from done — offering the local path there
-    // would be inviting someone to abandon what they already started.
+    // An account that just needs a name is one step from done — offering the
+    // local path there would be inviting someone to abandon what they already
+    // started.
     //
     // Hidden mid-recovery for a sharper reason: skipping would leave the
     // operator inside the console on a recovery session with their OLD password
     // still in force, which is the half-finished state this flow exists to
     // prevent. The only way out is to set the password.
-    const escapable = !(naming || busy || recovering);
+    //
+    // NOT hidden while `loading`. That is the state a configured deployment
+    // opens in, and it lasts exactly as long as the account lookup takes —
+    // which on a dead church network is forever. The local path exists for
+    // that Sunday; a door that hides it until our servers answer is the wall
+    // this screen's header comment promises it is not.
+    const escapable = !(naming || recovering);
     this.skipRow.style.display = escapable ? "" : "none";
     this.footSection.style.display = escapable ? "" : "none";
 
