@@ -901,7 +901,30 @@ document.addEventListener("visibilitychange", () => {
 
 // MARK: - Start
 
-if (pairing) {
+/// This page cannot pair over a plain `http://` address, and it has to say so
+/// in those words.
+///
+/// The pairing proof is HMAC-SHA-256 through `crypto.subtle`, and SubtleCrypto
+/// is only exposed in a SECURE CONTEXT — https, or localhost. Everything else
+/// on the page works fine over http, which is the trap: the obvious way to try
+/// this is `http://<laptop-ip>:5173/remote` from a phone on the church wifi,
+/// and without this check that ends at "cannot authenticate" with no hint that
+/// the ADDRESS is the problem. A volunteer would reasonably conclude the
+/// feature is broken.
+///
+/// Checked before connecting rather than at the point of failure, so nothing
+/// is attempted that cannot finish.
+if (!window.isSecureContext) {
+  showPairing(
+    true,
+    "This page needs a secure address. Pairing uses browser cryptography that " +
+      "only works over https:// (or on the laptop itself), so a plain " +
+      "http://<address> on the local network cannot pair. Open the church's " +
+      "own https address on this device — the same one the console is on.",
+  );
+  pairLink.hidden = true;
+  pairGo.hidden = true;
+} else if (pairing) {
   showPairing(false);
   showAwaiting(true);
   setLink("connecting…", "warn");

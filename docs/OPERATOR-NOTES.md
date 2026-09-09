@@ -173,6 +173,13 @@ console, because those are set before a service and not from a pew.
 device that had the old one has to scan again. Do that when a device is lost or
 leaves with somebody.
 
+**It has to be the https address.** Pairing uses browser cryptography that only
+works on a secure address, so a phone opening `http://192.168.…` on the church
+wifi cannot pair — the page says so rather than failing at the handshake. Use
+the same **every-tongue.com** address the console is on. The two devices still
+have to be on the same wifi after that, because the connection between them is
+direct.
+
 **The better fix, if you can:** give the console its own machine — an old laptop
 or a mini PC at the desk that does nothing else. Sharing with the slides means
 sharing one screen, one set of USB ports, and one browser's attention. Pair a
