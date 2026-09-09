@@ -41,10 +41,12 @@
     <!-- THE SURFACE. The console's own anatomy in the console's own order —
          status band, the words, the rail, the log — laid out in one column for
          a device held in one hand. -->
-    <main id="surface" class="surface" hidden>
+    <main id="surface" class="surface awaiting" hidden>
       <div id="band" class="statusband state-idle">
-        <div id="tally" class="tally idle">Standby</div>
-        <div id="elapsed" class="elapsed">00:00</div>
+        <!-- "No data" until a snapshot lands, never "Standby": that word is a
+             claim about the console, and this device has not heard from it. -->
+        <div id="tally" class="tally idle">No data</div>
+        <div id="elapsed" class="elapsed">--:--</div>
         <div class="band-meta">
           <div id="consoleName" class="console-name">Console</div>
           <div id="link" class="link-state">connecting…</div>

@@ -181,10 +181,7 @@ pairGo.addEventListener("click", () => {
   rememberPairing(parsed);
   pairing = parsed;
   showPairing(false);
-  // Hidden again straight away, exactly as on boot: an empty instrument face
-  // reads as a console in standby, and this device does not know that yet. The
-  // first snapshot reveals it.
-  surface.hidden = true;
+  showAwaiting(true);
   setLink("connecting…", "warn");
   void connect();
 });
@@ -193,6 +190,21 @@ function showPairing(visible: boolean, why?: string): void {
   pairPanel.hidden = !visible;
   surface.hidden = visible;
   if (why) pairWhy.textContent = why;
+}
+
+/// Whether this device has been told anything about the service yet.
+///
+/// Until it has, the band shows alone: it carries the console's name and the
+/// state of the link, which is the whole of what is true so far. The blocks
+/// below stay away because an empty instrument face reads as a console in
+/// standby, and this device does not know that.
+///
+/// Hiding the WHOLE surface instead — which this did until it was tried with
+/// the console unreachable — left a device that cannot reach its console
+/// showing a blank black page, with the one sentence explaining why hidden
+/// along with everything else.
+function showAwaiting(awaiting: boolean): void {
+  surface.classList.toggle("awaiting", awaiting);
 }
 
 // MARK: - The link
@@ -540,9 +552,8 @@ let captionLanguage: string | null = null;
 let renderedLogSeq = -1;
 
 function render(snapshot: RemoteSnapshot): void {
-  const first = latest === null;
   latest = snapshot;
-  if (first) surface.hidden = false;
+  showAwaiting(false);
 
   const { cls, label } = tallyFor(snapshot.transport.kind, snapshot.transport.attempt);
   tally.className = `tally ${cls}`;
@@ -892,9 +903,7 @@ document.addEventListener("visibilitychange", () => {
 
 if (pairing) {
   showPairing(false);
-  // The surface stays hidden until the first snapshot: an empty instrument face
-  // reads as a console in standby, and this device does not know that yet.
-  surface.hidden = true;
+  showAwaiting(true);
   setLink("connecting…", "warn");
   void connect();
 } else {

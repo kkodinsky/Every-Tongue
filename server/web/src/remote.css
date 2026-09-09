@@ -127,6 +127,14 @@ body {
   transition: opacity var(--t-state) var(--ease-out);
 }
 
+/* Before the first snapshot the band shows ALONE. It carries the console's
+   name and the state of the link, which is the whole of what this device knows
+   yet; an instrument face with nothing in it would read as a console in
+   standby. Everything below arrives with the first snapshot. */
+.surface.awaiting > *:not(.statusband) {
+  display: none;
+}
+
 /* MARK: - Status band
 
    The commanding field, same as the console's: tally lamp, big mono clock,
