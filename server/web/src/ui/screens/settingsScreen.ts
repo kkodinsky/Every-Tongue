@@ -1,5 +1,6 @@
 import { channelOptions, resolveDevice, type AudioDeviceInfo } from "../../channel/audioDevices";
-import { LISTEN_PATH } from "../../lib/joinQr";
+import { LISTEN_PATH, qrElement } from "../../lib/joinQr";
+import { pairingUrl } from "../../lib/remoteAuth";
 import { DBFS_FLOOR } from "../../lib/audioMath";
 import { GEMINI_TARGETS, isGeminiTarget } from "../../lib/geminiLive";
 import { checkGlossaryFile, formatGlossarySize, GLOSSARY_ACCEPT } from "../../lib/glossaryFile";
@@ -70,6 +71,16 @@ export class SettingsScreen implements Screen {
   private roomCodeInput!: HTMLInputElement;
   private roomCodeError!: HTMLElement;
   private wifiSsidInput!: HTMLInputElement;
+  private remoteInput!: HTMLInputElement;
+  private remoteBlock!: HTMLElement;
+  private remoteStatus!: HTMLElement;
+  private remotePairing!: HTMLDetailsElement;
+  private remoteQr!: HTMLElement;
+  private remoteManual!: HTMLElement;
+  /// The pairing URL currently drawn, so reopening the disclosure does not
+  /// re-encode a QR that has not changed. Rotating the key changes the URL,
+  /// which is exactly when a redraw is wanted.
+  private renderedPairingUrl: string | null = null;
   private wifiPasswordInput!: HTMLInputElement;
   private lineCountInput!: HTMLInputElement;
   /// The key store as the backup last heard about it — list and selection,
@@ -503,6 +514,79 @@ export class SettingsScreen implements Screen {
         this.store.emit();
       },
     });
+    // REMOTE CONTROL. A second device that mirrors this console and can drive
+    // it — for the booth where the same laptop is running the slides, so the
+    // one surface that answers "is the translation still working?" spends the
+    // sermon behind ProPresenter.
+    //
+    // Off by default, and pairing is a deliberate act behind a closed
+    // disclosure: revealing the code puts a key that can end the service on
+    // screen, and a console is a thing people screen-share and project.
+    this.remoteInput = el("input", {
+      type: "checkbox",
+      ...(s.remoteEnabled ? { checked: true } : {}),
+      onchange: (e) => {
+        s.remoteEnabled = (e.target as HTMLInputElement).checked;
+        // Applied at once rather than at the next Go Live, unlike the listener
+        // switch: a remote is how an operator STARTS a service, so making them
+        // start one at the desk first to enable the thing that starts services
+        // would be a circle.
+        if (s.remoteEnabled) this.store.startRemote();
+        else this.store.stopRemote();
+        this.store.emit();
+      },
+    });
+    this.remoteStatus = el("div", { class: "hint" }, [""]);
+    this.remoteQr = el("div", { class: "qr-plate" });
+    this.remoteManual = el("div", { class: "mono-line" }, [""]);
+    this.remotePairing = el("details", {
+      class: "pairing-details",
+      // Drawn when the disclosure OPENS, not only when the store next changes.
+      // Opening a <details> is not a state change the console hears about, so
+      // without this an operator opened the panel and read an empty plate
+      // until something unrelated re-rendered the screen.
+      ontoggle: () => {
+        if (this.remotePairing.open) this.renderPairingQr();
+      },
+    }, [
+      el("summary", { class: "subtle-summary" }, ["Pair a device"]),
+      el("div", { class: "pairing-body" }, [
+        el("label", { class: "hint" }, [
+          "Point the device's camera at this code. It opens a page that mirrors " +
+            "this console and can control it. Anyone who can read this code can " +
+            "hold or end a service, so show it only at the desk.",
+        ]),
+        this.remoteQr,
+        this.remoteManual,
+        el(
+          "button",
+          {
+            class: "subtle",
+            onclick: () => {
+              s.rotateRemoteKey();
+              // The drawn code is now stale in the one way that matters — it
+              // encodes a key nothing accepts — so it is redrawn before the
+              // operator can scan it.
+              this.renderedPairingUrl = null;
+              this.store.errorLog.record(
+                Date.now(),
+                "state",
+                "remote: paired devices were unpaired — a new pairing code was minted",
+              );
+              this.store.emit();
+            },
+          },
+          ["Unpair all devices"],
+        ),
+        el("label", { class: "hint" }, [
+          "Unpairing mints a new code. Every device paired with the old one has " +
+            "to scan again — there is one code for all of them, which is the whole " +
+            "of what unpairing means here.",
+        ]),
+      ]),
+    ]);
+    this.remoteBlock = el("div", { class: "field" }, [this.remoteStatus, this.remotePairing]);
+
     const prefsCard = el("div", { class: "chassis-section" }, [
       el("span", { class: "silkscreen" }, ["Preferences"]),
       el("p", { class: "section-hint" }, ["Defaults for the operating surface."]),
@@ -518,6 +602,17 @@ export class SettingsScreen implements Screen {
           ]),
         ]),
       ]),
+      el("label", { class: "switch-row" }, [
+        this.remoteInput,
+        el("span", { class: "switch", "aria-hidden": "true" }),
+        el("span", { class: "switch-copy" }, [
+          el("span", { class: "switch-title" }, ["Remote control from another device"]),
+          el("span", { class: "switch-hint" }, [
+            `Mirrors this console on a phone or tablet — meter, feeds, captions, event log — and lets it hold, resume, start and end the session. For a booth where this laptop is also running the slides. The device talks straight to this laptop over the church network; nothing about the service passes through our servers.`,
+          ]),
+        ]),
+      ]),
+      this.remoteBlock,
       el("div", { class: "field" }, [
         el("label", {}, ["Languages started on request"]),
         this.onDemandInput,
@@ -756,10 +851,61 @@ export class SettingsScreen implements Screen {
     }[status];
   }
 
+  /// The remote-control block: how many devices are on, and the pairing code
+  /// when the operator has opened the disclosure.
+  ///
+  /// The whole block disappears when the feature is off, rather than sitting
+  /// there disabled. A church that does not use this should not be reading past
+  /// a pairing control every time it opens Settings — and the switch above it
+  /// already says what turning it on would give them.
+  private updateRemote(): void {
+    const enabled = this.store.settings.remoteEnabled;
+    this.remoteBlock.style.display = enabled ? "" : "none";
+    if (!enabled) {
+      // Closed on the way out, so re-enabling the feature does not reveal a
+      // key the operator opened the panel for weeks ago.
+      this.remotePairing.open = false;
+      this.renderedPairingUrl = null;
+      return;
+    }
+    const count = this.store.remoteCount;
+    // An honest gap rather than a dash: "no devices" and "the room has not
+    // opened" are different states, and only one of them is a problem.
+    this.remoteStatus.textContent =
+      this.store.remoteRoom === null
+        ? "Opening the control room…"
+        : count === 0
+          ? "No device connected. Pair one below."
+          : count === 1
+            ? "1 device connected."
+            : `${count} devices connected.`;
+    if (this.remotePairing.open) this.renderPairingQr();
+  }
+
+  /// Drawn only while the disclosure is open, and only when the URL changed.
+  /// Encoding is not free on a laptop that may be running two translation
+  /// sockets, and this panel is re-read on every store update.
+  private renderPairingQr(): void {
+    const s = this.store.settings;
+    const url = pairingUrl(location.href, { room: s.remoteRoom, key: s.remoteKey });
+    if (url === this.renderedPairingUrl) return;
+    this.renderedPairingUrl = url;
+    const svg = qrElement(url);
+    // Fall back to the URL in text rather than an empty plate: typing it into
+    // the device once is tedious but it works, and a blank box would read as a
+    // broken feature.
+    if (svg) this.remoteQr.replaceChildren(svg);
+    else this.remoteQr.replaceChildren();
+    this.remoteQr.style.display = svg ? "" : "none";
+    this.remoteManual.textContent = url;
+  }
+
   update(): void {
     this.updateKeySync();
     const s = this.store.settings;
     const active = this.store.channel?.isActive ?? false;
+
+    this.updateRemote();
 
     const glossary = s.geminiGlossary;
     this.glossaryDrop.disabled = active;

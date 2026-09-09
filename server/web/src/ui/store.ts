@@ -8,11 +8,14 @@ import {
 } from "../channel/audioDevices";
 import { extractInputChannel, type ExtractedInput } from "../channel/channelExtract";
 import { ListenerBroadcast, type ListenerFeed } from "../channel/listenerBroadcast";
+import { RemoteControl } from "../channel/remoteControl";
 import { SignalClient, type RoomFeed } from "../lib/signaling";
 import { GeminiChannel } from "../channel/geminiChannel";
 import { OutputRouter } from "../channel/outputRouter";
 import { GEMINI_TARGETS, geminiTargetName, isGeminiTarget } from "../lib/geminiLive";
 import { withinMs } from "../lib/timing";
+import { feedViews, outputTelemetry, type FeedFacts } from "../lib/consoleView";
+import { LOG_TAIL, type RemoteCommand, type RemoteFeed, type RemoteSnapshot } from "../lib/remoteProtocol";
 import {
   listenerMenu,
   ON_DEMAND_START_TIMEOUT_MS,
@@ -21,6 +24,7 @@ import {
 } from "../lib/onDemand";
 import {
   describeOutputSpec,
+  formatOutputSpec,
   type OutputSpec,
   parseOutputSpec,
   planOutputRouting,
@@ -152,6 +156,15 @@ export class AppStore {
   /// device, because a peak measured on the interface says nothing about the
   /// laptop mic someone just switched to.
   inputPeakDbfs: number | null = null;
+  /// The level the meter reported MOST RECENTLY, as opposed to the peak above.
+  ///
+  /// Written 60 times a second and deliberately not emitted on (see
+  /// noteInputLevel): nothing on this console reads it, because the console's
+  /// own meter draws straight from the audio graph. It exists for the paired
+  /// remote, which has no audio graph to draw from and needs a number to send.
+  /// Null until something has been measured — never 0, which on a meter is a
+  /// real and very different reading from "no idea".
+  inputLevelDbfs: number | null = null;
 
   private readonly audioElement: HTMLAudioElement | null;
   private readonly now: () => number;
@@ -192,6 +205,11 @@ export class AppStore {
   /// screen's floor slider moves every feed's gate at once. Engine rotations
   /// add fresh handles; closed ones are dropped on the next adjustment.
   private readonly gates = new Set<NoiseGate>();
+  /// The paired remote surface, when the church has turned it on. Additive in
+  /// exactly the way listener streaming is: it reads state and hands commands
+  /// back through applyRemoteCommand, and it runs whether or not a session is
+  /// live — the first thing a remote has to be able to do is start one.
+  private remote: RemoteControl | null = null;
 
   /// The primary feed. Most UI (status pill, elapsed clock) reflects this one;
   /// kept as a getter so single-channel screens work unchanged.
@@ -245,6 +263,10 @@ export class AppStore {
   /// kept: setup asks whether signal has EVER arrived, and a question about
   /// "ever" cannot be answered by the level in this animation frame.
   noteInputLevel(dbfs: number): void {
+    // Recorded before the peak comparison below returns: the remote's meter
+    // wants every reading, and the early return exists to avoid re-rendering
+    // the CONSOLE, not to throw the measurement away.
+    this.inputLevelDbfs = dbfs;
     if (this.inputPeakDbfs !== null && dbfs <= this.inputPeakDbfs) return;
     const wasBelow = (this.inputPeakDbfs ?? -Infinity) < SPEECH_LEVEL_DBFS;
     const wasAtRisk = this.inputSilenceRisk !== null;
@@ -1113,17 +1135,41 @@ export class AppStore {
     void this.startPreview();
   }
 
+  /// Whether the session is being held. True when any running feed is — the
+  /// same reading the Live screen's Hold/Resume button has always used.
+  get isHolding(): boolean {
+    return [...this.channels, ...this.onDemandChannels].some((c) => c.state.kind === "holding");
+  }
+
+  /// The button at the desk: flip whatever the session is currently doing.
   toggleHold(): void {
-    // Hold applies to every running feed — the operator is muting the room,
-    // and a phone is in the room. On-demand feeds included: the operator who
-    // holds because something is being said that should not be translated
-    // means all of it, not just the languages they configured.
-    //
-    // A feed that STARTS during a hold is not caught: GeminiChannel only holds
-    // from `live`, and a channel three seconds into its handshake is not there
-    // yet. Left alone rather than solved with a state watcher — a hold is brief,
-    // deliberate, and rare, and the window is the few seconds of one join.
-    for (const channel of [...this.channels, ...this.onDemandChannels]) channel.toggleHold();
+    this.setHold(!this.isHolding);
+  }
+
+  /// Hold, or resume — stated as the state wanted rather than as a flip.
+  ///
+  /// Hold applies to every running feed — the operator is muting the room, and
+  /// a phone is in the room. On-demand feeds included: the operator who holds
+  /// because something is being said that should not be translated means all of
+  /// it, not just the languages they configured.
+  ///
+  /// AN INTENT, NOT A TOGGLE, and that is what makes it safe to drive from a
+  /// paired remote: a toggle delivered twice — a laggy iPad, a double tap, a
+  /// message retried over a data channel — leaves the session in the state
+  /// nobody asked for, mid-sermon, with no error anywhere. Asking to be held
+  /// twice is being held. It also settles a disagreement the toggle could
+  /// create between two feeds, where one holding and one live meant a press
+  /// inverted both into the opposite disagreement.
+  ///
+  /// A feed that STARTS during a hold is not caught: GeminiChannel only holds
+  /// from `live`, and a channel three seconds into its handshake is not there
+  /// yet. Left alone rather than solved with a state watcher — a hold is brief,
+  /// deliberate, and rare, and the window is the few seconds of one join.
+  setHold(held: boolean): void {
+    for (const channel of [...this.channels, ...this.onDemandChannels]) {
+      const holding = channel.state.kind === "holding";
+      if (holding !== held) channel.toggleHold();
+    }
   }
 
   setVolume(volume: number): void {
@@ -1135,6 +1181,278 @@ export class AppStore {
     // Phones follow the operator's volume: the listener taps sit after the
     // feed gain on the router graph, and an on-demand feed's own gain is the
     // only thing between its engine and the phone.
+  }
+
+  // MARK: - What the operator reads
+
+  /// Every feed the operator should see, as plain facts.
+  ///
+  /// ONE SOURCE FOR TWO SURFACES. The booth's tiles and a paired remote's tiles
+  /// are built from this same list, turned into views by lib/consoleView. Two
+  /// surfaces deriving "is this feed live?" separately would eventually
+  /// disagree, and an operator with two instruments giving different answers
+  /// about the same feed has to work out which one is lying — mid-sermon, about
+  /// the one thing this product exists to make impossible to miss.
+  ///
+  /// While IDLE it describes the CONFIGURED feeds, so routing can be confirmed
+  /// before going live rather than discovered during the service.
+  feedFacts(): (FeedFacts & { language: string; holding: boolean; onDemand?: true })[] {
+    const slots = this.settings.channelSlots.filter((slot) => slot.enabled);
+    if (this.channels.length === 0) {
+      // Slot 0 is always enabled, so there is always at least one tile.
+      return slots.map((slot) => ({
+        name: geminiTargetName(slot.targetLanguage),
+        language: slot.targetLanguage,
+        route: formatOutputSpec(slot.output),
+        kind: "standby",
+        holding: false,
+      }));
+    }
+    const facts = (
+      channel: ChannelHandle,
+      route: string,
+      onDemand: boolean,
+    ): FeedFacts & { language: string; holding: boolean; onDemand?: true } => ({
+      name: geminiTargetName(channel.targetLanguage),
+      language: channel.targetLanguage,
+      route,
+      kind: channel.state.kind,
+      holding: channel.state.kind === "holding",
+      ...(channel.utterancesSpoken === undefined ? {} : { spoken: channel.utterancesSpoken }),
+      ...(channel.lastUtteranceAtMs === undefined
+        ? {}
+        : { lastSpokenAtMs: channel.lastUtteranceAtMs }),
+      ...(onDemand ? { onDemand: true as const } : {}),
+    });
+    return [
+      // The operator's slots first and unchanged, indexed against the enabled
+      // slots for their output channel — the reason on-demand feeds are a
+      // separate list in the store rather than appended to `channels`.
+      ...this.channels.map((channel, i) =>
+        facts(channel, formatOutputSpec(slots[i]?.output ?? "device"), false),
+      ),
+      // Then the ones a phone caused. Where a slot names a Dante channel, these
+      // say where they actually go: nowhere in the building.
+      ...this.onDemandChannels.map((channel) => facts(channel, "on request · phones", true)),
+    ];
+  }
+
+  /// The configured feeds that are actually RUNNING — the ones carrying the
+  /// service into the room. What the OUTPUT reading is measured over, and it
+  /// differs from `feedFacts` in two deliberate ways:
+  ///
+  /// - No on-demand feeds. A congregant's phone-only feed going quiet is not
+  ///   the house feed going quiet, and must not turn the operator's readout red.
+  /// - EMPTY while idle, where `feedFacts` describes the configured slots. The
+  ///   tiles exist before Go Live so routing can be confirmed; the OUTPUT
+  ///   reading is about audio moving, and a slot that has not started has not
+  ///   gone silent — it is in standby, which is what an empty list says
+  ///   (lib/consoleView.outputTelemetry).
+  configuredFeedFacts(): FeedFacts[] {
+    if (this.channels.length === 0) return [];
+    return this.feedFacts().filter((feed) => feed.onDemand === undefined);
+  }
+
+  /// Which physical source feeds the meter, named as the operator reads it.
+  get inputDeviceLabel(): string {
+    const { deviceId } = resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []);
+    if (deviceId === null) return "System default";
+    return this.devices?.inputs.find((d) => d.deviceId === deviceId)?.label ?? deviceId;
+  }
+
+  // MARK: - The paired remote
+
+  /// Devices currently mirroring this console. Zero when remote control is off.
+  get remoteCount(): number {
+    return this.remote?.connectedCount ?? 0;
+  }
+
+  /// The control room this console can be reached on, or null when remote
+  /// control is off or its room has not opened yet. Settings reports the
+  /// difference, because "no device has connected" and "the room never opened"
+  /// are not the same news.
+  get remoteRoom(): string | null {
+    return this.remote?.room ?? null;
+  }
+
+  /// Open the control room, if the church has turned remote control on.
+  ///
+  /// Called on boot and whenever the setting changes — NOT from goLive, because
+  /// a remote that only worked once somebody at the desk had already started
+  /// the service would solve nothing: the desk is precisely where nobody is
+  /// standing (see channel/remoteControl.ts).
+  startRemote(): void {
+    if (this.remote || !this.settings.remoteEnabled) return;
+    this.remote = new RemoteControl({
+      signal: this.signal,
+      pairing: () => ({ room: this.settings.remoteRoom, key: this.settings.remoteKey }),
+      snapshot: () => this.remoteSnapshot(),
+      level: () => this.inputLevelDbfs,
+      apply: (cmd) => this.applyRemoteCommand(cmd),
+      // What this console calls itself on the device's header, so an iPad
+      // paired with two churches' consoles can tell them apart. The church name
+      // when there is an account, else the control room code — never nothing.
+      name: () => {
+        const state = this.account.state;
+        return state.kind === "signed-in" ? state.church.name : this.settings.remoteRoom;
+      },
+      isLive: () => this.channels.length > 0,
+      onEvent: (message) => {
+        this.errorLog.record(this.now(), "state", message);
+        this.emit();
+      },
+      onError: (message) => {
+        this.errorLog.record(this.now(), "error", `remote: ${message}`);
+        this.emit();
+      },
+      onChange: () => this.emit(),
+    });
+    this.remote.start();
+  }
+
+  stopRemote(): void {
+    if (!this.remote) return;
+    this.remote.stop();
+    this.remote = null;
+    this.emit();
+  }
+
+  /// Everything a remote renders, in one object.
+  ///
+  /// Built here because only the store knows all of it, and assembled from the
+  /// same getters the Live screen reads — `worstState`, `bandError`,
+  /// `inputSilenceRisk`, `interpreterBleed`, `feedFacts` — rather than from a
+  /// second reading of the underlying channels. The two surfaces say the same
+  /// thing because they are looking at the same sentence, not because someone
+  /// kept two copies in step.
+  remoteSnapshot(): Omit<RemoteSnapshot, "t" | "atMs"> {
+    const state = this.worstState;
+    const facts = this.feedFacts();
+    const views = feedViews(facts);
+    const feeds: RemoteFeed[] = views.map((view, i) => {
+      const fact = facts[i]!;
+      return {
+        ...view,
+        language: fact.language,
+        holding: fact.holding,
+        ...(fact.onDemand ? { onDemand: true } : {}),
+      };
+    });
+    // Captions per language rather than for the primary feed alone, so the
+    // device can show any feed's words without a command round trip. Capped by
+    // the console's own line count, so this is a handful of lines each.
+    const captions: Record<string, CaptionLine[]> = {};
+    for (const channel of [...this.channels, ...this.onDemandChannels]) {
+      captions[channel.targetLanguage] = channel.captions.lines;
+    }
+    const extra = this.onDemandChannels;
+    return {
+      transport: {
+        kind: state.kind,
+        ...(state.kind === "reconnecting" ? { attempt: state.attempt } : {}),
+        live: this.channels.length > 0,
+        elapsedMs: this.liveSinceMs === null ? 0 : this.now() - this.liveSinceMs,
+        error: this.bandError,
+        holding: this.isHolding,
+      },
+      input: {
+        floorDb: this.settings.inputFloorDb,
+        peakDbfs: this.inputPeakDbfs,
+        silenceRisk: this.inputSilenceRisk,
+        bleed: this.interpreterBleed,
+        device: this.inputDeviceLabel,
+      },
+      output: { ...outputTelemetry(this.configuredFeedFacts(), this.now()), volume: this.volume },
+      feeds,
+      listeners: {
+        enabled: this.settings.listenersEnabled,
+        room: this.listenerRoom ?? this.settings.fixedRoomCode,
+        count: this.listenerCount,
+        extra:
+          extra.length === 0
+            ? null
+            : `${extra.map((c) => geminiTargetName(c.targetLanguage)).join(", ")} — ` +
+              `${extra.length}/${this.settings.onDemandFeedLimit} extra feeds`,
+      },
+      captions,
+      // Newest last, tail only: a remote is looking for what just happened, and
+      // the whole log would be most of the snapshot's bytes.
+      log: this.errorLog.entries.slice(-LOG_TAIL),
+      // What a remote may ask this console to start, which is the same menu the
+      // phones are offered minus what is already running. Empty while idle,
+      // because a feed cannot exist without a session to hang off.
+      startable: this.listenerLanguages()
+        .filter((feed) => feed.onDemand === true)
+        .map((feed) => ({ code: feed.code, name: feed.name })),
+    };
+  }
+
+  /// One command from a paired remote. Returns null when it went through, or
+  /// the refusal in words the operator can act on.
+  ///
+  /// EVERY RULE IS THE STORE'S, not the remote's. A control surface that
+  /// decided for itself whether Go Live was allowed would be a second copy of
+  /// the console's readiness logic, running on a device a week behind — so the
+  /// remote may ASK for anything, and this is the one place that answers. The
+  /// refusals are worded for the person holding the iPad, because that is who
+  /// reads them.
+  applyRemoteCommand(cmd: RemoteCommand): string | null {
+    switch (cmd.do) {
+      case "arm":
+        if (!this.canOperate) return "this console has no API key selected";
+        if (this.channels.length > 0) return "already live";
+        this.goLive();
+        // goLive refuses in one more case it does not report as a throw: every
+        // enabled slot naming a language this build cannot speak. It logs each
+        // one, so the remote's own log pane shows why nothing started.
+        return this.channels.length > 0 ? null : "no feed could be started — see the log";
+      case "end":
+        if (this.channels.length === 0) return "not live";
+        this.stopLive();
+        return null;
+      case "hold":
+        if (this.channels.length === 0) return "not live";
+        this.setHold(cmd.on);
+        return null;
+      case "volume":
+        this.setVolume(cmd.v);
+        this.emit();
+        return null;
+      case "gate":
+        this.setInputFloorDb(cmd.db);
+        return null;
+      case "listeners":
+        if (cmd.on) {
+          if (this.channels.length === 0) return "not live";
+          if (this.listenerRoom !== null) return "the room is already open";
+          // Persisted, like the Settings toggle: a room opened from the iPad
+          // must still be open after the console restarts mid-service, and an
+          // operator who turned phones on does not expect to do it twice.
+          this.settings.listenersEnabled = true;
+          this.startListeners();
+          return null;
+        }
+        if (this.listenerRoom === null) return "the room is not open";
+        this.settings.listenersEnabled = false;
+        this.stopListeners();
+        return null;
+      case "startFeed": {
+        if (this.channels.length === 0) return "not live";
+        if (!isGeminiTarget(cmd.lang)) return "this build does not speak that language";
+        if (this.onDemand.has(cmd.lang)) return "already running";
+        if (this.channels.some((c) => c.targetLanguage === cmd.lang)) {
+          return "a configured feed already speaks it";
+        }
+        if (this.onDemandHeadroom <= 0) {
+          return `the extra-feed limit (${this.settings.onDemandFeedLimit}) is reached`;
+        }
+        // Not awaited: starting a feed is a fresh engine session and takes
+        // seconds, and the ack is about whether the request was accepted. The
+        // feed's own tile reports how it goes, on both surfaces.
+        void this.startOnDemandFeed(cmd.lang);
+        return null;
+      }
+    }
   }
 
   /// Move the input gate floor (null = off): persisted, and applied to every

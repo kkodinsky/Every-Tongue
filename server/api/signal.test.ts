@@ -73,6 +73,69 @@ describe("POST /api/signal", () => {
     expect(commands[1]?.[2]).toBeGreaterThan(0);
   });
 
+  it("carries a peer's role through to the console", async () => {
+    // How the console's own paired remote surface reaches it. The role grants
+    // nothing here — it tells the console which kind of peer is knocking so it
+    // does not hand a control surface an audio feed.
+    const { commands, fetcher } = fakeRedis();
+    vi.stubGlobal("fetch", fetcher);
+
+    const res = await POST(
+      request({ action: "offer", room: ROOM, peer: PEER, sdp: "v=0", role: "remote" }),
+    );
+
+    expect(res.status).toBe(200);
+    const stored = JSON.parse(String(commands[0]?.[2])) as Record<string, unknown>;
+    expect(stored["role"]).toBe("remote");
+  });
+
+  it("does not store the role a missing field already means", async () => {
+    // Two spellings of one state would give the console two ways to read it.
+    const { commands, fetcher } = fakeRedis();
+    vi.stubGlobal("fetch", fetcher);
+
+    await POST(
+      request({ action: "offer", room: ROOM, peer: PEER, sdp: "v=0", role: "listener" }),
+    );
+
+    const stored = JSON.parse(String(commands[0]?.[2])) as Record<string, unknown>;
+    expect(stored).not.toHaveProperty("role");
+  });
+
+  it("refuses a role it has no bound for", async () => {
+    const { fetcher } = fakeRedis();
+    vi.stubGlobal("fetch", fetcher);
+
+    const res = await POST(
+      request({ action: "offer", room: ROOM, peer: PEER, sdp: "v=0", role: "admin" }),
+    );
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "bad_role" });
+  });
+
+  it("hands the role back on pull-offers", async () => {
+    const { fetcher } = fakeRedis([null, [storedOffer({ role: "remote" })]]);
+    vi.stubGlobal("fetch", fetcher);
+
+    const res = await POST(request({ action: "pull-offers", room: ROOM }));
+
+    expect(await res.json()).toEqual({
+      offers: [{ peer: PEER, sdp: "v=0", role: "remote" }],
+    });
+  });
+
+  it("re-checks the role on the way out rather than trusting the store", async () => {
+    // Same rule the feed list follows: the console switches on this, and what
+    // stands behind a stored value is knowledge of a room code.
+    const { fetcher } = fakeRedis([null, [storedOffer({ role: "wheelbarrow" })]]);
+    vi.stubGlobal("fetch", fetcher);
+
+    const res = await POST(request({ action: "pull-offers", room: ROOM }));
+
+    expect(await res.json()).toEqual({ offers: [{ peer: PEER, sdp: "v=0" }] });
+  });
+
   it("reads and clears offers in one command so two consoles cannot both claim them", async () => {
     const { commands, fetcher } = fakeRedis([null, [storedOffer()]]);
     vi.stubGlobal("fetch", fetcher);

@@ -5,7 +5,8 @@
   "regions": ["arn1"],
   "rewrites": [
     { "source": "/console", "destination": "/console/index.html" },
-    { "source": "/listen", "destination": "/listen.html" }
+    { "source": "/listen", "destination": "/listen.html" },
+    { "source": "/remote", "destination": "/remote.html" }
   ],
   "headers": [
     {

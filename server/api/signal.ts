@@ -13,6 +13,14 @@
 /// expire in minutes. The exposure if guessed is joining a service already
 /// being broadcast to the room.
 ///
+/// An offer may name a ROLE, which is how the console's paired remote surface
+/// reaches it (web/src/channel/remoteControl.ts). The role is carried opaquely
+/// and grants nothing: it tells the console which kind of peer is knocking so
+/// it does not hand a control surface an audio feed, and a remote still has to
+/// prove it holds the console's pairing key — over the data channel, never
+/// through here. A remote runs on a room of its own, so a role that arrives on
+/// a listener room is simply a peer the console will not recognise.
+///
 /// The CONSOLE side is gated differently, since 2026-09-03. On a fixed-code room
 /// the code is not a secret at all — it is printed on a sign by the door — and
 /// until then it was also all that authorized the console's actions. Anyone who
@@ -157,6 +165,14 @@ const HOST_PATTERN = /^[A-Za-z0-9_-]{22,128}$/;
 /// BCP-47-ish language tag the listener wants. Kept opaque here — the console
 /// decides whether it has a feed for it; this only bounds what can be stored.
 const LANG_PATTERN = /^[A-Za-z]{2,8}(-[A-Za-z0-9]{2,8})?$/;
+
+/// What kind of peer an offer comes from. Absent means a listener's phone,
+/// which is every offer this server saw before 2026-09-08 and still the
+/// overwhelming majority — so the field is optional and its absence is never a
+/// fault. An enum rather than a free string because it is echoed back to the
+/// console, and a console that switches on it must not be handed a value the
+/// server invented no bound for.
+const PEER_ROLES = new Set(["listener", "remote"]);
 
 /// The actions that act AS the console on a room, and so are checked against
 /// its claim before anything else — including before they are counted, since
@@ -417,12 +433,25 @@ export async function POST(request: Request): Promise<Response> {
         if (lang !== undefined && (typeof lang !== "string" || !LANG_PATTERN.test(lang))) {
           return bad("bad_lang");
         }
+        const role = body["role"];
+        if (role !== undefined && (typeof role !== "string" || !PEER_ROLES.has(role))) {
+          return bad("bad_role");
+        }
         // Stamped HERE, not by the phone: a phone's clock is whatever its owner
         // set, and this stamp decides whether a console throws the offer away.
         await redis([
           "RPUSH",
           offersKey(room),
-          JSON.stringify({ peer, sdp, at: Date.now(), ...(lang === undefined ? {} : { lang }) }),
+          JSON.stringify({
+            peer,
+            sdp,
+            at: Date.now(),
+            ...(lang === undefined ? {} : { lang }),
+            // "listener" is not stored: it is the default a missing field
+            // already means, and writing both spellings would give the console
+            // two ways to read one state.
+            ...(role === undefined || role === "listener" ? {} : { role }),
+          }),
         ]);
         // Refreshed on every push so a busy room stays alive, and an abandoned
         // one disappears on its own without a sweeper.
@@ -491,7 +520,7 @@ export async function POST(request: Request): Promise<Response> {
         const raw = await redis(["LPOP", offersKey(room), MAX_OFFERS_PER_PULL]);
         const entries = Array.isArray(raw) ? raw : raw == null ? [] : [raw];
         const now = Date.now();
-        const offers: { peer: string; sdp: string; lang?: string }[] = [];
+        const offers: { peer: string; sdp: string; lang?: string; role?: string }[] = [];
         for (const entry of entries) {
           let parsed: Record<string, unknown>;
           try {
@@ -517,7 +546,16 @@ export async function POST(request: Request): Promise<Response> {
             if (waiting !== 1) continue;
           }
           const lang = parsed["lang"];
-          offers.push({ peer, sdp, ...(typeof lang === "string" ? { lang } : {}) });
+          // Re-checked on the way out rather than trusted because it came from
+          // the store, exactly as the feed list is: the console switches on
+          // this, and what stands behind it is knowledge of a room code.
+          const role = parsed["role"];
+          offers.push({
+            peer,
+            sdp,
+            ...(typeof lang === "string" ? { lang } : {}),
+            ...(typeof role === "string" && PEER_ROLES.has(role) ? { role } : {}),
+          });
         }
         return Response.json({ offers });
       }

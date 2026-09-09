@@ -11,14 +11,15 @@ stock photos; nobody shows the miracle. We do.
 ## Product context
 
 - **What this is:** CLT-1 — real-time AI sermon translation run from a
-  church's own sound desk. Operator console (booth laptop), listener page
+  church's own sound desk. Operator console (booth laptop), remote surface
+  (the booth's own phone or tablet, paired to that console), listener page
   (congregants' phones), landing page (persuades other churches).
 - **Who it's for:** volunteer AV techs (console), congregants including
   elderly non-technical listeners (listener page), church decision-makers
   (landing).
 - **First impressions to earn:** console — "a serious live instrument, and
-  it's alive"; listener — "it already speaks to me"; landing — "wait, it's
-  doing it right now."
+  it's alive"; remote — "this is that instrument, in my hand"; listener —
+  "it already speaks to me"; landing — "wait, it's doing it right now."
 
 ## Typography
 
@@ -251,6 +252,64 @@ things that are only true on a screen: the print button and "click to close".
 It does not depend on the overlay being open, so ⌘P anywhere on Live prints
 the sheet.
 
+## Remote surface (`server/web/remote.html`, served at `/remote`, Watch)
+
+The console's own face on a device the operator can hold. Added 2026-09-08 for
+the booth where the laptop running the translation is also running the slides:
+the one surface that answers "is it still working?" spends the sermon behind
+ProPresenter, and this product's defining failure is silence nobody notices.
+
+**Same world, different grid, and that split is the whole design.** It shares
+the console's palette, type and motion curve — literally, through
+`src/tokens.css`, which the two stylesheets both import so a remote's "live"
+lamp cannot drift to a different gold. It does not share the layout: the booth
+reads a 1600px instrument at arm's length across a desk, and this is read
+one-handed, often standing, sometimes while doing something else.
+
+So the anatomy is the console's, in the console's signal order, stacked in one
+column at listener-page touch sizes (≥56px on anything pressable):
+
+1. **Status band** — sticky, the commanding field: tally lamp, 40px mono clock,
+   which console this is, and **the state of the link to it**. That last readout
+   is not chrome: everything else on the page is a reading of the console's
+   state, and this is the reading of whether the rest can be trusted.
+2. **Transport** — its own row of three thumb-sized controls directly under the
+   band, because there is no width for them inside it and they must not sit
+   under the thumb steadying the device. Go Live in lamp gold; Hold lights amber
+   while engaged; End Session is the only control behind a confirm sheet — this
+   device gets carried around a building and put down on things.
+3. **The Loom** — the words, largest region, ember caret on the open phrase. On
+   a held device this is the most useful thing on the screen: an operator
+   confirms the machine works by watching them arrive, from anywhere in the room.
+4. **The rail, unrolled** — INPUT (meter over the printed dBFS ruler, gate
+   fader) · ENGINE (feed tiles, and what may be started on request) · OUTPUT ·
+   LISTENERS, each a chassis block with its silkscreen stamp.
+5. **Event log** — the console's last twenty lines.
+
+**It does not follow the phone's colour scheme, unlike the listener page.** This
+is the console, and the console's state language *is* light against neutral —
+lamp gold on white reads at about 1.5:1 and stops meaning "lit" (2026-08-16).
+
+**Nothing renders until the console has proved it is the console.** The pairing
+is mutual (`src/lib/remoteAuth.ts`): an operator glancing at a tablet has no way
+to tell a fabricated "On air" from a real one, so a surface that could show a
+stranger's idea of the service would be worse than no surface.
+
+**Silence is as loud here as everywhere else.** The console re-sends its
+snapshot on a heartbeat even when nothing has changed, so quiet on the channel
+means the link rather than a quiet console; past the allowance the page says
+which, and dims every reading but the band — every number on it is now of
+unknown age, and saying so once, everywhere, is the honest treatment.
+
+**Pairing and unpairing live in the console's Settings**, behind a closed
+disclosure, on the rule that keeps the listener switch there: a control that can
+cut a device off mid-service does not belong on the operating surface — and
+revealing the code puts a key that can end a service on a screen people project
+and screen-share. The console's own band gains one word, `remote`, whenever a
+device is connected, and every command a device lands is written into the
+operator's event log in the operator's words. The booth must never have to
+wonder why the session ended.
+
 ## Listener page (`server/web/listen.html`, served at `/listen`, Join)
 
 Warm paper — a beautifully typeset page from the service bulletin, not a
@@ -346,4 +405,5 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-08-30 | The sheet may carry a second code for the church wifi | Listener audio goes phone-to-laptop and never leaves the building, so a visitor on cellular hears nothing — getting them onto the network is part of getting them the sermon, and today it is a password read aloud across a foyer. It cannot be one code: a QR carries a single payload and both `WIFI:` and `https:` are terminal. Two codes in scan order is the whole of what is possible |
 | 2026-08-30 | The listener page's locked-screen tester is gone | It existed to answer whether WebRTC audio survives an iPhone locking. It answered yes, and a measurement rig folded into a congregant-facing page is a surface with a reason nobody left in the room can read. Its log lines moved to the browser console, where a dropped connection is actually diagnosed |
 | 2026-08-30 | A congregant may ask for a language the operator did not configure | A Korean family visited and sat through the service in English, because nobody had put Korean on a slot last Tuesday. The picker is now every language the page can speak; the console starts a feed on request, phone-only, and drops it when the last listener leaves. Two decisions follow from money: the extras appear as ordinary feed tiles because they are ordinary billed sessions and the operator must see every session running, and a language the room would refuse is never offered at all |
+| 2026-09-08 | A fourth surface: the console, paired, on a device you can hold | The booth laptop is usually also the slides machine, so the surface that answers "is the translation still working?" sits behind ProPresenter for the whole sermon — the exact shape of the failure this product exists to prevent. The console cannot be moved or run twice (it owns the capture, the engine sockets and every listener's peer connection, and iPadOS has neither setSinkId nor multi-channel WebAudio), so the second device is a REMOTE: it renders what the console sends and asks the console to act. Tokens moved to `src/tokens.css` so the two faces cannot drift; the layout deliberately did not move, because an instrument read across a desk and one read in a hand are not the same grid |
 | 2026-09-03 | The walkthrough may ring a section, not only a control | Ringing one feed's dropdown for "languages" taught the dropdown; the lesson is that there are two feeds. Ringing the key picker alone taught a field; the lesson is that the key and the line saying where to get one (and its backup) are one thing. The ring lands on whatever the step is about, and that is sometimes a section |
