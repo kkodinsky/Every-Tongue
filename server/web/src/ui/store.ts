@@ -23,12 +23,17 @@ import {
   type OnDemandFeedState,
 } from "../lib/onDemand";
 import {
-  describeOutputSpec,
+  ALL_OUTPUTS,
+  distinctOutputs,
+  encodeOutputSpec,
   formatOutputSpec,
   type OutputSpec,
   parseOutputSpec,
   planOutputRouting,
   probeOutputChannelCount,
+  toneTargetOptions,
+  toneTargets,
+  type ToneTarget,
   WHOLE_DEVICE,
 } from "../lib/outputChannels";
 import { makeToneWav, TEST_TONE_SECONDS } from "../lib/testTone";
@@ -357,6 +362,7 @@ export class AppStore {
     const label = (id: string | null, list: AudioDeviceList["inputs"] | undefined) =>
       id === null ? null : (list?.find((d) => d.deviceId === id)?.label ?? null);
     const result = this.audioTestResult;
+    const untested = this.untestedOutputs();
     return {
       ...this.credentialInputs,
       languages: this.configuredLanguages(),
@@ -364,12 +370,18 @@ export class AppStore {
       inputDeviceLabel: label(this.settings.inputDeviceId, this.devices?.inputs),
       outputDeviceLabel: label(this.settings.outputDeviceId, this.devices?.outputs),
       inputHasSignal: (this.inputPeakDbfs ?? -Infinity) >= SPEECH_LEVEL_DBFS,
+      // A pass is every output the service will use, not the last one
+      // beeped: with two feeds on two channels, a tone on one says nothing
+      // about the other's cable.
       outputTest:
-        result === null || result === "testing…"
+        result === "testing…"
           ? null
-          : result.startsWith("✓")
-            ? "pass"
-            : "fail",
+          : result?.startsWith("✗")
+            ? "fail"
+            : untested.length === 0
+              ? "pass"
+              : null,
+      untestedOutputs: untested.length < this.plannedOutputs().length ? untested.map(formatOutputSpec) : [],
       listenersEnabled: this.settings.listenersEnabled,
       fixedRoomCode: this.settings.fixedRoomCode,
     };
@@ -395,6 +407,45 @@ export class AppStore {
   /// True while a test tone is in flight; the Settings button disables off
   /// this so a second click can't overlap tones and race the shared result.
   audioTestRunning = false;
+  /// Where the next test tone goes: ALL_OUTPUTS, or one feed's output.
+  /// Session state, not a setting — it picks this check, not the service.
+  audioTestTarget: string = ALL_OUTPUTS;
+  /// Outputs a tone has reached without error, keyed by device and output so
+  /// moving a feed to another channel, or the console to another interface,
+  /// un-ticks Setup's "sound out" instead of carrying an old pass across.
+  private readonly audioTestPassed = new Set<string>();
+
+  /// The picker's choices: all outputs, then each one by its feeds' languages.
+  /// Empty when every feed shares one output and there is nothing to choose.
+  get audioTestTargets(): ToneTarget[] {
+    return toneTargetOptions(
+      this.settings.channelSlots
+        .filter((slot) => slot.enabled)
+        .map((slot) => ({ name: geminiTargetName(slot.targetLanguage), output: slot.output })),
+    );
+  }
+
+  setAudioTestTarget(value: string): void {
+    this.audioTestTarget = value;
+    this.emit();
+  }
+
+  private outputDeviceId(): string | null {
+    return resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? []).deviceId;
+  }
+
+  private toneKey(output: string): string {
+    return `${this.outputDeviceId() ?? ""}|${output}`;
+  }
+
+  /// The outputs a Go Live right now would play to, once each.
+  private plannedOutputs(): string[] {
+    return distinctOutputs(this.planRouting().specs.map(encodeOutputSpec));
+  }
+
+  private untestedOutputs(): string[] {
+    return this.plannedOutputs().filter((o) => !this.audioTestPassed.has(this.toneKey(o)));
+  }
 
   /// Pushes a known-good beep through the REAL output path (channel router or
   /// <audio> element, whichever the current config uses) and reports what
@@ -434,8 +485,11 @@ export class AppStore {
     // Exactly the question Go Live asks, asked the same way: the beep must
     // travel the path the service will, or a green test means nothing.
     const { usesRouter, specs } = this.planRouting();
-    const testSpec = specs[0]!;
-    const deviceId = resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? []).deviceId;
+    // Every feed's output, or the one the operator picked. This used to be
+    // specs[0] alone, so a second feed's channel was never beeped and a
+    // church with two languages could only ever test the first.
+    const targets = toneTargets(specs.map(encodeOutputSpec), this.audioTestTarget);
+    const deviceId = this.outputDeviceId();
     const deviceLabel =
       this.devices?.outputs.find((d) => d.deviceId === deviceId)?.label ?? "system default";
     const tone = makeToneWav();
@@ -448,17 +502,21 @@ export class AppStore {
       const problems: string[] = [];
       router.onError = (message) => problems.push(message);
       await router.init(deviceId, this.outputChannelCount, specs);
-      router.enqueue(tone, testSpec);
+      // One queue per output inside the router, so these play together: the
+      // operator hears every channel at once rather than waiting out a beep
+      // per feed.
+      for (const target of targets) router.enqueue(tone, parseOutputSpec(target));
       // The full beep plus headroom for decode/scheduling, so close() can't
       // cut the tone short.
       await new Promise((resolve) => setTimeout(resolve, TEST_TONE_SECONDS * 1000 + 900));
       const state = router.state;
       router.close();
+      const where = targets.map(formatOutputSpec).join(", ");
       this.audioTestResult =
         problems.length > 0
           ? `✗ ${problems.join("; ")}`
           : state === "running"
-            ? `✓ Beep sent to ${deviceLabel}, ${describeOutputSpec(testSpec)} (router). If you heard nothing, the channel or wiring is wrong — try "Whole device".`
+            ? `✓ Beep sent to ${deviceLabel}, ${where} (router). If you heard nothing, the channel or wiring is wrong — try "Whole device".`
             : `✗ audio context is ${state} — the browser blocked audio output.`;
     } else {
       const el = this.audioElement;
@@ -479,6 +537,10 @@ export class AppStore {
       } catch (e) {
         this.audioTestResult = `✗ playback blocked: ${String(e)}`;
       }
+    }
+    for (const target of targets) {
+      if (this.audioTestResult.startsWith("✓")) this.audioTestPassed.add(this.toneKey(target));
+      else this.audioTestPassed.delete(this.toneKey(target));
     }
     this.errorLog.record(this.now(), "device", `audio test: ${this.audioTestResult}`);
     this.emit();

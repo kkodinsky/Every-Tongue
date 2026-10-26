@@ -43,6 +43,8 @@ export class SettingsScreen implements Screen {
   private deviceErrorBanner!: HTMLElement;
   private deviceFields!: HTMLElement;
   private audioTestResult!: HTMLElement;
+  private audioTestTargetField!: HTMLElement;
+  private audioTestTargetSelect!: HTMLSelectElement;
   private audioTestButton!: HTMLButtonElement;
   private liveNote!: HTMLElement;
   private canvas!: HTMLCanvasElement;
@@ -125,6 +127,16 @@ export class SettingsScreen implements Screen {
     this.missingBanner = el("div", { class: "banner warn" });
     this.deviceErrorBanner = el("div", { class: "banner danger" });
     this.audioTestResult = el("div", { class: "test-result" });
+    this.audioTestTargetSelect = el("select", {
+      onchange: (e) => this.store.setAudioTestTarget((e.target as HTMLSelectElement).value),
+    });
+    // Only with two outputs to choose between. The sound team asked for it
+    // walking the room: one feed's channel at a time tells you which cable is
+    // which, and All proves the lot before a service.
+    this.audioTestTargetField = el("div", { class: "field" }, [
+      el("label", {}, ["Test tone goes to"]),
+      this.audioTestTargetSelect,
+    ]);
     this.liveNote = el("div", { class: "banner warn" }, [
       "A session is live — device changes apply after you Stop and go live again.",
     ]);
@@ -168,6 +180,7 @@ export class SettingsScreen implements Screen {
       this.missingBanner,
       this.liveNote,
       this.deviceFields,
+      this.audioTestTargetField,
       el("div", { class: "row" }, [
         el(
           "button",
@@ -969,6 +982,15 @@ export class SettingsScreen implements Screen {
     const liveHold = "Not while a session is live — the tone would play into the listeners' feed.";
     this.audioTestButton.disabled = this.store.audioTestRunning || active;
     this.audioTestButton.title = active ? liveHold : "";
+    const targets = this.store.audioTestTargets;
+    this.audioTestTargetField.style.display = targets.length > 0 ? "" : "none";
+    this.fillOptions(this.audioTestTargetSelect, targets);
+    // A choice whose feed has since moved or been switched off plays on every
+    // output (toneTargets), so the picker shows it as exactly that.
+    this.audioTestTargetSelect.value = targets.some((t) => t.value === this.store.audioTestTarget)
+      ? this.store.audioTestTarget
+      : (targets[0]?.value ?? "");
+    this.audioTestTargetSelect.disabled = this.store.audioTestRunning || active;
     // The reason is written on the result line while the hold is on, not only
     // in the tooltip: a tooltip never shows on touch, and a state with no word
     // beside it is the one thing DESIGN.md does not allow.
