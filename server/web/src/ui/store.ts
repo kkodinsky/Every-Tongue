@@ -434,8 +434,8 @@ export class AppStore {
     return resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? []).deviceId;
   }
 
-  private toneKey(output: string): string {
-    return `${this.outputDeviceId() ?? ""}|${output}`;
+  private toneKey(deviceId: string | null, output: string): string {
+    return `${deviceId ?? ""}|${output}`;
   }
 
   /// The outputs a Go Live right now would play to, once each.
@@ -444,7 +444,8 @@ export class AppStore {
   }
 
   private untestedOutputs(): string[] {
-    return this.plannedOutputs().filter((o) => !this.audioTestPassed.has(this.toneKey(o)));
+    const deviceId = this.outputDeviceId();
+    return this.plannedOutputs().filter((o) => !this.audioTestPassed.has(this.toneKey(deviceId, o)));
   }
 
   /// Pushes a known-good beep through the REAL output path (channel router or
@@ -490,6 +491,9 @@ export class AppStore {
     // church with two languages could only ever test the first.
     const targets = toneTargets(specs.map(encodeOutputSpec), this.audioTestTarget);
     const deviceId = this.outputDeviceId();
+    // Taken now, not after the beep: the operator may pick another device
+    // while it plays, and the verdict belongs to the device that was tested.
+    const keys = targets.map((target) => this.toneKey(deviceId, target));
     const deviceLabel =
       this.devices?.outputs.find((d) => d.deviceId === deviceId)?.label ?? "system default";
     const tone = makeToneWav();
@@ -501,17 +505,26 @@ export class AppStore {
       const router = this.createRouter();
       const problems: string[] = [];
       router.onError = (message) => problems.push(message);
+      // "scheduled …" lines are the router saying the beep is on its way, not
+      // a fault. Counting them as problems failed every routed test on real
+      // hardware; they go to the log, where the live path puts them too.
+      router.onDiagnostic = (message) =>
+        this.errorLog.record(this.now(), "device", `audio test: ${message}`);
       await router.init(deviceId, this.outputChannelCount, specs);
-      // One queue per output inside the router, so these play together: the
-      // operator hears every channel at once rather than waiting out a beep
-      // per feed.
-      for (const target of targets) router.enqueue(tone, parseOutputSpec(target));
-      // The full beep plus headroom for decode/scheduling, so close() can't
-      // cut the tone short.
-      await new Promise((resolve) => setTimeout(resolve, TEST_TONE_SECONDS * 1000 + 900));
+      // One output at a time, never all at once. Simultaneous beeps sound like
+      // one beep, so a second channel patched to the wrong place — or to
+      // nowhere — passes unnoticed; in turn, the operator hears each output
+      // start and stop and can count them. Each wait is the full beep plus a
+      // gap, and the last adds headroom for decode/scheduling so close()
+      // can't cut it short.
+      for (const [i, target] of targets.entries()) {
+        router.enqueue(tone, parseOutputSpec(target));
+        const last = i === targets.length - 1;
+        await new Promise((resolve) => setTimeout(resolve, TEST_TONE_SECONDS * 1000 + (last ? 900 : 400)));
+      }
       const state = router.state;
       router.close();
-      const where = targets.map(formatOutputSpec).join(", ");
+      const where = targets.map(formatOutputSpec).join(", then ");
       this.audioTestResult =
         problems.length > 0
           ? `✗ ${problems.join("; ")}`
@@ -538,9 +551,9 @@ export class AppStore {
         this.audioTestResult = `✗ playback blocked: ${String(e)}`;
       }
     }
-    for (const target of targets) {
-      if (this.audioTestResult.startsWith("✓")) this.audioTestPassed.add(this.toneKey(target));
-      else this.audioTestPassed.delete(this.toneKey(target));
+    for (const key of keys) {
+      if (this.audioTestResult.startsWith("✓")) this.audioTestPassed.add(key);
+      else this.audioTestPassed.delete(key);
     }
     this.errorLog.record(this.now(), "device", `audio test: ${this.audioTestResult}`);
     this.emit();
@@ -768,6 +781,9 @@ export class AppStore {
         this.errorLog.record(this.now(), "error", `output: ${message}`);
         this.emit();
       };
+      // Same log line as before the split: a silent service is traced from
+      // these, so the live path keeps them exactly where they were.
+      router.onDiagnostic = router.onError;
       this.router = router;
       // Not awaited: the graph is built synchronously inside the click, and
       // utterances queue until the sink selection settles.

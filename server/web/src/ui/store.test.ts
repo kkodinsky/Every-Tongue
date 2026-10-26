@@ -9,6 +9,7 @@ import { fakeStorage, offlineSignal, silentRouter } from "./testing/fakes";
 import { LOG_TAIL } from "../lib/remoteProtocol";
 import { SignalClient } from "../lib/signaling";
 import { encodeOutputSpec, formatOutputSpec, type OutputSpec } from "../lib/outputChannels";
+import { TEST_TONE_SECONDS } from "../lib/testTone";
 
 // A hand-drivable channel: the store only reads these fields and calls these
 // methods, so this stands in for TranslationChannel without a peer connection.
@@ -562,10 +563,12 @@ describe("AppStore with two feeds", () => {
 describe("the test tone", () => {
   let store: AppStore;
   let beeped: string[];
+  let beepedAt: number[];
 
   beforeEach(() => {
     vi.useFakeTimers();
     beeped = [];
+    beepedAt = [];
     const settings = new Settings(fakeStorage());
     settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
     settings.channelSlots = [
@@ -579,7 +582,12 @@ describe("the test tone", () => {
         const router = silentRouter();
         Object.assign(router, {
           state: "running",
-          enqueue: (_bytes: ArrayBuffer, spec: OutputSpec) => beeped.push(formatOutputSpec(encodeOutputSpec(spec))),
+          // Like the real router: its first schedules report "scheduled …".
+          enqueue: (_bytes: ArrayBuffer, spec: OutputSpec) => {
+            beeped.push(formatOutputSpec(encodeOutputSpec(spec)));
+            beepedAt.push(Date.now());
+            router.onDiagnostic?.(`scheduled ${encodeOutputSpec(spec)} +0.02s dur=2.50s running ch=8`);
+          },
         });
         return router;
       },
@@ -598,7 +606,39 @@ describe("the test tone", () => {
   it("beeps every feed's output by default", async () => {
     await runTest();
     expect(beeped).toEqual(["ch 1 mono", "ch 3 mono"]);
-    expect(store.audioTestResult).toContain("ch 1 mono, ch 3 mono");
+    expect(store.audioTestResult).toContain("ch 1 mono, then ch 3 mono");
+    expect(store.setupSnapshot.outputTest).toBe("pass");
+  });
+
+  // Every fresh router reports its first schedules. Read as faults, they
+  // failed every routed test on real hardware and Setup could never pass.
+  it("does not count the router's scheduling diagnostics as failures", async () => {
+    await runTest();
+    expect(store.audioTestResult).toMatch(/^✓/);
+    expect(store.errorLog.entries.some((e) => e.message.includes("scheduled m0"))).toBe(true);
+  });
+
+  // At once, two beeps sound like one and a dead second channel goes unheard.
+  it("beeps the outputs one after another, not together", async () => {
+    await runTest();
+    expect(beepedAt[1]! - beepedAt[0]!).toBeGreaterThanOrEqual(TEST_TONE_SECONDS * 1000);
+  });
+
+  it("credits the device that was tested, even if it changes mid-tone", async () => {
+    store.devices = {
+      inputs: [],
+      outputs: [
+        { deviceId: "dante", label: "Dante" },
+        { deviceId: "speakers", label: "Speakers" },
+      ],
+    } as unknown as AppStore["devices"];
+    store.settings.outputDeviceId = "dante";
+    const done = store.testAudioOutput();
+    store.settings.outputDeviceId = "speakers";
+    await vi.advanceTimersByTimeAsync(10_000);
+    await done;
+    expect(store.setupSnapshot.outputTest).toBeNull();
+    store.settings.outputDeviceId = "dante";
     expect(store.setupSnapshot.outputTest).toBe("pass");
   });
 

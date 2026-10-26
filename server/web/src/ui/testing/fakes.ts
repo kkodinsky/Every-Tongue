@@ -40,12 +40,13 @@ export function offlineSignal(): SignalClient {
 /// at typecheck instead of drifting.
 type RouterSurface = Pick<
   OutputRouter,
-  "onError" | "state" | "init" | "setVolume" | "enqueue" | "schedulePcm" | "listenerStream" | "close"
+  "onError" | "onDiagnostic" | "state" | "init" | "setVolume" | "enqueue" | "schedulePcm" | "listenerStream" | "close"
 >;
 
 export function silentRouter(): OutputRouter {
   const router = {
     onError: null,
+    onDiagnostic: null,
     state: "test",
     init: async () => {},
     setVolume: () => {},
