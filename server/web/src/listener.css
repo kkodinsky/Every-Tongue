@@ -362,10 +362,54 @@ select:focus-visible {
   box-shadow: var(--danger-glow);
 }
 
+/* Every state's word sits in the same cell; only the current one shows. The
+   pill keeps the width of the widest, so a state change never resizes it. */
+.tally > span {
+  grid-area: 1 / 1;
+}
+
+.tally > span:not(.on) {
+  visibility: hidden;
+}
+
+/* The lamp and the language it is lit for, side by side: on a phone the space
+   beside the pill was empty, and every line saved there is a line of sermon.
+   The language block wraps under the lamp when the row cannot give it room.
+   Both pieces have a fixed width per language (the pill reserves its widest
+   state word), so which of the two layouts a phone gets never changes with
+   the connection state. The 22px row gap is the old spacing when stacked. */
+.live-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 22px 16px;
+}
+
+/* A grid so the stacked words share one cell. It may not outgrow the card: a
+   long state word on a narrow phone wraps inside the pill instead. */
+.live-head .tally {
+  display: inline-grid;
+  justify-items: center;
+  text-align: center;
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
+/* Sized for the flex line by its longest unbreakable piece (min-content: the
+   longest word of the language name, or the room tag), then grown to fill. So
+   the block moves under the lamp only when a word would otherwise be cut. */
+.live-id {
+  flex: 1 1 auto;
+  width: min-content;
+  min-width: 0;
+}
+
+/* Contributes no width of its own: the label wraps to whatever the language
+   name leaves it, rather than pushing the block under the lamp by itself. */
 .you-listen {
+  contain: inline-size;
   font: 400 15px/1.3 var(--sans);
   color: var(--muted);
-  margin-top: 22px;
 }
 
 /* What you're hearing, typeset like it matters. */
@@ -375,6 +419,7 @@ select:focus-visible {
   letter-spacing: -0.01em;
   color: var(--ink);
   margin-top: 2px;
+  overflow-wrap: break-word;
 }
 
 .live-room {
@@ -382,6 +427,7 @@ select:focus-visible {
   color: var(--muted);
   margin-top: 10px;
   letter-spacing: 0.04em;
+  white-space: nowrap;
 }
 
 /* MARK: Read along

@@ -313,16 +313,31 @@ let lastProgressS: number | null = null;
 /// The listening tally: same rule as the console — the word is always there,
 /// colour never carries the meaning alone. The word is also in the listener's
 /// own language, which is the whole point of the surface.
+///
+/// Every state's word is in the pill, stacked in one cell, and only the current
+/// one is visible: the pill is always as wide as this language's widest state.
+/// The language block beside it then lands in the same place whatever the
+/// stall watch says, instead of jumping under the pill on "Reconnecting" and
+/// moving the captions mid-read.
 function setTally(key: TallyKey): void {
   tallyKey = key;
   const cls = key === "connected" ? "" : key === "lost" ? " danger" : " warn";
   liveTally.className = `tally${cls}`;
-  liveTally.textContent = {
+  const words: Record<TallyKey, string> = {
     connected: strings.tallyConnected,
     noAudio: strings.tallyNoAudio,
     reconnecting: strings.tallyReconnecting,
     lost: strings.tallyLost,
-  }[key];
+  };
+  liveTally.replaceChildren(
+    ...(Object.keys(words) as TallyKey[]).map((k) => {
+      const word = document.createElement("span");
+      word.textContent = words[k];
+      if (k === key) word.className = "on";
+      else word.setAttribute("aria-hidden", "true");
+      return word;
+    }),
+  );
 }
 
 /// Silence on the listener page must be as loud as on the console: poll the

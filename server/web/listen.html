@@ -55,10 +55,17 @@
     <!-- Listening: one honest state, readable at arm's length. -->
     <section id="livePanel" class="chassis" hidden>
       <div class="chassis-section">
-        <div id="liveTally" class="tally" role="status">Connected</div>
-        <div class="you-listen" id="youListen">You’re listening in</div>
-        <div id="liveLang" class="live-lang"></div>
-        <div id="liveRoom" class="live-room"></div>
+        <!-- The lamp and what it is lit for share one row, so the words start
+             higher on a phone. Too narrow for both, the language drops under
+             the lamp as before. -->
+        <div class="live-head">
+          <div id="liveTally" class="tally" role="status">Connected</div>
+          <div class="live-id">
+            <div class="you-listen" id="youListen">You’re listening in</div>
+            <div id="liveLang" class="live-lang"></div>
+            <div id="liveRoom" class="live-room"></div>
+          </div>
+        </div>
 
         <!-- Read along. The words are the point of this page, so they get the
              Voice at reading size — not a caption strip. Sound off turns this
