@@ -636,11 +636,11 @@ export class SettingsScreen implements Screen {
         ]),
       ]),
       el("div", { class: "field" }, [
-        el("label", {}, ["Church wifi (printed sheet only)"]),
+        el("label", {}, ["Church wifi (printed sheet)"]),
         this.wifiSsidInput,
         this.wifiPasswordInput,
         el("label", { class: "hint" }, [
-          "Adds a second QR to the printed sheet that joins the wifi, so a visitor scans one code then the other. Listener audio never leaves the building, so a phone on cellular hears nothing — this is how they get on the network without asking anyone. Leave the name blank to print the room code alone.",
+          "Adds a second QR to the printed sheet that joins the wifi, so a visitor scans one code then the other. Listener audio never leaves the building, so a phone on cellular hears nothing — this is how they get on the network without asking anyone. Leave the name blank to print the room code alone. When you are signed in, the wifi follows the church's account to any machine you sign in on.",
         ]),
       ]),
       el("div", { class: "field" }, [el("label", {}, ["Default output volume"]), this.volumeInput]),
@@ -897,6 +897,13 @@ export class SettingsScreen implements Screen {
   update(): void {
     this.updateKeySync();
     const s = this.store.settings;
+    // Signing in can bring the church's wifi onto this machine. Left alone
+    // while focused, so a store update mid-typing does not put back the value
+    // the operator is replacing.
+    if (document.activeElement !== this.wifiSsidInput) this.wifiSsidInput.value = s.wifiSsid ?? "";
+    if (document.activeElement !== this.wifiPasswordInput) {
+      this.wifiPasswordInput.value = s.wifiPassword;
+    }
     const active = this.store.channel?.isActive ?? false;
 
     this.updateRemote();
