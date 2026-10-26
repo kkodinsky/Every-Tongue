@@ -56,6 +56,11 @@ export class OutputRouter {
   /// Surfaced so playback failures land in the console + Diagnostics event log
   /// instead of vanishing — silent audio with no error is undebuggable.
   onError: ((message: string) => void) | null = null;
+  /// The first few "scheduled …" lines: evidence that audio was placed on the
+  /// clock, not faults. Separate from onError so a caller that judges success
+  /// by "nothing went wrong" — the test tone — can't read its own beep being
+  /// scheduled as a failure, which it did on every real router.
+  onDiagnostic: ((message: string) => void) | null = null;
 
   /// `channelCount` comes from probeOutputChannelCount(); pass 0/1 to keep the
   /// plain stereo path (no merger). Safe to call without awaiting.
@@ -218,7 +223,7 @@ export class OutputRouter {
     // devtools; after that console only, to keep the log readable.
     if (this.diagBudget > 0) {
       this.diagBudget -= 1;
-      this.onError?.(`scheduled ${detail}`);
+      this.onDiagnostic?.(`scheduled ${detail}`);
     }
   }
 

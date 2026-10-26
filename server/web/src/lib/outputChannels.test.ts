@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  ALL_OUTPUTS,
   formatOutputSpec,
   outputChannelOptions,
   parseOutputSpec,
   planOutputRouting,
+  toneTargetOptions,
+  toneTargets,
 } from "./outputChannels";
 
 // the operator's spec: offer stereo pairs AND their individual mono channels —
@@ -134,5 +137,49 @@ describe("planOutputRouting", () => {
       { mode: "mono", base: 2 },
       { mode: "stereo", base: 4 },
     ]);
+  });
+});
+
+// the operator, 2026-10: "the app sends the test signal only to the first output." It
+// beeped specs[0] and nothing else, so feed 2's channel was never testable.
+describe("test tone targets", () => {
+  it("beeps every feed's output by default", () => {
+    expect(toneTargets(["m0", "m2"], ALL_OUTPUTS)).toEqual(["m0", "m2"]);
+  });
+
+  it("beeps only the output the operator picked", () => {
+    expect(toneTargets(["m0", "m2"], "m2")).toEqual(["m2"]);
+  });
+
+  it("beeps a shared output once", () => {
+    expect(toneTargets(["s0", "s0"], ALL_OUTPUTS)).toEqual(["s0"]);
+  });
+
+  // The picked feed was switched off or moved: beeping nothing would let a
+  // test pass about no output at all.
+  it("falls back to every output when the choice no longer matches a feed", () => {
+    expect(toneTargets(["m0", "m1"], "m5")).toEqual(["m0", "m1"]);
+  });
+
+  it("offers All plus each output, named by the languages on it", () => {
+    expect(
+      toneTargetOptions([
+        { name: "Estonian", output: "m0" },
+        { name: "Russian", output: "m2" },
+      ]),
+    ).toEqual([
+      { value: ALL_OUTPUTS, label: "All outputs" },
+      { value: "m0", label: "Estonian — ch 1 mono" },
+      { value: "m2", label: "Russian — ch 3 mono" },
+    ]);
+  });
+
+  it("offers no choice when every feed shares one output", () => {
+    expect(
+      toneTargetOptions([
+        { name: "Estonian", output: "device" },
+        { name: "Russian", output: "device" },
+      ]),
+    ).toEqual([]);
   });
 });

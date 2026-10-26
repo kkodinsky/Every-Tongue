@@ -23,12 +23,17 @@ import {
   type OnDemandFeedState,
 } from "../lib/onDemand";
 import {
-  describeOutputSpec,
+  ALL_OUTPUTS,
+  distinctOutputs,
+  encodeOutputSpec,
   formatOutputSpec,
   type OutputSpec,
   parseOutputSpec,
   planOutputRouting,
   probeOutputChannelCount,
+  toneTargetOptions,
+  toneTargets,
+  type ToneTarget,
   WHOLE_DEVICE,
 } from "../lib/outputChannels";
 import { makeToneWav, TEST_TONE_SECONDS } from "../lib/testTone";
@@ -357,6 +362,7 @@ export class AppStore {
     const label = (id: string | null, list: AudioDeviceList["inputs"] | undefined) =>
       id === null ? null : (list?.find((d) => d.deviceId === id)?.label ?? null);
     const result = this.audioTestResult;
+    const untested = this.untestedOutputs();
     return {
       ...this.credentialInputs,
       languages: this.configuredLanguages(),
@@ -364,12 +370,18 @@ export class AppStore {
       inputDeviceLabel: label(this.settings.inputDeviceId, this.devices?.inputs),
       outputDeviceLabel: label(this.settings.outputDeviceId, this.devices?.outputs),
       inputHasSignal: (this.inputPeakDbfs ?? -Infinity) >= SPEECH_LEVEL_DBFS,
+      // A pass is every output the service will use, not the last one
+      // beeped: with two feeds on two channels, a tone on one says nothing
+      // about the other's cable.
       outputTest:
-        result === null || result === "testing…"
+        result === "testing…"
           ? null
-          : result.startsWith("✓")
-            ? "pass"
-            : "fail",
+          : result?.startsWith("✗")
+            ? "fail"
+            : untested.length === 0
+              ? "pass"
+              : null,
+      untestedOutputs: untested.length < this.plannedOutputs().length ? untested.map(formatOutputSpec) : [],
       listenersEnabled: this.settings.listenersEnabled,
       fixedRoomCode: this.settings.fixedRoomCode,
     };
@@ -395,6 +407,46 @@ export class AppStore {
   /// True while a test tone is in flight; the Settings button disables off
   /// this so a second click can't overlap tones and race the shared result.
   audioTestRunning = false;
+  /// Where the next test tone goes: ALL_OUTPUTS, or one feed's output.
+  /// Session state, not a setting — it picks this check, not the service.
+  audioTestTarget: string = ALL_OUTPUTS;
+  /// Outputs a tone has reached without error, keyed by device and output so
+  /// moving a feed to another channel, or the console to another interface,
+  /// un-ticks Setup's "sound out" instead of carrying an old pass across.
+  private readonly audioTestPassed = new Set<string>();
+
+  /// The picker's choices: all outputs, then each one by its feeds' languages.
+  /// Empty when every feed shares one output and there is nothing to choose.
+  get audioTestTargets(): ToneTarget[] {
+    return toneTargetOptions(
+      this.settings.channelSlots
+        .filter((slot) => slot.enabled)
+        .map((slot) => ({ name: geminiTargetName(slot.targetLanguage), output: slot.output })),
+    );
+  }
+
+  setAudioTestTarget(value: string): void {
+    this.audioTestTarget = value;
+    this.emit();
+  }
+
+  private outputDeviceId(): string | null {
+    return resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? []).deviceId;
+  }
+
+  private toneKey(deviceId: string | null, output: string): string {
+    return `${deviceId ?? ""}|${output}`;
+  }
+
+  /// The outputs a Go Live right now would play to, once each.
+  private plannedOutputs(): string[] {
+    return distinctOutputs(this.planRouting().specs.map(encodeOutputSpec));
+  }
+
+  private untestedOutputs(): string[] {
+    const deviceId = this.outputDeviceId();
+    return this.plannedOutputs().filter((o) => !this.audioTestPassed.has(this.toneKey(deviceId, o)));
+  }
 
   /// Pushes a known-good beep through the REAL output path (channel router or
   /// <audio> element, whichever the current config uses) and reports what
@@ -434,8 +486,14 @@ export class AppStore {
     // Exactly the question Go Live asks, asked the same way: the beep must
     // travel the path the service will, or a green test means nothing.
     const { usesRouter, specs } = this.planRouting();
-    const testSpec = specs[0]!;
-    const deviceId = resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? []).deviceId;
+    // Every feed's output, or the one the operator picked. This used to be
+    // specs[0] alone, so a second feed's channel was never beeped and a
+    // church with two languages could only ever test the first.
+    const targets = toneTargets(specs.map(encodeOutputSpec), this.audioTestTarget);
+    const deviceId = this.outputDeviceId();
+    // Taken now, not after the beep: the operator may pick another device
+    // while it plays, and the verdict belongs to the device that was tested.
+    const keys = targets.map((target) => this.toneKey(deviceId, target));
     const deviceLabel =
       this.devices?.outputs.find((d) => d.deviceId === deviceId)?.label ?? "system default";
     const tone = makeToneWav();
@@ -447,18 +505,31 @@ export class AppStore {
       const router = this.createRouter();
       const problems: string[] = [];
       router.onError = (message) => problems.push(message);
+      // "scheduled …" lines are the router saying the beep is on its way, not
+      // a fault. Counting them as problems failed every routed test on real
+      // hardware; they go to the log, where the live path puts them too.
+      router.onDiagnostic = (message) =>
+        this.errorLog.record(this.now(), "device", `audio test: ${message}`);
       await router.init(deviceId, this.outputChannelCount, specs);
-      router.enqueue(tone, testSpec);
-      // The full beep plus headroom for decode/scheduling, so close() can't
-      // cut the tone short.
-      await new Promise((resolve) => setTimeout(resolve, TEST_TONE_SECONDS * 1000 + 900));
+      // One output at a time, never all at once. Simultaneous beeps sound like
+      // one beep, so a second channel patched to the wrong place — or to
+      // nowhere — passes unnoticed; in turn, the operator hears each output
+      // start and stop and can count them. Each wait is the full beep plus a
+      // gap, and the last adds headroom for decode/scheduling so close()
+      // can't cut it short.
+      for (const [i, target] of targets.entries()) {
+        router.enqueue(tone, parseOutputSpec(target));
+        const last = i === targets.length - 1;
+        await new Promise((resolve) => setTimeout(resolve, TEST_TONE_SECONDS * 1000 + (last ? 900 : 400)));
+      }
       const state = router.state;
       router.close();
+      const where = targets.map(formatOutputSpec).join(", then ");
       this.audioTestResult =
         problems.length > 0
           ? `✗ ${problems.join("; ")}`
           : state === "running"
-            ? `✓ Beep sent to ${deviceLabel}, ${describeOutputSpec(testSpec)} (router). If you heard nothing, the channel or wiring is wrong — try "Whole device".`
+            ? `✓ Beep sent to ${deviceLabel}, ${where} (router). If you heard nothing, the channel or wiring is wrong — try "Whole device".`
             : `✗ audio context is ${state} — the browser blocked audio output.`;
     } else {
       const el = this.audioElement;
@@ -479,6 +550,10 @@ export class AppStore {
       } catch (e) {
         this.audioTestResult = `✗ playback blocked: ${String(e)}`;
       }
+    }
+    for (const key of keys) {
+      if (this.audioTestResult.startsWith("✓")) this.audioTestPassed.add(key);
+      else this.audioTestPassed.delete(key);
     }
     this.errorLog.record(this.now(), "device", `audio test: ${this.audioTestResult}`);
     this.emit();
@@ -706,6 +781,9 @@ export class AppStore {
         this.errorLog.record(this.now(), "error", `output: ${message}`);
         this.emit();
       };
+      // Same log line as before the split: a silent service is traced from
+      // these, so the live path keeps them exactly where they were.
+      router.onDiagnostic = router.onError;
       this.router = router;
       // Not awaited: the graph is built synchronously inside the click, and
       // utterances queue until the sink selection settles.

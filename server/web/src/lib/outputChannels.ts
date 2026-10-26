@@ -151,3 +151,55 @@ export async function probeOutputChannelCount(
     void context?.close().catch(() => {});
   }
 }
+
+/// The stored string for a parsed spec — the inverse of parseOutputSpec, so
+/// two spellings of the same output ("garbage" and "device") compare equal.
+export function encodeOutputSpec(spec: OutputSpec): string {
+  if (spec.mode === "device") return WHOLE_DEVICE;
+  return `${spec.mode === "mono" ? "m" : "s"}${spec.base}`;
+}
+
+/// The test tone's "every output" choice, and its default.
+export const ALL_OUTPUTS = "all";
+
+/// One place the test tone can be sent: a distinct output, named by the feeds
+/// that play to it.
+export interface ToneTarget {
+  value: string;
+  label: string;
+}
+
+/// The outputs the enabled feeds play to, once each and in feed order. Two
+/// feeds on one channel are one place to test, not two.
+export function distinctOutputs(outputs: string[]): string[] {
+  return [...new Set(outputs.map((o) => encodeOutputSpec(parseOutputSpec(o))))];
+}
+
+/// What the test-tone picker offers: every output, then each output on its
+/// own, labelled by the languages on it so the operator picks a feed rather
+/// than decoding a channel number. Empty when there is only one place the
+/// tone could go — a picker with one option is no choice at all.
+export function toneTargetOptions(feeds: { name: string; output: string }[]): ToneTarget[] {
+  const byOutput = new Map<string, string[]>();
+  for (const feed of feeds) {
+    const value = encodeOutputSpec(parseOutputSpec(feed.output));
+    byOutput.set(value, [...(byOutput.get(value) ?? []), feed.name]);
+  }
+  if (byOutput.size < 2) return [];
+  return [
+    { value: ALL_OUTPUTS, label: "All outputs" },
+    ...[...byOutput].map(([value, names]) => ({
+      value,
+      label: `${names.join(" + ")} — ${formatOutputSpec(value)}`,
+    })),
+  ];
+}
+
+/// Which of `outputs` a test with this choice beeps on. A choice that no
+/// longer matches any feed (its slot was disabled or moved since) falls back
+/// to all of them: a beep on every output is a test that still means
+/// something, where a beep on none would be a pass about nothing.
+export function toneTargets(outputs: string[], choice: string): string[] {
+  const all = distinctOutputs(outputs);
+  return all.includes(choice) ? [choice] : all;
+}

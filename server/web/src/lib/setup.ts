@@ -81,6 +81,10 @@ export interface SetupSnapshot {
   /// run since this page loaded. Deliberately not persisted — a pass from last
   /// Sunday says nothing about today's cabling.
   outputTest: "pass" | "fail" | null;
+  /// With several outputs, the ones a tone has not reached yet — named only
+  /// once at least one has, so the step can say "half done" instead of "not
+  /// tested". "pass" above needs every output, not just the last one beeped.
+  untestedOutputs: string[];
   listenersEnabled: boolean;
   fixedRoomCode: string | null;
 }
@@ -173,7 +177,9 @@ function outputStep(snapshot: SetupSnapshot): SetupStep {
     fix:
       snapshot.outputTest === "fail"
         ? "The test tone failed. Check the device and its channel in Settings → Audio."
-        : "Not tested yet. Run Test audio output in Settings → Audio and listen for the beep.",
+        : snapshot.untestedOutputs.length > 0
+          ? `Not tested yet on ${snapshot.untestedOutputs.join(", ")}. Run Test audio output in Settings → Audio — each output beeps in turn, so listen for every one.`
+          : "Not tested yet. Run Test audio output in Settings → Audio and listen for the beep.",
     state: "todo",
   };
 }

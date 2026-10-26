@@ -16,6 +16,7 @@ const snapshot = (overrides: Partial<SetupSnapshot> = {}): SetupSnapshot => ({
   outputDeviceLabel: "Dante Virtual Soundcard",
   inputHasSignal: true,
   outputTest: "pass",
+  untestedOutputs: [],
   listenersEnabled: false,
   fixedRoomCode: null,
   ...overrides,
@@ -81,6 +82,10 @@ describe("setup steps", () => {
     expect(step(snapshot({ outputTest: null }), "output").state).toBe("todo");
     expect(step(snapshot({ outputTest: "fail" }), "output").state).toBe("todo");
     expect(step(snapshot({ outputTest: "fail" }), "output").fix).toContain("failed");
+    // Two feeds, one beeped: the step names the output still owed a tone.
+    const partial = step(snapshot({ outputTest: null, untestedOutputs: ["ch 3 mono"] }), "output");
+    expect(partial.state).toBe("todo");
+    expect(partial.fix).toContain("ch 3 mono");
   });
 
   // The console pushed a beep and nothing errored. It cannot know the room

@@ -23,6 +23,7 @@ const snapshot = (overrides: Partial<SetupSnapshot> = {}): SetupSnapshot => ({
   outputDeviceLabel: null,
   inputHasSignal: false,
   outputTest: null,
+  untestedOutputs: [],
   listenersEnabled: false,
   fixedRoomCode: null,
   ...overrides,

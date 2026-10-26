@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Settings } from "../lib/settings";
 import { hasStringsFor } from "../lib/listenerStrings";
 import { ON_DEMAND_GRACE_MS } from "../lib/onDemand";
@@ -8,6 +8,8 @@ import { AppStore } from "./store";
 import { fakeStorage, offlineSignal, silentRouter } from "./testing/fakes";
 import { LOG_TAIL } from "../lib/remoteProtocol";
 import { SignalClient } from "../lib/signaling";
+import { encodeOutputSpec, formatOutputSpec, type OutputSpec } from "../lib/outputChannels";
+import { TEST_TONE_SECONDS } from "../lib/testTone";
 
 // A hand-drivable channel: the store only reads these fields and calls these
 // methods, so this stands in for TranslationChannel without a peer connection.
@@ -555,6 +557,127 @@ describe("AppStore with two feeds", () => {
     expect(messages).toContain("Russian: socket closed");
     // The healthy feed's log is untouched by its neighbour.
     expect(messages.filter((m) => m.startsWith("English:"))).toEqual(["English: live"]);
+  });
+});
+
+describe("the test tone", () => {
+  let store: AppStore;
+  let beeped: string[];
+  let beepedAt: number[];
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    beeped = [];
+    beepedAt = [];
+    const settings = new Settings(fakeStorage());
+    settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
+    settings.channelSlots = [
+      { enabled: true, targetLanguage: "et", output: "m0" },
+      { enabled: true, targetLanguage: "ru", output: "m2" },
+    ];
+    store = new AppStore({
+      settings,
+      audioElement: document.createElement("audio"),
+      createRouter: () => {
+        const router = silentRouter();
+        Object.assign(router, {
+          state: "running",
+          // Like the real router: its first schedules report "scheduled …".
+          enqueue: (_bytes: ArrayBuffer, spec: OutputSpec) => {
+            beeped.push(formatOutputSpec(encodeOutputSpec(spec)));
+            beepedAt.push(Date.now());
+            router.onDiagnostic?.(`scheduled ${encodeOutputSpec(spec)} +0.02s dur=2.50s running ch=8`);
+          },
+        });
+        return router;
+      },
+    });
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  const runTest = async () => {
+    const done = store.testAudioOutput();
+    await vi.advanceTimersByTimeAsync(10_000);
+    await done;
+  };
+
+  // the operator's report: only the first output ever got the signal.
+  it("beeps every feed's output by default", async () => {
+    await runTest();
+    expect(beeped).toEqual(["ch 1 mono", "ch 3 mono"]);
+    expect(store.audioTestResult).toContain("ch 1 mono, then ch 3 mono");
+    expect(store.setupSnapshot.outputTest).toBe("pass");
+  });
+
+  // Every fresh router reports its first schedules. Read as faults, they
+  // failed every routed test on real hardware and Setup could never pass.
+  it("does not count the router's scheduling diagnostics as failures", async () => {
+    await runTest();
+    expect(store.audioTestResult).toMatch(/^✓/);
+    expect(store.errorLog.entries.some((e) => e.message.includes("scheduled m0"))).toBe(true);
+  });
+
+  // At once, two beeps sound like one and a dead second channel goes unheard.
+  it("beeps the outputs one after another, not together", async () => {
+    await runTest();
+    expect(beepedAt[1]! - beepedAt[0]!).toBeGreaterThanOrEqual(TEST_TONE_SECONDS * 1000);
+  });
+
+  it("credits the device that was tested, even if it changes mid-tone", async () => {
+    store.devices = {
+      inputs: [],
+      outputs: [
+        { deviceId: "dante", label: "Dante" },
+        { deviceId: "speakers", label: "Speakers" },
+      ],
+    } as unknown as AppStore["devices"];
+    store.settings.outputDeviceId = "dante";
+    const done = store.testAudioOutput();
+    store.settings.outputDeviceId = "speakers";
+    await vi.advanceTimersByTimeAsync(10_000);
+    await done;
+    expect(store.setupSnapshot.outputTest).toBeNull();
+    store.settings.outputDeviceId = "dante";
+    expect(store.setupSnapshot.outputTest).toBe("pass");
+  });
+
+  it("beeps only the output the operator picked", async () => {
+    store.setAudioTestTarget("m2");
+    await runTest();
+    expect(beeped).toEqual(["ch 3 mono"]);
+  });
+
+  it("offers the picker with each feed named", () => {
+    expect(store.audioTestTargets.map((t) => t.label)).toEqual([
+      "All outputs",
+      "Estonian — ch 1 mono",
+      "Russian — ch 3 mono",
+    ]);
+  });
+
+  // Setup's "sound out" is proof, and a beep on feed 1's channel proves
+  // nothing about feed 2's cable.
+  it("does not call setup's output done until every output has had the tone", async () => {
+    store.setAudioTestTarget("m0");
+    await runTest();
+    expect(store.setupSnapshot.outputTest).toBeNull();
+    expect(store.setupSnapshot.untestedOutputs).toEqual(["ch 3 mono"]);
+
+    store.setAudioTestTarget("m2");
+    await runTest();
+    expect(store.setupSnapshot.outputTest).toBe("pass");
+    expect(store.setupSnapshot.untestedOutputs).toEqual([]);
+  });
+
+  it("un-ticks the output step when a feed moves to an untested channel", async () => {
+    await runTest();
+    store.settings.channelSlots = [
+      { enabled: true, targetLanguage: "et", output: "m0" },
+      { enabled: true, targetLanguage: "ru", output: "m4" },
+    ];
+    expect(store.setupSnapshot.outputTest).toBeNull();
+    expect(store.setupSnapshot.untestedOutputs).toEqual(["ch 5 mono"]);
   });
 });
 
