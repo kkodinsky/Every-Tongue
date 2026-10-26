@@ -487,7 +487,12 @@ export class AppStore {
   constructor(deps: StoreDeps) {
     this.settings = deps.settings;
     this.account = deps.account ?? new Account({ storage: deps.settings.storage });
-    this.keySync = new KeySync(deps.settings.geminiKeys, this.account, () => this.emit());
+    this.keySync = new KeySync(
+      deps.settings.geminiKeys,
+      this.account,
+      () => this.emit(),
+      deps.settings,
+    );
     this.account.onChange = () => {
       // Signing in asks whether this church has a backup; signing out drops the
       // passphrase with the session and leaves the keys in the browser.

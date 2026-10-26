@@ -20,6 +20,9 @@
 ///   lib/keyVault.ts). What travels is bytes nobody on this side can open,
 ///   which is a different thing from a synced setting and is kept in a
 ///   different place so it stays different.
+///
+///   The church wifi (name and password, as a pair) travels in that same
+///   sealed blob since 2026-10-26, for the same reason.
 /// - **Device ids.** `inputDeviceId` is a browser-scoped identifier: the same
 ///   interface has a different id in a different browser, and on a different
 ///   laptop it names nothing at all. Syncing it would point a fresh machine at

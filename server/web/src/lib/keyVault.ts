@@ -39,9 +39,24 @@ const IV_BYTES = 12; // AES-GCM standard; longer is not better here
 /// one key string — a church with two keys ("Youth account", "Main") has that
 /// distinction for a reason, and restoring the list without the selection
 /// would silently start billing the wrong account.
+///
+/// The church wifi rides in here too (since 2026-10-26), name and password
+/// together. The password is the same kind of thing as the keys — a secret the
+/// readable `console_config` row must not collect — and the name cannot travel
+/// without it: an SSID with no password draws an open-network QR (see
+/// wifiPayload), which on a secured network prints a code that cannot join.
+/// `null` means the church has no wifi on its sheet. ABSENT means the blob was
+/// sealed before wifi travelled, and says nothing either way — so opening one
+/// must leave this machine's wifi alone rather than clear it.
 export interface SealedPayload {
   keys: unknown;
   selectedId: string | null;
+  wifi?: SealedWifi | null;
+}
+
+export interface SealedWifi {
+  ssid: string;
+  password: string;
 }
 
 /// Versioned so the format can change without a blob written by an older
@@ -156,10 +171,22 @@ export async function openKeys(
     const payload = JSON.parse(new TextDecoder().decode(plaintext)) as Partial<SealedPayload>;
     if (!Array.isArray(payload.keys)) return null;
     const selectedId = typeof payload.selectedId === "string" ? payload.selectedId : null;
-    return { keys: payload.keys, selectedId };
+    const opened: SealedPayload = { keys: payload.keys, selectedId };
+    if ("wifi" in payload) opened.wifi = parseWifi(payload.wifi);
+    return opened;
   } catch {
     return null;
   }
+}
+
+/// Anything that is not a well-formed wifi entry reads as "no wifi" rather than
+/// failing the whole open: the keys in the same blob are still good, and a
+/// garbled sheet entry is not a reason to withhold them.
+function parseWifi(value: unknown): SealedWifi | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { ssid, password } = value as Partial<SealedWifi>;
+  if (typeof ssid !== "string" || ssid.trim() === "" || typeof password !== "string") return null;
+  return { ssid, password };
 }
 
 /// The shortest passphrase this will seal under.

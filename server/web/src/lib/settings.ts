@@ -323,6 +323,10 @@ export class Settings {
   /// meant to be pinned to a wall. Every one of those is more exposed than the
   /// browser store. Blank is the default and the feature simply does not appear
   /// — a church that would rather not do this does nothing.
+  ///
+  /// Not in SYNCED_KEYS, on purpose: that row is readable, and the password is
+  /// still a credential. Name and password follow the account inside the
+  /// church's sealed key backup instead (see SealedPayload.wifi), as a pair.
   get wifiSsid(): string | null {
     const raw = this.storage.getItem(KEYS.wifiSsid)?.trim();
     return raw ? raw : null;
