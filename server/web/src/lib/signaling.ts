@@ -89,6 +89,11 @@ export interface PendingOffer {
   /// Which language feed the listener asked for. Absent from older clients, so
   /// the console must fall back to its first feed rather than refusing.
   lang?: string;
+  /// What kind of peer this is. Absent means a listener's phone — every offer
+  /// before 2026-09-08 and still nearly all of them — so a missing role is
+  /// never a fault. "remote" is the console's own paired control surface,
+  /// which wants a data channel and no audio.
+  role?: "listener" | "remote";
 }
 
 /// One language a room can be joined in, named as a congregant reads it
@@ -209,6 +214,15 @@ export class SignalClient {
     await this.post({ action: "offer", room, peer, sdp, ...(lang ? { lang } : {}) });
   }
 
+  /// Remote surface → console. Its own method rather than a flag on sendOffer,
+  /// because the two are different journeys that happen to share a rendezvous:
+  /// a phone names a language and receives audio, a remote names nothing and
+  /// receives a data channel. Keeping the listener signature untouched also
+  /// keeps the path that carries the service out of this feature's way.
+  async sendRemoteOffer(room: string, peer: string, sdp: string): Promise<void> {
+    await this.post({ action: "offer", room, peer, sdp, role: "remote" });
+  }
+
   /// Console → listeners. Returns and consumes everyone waiting since the last
   /// call, so a slow poll picks up a backlog rather than dropping it.
   ///
@@ -224,8 +238,19 @@ export class SignalClient {
       const e = entry as Record<string, unknown>;
       if (typeof e["peer"] !== "string" || typeof e["sdp"] !== "string") return [];
       const lang = e["lang"];
+      const role = e["role"];
       return [
-        { peer: e["peer"], sdp: e["sdp"], ...(typeof lang === "string" ? { lang } : {}) },
+        {
+          peer: e["peer"],
+          sdp: e["sdp"],
+          ...(typeof lang === "string" ? { lang } : {}),
+          // Only the one role the console acts on differently is carried
+          // through. Anything else — including "listener", which is what an
+          // absent field already means — leaves this undefined, so a console
+          // built before a future role treats that peer as the phone it has
+          // always treated an unrecognised offer as.
+          ...(role === "remote" ? { role: "remote" as const } : {}),
+        },
       ];
     });
   }

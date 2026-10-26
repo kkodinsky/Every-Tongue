@@ -1,5 +1,6 @@
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "./noiseGate";
-import { normalizeRoomCode } from "./signaling";
+import { generateRemoteKey, isValidRemoteKey } from "./remoteAuth";
+import { generateRoomCode, normalizeRoomCode } from "./signaling";
 
 /// Persisted operator setup: device choices, target language, API keys.
 /// A church runs the same configuration most weeks, so remembering the last
@@ -33,6 +34,15 @@ const KEYS = {
   wifiSsid: "wifiSsid",
   wifiPassword: "wifiPassword",
   onDemandLimit: "onDemandFeedLimit",
+  // The paired-remote trio. DELIBERATELY ABSENT from consoleConfig's
+  // SYNCED_KEYS, and it must stay that way: pairing is an agreement between two
+  // specific devices, so carrying the key to a fresh laptop would let an iPad
+  // paired weeks ago drive a console nobody in the room paired it with. A
+  // church that moves machines re-scans the code, which takes one tap at the
+  // desk and is the honest amount of work for what it authorises.
+  remoteEnabled: "remoteEnabled",
+  remoteRoom: "remoteRoom",
+  remoteKey: "remoteKey",
 } as const;
 
 /// One operator-supplied API key, remembered under a name the booth chooses.
@@ -504,6 +514,77 @@ export class Settings {
     } else {
       this.storage.setItem(KEYS.inputFloorDb, String(clamped));
     }
+  }
+
+  /// Whether this console accepts a paired remote at all.
+  ///
+  /// OFF by default, and that is not timidity: a console that quietly listened
+  /// for a control surface would be a console whose transport can be reached
+  /// from a device the church never set up. A church that wants one turns it on
+  /// and pairs a device, which is two deliberate acts.
+  get remoteEnabled(): boolean {
+    return this.storage.getItem(KEYS.remoteEnabled) === "1";
+  }
+  set remoteEnabled(value: boolean) {
+    if (value) this.storage.setItem(KEYS.remoteEnabled, "1");
+    else this.storage.removeItem(KEYS.remoteEnabled);
+  }
+
+  /// The rendezvous code the remote surface finds this console on.
+  ///
+  /// Its own room, never the listener room, for one reason that decides the
+  /// whole design: the remote has to be able to press Go Live, and the listener
+  /// room does not exist until the console is already live. Minted once and
+  /// kept, so a paired device reconnects after a sleep without being re-paired.
+  ///
+  /// Unlike the listener code this is never printed, read aloud or put on a
+  /// sign — it only ever travels inside the pairing QR — so it is not a secret
+  /// but it is also not public, and nothing about the surface depends on a
+  /// person being able to read it out.
+  get remoteRoom(): string {
+    const kept = this.storage.getItem(KEYS.remoteRoom);
+    if (kept !== null) {
+      const normalized = normalizeRoomCode(kept);
+      if (normalized !== null) return normalized;
+    }
+    const room = generateRoomCode();
+    this.storage.setItem(KEYS.remoteRoom, room);
+    return room;
+  }
+
+  /// The pairing key a remote proves it holds. Minted on first read, alongside
+  /// the room; see lib/remoteAuth.ts for why it never crosses the wire.
+  get remoteKey(): string {
+    const kept = this.storage.getItem(KEYS.remoteKey);
+    if (kept !== null && isValidRemoteKey(kept)) return kept;
+    const key = generateRemoteKey();
+    this.storage.setItem(KEYS.remoteKey, key);
+    return key;
+  }
+
+  /// Unpair every device at once.
+  ///
+  /// The ROOM is kept and only the key rotates. Rotating both would work, but
+  /// the room is the only thing a console can be found on and keeping it stable
+  /// means a re-pair is one scan rather than a scan plus whatever the old
+  /// device does when the room it remembers goes quiet forever.
+  ///
+  /// One key for all devices is the whole revocation model — see remoteAuth.ts.
+  rotateRemoteKey(): string {
+    const key = generateRemoteKey();
+    this.storage.setItem(KEYS.remoteKey, key);
+    return key;
+  }
+
+  /// A fresh control room, for the one case the stable room cannot survive:
+  /// another console holds it. Unpairing keeps the room on purpose (above), so
+  /// without this there is no way off a code somebody else claimed. The key
+  /// rotates with it — a device that knew the old room is re-paired anyway.
+  rotateRemoteRoom(): string {
+    const room = generateRoomCode();
+    this.storage.setItem(KEYS.remoteRoom, room);
+    this.rotateRemoteKey();
+    return room;
   }
 
   /// The simultaneous translation feeds. Always returns exactly SLOT_COUNT

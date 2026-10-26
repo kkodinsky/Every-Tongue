@@ -125,6 +125,14 @@ class App {
     // the console has any credential — not only once a key is selected.
     if (this.store.canOperate) void this.store.loadDevices();
 
+    // The control room opens on boot when the church has turned remote control
+    // on, NOT on Go Live: the whole point of a paired device is that it can
+    // start the service from wherever the operator is standing, and a room that
+    // only opened once somebody had already pressed Go Live at the desk would
+    // be a remote for a console nobody is at. Off by default, so a church that
+    // has not set this up reaches no network for it at all.
+    this.store.startRemote();
+
     // Elapsed time / session age tick while a service is running.
     setInterval(() => {
       if (this.store.channel?.isActive) this.mounted?.screen.update();

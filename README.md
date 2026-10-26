@@ -13,11 +13,12 @@ afterwards, which is worth knowing when you read the rest of this.
 
 ## What it actually is
 
-Three web surfaces and no native app:
+Four web surfaces and no native app:
 
 | | |
 |---|---|
 | **Console** — `/console` | The operator's instrument, run on the booth laptop in Chrome or Edge. Meters, gate, routing, captions, event log. |
+| **Remote** — `/remote` | The same instrument on the booth's own phone or tablet, paired to one console. Mirrors it and can drive it — for the desk where the laptop is also running the slides. |
 | **Listener page** — `/listen` | What a congregant opens on their phone. Types a room code, picks a language, listens. Written in the listener's own language. |
 | **Landing page** — `/` | The public page, for a church deciding whether to try it. |
 
@@ -39,6 +40,11 @@ connection offer through the server, the audio goes straight across the
 church's LAN and never touches our infrastructure — which is why the phone
 feature costs nothing to run and why it works on a church wifi with no
 internet to spare.
+
+The remote surface rides the same path for the same reason. A paired device
+swaps one connection offer through the server and everything after that — the
+console's state, the sermon's captions, the operator's commands — crosses the
+church's own network directly. None of it reaches us.
 
 ## Translation engine
 
@@ -99,11 +105,17 @@ is at the desk that week.
   why the console shows a meter, a gate, spoken-utterance counts and an event
   log rather than a green tick, and why the Setup checklist refuses to call an
   input working until the meter has actually seen signal.
+- **A booth that runs the slides on the same laptop should pair a remote.**
+  Settings → Preferences → Remote control. Otherwise the console spends the
+  sermon behind the presentation software, which is the failure above with the
+  lights off. A dedicated machine for the console is the better fix and costs
+  nothing to try; the remote is worth having either way, because whoever has to
+  act on a problem is usually not sitting at the desk.
 
 ## Repository layout
 
 ```
-server/web/        the three web surfaces (Vite, TypeScript, no framework)
+server/web/        the four web surfaces (Vite, TypeScript, no framework)
 server/api/        Vercel function: WebRTC signalling for listeners
 supabase/          schema, auth email templates, church-accounts layer
 docs/              benchmarks, operator notes, testing procedures

@@ -151,6 +151,23 @@ describe("Live rail output telemetry", () => {
     document.body.replaceChildren(host);
   });
 
+  /// The state the console spends most of the week in, and the one a refactor
+  /// silently broke on 2026-09-08: deriving the readout from the CONFIGURED
+  /// feeds (which exist before Go Live, so routing can be confirmed) instead of
+  /// the RUNNING ones made a console in standby report "Silent" — the word this
+  /// product exists to make alarming.
+  it("says Standby, not Silent, before anything has started", () => {
+    const { store } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    screen.update();
+
+    expect(host.querySelector(".outstate")!.textContent).toContain("Standby");
+    expect(host.querySelector(".outdetail")!.textContent).toBe("audio starts on Go Live");
+    // And no signal colour, because green here would read as live.
+    expect(host.querySelector(".outstate")!.className).toBe("outstate");
+  });
+
   it("reads Flowing off a feed that is reporting spoken utterances", () => {
     const { store, channel } = makeStore();
     channel.utterancesSpoken = 7;
@@ -236,6 +253,49 @@ describe("Live rail output telemetry", () => {
 
 // The gate closing over everything the input has ever produced is invisible on
 // a pre-gate meter, so the rail says it in words.
+describe("Live band remote readout", () => {
+  let host: HTMLElement;
+  beforeEach(() => {
+    host = document.createElement("div");
+    document.body.replaceChildren(host);
+  });
+
+  it("says nothing at all when no device is paired", () => {
+    // A church that never pairs a device should never read past a line about
+    // the feature in a dim room.
+    const { store } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    screen.update();
+
+    const readout = host.querySelector<HTMLElement>(".band-remote")!;
+    expect(readout.textContent).toBe("");
+    expect(readout.style.display).toBe("none");
+  });
+
+  it("names a connected device, because it can hold and end the session", () => {
+    const { store } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    Object.defineProperty(store, "remoteCount", { get: () => 1 });
+    screen.update();
+
+    const readout = host.querySelector<HTMLElement>(".band-remote")!;
+    expect(readout.textContent).toBe("remote");
+    expect(readout.style.display).not.toBe("none");
+  });
+
+  it("counts them when there is more than one", () => {
+    const { store } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    Object.defineProperty(store, "remoteCount", { get: () => 2 });
+    screen.update();
+
+    expect(host.querySelector(".band-remote")!.textContent).toBe("2 remotes");
+  });
+});
+
 describe("Live rail input warning", () => {
   let host: HTMLElement;
   beforeEach(() => {
@@ -392,5 +452,110 @@ describe("SettingsScreen key backup", () => {
     (store.keySync as unknown as { state: string }).state = "unlocked";
     screen.update();
     expect(block(root).querySelector(".section-hint")!.textContent).toContain("kept up to date");
+  });
+});
+
+// Pairing lives in Settings on the rule that keeps the listener toggle there:
+// a control that can cut a device off mid-service does not belong on the
+// operating surface. And revealing the code puts a key that can end a service
+// on a screen people project and screen-share, so it sits behind a closed
+// disclosure.
+describe("SettingsScreen remote control", () => {
+  const mount = (): { root: HTMLElement; store: AppStore; screen: SettingsScreen } => {
+    const store = new AppStore({
+      settings: new Settings(fakeStorage()),
+      audioElement: document.createElement("audio"),
+      signal: offlineSignal(),
+    });
+    const screen = new SettingsScreen(store);
+    const root = document.createElement("div");
+    document.body.append(root);
+    screen.mount(root);
+    screen.update();
+    return { root, store, screen };
+  };
+
+  const block = (root: HTMLElement) =>
+    root.querySelector<HTMLElement>(".pairing-details")!.parentElement!;
+
+  it("hides the pairing block entirely until the church turns the feature on", () => {
+    const { root } = mount();
+    expect(block(root).style.display).toBe("none");
+  });
+
+  it("does not draw the code until the operator opens the disclosure", () => {
+    const { root, store, screen } = mount();
+    store.settings.remoteEnabled = true;
+    screen.update();
+
+    expect(block(root).style.display).not.toBe("none");
+    const plate = root.querySelector(".pairing-details .qr-plate")!;
+    expect(plate.childElementCount).toBe(0);
+
+    const details = root.querySelector<HTMLDetailsElement>(".pairing-details")!;
+    details.open = true;
+    screen.update();
+    expect(plate.childElementCount).toBeGreaterThan(0);
+    // The manual fallback carries the same link, with the key in the fragment
+    // so it never reaches the server.
+    const manual = root.querySelector(".pairing-details .mono-line")!.textContent ?? "";
+    expect(manual).toContain("/remote#r=");
+    expect(manual).toContain(store.settings.remoteKey);
+  });
+
+  it("says whether a device is connected, and tells apart a room that never opened", () => {
+    const { root, store, screen } = mount();
+    store.settings.remoteEnabled = true;
+    screen.update();
+    const status = root.querySelector(".pairing-details")!.parentElement!.querySelector(".hint")!;
+    // An honest gap: "no device has connected" and "the room never opened" are
+    // not the same news.
+    expect(status.textContent).toContain("Opening the control room");
+
+    Object.defineProperty(store, "remoteRoom", { get: () => "ABC345" });
+    screen.update();
+    expect(status.textContent).toContain("No device connected");
+
+    Object.defineProperty(store, "remoteCount", { get: () => 1 });
+    screen.update();
+    expect(status.textContent).toBe("1 device connected.");
+  });
+
+  it("mints a new code when devices are unpaired, and redraws it", () => {
+    const { root, store, screen } = mount();
+    store.settings.remoteEnabled = true;
+    screen.update();
+    const details = root.querySelector<HTMLDetailsElement>(".pairing-details")!;
+    details.open = true;
+    screen.update();
+    const before = root.querySelector(".pairing-details .mono-line")!.textContent;
+    const key = store.settings.remoteKey;
+
+    const unpair = [...root.querySelectorAll<HTMLButtonElement>(".pairing-details button")].find(
+      (b) => b.textContent?.includes("Unpair"),
+    )!;
+    unpair.click();
+    screen.update();
+
+    expect(store.settings.remoteKey).not.toBe(key);
+    // The drawn code is stale in the one way that matters — it encodes a key
+    // nothing accepts — so it must not still be on screen.
+    expect(root.querySelector(".pairing-details .mono-line")!.textContent).not.toBe(before);
+    expect(store.errorLog.entries.some((e) => e.message.includes("unpaired"))).toBe(true);
+  });
+
+  it("closes the disclosure when the feature is switched off", () => {
+    // Re-enabling must not reveal a key the operator opened this panel for
+    // weeks ago.
+    const { root, store, screen } = mount();
+    store.settings.remoteEnabled = true;
+    screen.update();
+    const details = root.querySelector<HTMLDetailsElement>(".pairing-details")!;
+    details.open = true;
+    screen.update();
+
+    store.settings.remoteEnabled = false;
+    screen.update();
+    expect(details.open).toBe(false);
   });
 });

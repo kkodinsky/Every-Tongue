@@ -14,6 +14,7 @@ function pageRoutes(): Plugin {
   const pages: Record<string, string> = {
     "/listen": "/listen.html",
     "/console": "/console/index.html",
+    "/remote": "/remote.html",
   };
   return {
     name: "page-routes",
@@ -33,11 +34,14 @@ function pageRoutes(): Plugin {
 // functions directory outside Vite's world. In local dev, /api/* is proxied to
 // the deployment so listener signalling works without running Vercel locally.
 //
-// Three production entries: the landing page at /, the console at /console,
-// and the listener page at /listen. The landing page is a static Persuade
-// surface with its own visual world; it deliberately imports nothing from the
-// console bundle. Two more entries, the test rigs, build only outside
-// production — see the note beside them.
+// Four production entries: the landing page at /, the console at /console, the
+// listener page at /listen, and the console's paired remote at /remote. The
+// landing page is a static Persuade surface with its own visual world; it
+// deliberately imports nothing from the console bundle. The remote does share
+// the console's lib/ — it renders the console's own state, and a second
+// implementation of that reading is precisely what must not exist. Two more
+// entries, the test rigs, build only outside production — see the note beside
+// them.
 export default defineConfig(({ mode }) => ({
   root: "web",
   plugins: [pageRoutes()],
@@ -60,6 +64,10 @@ export default defineConfig(({ mode }) => ({
         landing: resolve(__dirname, "web/index.html"),
         console: resolve(__dirname, "web/console/index.html"),
         listen: resolve(__dirname, "web/listen.html"),
+        // The paired remote surface. A production entry rather than a rig: it
+        // is opened by scanning a code off the booth screen, on the church's
+        // own phone or tablet, during a service.
+        remote: resolve(__dirname, "web/remote.html"),
         // The two test rigs — a phone-side background-audio diagnostic and a
         // blip-tone broadcaster — measure things; neither is the service, and
         // OPERATOR-NOTES has had to warn volunteers off /broadcast.html because

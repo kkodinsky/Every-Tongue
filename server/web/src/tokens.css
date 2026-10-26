@@ -1,0 +1,73 @@
+/* The console's world, as tokens — the single copy.
+
+   Split out of style.css on 2026-09-08, when the paired remote surface became
+   the SECOND page wearing this face. Two stylesheets each declaring their own
+   copy of Ember would drift, and the drift would be a remote whose "live" lamp
+   was a slightly different gold from the booth's: the one thing DESIGN.md says
+   colour is for is meaning the same thing wherever it lands.
+
+   Layout is deliberately NOT here. The booth reads a 1600px instrument at
+   arm's length and the remote reads a held device one-handed; they share a
+   palette, a type system and a motion curve, not a grid. */
+/* The Living Word, Ember temperature: the console is a live language
+   instrument in a dark room. The words flowing through it are the headline;
+   meters and routing are the supporting rail. The ground is neutral
+   graphite — the candlelight (live states, the caret) is the only warm
+   thing on it, light against neutral, never brown-on-brown. Spoken language
+   is set in Piazzolla; UI in Golos Text; JetBrains Mono carries telemetry
+   only. */
+:root {
+  color-scheme: dark;
+  --bg: #0e0f11;
+  --panel: #16181b;
+  --panel-2: #1d2024;
+  --hairline: #262a2f;
+  --hairline-strong: #363b42;
+
+  --text: #f0efe9;
+  --muted: #97948b;
+  /* --dim is for things that are not read: rules, unlit dots, the idle clock
+     at display size, silkscreen stamps. It is 3.01:1 on --panel and 2.77:1 on
+     --panel-2, so any SENTENCE set in it misses the ≥4.5:1 DESIGN.md
+     promises for text. --dim-text is the quietest ink that keeps it —
+     5.03:1 on --panel, 4.63:1 on --panel-2, 5.64:1 in a well — for hints,
+     footnotes, placeholders, subtle buttons: prose that recedes but is read. */
+  --dim: #686459;
+  --dim-text: #8c887f;
+
+  /* Signal colours encode state, never decoration. The live state is
+     candlelight — --signal is the lamp, not broadcast green. */
+  --signal: #ffc875;
+  --warn: #f0b429;
+  --danger: #d9553f;
+  /* The same failure, as a FILL under white text: --danger under white is
+     3.95:1, and dark ink on it fares no better (4.17:1). The paper surfaces'
+     deeper red reaches 5.76:1, so the tally wears that; --danger stays the
+     colour of failure everywhere it is ink or light. */
+  --danger-fill: #bb342f;
+  --accent: #e4572e;
+
+  /* Recessed displays, raised controls; depth from edges and light. */
+  --well: #08090b;
+  --edge-light: rgba(255, 255, 255, 0.05);
+  --tally-text: #2a1d07;
+
+  --radius: 6px;
+  --radius-card: 10px;
+
+  /* Motion: response and state reporting, never decoration. The curve
+     approximates a critically-damped spring — fast out of the gate, settling
+     with no overshoot. Press feedback is near-instant; state changes (a lamp
+     igniting, a control arming) take --t-state; a surface arriving takes
+     --t-surface. Nothing loops, nothing idles. */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-press: 70ms;
+  --t-state: 200ms;
+  --t-surface: 240ms;
+
+  --font-sans: "Golos Text", system-ui, sans-serif;
+  --font-serif: "Piazzolla", Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-sans);
+}
+

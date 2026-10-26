@@ -129,6 +129,63 @@ different code and reprint the sign. A console that vanished without stopping
 > `/broadcast.html` is a **test rig**, not the service — it sends a blip tone,
 > not the translation. Use the console.
 
+## Watching the console from a phone or tablet
+
+For the desk where the laptop running the translation is also running the
+slides. The console then spends the whole sermon behind the presentation
+software, and a translation that dies is a translation nobody sees die — which
+is the one failure this console is built to make impossible.
+
+A **remote** is that console on a device you can hold. It shows the same meter,
+the same feeds, the same words, the same event log, and it can go live, hold,
+resume, end the session, move the gate and volume, open or close the listener
+room, and start a language on request.
+
+**Off by default, and it pairs to one console.**
+
+1. Console: Settings → Preferences → **Remote control from another device**.
+2. Open **Pair a device** underneath and point the phone or tablet's camera at
+   the code. It opens the remote page already paired, and stays paired — the
+   device reconnects on its own after it sleeps, and after the console restarts.
+3. If the camera will not read it, the line under the code is the same link;
+   paste it into **Or paste the pairing link** on the device.
+
+Everything after pairing goes device-to-laptop over the church's own network,
+like listener audio. Nothing about the service passes through our servers.
+
+**Read the top line.** The band says which console this is and the state of the
+link to it: `LINKED` means what you are reading is current. If the link goes,
+the page says so and greys everything except the band — every number on it is
+then of unknown age, and the device tells you rather than showing you a service
+that stopped being true minutes ago.
+
+**Anyone at the desk can see what the device did.** Every command lands in the
+console's event log in words (`remote: hold`, `remote: gate -40 dBFS`), and the
+console's status band shows `remote` while a device is connected. Nobody
+standing at the laptop should have to guess why the session was held.
+
+**What it cannot do.** It is not a second console: it holds no audio, and the
+service does not depend on it. Close it, drop it, run out of battery — the
+translation carries on. Routing, devices, languages and the API key stay on the
+console, because those are set before a service and not from a pew.
+
+**One code for every device.** *Unpair all devices* mints a new one, so every
+device that had the old one has to scan again. Do that when a device is lost or
+leaves with somebody.
+
+**It has to be the https address.** Pairing uses browser cryptography that only
+works on a secure address, so a phone opening `http://192.168.…` on the church
+wifi cannot pair — the page says so rather than failing at the handshake. Use
+the same **every-tongue.com** address the console is on. The two devices still
+have to be on the same wifi after that, because the connection between them is
+direct.
+
+**The better fix, if you can:** give the console its own machine — an old laptop
+or a mini PC at the desk that does nothing else. Sharing with the slides means
+sharing one screen, one set of USB ports, and one browser's attention. Pair a
+remote anyway; whoever has to act on a problem is usually not the person sitting
+at the desk.
+
 ## The input gate (Live screen)
 
 Silences capture below a dBFS floor **before it reaches the translator**, so the

@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- viewport-fit=cover, like the listener page: this is read on a phone or
+         tablet, and the status band has to reach the top of the screen. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Remote — Church Live Translate</title>
+    <!-- noindex, and not because it is secret: the page is useless without a
+         pairing, so a search result for it can only ever be a dead end. -->
+    <meta name="robots" content="noindex" />
+    <link rel="stylesheet" href="/fonts/fonts.css" />
+    <link rel="stylesheet" href="/src/remote.css" />
+  </head>
+  <body>
+    <!-- PAIRING. The panel a device shows before it has been paired, and after
+         a pairing has been refused. Ordinarily nobody sees it: the QR opens
+         this page with the pairing already in the fragment. -->
+    <section id="pairPanel" class="pair">
+      <span class="microlabel">Church Live Translate</span>
+      <h1>Remote</h1>
+      <p id="pairWhy" class="pair-why">
+        This device is not paired with a console yet. On the console, open
+        Settings → Preferences → Remote control → Pair a device, and point this
+        device's camera at the code.
+      </p>
+      <label class="pair-label" for="pairLink">Or paste the pairing link</label>
+      <input
+        id="pairLink"
+        class="pair-input"
+        type="text"
+        inputmode="url"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="https://…/remote#r=…&k=…"
+      />
+      <button id="pairGo" class="pair-go">Pair this device</button>
+      <p id="pairError" class="pair-error"></p>
+    </section>
+
+    <!-- THE SURFACE. The console's own anatomy in the console's own order —
+         status band, the words, the rail, the log — laid out in one column for
+         a device held in one hand. -->
+    <main id="surface" class="surface awaiting" hidden>
+      <div id="band" class="statusband state-idle">
+        <!-- "No data" until a snapshot lands, never "Standby": that word is a
+             claim about the console, and this device has not heard from it. -->
+        <div id="tally" class="tally idle">No data</div>
+        <div id="elapsed" class="elapsed">--:--</div>
+        <div class="band-meta">
+          <div id="consoleName" class="console-name">Console</div>
+          <div id="link" class="link-state">connecting…</div>
+        </div>
+        <div id="bandError" class="band-error"></div>
+      </div>
+
+      <!-- The transport. Three controls, thumb-sized, in the order a service
+           uses them. Hold is the one that gets pressed mid-sermon, so it is
+           the widest and sits where a thumb already is. -->
+      <div class="transport-row">
+        <button id="arm" class="transport arm">Go Live</button>
+        <button id="hold" class="transport hold" hidden>Hold</button>
+        <button id="end" class="transport end" hidden>End Session</button>
+      </div>
+
+      <!-- THE LOOM. The words are the interface here too, and on a held device
+           they are the single most useful thing on screen: an operator can
+           confirm the machine is working from across the room by watching them
+           arrive. -->
+      <section class="block loom">
+        <div class="block-head">
+          <span class="silkscreen">Captions</span>
+          <select id="captionFeed" class="feed-select" aria-label="Caption language"></select>
+        </div>
+        <div id="captions" class="well captions"></div>
+      </section>
+
+      <section class="block">
+        <span class="silkscreen">Input</span>
+        <div class="well meter-well">
+          <canvas id="vu" class="vu" width="600" height="40"></canvas>
+          <div id="ruler" class="db-ruler"></div>
+        </div>
+        <div class="gate-row">
+          <span class="microlabel">Gate</span>
+          <input id="gate" type="range" aria-label="Gate floor" />
+          <span id="gateReadout" class="gate-readout">off</span>
+        </div>
+        <div id="inputDevice" class="mono-line"></div>
+        <div id="inputWarning" class="hint hint-warn"></div>
+        <div id="bleedWarning" class="hint hint-warn"></div>
+      </section>
+
+      <section class="block">
+        <span class="silkscreen">Engine</span>
+        <div id="feeds" class="feed-list"></div>
+        <!-- Absent, not disabled, while there is nothing to start: a console
+             in standby starts no feeds, and a dead control is one more thing
+             to interpret in a dim room. -->
+        <div id="startFeedField" class="field" hidden>
+          <label class="microlabel" for="startFeed">Start another language</label>
+          <div class="start-row">
+            <select id="startFeed" class="feed-select"></select>
+            <button id="startFeedGo" class="subtle">Start</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="block">
+        <span class="silkscreen">Output</span>
+        <div id="outState" class="outstate"><span class="dot"></span><span id="outWord">—</span></div>
+        <div id="outDetail" class="outdetail"></div>
+        <!-- Live-only, like the console's own volume fader: an operating
+             control, not a setting. -->
+        <div id="volumeRow" class="gate-row" hidden>
+          <span class="microlabel">Volume</span>
+          <input id="volume" type="range" min="0" max="1" step="0.05" aria-label="Output volume" />
+        </div>
+      </section>
+
+      <section id="listenerBlock" class="block">
+        <div class="block-head">
+          <span class="silkscreen">Listeners</span>
+          <span id="listenerCount" class="listener-count">—</span>
+        </div>
+        <div id="listenerCode" class="listener-code">------</div>
+        <div id="listenerExtra" class="hint"></div>
+        <label class="switch-row">
+          <input id="listenerSwitch" type="checkbox" />
+          <span class="switch" aria-hidden="true"></span>
+          <span class="switch-copy">
+            <span class="switch-title">Phones</span>
+            <span class="switch-hint">Opens or closes the listener room.</span>
+          </span>
+        </label>
+      </section>
+
+      <section class="block">
+        <span class="silkscreen">Event log</span>
+        <div id="log" class="well log"></div>
+      </section>
+    </main>
+
+    <!-- The confirm sheet for End Session. A control that ends the service must
+         not be one stray thumb away on a device carried around a building. -->
+    <div id="confirm" class="confirm" hidden>
+      <div class="confirm-inner">
+        <h2 id="confirmTitle">End the session?</h2>
+        <p id="confirmBody">
+          Every feed stops and the listener room closes. The congregation's
+          phones go silent.
+        </p>
+        <div class="confirm-row">
+          <button id="confirmNo" class="subtle">Cancel</button>
+          <button id="confirmYes" class="transport end">End Session</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/remote.ts"></script>
+  </body>
+</html>

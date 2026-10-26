@@ -5,7 +5,9 @@ import { hasStringsFor } from "../lib/listenerStrings";
 import { ON_DEMAND_GRACE_MS } from "../lib/onDemand";
 import type { ChannelHandle } from "./store";
 import { AppStore } from "./store";
-import { fakeStorage, silentRouter } from "./testing/fakes";
+import { fakeStorage, offlineSignal, silentRouter } from "./testing/fakes";
+import { LOG_TAIL } from "../lib/remoteProtocol";
+import { SignalClient } from "../lib/signaling";
 
 // A hand-drivable channel: the store only reads these fields and calls these
 // methods, so this stands in for TranslationChannel without a peer connection.
@@ -17,6 +19,11 @@ class FakeChannel implements ChannelHandle {
   onChange: (() => void) | null = null;
   started = false;
   stopped = false;
+  /// Undefined until set, exactly like an engine that reports no utterances —
+  /// which is what the OUTPUT readout, on both surfaces, has to keep
+  /// rendering honestly rather than as a zero.
+  utterancesSpoken?: number;
+  lastUtteranceAtMs?: number | null;
   /// What this fake feed offers listeners' phones; null = no tap (not live).
   feed: MediaStream | null = null;
   get isActive() {
@@ -36,8 +43,14 @@ class FakeChannel implements ChannelHandle {
   /// operator never configured still follows the operator's controls.
   readonly volumes: number[] = [];
   holds = 0;
+  /// Moves between live and holding, as the real channel does — and, like it,
+  /// only from `live`: a feed three seconds into its handshake is not there
+  /// yet. A fake that merely counted the calls would let a test pass an
+  /// idempotent hold that in fact toggled twice.
   toggleHold() {
     this.holds += 1;
+    if (this.state.kind === "live") this.state = { kind: "holding" };
+    else if (this.state.kind === "holding") this.state = { kind: "live" };
   }
   setVolume(volume: number) {
     this.volumes.push(volume);
@@ -542,5 +555,356 @@ describe("AppStore with two feeds", () => {
     expect(messages).toContain("Russian: socket closed");
     // The healthy feed's log is untouched by its neighbour.
     expect(messages.filter((m) => m.startsWith("English:"))).toEqual(["English: live"]);
+  });
+});
+
+describe("AppStore — the paired remote", () => {
+  let store: AppStore;
+  let channel: FakeChannel;
+  let settings: Settings;
+
+  beforeEach(() => {
+    let ticks = 1000;
+    settings = new Settings(fakeStorage());
+    settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
+    channel = new FakeChannel();
+    store = new AppStore({
+      settings,
+      audioElement: document.createElement("audio"),
+      now: () => (ticks += 1000),
+      signal: offlineSignal(),
+      createRouter: silentRouter,
+      createChannel: (slot, onChange) => {
+        channel.targetLanguage = slot.targetLanguage;
+        channel.onChange = onChange;
+        return channel;
+      },
+    });
+  });
+
+  describe("setHold", () => {
+    it("is an intent, so asking twice does not undo it", () => {
+      // The whole reason the wire carries "be held" and not "toggle hold": a
+      // message delivered twice over a data channel, or a double tap on a
+      // laggy tablet, must not leave the session in the state nobody asked
+      // for, mid-sermon, with no error anywhere.
+      store.goLive();
+      channel.drive({ state: { kind: "live" } });
+      store.setHold(true);
+      store.setHold(true);
+      expect(channel.holds).toBe(1);
+    });
+
+    it("resumes only a feed that is actually held", () => {
+      store.goLive();
+      channel.drive({ state: { kind: "live" } });
+      store.setHold(false);
+      expect(channel.holds).toBe(0);
+    });
+
+    it("settles a disagreement between feeds instead of inverting it", () => {
+      // A toggle applied to one holding feed and one live feed swapped them
+      // into the opposite disagreement.
+      const second = new FakeChannel();
+      second.targetLanguage = "ru";
+      second.state = { kind: "holding" };
+      channel.state = { kind: "live" };
+      store.goLive();
+      store.channels.push(second);
+      store.setHold(true);
+      expect(channel.holds).toBe(1);
+      expect(second.holds).toBe(0);
+    });
+  });
+
+  describe("applyRemoteCommand", () => {
+    it("refuses to go live on a console with no key, in words the operator can act on", () => {
+      const bare = new AppStore({
+        settings: new Settings(fakeStorage()),
+        audioElement: null,
+        signal: offlineSignal(),
+      });
+      expect(bare.applyRemoteCommand({ do: "arm" })).toBe("this console has no API key selected");
+    });
+
+    it("goes live, and refuses a second arm", () => {
+      expect(store.applyRemoteCommand({ do: "arm" })).toBeNull();
+      expect(channel.started).toBe(true);
+      expect(store.applyRemoteCommand({ do: "arm" })).toBe("already live");
+    });
+
+    it("reports a Go Live that started nothing", () => {
+      // Every enabled slot naming a language this build cannot speak: goLive
+      // logs each one and starts none, and the remote must not be told it
+      // worked.
+      settings.channelSlots = [{ enabled: true, targetLanguage: "xx", output: "device" }];
+      expect(store.applyRemoteCommand({ do: "arm" })).toBe(
+        "no feed could be started — see the log",
+      );
+    });
+
+    it("refuses hold, end and startFeed while nothing is running", () => {
+      expect(store.applyRemoteCommand({ do: "hold", on: true })).toBe("not live");
+      expect(store.applyRemoteCommand({ do: "end" })).toBe("not live");
+      expect(store.applyRemoteCommand({ do: "startFeed", lang: "ko" })).toBe("not live");
+      expect(store.applyRemoteCommand({ do: "listeners", on: true })).toBe("not live");
+    });
+
+    it("ends a running session", () => {
+      store.goLive();
+      expect(store.applyRemoteCommand({ do: "end" })).toBeNull();
+      expect(channel.stopped).toBe(true);
+    });
+
+    it("moves the volume and the gate whether or not anything is live", () => {
+      // Both are ordinary operating controls, and both are persisted — an
+      // operator who set them from the tablet must not find them reverted at
+      // the desk.
+      expect(store.applyRemoteCommand({ do: "volume", v: 0.4 })).toBeNull();
+      expect(store.volume).toBeCloseTo(0.4);
+      expect(settings.defaultVolume).toBeCloseTo(0.4);
+      expect(store.applyRemoteCommand({ do: "gate", db: -45 })).toBeNull();
+      expect(settings.inputFloorDb).toBe(-45);
+      expect(store.applyRemoteCommand({ do: "gate", db: null })).toBeNull();
+      expect(settings.inputFloorDb).toBeNull();
+    });
+
+    it("opens and closes the listener room, and remembers which", () => {
+      store.goLive();
+      expect(store.applyRemoteCommand({ do: "listeners", on: true })).toBeNull();
+      expect(settings.listenersEnabled).toBe(true);
+      expect(store.listenerRoom).not.toBeNull();
+      expect(store.applyRemoteCommand({ do: "listeners", on: true })).toBe(
+        "the room is already open",
+      );
+      expect(store.applyRemoteCommand({ do: "listeners", on: false })).toBeNull();
+      expect(settings.listenersEnabled).toBe(false);
+      expect(store.applyRemoteCommand({ do: "listeners", on: false })).toBe(
+        "the room is not open",
+      );
+    });
+
+    it("refuses a language this build cannot speak", () => {
+      store.goLive();
+      expect(store.applyRemoteCommand({ do: "startFeed", lang: "xx" })).toBe(
+        "this build does not speak that language",
+      );
+    });
+
+    it("refuses a language a configured slot already carries", () => {
+      // Opening a second session for it would pay twice for one sermon AND
+      // hide a broken headset feed behind a working phone one.
+      store.goLive();
+      expect(store.applyRemoteCommand({ do: "startFeed", lang: "en" })).toBe(
+        "a configured feed already speaks it",
+      );
+    });
+
+    it("refuses a language past the church's own ceiling", () => {
+      settings.onDemandFeedLimit = 0;
+      store.goLive();
+      expect(store.applyRemoteCommand({ do: "startFeed", lang: "ko" })).toBe(
+        "the extra-feed limit (0) is reached",
+      );
+    });
+
+    it("starts a language on request", () => {
+      const extra = new FakeChannel();
+      store = new AppStore({
+        settings,
+        audioElement: null,
+        signal: offlineSignal(),
+        createRouter: silentRouter,
+        createChannel: (slot, onChange) => {
+          channel.targetLanguage = slot.targetLanguage;
+          channel.onChange = onChange;
+          return channel;
+        },
+        createOnDemandChannel: (language, onChange) => {
+          extra.targetLanguage = language;
+          extra.onChange = onChange;
+          return extra;
+        },
+      });
+      store.goLive();
+      expect(store.applyRemoteCommand({ do: "startFeed", lang: "ko" })).toBeNull();
+      expect(extra.started).toBe(true);
+      // Not awaited, so a second ask lands on the feed already starting.
+      expect(store.applyRemoteCommand({ do: "startFeed", lang: "ko" })).toBe("already running");
+    });
+  });
+
+  describe("remoteSnapshot", () => {
+    it("says the console is in standby, with its configured feeds shown", () => {
+      const snapshot = store.remoteSnapshot();
+      expect(snapshot.transport).toMatchObject({ kind: "idle", live: false, holding: false });
+      // Routing is confirmable before Go Live rather than discovered during
+      // the service.
+      expect(snapshot.feeds).toHaveLength(1);
+      expect(snapshot.feeds[0]).toMatchObject({ name: "English", stateWord: "standby" });
+      expect(snapshot.output.state).toBe("standby");
+      expect(snapshot.startable).toEqual([]);
+    });
+
+    it("carries the console's own warning sentences rather than re-deriving them", () => {
+      // Two accounts of one fault is the thing this must not produce.
+      store.settings.inputFloorDb = -30;
+      const snapshot = store.remoteSnapshot();
+      expect(snapshot.input.silenceRisk).toBe(store.inputSilenceRisk);
+      expect(snapshot.input.silenceRisk).toContain("-30 dBFS");
+    });
+
+    it("reports the worst feed's state, not the first's", () => {
+      const second = new FakeChannel();
+      second.targetLanguage = "ru";
+      channel.state = { kind: "live" };
+      store.goLive();
+      store.channels.push(second);
+      second.state = { kind: "failed", message: "socket closed" };
+      second.lastError = "socket closed";
+      expect(store.remoteSnapshot().transport.kind).toBe("failed");
+      expect(store.remoteSnapshot().transport.error).toContain("socket closed");
+    });
+
+    it("carries the reconnect attempt so the remote's tally can name it", () => {
+      store.goLive();
+      channel.drive({ state: { kind: "reconnecting", attempt: 4 } });
+      expect(store.remoteSnapshot().transport).toMatchObject({
+        kind: "reconnecting",
+        attempt: 4,
+      });
+    });
+
+    it("sends captions keyed by language, so the device can pick a feed itself", () => {
+      store.goLive();
+      channel.captions.lines = [{ id: 1, text: "Tere", isFinal: true }];
+      expect(store.remoteSnapshot().captions).toEqual({
+        en: [{ id: 1, text: "Tere", isFinal: true }],
+      });
+    });
+
+    it("sends a log tail rather than the whole record", () => {
+      for (let i = 0; i < 40; i++) store.errorLog.record(i, "state", `line ${i}`);
+      const log = store.remoteSnapshot().log;
+      expect(log).toHaveLength(LOG_TAIL);
+      // Newest last, and it is the newest lines that are kept.
+      expect(log[log.length - 1]?.message).toBe("line 39");
+    });
+
+    it("offers only languages it would actually start", () => {
+      store.goLive();
+      const startable = store.remoteSnapshot().startable.map((s) => s.code);
+      expect(startable.length).toBeGreaterThan(0);
+      // Never a language already running, and never one on a configured slot.
+      expect(startable).not.toContain("en");
+    });
+
+    it("names the extra feeds and their cost", () => {
+      const extra = new FakeChannel();
+      extra.targetLanguage = "ko";
+      store.goLive();
+      store.onDemand.set("ko", { channel: extra, idleSinceMs: null });
+      const snapshot = store.remoteSnapshot();
+      expect(snapshot.listeners.extra).toBe("Korean — 1/2 extra feeds");
+      // A congregant's feed says where it actually goes: nowhere in the room.
+      expect(snapshot.feeds.some((f) => f.onDemand === true && f.route.includes("phones"))).toBe(
+        true,
+      );
+    });
+
+    it("measures the OUTPUT reading over the configured feeds alone", () => {
+      // A congregant's phone-only feed going quiet is not the house feed going
+      // quiet, and must not turn the operator's OUTPUT readout red.
+      const extra = new FakeChannel();
+      extra.targetLanguage = "ko";
+      extra.utterancesSpoken = 0;
+      channel.state = { kind: "live" };
+      channel.utterancesSpoken = 5;
+      channel.lastUtteranceAtMs = 2000;
+      store.goLive();
+      store.onDemand.set("ko", { channel: extra, idleSinceMs: null });
+      expect(store.configuredFeedFacts()).toHaveLength(1);
+      expect(store.remoteSnapshot().output.detail).toContain("5 spoken");
+    });
+  });
+
+  describe("remote control lifecycle", () => {
+    it("stays off until the church turns it on", () => {
+      store.startRemote();
+      expect(store.remoteRoom).toBeNull();
+      expect(store.remoteCount).toBe(0);
+    });
+
+    it("opens a control room of its own, not the listener room", () => {
+      // The decision the whole design follows from: the first thing a remote
+      // has to be able to do is go live, and the listener room does not exist
+      // until the console already is.
+      settings.remoteEnabled = true;
+      store.startRemote();
+      expect(store.remoteRoom).toBe(settings.remoteRoom);
+      expect(store.listenerRoom).toBeNull();
+      store.stopRemote();
+      expect(store.remoteRoom).toBeNull();
+    });
+
+    it("opens a fresh control room when another console holds its own", async () => {
+      // A stopped instance used to stay in the store, so every later start was
+      // a no-op and Settings read "Opening the control room…" forever; and the
+      // fix its error named (re-pair) kept the same room, so could not work.
+      let claims = 0;
+      const taken = new SignalClient("/api/signal", async (_url, init) => {
+        const body = JSON.parse(String(init?.body)) as { action: string };
+        if (body.action === "claim-room" && claims++ === 0) {
+          return {
+            ok: false,
+            status: 409,
+            headers: new Headers(),
+            json: async () => ({ error: "room_taken" }),
+          } as unknown as Response;
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ offers: [] }),
+        } as unknown as Response;
+      });
+      const remoteSettings = new Settings(fakeStorage());
+      remoteSettings.remoteEnabled = true;
+      const firstRoom = remoteSettings.remoteRoom;
+      const firstKey = remoteSettings.remoteKey;
+      const remoteStore = new AppStore({
+        settings: remoteSettings,
+        audioElement: document.createElement("audio"),
+        signal: taken,
+        createRouter: silentRouter,
+      });
+      remoteStore.startRemote();
+      await vi.waitFor(() => expect(claims).toBe(2));
+      expect(remoteSettings.remoteRoom).not.toBe(firstRoom);
+      expect(remoteSettings.remoteKey).not.toBe(firstKey);
+      expect(remoteStore.remoteRoom).toBe(remoteSettings.remoteRoom);
+      expect(
+        remoteStore.errorLog.entries.some((e) => e.message.includes("held by another console")),
+      ).toBe(true);
+      remoteStore.stopRemote();
+    });
+
+    it("unpairing rotates the key and writes it in the log", () => {
+      settings.remoteEnabled = true;
+      store.startRemote();
+      const before = settings.remoteKey;
+      store.unpairRemotes();
+      expect(settings.remoteKey).not.toBe(before);
+      expect(store.errorLog.entries.some((e) => e.message.includes("unpaired"))).toBe(true);
+      store.stopRemote();
+    });
+
+    it("is safe to start twice and stop twice", () => {
+      settings.remoteEnabled = true;
+      store.startRemote();
+      store.startRemote();
+      store.stopRemote();
+      expect(() => store.stopRemote()).not.toThrow();
+    });
   });
 });

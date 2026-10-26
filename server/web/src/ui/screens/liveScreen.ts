@@ -1,9 +1,9 @@
 import { resolveDevice } from "../../channel/audioDevices";
 import { geminiTargetName } from "../../lib/geminiLive";
+import { feedViews, outputTelemetry, tallyFor, type FeedView } from "../../lib/consoleView";
 import { joinUrl, LISTEN_PATH, qrElement, wifiPayload } from "../../lib/joinQr";
 import { DBFS_FLOOR } from "../../lib/audioMath";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "../../lib/noiseGate";
-import { formatOutputSpec } from "../../lib/outputChannels";
 import type { TranslationState } from "../../lib/stateMachine";
 import { clockTime, el, formatElapsed, holdInert } from "../dom";
 import type { AppStore } from "../store";
@@ -19,18 +19,11 @@ import type { Screen } from "./screen";
 /// per-feed tiles, and captions. Nothing below the band is allowed to compete
 /// with it visually.
 ///
-/// A feed is "flowing" if it has spoken within this many seconds. Long enough
-/// to survive a natural pause between sentences, short enough that a genuinely
-/// dead output is obvious before anyone in the congregation notices.
-const FLOWING_WINDOW_S = 30;
-
-interface FeedView {
-  name: string;
-  channel: string;
-  stateWord: string;
-  cls: string;
-  count: string;
-}
+/// The per-feed tiles, the OUTPUT reading and the tally word are derived in
+/// lib/consoleView, not here: the paired remote surface renders the same three
+/// things, and two screens deciding separately whether a feed is live would
+/// eventually disagree in front of an operator who has no way to tell which of
+/// their instruments is wrong.
 
 export class LiveScreen implements Screen {
   private readonly meter = new VuMeter();
@@ -40,6 +33,7 @@ export class LiveScreen implements Screen {
   private configuredView!: HTMLElement;
   private unconfiguredView!: HTMLElement;
   private bandListeners!: HTMLElement;
+  private bandRemote!: HTMLElement;
   private inputLine!: HTMLElement;
   private engineLine!: HTMLElement;
   private keyLine!: HTMLElement;
@@ -123,6 +117,17 @@ export class LiveScreen implements Screen {
     this.elapsed = el("div", { class: "elapsed" }, ["00:00"]);
     this.routeSummary = el("div", { class: "route-summary" }, []);
     this.bandListeners = el("div", { class: "band-listeners" }, []);
+    // WHO IS DRIVING. A paired device can hold the session and end it, so the
+    // band — the one field on this screen that reads from across the booth —
+    // says when one is connected. It sits with the transport rather than in the
+    // rail because it is a fact about control, not a stage in the signal path,
+    // and because somebody walking back to the desk to find the session already
+    // held needs the explanation where their eyes already are.
+    //
+    // Reporting only. Pairing and unpairing live in Settings, on the same rule
+    // that keeps the listener toggle there: a control that can cut a device off
+    // mid-service does not belong on the operating surface.
+    this.bandRemote = el("div", { class: "band-remote" }, [""]);
 
     this.goLiveButton = el(
       "button",
@@ -147,6 +152,7 @@ export class LiveScreen implements Screen {
       this.elapsed,
       this.routeSummary,
       this.bandListeners,
+      this.bandRemote,
       this.bandControls,
       this.bandError,
     ]);
@@ -635,6 +641,14 @@ export class LiveScreen implements Screen {
 
     this.updateListeners(settings.listenersEnabled, active);
 
+    // Absent entirely when nothing is connected: a church that never pairs a
+    // device never sees a line about the feature, and an empty "REMOTE —"
+    // would be one more thing to read past in a dim room.
+    const remotes = this.store.remoteCount;
+    this.bandRemote.textContent =
+      remotes === 0 ? "" : remotes === 1 ? "remote" : `${remotes} remotes`;
+    this.bandRemote.style.display = remotes === 0 ? "none" : "";
+
     // Why it stopped, next to the fact that it stopped. The event log carries
     // it too, but on a narrow screen the rail is a long scroll away.
     const error = this.store.bandError;
@@ -678,16 +692,14 @@ export class LiveScreen implements Screen {
       settings.inputChannel === null ? "all channels" : `ch ${settings.inputChannel + 1}`;
 
     // The INPUT section's device line: which physical source feeds the meter.
-    this.inputLine.textContent = `${this.deviceLabel(input.deviceId, devices?.inputs)} · ${channel}`;
+    this.inputLine.textContent = `${this.store.inputDeviceLabel} · ${channel}`;
 
     const rows: [string, string][] = [
       ["In", this.deviceLabel(input.deviceId, devices?.inputs)],
       ["In ch", channel],
       ["Out", this.deviceLabel(output.deviceId, devices?.outputs)],
       ["Audio", this.store.outputState],
-      ...this.describeFeeds().map(
-        (feed): [string, string] => [feed.name, feed.channel],
-      ),
+      ...this.describeFeeds().map((feed): [string, string] => [feed.name, feed.route]),
     ];
 
     this.routeTable.replaceChildren(
@@ -750,15 +762,10 @@ export class LiveScreen implements Screen {
   }
 
   private applyStatus(state: TranslationState): void {
-    const map: Record<string, [string, string]> = {
-      idle: ["idle", "Standby"],
-      connecting: ["warn", "Connecting"],
-      live: ["live", "On air"],
-      holding: ["warn", "On hold"],
-      reconnecting: ["warn", `Reconnecting ${(state as { attempt?: number }).attempt}`],
-      failed: ["danger", "Failed"],
-    };
-    const [cls, label] = map[state.kind] ?? ["idle", "Standby"];
+    const { cls, label } = tallyFor(
+      state.kind,
+      state.kind === "reconnecting" ? state.attempt : undefined,
+    );
     this.tally.className = `tally ${cls}`;
     this.tally.textContent = label;
   }
@@ -766,47 +773,17 @@ export class LiveScreen implements Screen {
   /// Is translated audio actually being spoken? Captions can look perfectly
   /// healthy while the room hears nothing, which is exactly how a silent
   /// service went undiagnosed — so this is measured separately and shown
-  /// whether or not anything is wrong.
-  ///
-  /// EVERY configured feed has to be flowing. Summing the utterances and taking
-  /// the most recent timestamp across feeds read "Flowing" while one of two
-  /// languages had been dead for the whole sermon — the healthy one kept the
-  /// readout green. Now a feed that has gone quiet is named.
+  /// whether or not anything is wrong. The measurement itself is in
+  /// lib/consoleView (shared with the remote surface); this places it.
   private applyOutputTelemetry(): void {
-    const channels = this.store.channels;
-
-    if (channels.length === 0) {
-      this.outState.className = "outstate";
-      this.outStateText.textContent = "Standby";
-      this.outDetail.textContent = "audio starts on Go Live";
-      return;
-    }
-
-    const now = Date.now();
-    const ageOf = (c: (typeof channels)[number]): number | null =>
-      typeof c.lastUtteranceAtMs === "number" ? (now - c.lastUtteranceAtMs) / 1000 : null;
-    // A dash, not an invented zero, when no feed reports a count at all.
-    const counted = channels.filter((c) => c.utterancesSpoken !== undefined);
-    const spoken =
-      counted.length === 0
-        ? "—"
-        : String(counted.reduce((n, c) => n + (c.utterancesSpoken ?? 0), 0));
-    const quiet = channels.filter((c) => {
-      const age = ageOf(c);
-      return age === null || age >= FLOWING_WINDOW_S;
-    });
-    const flowing = quiet.length === 0;
-    const ages = channels.map(ageOf).filter((a): a is number => a !== null);
-    const newest = ages.length > 0 ? Math.min(...ages) : null;
-
-    this.outState.className = `outstate ${flowing ? "ok" : "warn"}`;
-    this.outStateText.textContent = flowing ? "Flowing" : "Silent";
-    const recency = newest === null ? "none yet" : `last ${Math.round(newest)}s ago`;
-    const named =
-      !flowing && channels.length > 1
-        ? ` · silent: ${quiet.map((c) => geminiTargetName(c.targetLanguage)).join(", ")}`
-        : "";
-    this.outDetail.textContent = `${spoken} spoken · ${recency}${named}`;
+    const { state, detail } = outputTelemetry(this.store.configuredFeedFacts(), Date.now());
+    const word = { standby: "Standby", flowing: "Flowing", silent: "Silent" }[state];
+    // No colour while nothing is running: green here would read as "live" on a
+    // console in standby.
+    const cls = state === "standby" ? "" : state === "flowing" ? " ok" : " warn";
+    this.outState.className = `outstate${cls}`;
+    this.outStateText.textContent = word;
+    this.outDetail.textContent = detail;
   }
 
   /// Every remaining engine detects the speaker's language itself; none of
@@ -827,47 +804,11 @@ export class LiveScreen implements Screen {
   /// output channel and per-feed telemetry that the status band doesn't. While
   /// idle it describes the *configured* feeds, so routing can be confirmed
   /// before going live rather than discovered during the service.
+  ///
+  /// The facts come from the store and the view from lib/consoleView, both
+  /// shared with the remote surface — see the note at the top of this file.
   private describeFeeds(): FeedView[] {
-    const s = this.store.settings;
-    const channels = this.store.channels;
-    const slots = s.channelSlots.filter((slot) => slot.enabled);
-
-    if (channels.length > 0) {
-      const view = (channel: (typeof channels)[number], where: string): FeedView => {
-        const spoken = channel.utterancesSpoken;
-        const kind = channel.state.kind;
-        return {
-          name: geminiTargetName(channel.targetLanguage),
-          channel: where,
-          stateWord: kind === "live" ? "live" : kind,
-          // A dead feed must not read as merely cautious.
-          cls: kind === "live" ? "ok" : kind === "failed" ? "bad" : "warn",
-          count: spoken === undefined ? "—" : `${spoken} utt`,
-        };
-      };
-      return [
-        // The operator's slots first and unchanged, indexed against the enabled
-        // slots for their output channel — the reason on-demand feeds are a
-        // separate list in the store rather than appended to `channels`.
-        ...channels.map((channel, i) => view(channel, formatOutputSpec(slots[i]?.output ?? "device"))),
-        // Then the ones a phone caused. They get a tile of their own kind, with
-        // the same state word and the same honest count, because they are real
-        // engine sessions on the church's key and an operator must be able to
-        // see every session that is running. Where a slot names a Dante channel,
-        // these say where they actually go: nowhere in the building.
-        ...this.store.onDemandChannels.map((channel) => view(channel, "on request · phones")),
-      ];
-    }
-
-    // Slot 0 is always enabled, so there is always at least one tile — the
-    // empty-slots fallback this used to need went with the single-feed engine.
-    return slots.map((slot) => ({
-      name: geminiTargetName(slot.targetLanguage),
-      channel: formatOutputSpec(slot.output),
-      stateWord: "standby",
-      cls: "",
-      count: "—",
-    }));
+    return feedViews(this.store.feedFacts());
   }
 
   private reconcileFeeds(): void {
@@ -892,7 +833,7 @@ export class LiveScreen implements Screen {
     feeds.forEach((feed, i) => {
       const refs = this.feedRows[i]!;
       if (refs.name.textContent !== feed.name) refs.name.textContent = feed.name;
-      if (refs.channel.textContent !== feed.channel) refs.channel.textContent = feed.channel;
+      if (refs.channel.textContent !== feed.route) refs.channel.textContent = feed.route;
       // The dot is the first child; only the trailing text node changes.
       const label = refs.state.lastChild;
       if (label && label.textContent !== feed.stateWord) label.textContent = feed.stateWord;
