@@ -362,22 +362,37 @@ select:focus-visible {
   box-shadow: var(--danger-glow);
 }
 
+/* Every state's word sits in the same cell; only the current one shows. The
+   pill keeps the width of the widest, so a state change never resizes it. */
+.tally > span {
+  grid-area: 1 / 1;
+}
+
+.tally > span:not(.on) {
+  visibility: hidden;
+}
+
 /* The lamp and the language it is lit for, side by side: on a phone the space
    beside the pill was empty, and every line saved there is a line of sermon.
-   The language block wraps under the lamp only when the row cannot give it
-   room — a narrow phone, or a long state word in a long-word language. */
+   The language block wraps under the lamp when the row cannot give it room.
+   Both pieces have a fixed width per language (the pill reserves its widest
+   state word), so which of the two layouts a phone gets never changes with
+   the connection state. The 22px row gap is the old spacing when stacked. */
 .live-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 16px 14px;
+  gap: 22px 16px;
 }
 
-/* Same lamp, a little less side padding: the row needs the width more than
-   the pill does. Height, type and colour are unchanged. */
+/* A grid so the stacked words share one cell. It may not outgrow the card: a
+   long state word on a narrow phone wraps inside the pill instead. */
 .live-head .tally {
-  flex: none;
-  padding-inline: 16px;
+  display: inline-grid;
+  justify-items: center;
+  text-align: center;
+  flex: 0 1 auto;
+  max-width: 100%;
 }
 
 /* Sized for the flex line by its longest unbreakable piece (min-content: the
@@ -393,13 +408,13 @@ select:focus-visible {
    name leaves it, rather than pushing the block under the lamp by itself. */
 .you-listen {
   contain: inline-size;
-  font: 400 14px/1.3 var(--sans);
+  font: 400 15px/1.3 var(--sans);
   color: var(--muted);
 }
 
 /* What you're hearing, typeset like it matters. */
 .live-lang {
-  font: 600 26px/1.12 var(--serif);
+  font: 600 34px/1.15 var(--serif);
   font-optical-sizing: auto;
   letter-spacing: -0.01em;
   color: var(--ink);
@@ -410,7 +425,7 @@ select:focus-visible {
 .live-room {
   font: 400 13px/1 var(--mono);
   color: var(--muted);
-  margin-top: 8px;
+  margin-top: 10px;
   letter-spacing: 0.04em;
   white-space: nowrap;
 }

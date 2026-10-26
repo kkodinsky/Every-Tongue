@@ -340,10 +340,7 @@ internal rigs). Mobile-first, controls ≥56px:
   broken one.
 - **Listening:** a candle-gold CONNECTED pill (pill radius — the one place
   the system softens fully), "Вы слушаете на языке *Русский*" in big serif,
-  room tag in small mono, ghost **Leave quietly**. The language block sits
-  in the row beside the pill, so the words start higher on a phone; it drops
-  under the pill only when its longest word would not fit there (a 320px
-  phone, or a long state word like *Переподключение*). The stall watch polls
+  room tag in small mono, ghost **Leave quietly**. The stall watch polls
   the receiver's real sample counter every 3s: amber `No audio` /
   `Reconnecting`, red `Lost signal` — silence is as loud here as on the
   console.
@@ -410,4 +407,3 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-08-30 | A congregant may ask for a language the operator did not configure | A Korean family visited and sat through the service in English, because nobody had put Korean on a slot last Tuesday. The picker is now every language the page can speak; the console starts a feed on request, phone-only, and drops it when the last listener leaves. Two decisions follow from money: the extras appear as ordinary feed tiles because they are ordinary billed sessions and the operator must see every session running, and a language the room would refuse is never offered at all |
 | 2026-09-08 | A fourth surface: the console, paired, on a device you can hold | The booth laptop is usually also the slides machine, so the surface that answers "is the translation still working?" sits behind ProPresenter for the whole sermon — the exact shape of the failure this product exists to prevent. The console cannot be moved or run twice (it owns the capture, the engine sockets and every listener's peer connection, and iPadOS has neither setSinkId nor multi-channel WebAudio), so the second device is a REMOTE: it renders what the console sends and asks the console to act. Tokens moved to `src/tokens.css` so the two faces cannot drift; the layout deliberately did not move, because an instrument read across a desk and one read in a hand are not the same grid |
 | 2026-09-03 | The walkthrough may ring a section, not only a control | Ringing one feed's dropdown for "languages" taught the dropdown; the lesson is that there are two feeds. Ringing the key picker alone taught a field; the lesson is that the key and the line saying where to get one (and its backup) are one thing. The ring lands on whatever the step is about, and that is sometimes a section |
-| 2026-10-26 | The listening language sits beside the CONNECTED pill | A volunteer reading the page on their own phone pointed at the empty space right of the pill: the card spent three lines above the sound button saying what one row can. The block wraps under the pill by content (its longest word), not at a breakpoint, so no language name is ever cut to keep the row |
