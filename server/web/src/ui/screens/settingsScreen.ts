@@ -496,7 +496,6 @@ export class SettingsScreen implements Screen {
       value: s.wifiSsid ?? "",
       onchange: (e) => {
         s.wifiSsid = (e.target as HTMLInputElement).value;
-        this.resyncKeysIfChanged();
         this.store.emit();
       },
     });
@@ -512,7 +511,6 @@ export class SettingsScreen implements Screen {
       value: s.wifiPassword,
       onchange: (e) => {
         s.wifiPassword = (e.target as HTMLInputElement).value;
-        this.resyncKeysIfChanged();
         this.store.emit();
       },
     });
@@ -642,7 +640,7 @@ export class SettingsScreen implements Screen {
         this.wifiSsidInput,
         this.wifiPasswordInput,
         el("label", { class: "hint" }, [
-          "Adds a second QR to the printed sheet that joins the wifi, so a visitor scans one code then the other. Listener audio never leaves the building, so a phone on cellular hears nothing — this is how they get on the network without asking anyone. Leave the name blank to print the room code alone. When this church's API keys are backed up to its account, the wifi travels with them, encrypted the same way.",
+          "Adds a second QR to the printed sheet that joins the wifi, so a visitor scans one code then the other. Listener audio never leaves the building, so a phone on cellular hears nothing — this is how they get on the network without asking anyone. Leave the name blank to print the room code alone. When you are signed in, the wifi follows the church's account to any machine you sign in on.",
         ]),
       ]),
       el("div", { class: "field" }, [el("label", {}, ["Default output volume"]), this.volumeInput]),
@@ -758,16 +756,9 @@ export class SettingsScreen implements Screen {
     this.store.emit();
   }
 
-  /// Everything the backup seals, so a wifi edit re-seals the same way a key
-  /// edit does (see KeySync.payload).
   private snapshotKeys(): string {
-    const s = this.store.settings;
-    const keys = s.geminiKeys;
-    return JSON.stringify({
-      keys: keys.list(),
-      selectedId: keys.selectedId,
-      wifi: [s.wifiSsid, s.wifiPassword],
-    });
+    const keys = this.store.settings.geminiKeys;
+    return JSON.stringify({ keys: keys.list(), selectedId: keys.selectedId });
   }
 
   /// Re-seal the backup if, and only if, the picker's contents moved since the
@@ -846,7 +837,7 @@ export class SettingsScreen implements Screen {
     this.keySyncPass.placeholder =
       status === "locked" ? "Church passphrase" : "Choose a passphrase";
     this.keySyncHint.textContent = {
-      off: "Keys stay in this browser. Choose a passphrase and this church's keys, and its wifi, travel to any machine you sign in on — encrypted here first, so we store them without being able to read them. Forget the passphrase and they cannot be recovered; you would paste the key again, which is where you are now.",
+      off: "Keys stay in this browser. Choose a passphrase and this church's keys travel to any machine you sign in on — encrypted here first, so we store them without being able to read them. Forget the passphrase and they cannot be recovered; you would paste the key again, which is where you are now.",
       locked:
         "This church has keys stored. Enter the passphrase to bring them onto this machine. The console works meanwhile with whatever keys this browser already has.",
       unlocked:
@@ -906,9 +897,9 @@ export class SettingsScreen implements Screen {
   update(): void {
     this.updateKeySync();
     const s = this.store.settings;
-    // Unlocking the backup can bring a different church wifi onto this
-    // machine. Left alone while focused, so a store update mid-typing does not
-    // put back the value the operator is replacing.
+    // Signing in can bring the church's wifi onto this machine. Left alone
+    // while focused, so a store update mid-typing does not put back the value
+    // the operator is replacing.
     if (document.activeElement !== this.wifiSsidInput) this.wifiSsidInput.value = s.wifiSsid ?? "";
     if (document.activeElement !== this.wifiPasswordInput) {
       this.wifiPasswordInput.value = s.wifiPassword;

@@ -429,3 +429,18 @@ describe("named API keys", () => {
     expect(reloaded.fixedRoomCode).toBe("J4K7PQ");
   });
 });
+
+describe("Settings wifi", () => {
+  // "" is how a cleared name syncs as a removal; an absent key would read as
+  // "never set" and leave the other laptops' wifi in place (consoleConfig.ts).
+  it("stores a cleared network name as empty, and reads it as none", () => {
+    const storage = fakeStorage();
+    const settings = new Settings(storage);
+    expect(storage.getItem("wifiSsid")).toBeNull();
+    settings.wifiSsid = "  Church Guest ";
+    expect(settings.wifiSsid).toBe("Church Guest");
+    settings.wifiSsid = "   ";
+    expect(storage.getItem("wifiSsid")).toBe("");
+    expect(settings.wifiSsid).toBeNull();
+  });
+});

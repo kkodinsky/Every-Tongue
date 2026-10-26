@@ -7,7 +7,7 @@
 /// to overwrite what another laptop stored. That rule is worth being able to
 /// test without a Supabase client or a WebCrypto call in the loop.
 import type { NamedKeyStore } from "./settings";
-import { openKeys, passphraseProblem, sealKeys, type SealedPayload } from "./keyVault";
+import { openKeys, passphraseProblem, sealKeys } from "./keyVault";
 
 /// What the Settings panel is showing.
 ///
@@ -28,13 +28,6 @@ export interface KeySyncTransport {
   pullSealedKeys(): Promise<string | null | undefined>;
   pushSealedKeys(sealed: string): Promise<boolean>;
   clearSealedKeys(): Promise<boolean>;
-}
-
-/// The two wifi fields the backup carries alongside the keys (see
-/// SealedPayload.wifi). Settings satisfies this as it stands.
-export interface WifiFields {
-  wifiSsid: string | null;
-  wifiPassword: string;
 }
 
 export type KeySyncResult = { ok: true } | { ok: false; message: string };
@@ -63,27 +56,7 @@ export class KeySync {
     private readonly keys: NamedKeyStore,
     private readonly transport: KeySyncTransport,
     private readonly onChange: () => void = () => {},
-    private readonly wifi: WifiFields | null = null,
   ) {}
-
-  /// What gets sealed: the picker, and the church wifi as one unit.
-  private payload(): SealedPayload {
-    const payload: SealedPayload = { keys: this.keys.list(), selectedId: this.keys.selectedId };
-    if (this.wifi) {
-      const ssid = this.wifi.wifiSsid;
-      payload.wifi = ssid === null ? null : { ssid, password: this.wifi.wifiPassword };
-    }
-    return payload;
-  }
-
-  /// Take the stored wifi, when the blob carries any opinion about it. Both
-  /// fields are written, so this machine never ends up with one laptop's
-  /// network name and another's password.
-  private restoreWifi(payload: SealedPayload): void {
-    if (!this.wifi || payload.wifi === undefined) return;
-    this.wifi.wifiSsid = payload.wifi?.ssid ?? null;
-    this.wifi.wifiPassword = payload.wifi?.password ?? "";
-  }
 
   get status(): KeySyncState {
     return this.state;
@@ -130,9 +103,6 @@ export class KeySync {
           if (selected !== null && this.keys.list().some((k) => k.id === selected)) {
             this.keys.selectedId = selected;
           }
-          // The wifi has no such live-service hazard: it is read when the sheet
-          // is drawn, and the backup is the shared truth.
-          this.restoreWifi(payload);
           this.knownSealed = sealed;
         }
       }
@@ -153,7 +123,10 @@ export class KeySync {
     if (this.keys.list().length === 0) {
       return { ok: false, message: "Add an API key first — there is nothing to back up yet." };
     }
-    const sealed = await sealKeys(passphrase, this.payload());
+    const sealed = await sealKeys(passphrase, {
+      keys: this.keys.list(),
+      selectedId: this.keys.selectedId,
+    });
     if (!(await this.transport.pushSealedKeys(sealed))) {
       return { ok: false, message: "Could not reach the account. Nothing was stored." };
     }
@@ -185,7 +158,6 @@ export class KeySync {
       return { ok: false, message: "That passphrase did not open the keys." };
     }
     this.keys.restore(payload.keys, payload.selectedId);
-    this.restoreWifi(payload);
     this.knownSealed = sealed;
     this.passphrase = passphrase;
     this.state = "unlocked";
@@ -228,7 +200,10 @@ export class KeySync {
         this.onChange();
         return;
       }
-      const sealed = await sealKeys(this.passphrase, this.payload());
+      const sealed = await sealKeys(this.passphrase, {
+        keys: this.keys.list(),
+        selectedId: this.keys.selectedId,
+      });
       if (await this.transport.pushSealedKeys(sealed)) this.knownSealed = sealed;
     } finally {
       this.writing = false;

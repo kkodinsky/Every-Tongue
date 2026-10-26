@@ -324,17 +324,20 @@ export class Settings {
   /// browser store. Blank is the default and the feature simply does not appear
   /// — a church that would rather not do this does nothing.
   ///
-  /// Not in SYNCED_KEYS, on purpose: that row is readable, and the password is
-  /// still a credential. Name and password follow the account inside the
-  /// church's sealed key backup instead (see SealedPayload.wifi), as a pair.
+  /// Both fields follow the church account like the other church settings
+  /// (SYNCED_KEYS), the password included, stored readable in the church's row.
   get wifiSsid(): string | null {
     const raw = this.storage.getItem(KEYS.wifiSsid)?.trim();
     return raw ? raw : null;
   }
+  ///
+  /// Cleared is stored as "", not removed. The name follows the church account
+  /// (consoleConfig.ts), and there "" means "this church took its wifi off the
+  /// sheet" while an absent key means "never set here" — the difference between
+  /// a removal that should reach the other laptops and a fresh laptop that must
+  /// not erase theirs.
   set wifiSsid(ssid: string | null) {
-    const trimmed = ssid?.trim();
-    if (!trimmed) this.storage.removeItem(KEYS.wifiSsid);
-    else this.storage.setItem(KEYS.wifiSsid, trimmed);
+    this.storage.setItem(KEYS.wifiSsid, ssid?.trim() ?? "");
   }
 
   /// NOT trimmed, unlike the SSID: a trailing space is a legal character in a

@@ -80,29 +80,3 @@ it("opens under a passphrase whose accents were composed differently", async () 
   const sealed = await sealKeys(composed, payload);
   expect(await openKeys(decomposed, sealed)).toEqual(payload);
 });
-
-describe("keyVault wifi", () => {
-  it("carries the church wifi sealed alongside the keys", async () => {
-    const withWifi = { ...payload, wifi: { ssid: "Church Guest", password: "psalm 23 " } };
-    const sealed = await sealKeys(PASS, withWifi);
-    expect(sealed).not.toContain("psalm 23");
-    expect(sealed).not.toContain("Church Guest");
-    await expect(openKeys(PASS, sealed)).resolves.toEqual(withWifi);
-    // No wifi on the sheet is an opinion too, and survives the round trip.
-    await expect(openKeys(PASS, await sealKeys(PASS, { ...payload, wifi: null }))).resolves.toEqual(
-      { ...payload, wifi: null },
-    );
-  });
-
-  it("leaves wifi undefined for a blob sealed before wifi travelled", async () => {
-    const opened = await openKeys(PASS, await sealKeys(PASS, payload));
-    expect(opened).not.toBeNull();
-    expect("wifi" in opened!).toBe(false);
-  });
-
-  it("reads a malformed wifi entry as none rather than refusing the keys", async () => {
-    const odd = { ...payload, wifi: { ssid: 7, password: "x" } } as unknown as typeof payload;
-    const opened = await openKeys(PASS, await sealKeys(PASS, odd));
-    expect(opened).toEqual({ ...payload, wifi: null });
-  });
-});

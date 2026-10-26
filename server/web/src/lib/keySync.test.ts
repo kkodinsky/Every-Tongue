@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { KeySync, type KeySyncTransport } from "./keySync";
-import { NamedKeyStore, Settings, type KeyValueStorage } from "./settings";
+import { NamedKeyStore, type KeyValueStorage } from "./settings";
 
 class Memory implements KeyValueStorage {
   private readonly map = new Map<string, string>();
@@ -273,77 +273,5 @@ describe("KeySync against another laptop", () => {
     const result = await sync.unlock(PASS);
     expect(result).toEqual({ ok: false, message: expect.stringContaining("Could not reach") });
     expect(sync.status).toBe("off");
-  });
-});
-
-/// The church wifi rides in the same sealed blob as the keys — never in the
-/// readable console_config row — and always as a name-and-password pair.
-describe("KeySync wifi", () => {
-  const laptop = () => {
-    const settings = new Settings(new Memory());
-    const sync = new KeySync(settings.geminiKeys, row, () => {}, settings);
-    return { settings, sync };
-  };
-
-  it("brings the church wifi to a second machine with the keys", async () => {
-    const office = laptop();
-    office.settings.geminiKeys.selectedId = office.settings.geminiKeys.add("Main", "AIza-main").id;
-    office.settings.wifiSsid = "Church Guest";
-    office.settings.wifiPassword = "psalm 23 ";
-    await office.sync.enable(PASS);
-    expect(row.sealed).not.toContain("psalm 23");
-
-    const desk = laptop();
-    expect(desk.settings.wifiSsid).toBeNull();
-    await expect(desk.sync.unlock(PASS)).resolves.toEqual({ ok: true });
-    expect(desk.settings.wifiSsid).toBe("Church Guest");
-    expect(desk.settings.wifiPassword).toBe("psalm 23 ");
-  });
-
-  it("keeps the wifi current as it changes, and follows another laptop's edit", async () => {
-    const office = laptop();
-    office.settings.geminiKeys.add("Main", "AIza-main");
-    office.settings.wifiSsid = "Old Net";
-    office.settings.wifiPassword = "old-pass";
-    await office.sync.enable(PASS);
-
-    const desk = laptop();
-    await desk.sync.unlock(PASS);
-    expect(desk.settings.wifiSsid).toBe("Old Net");
-
-    office.settings.wifiSsid = "New Net";
-    office.settings.wifiPassword = "new-pass";
-    await office.sync.resync();
-    await desk.sync.refresh();
-    expect(desk.settings.wifiSsid).toBe("New Net");
-    expect(desk.settings.wifiPassword).toBe("new-pass");
-  });
-
-  it("clears both fields when the church removed its wifi", async () => {
-    const office = laptop();
-    office.settings.geminiKeys.add("Main", "AIza-main");
-    await office.sync.enable(PASS); // no wifi set
-
-    const desk = laptop();
-    desk.settings.wifiSsid = "Stale Net";
-    desk.settings.wifiPassword = "stale";
-    await desk.sync.unlock(PASS);
-    // Not a stale password left behind under no name, nor the stale name with
-    // nothing: the pair goes together.
-    expect(desk.settings.wifiSsid).toBeNull();
-    expect(desk.settings.wifiPassword).toBe("");
-  });
-
-  it("leaves this machine's wifi alone when the backup predates wifi", async () => {
-    // A blob sealed by a console without wifi support, i.e. no wifi field.
-    keys.selectedId = keys.add("Main", "AIza-main").id;
-    await sync.enable(PASS);
-
-    const desk = laptop();
-    desk.settings.wifiSsid = "Church Guest";
-    desk.settings.wifiPassword = "pw";
-    await desk.sync.unlock(PASS);
-    expect(desk.settings.wifiSsid).toBe("Church Guest");
-    expect(desk.settings.wifiPassword).toBe("pw");
   });
 });

@@ -24,6 +24,7 @@ import {
   applyConfig,
   changedKeys,
   configsEqual,
+  confirmedConfig,
   snapshotConfig,
   type ConsoleConfig,
 } from "./consoleConfig";
@@ -422,14 +423,15 @@ export class Account {
     const local = snapshotConfig(this.storage);
     const pending = this.pushed ? changedKeys(this.pushed, local) : [];
     applyConfig(this.storage, remote);
-    this.pushed = snapshotConfig(this.storage);
-    if (pending.length === 0) return;
+    // What the ROW says, not what this browser now holds: applyConfig keeps a
+    // local wifi the row has never carried, and that wifi still has to go up.
+    this.pushed = confirmedConfig(remote);
     for (const key of pending) {
       const value = local[key];
       if (value === undefined) this.storage.removeItem(key);
       else this.storage.setItem(key, value);
     }
-    this.scheduleSync();
+    if (!configsEqual(this.pushed, snapshotConfig(this.storage))) this.scheduleSync();
   }
 
   /// Note that settings may have changed. Cheap and safe to call on every store
