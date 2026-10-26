@@ -196,6 +196,10 @@ interface RemotePeer {
   lastLevel?: number;
 }
 
+/// An offer, and when it was first turned away for want of a slot (see
+/// RemoteControl.deferred).
+type DeferredOffer = PendingOffer & { heldSinceMs?: number };
+
 /// A snapshot as sent, and as the string the per-device dedupe compares.
 interface BuiltSnapshot {
   snapshot: Omit<RemoteSnapshot, "t" | "atMs">;
@@ -217,7 +221,7 @@ export class RemoteControl {
   /// for good unless it is kept — and the device that sent it would sit out
   /// its whole answer window for nothing. Retried on the next poll, and
   /// dropped once older than that window, when the device has given up on it.
-  private deferred: (PendingOffer & { heldSinceMs?: number })[] = [];
+  private deferred: DeferredOffer[] = [];
 
   constructor(deps: RemoteControlDeps) {
     this.deps = deps;
@@ -367,6 +371,10 @@ export class RemoteControl {
     try {
       await this.deps.signal.claimRoom(room, this.hostSecret);
     } catch (e) {
+      // Stopped while the claim was in flight: whatever it says is about a
+      // room this instance no longer runs, and acting on it would stop — or
+      // replace — whatever the owner has started since.
+      if (this.roomCode !== room) return;
       if (e instanceof SignalError && e.code === "room_taken") {
         this.roomTaken(room);
         return;
@@ -382,6 +390,7 @@ export class RemoteControl {
         ];
         for (const offer of offers) this.acceptOffer(offer);
       } catch (e) {
+        if (this.roomCode !== current) return; // stopped mid-request; see above
         if (e instanceof SignalError && e.code === "not_configured") {
           this.deps.onError("remote control needs the signalling store — stopping");
           this.stop();
@@ -416,12 +425,17 @@ export class RemoteControl {
   /// A peer knocked. Reserve its slot synchronously — before any await — for
   /// the reason listenerBroadcast documents at length: a cap tested against a
   /// map that is only written after an await is not a cap.
-  private acceptOffer(offer: PendingOffer): void {
+  private acceptOffer(offer: DeferredOffer): void {
     // Not a remote. This room is only ever published to remotes, so an offer
     // without the role is a stray or a probe; it is dropped without ceremony
     // rather than being handed an audio feed it did not ask for.
     if (offer.role !== "remote") return;
     if (this.peers.has(offer.peer)) return; // a retry of one already in flight
+    // A deferred offer past its device's answer window is answered to nobody:
+    // the device has moved on to a fresh offer, and this one would only hold a
+    // negotiating slot that a live attempt needs.
+    const now = this.deps.now?.() ?? Date.now();
+    if (offer.heldSinceMs !== undefined && now - offer.heldSinceMs >= OFFER_PATIENCE_MS) return;
     if (this.connectedCount >= MAX_REMOTES) {
       this.deps.onError(`remote limit reached (${MAX_REMOTES}) — a device was refused`);
       return;
@@ -429,9 +443,7 @@ export class RemoteControl {
     let pending = 0;
     for (const peer of this.peers.values()) if (!peer.authenticated) pending++;
     if (pending >= MAX_PENDING) {
-      const now = this.deps.now?.() ?? Date.now();
-      const held = offer as PendingOffer & { heldSinceMs?: number };
-      const since = held.heldSinceMs ?? now;
+      const since = offer.heldSinceMs ?? now;
       if (now - since < OFFER_PATIENCE_MS && !this.deferred.some((o) => o.peer === offer.peer)) {
         this.deferred.push({ ...offer, heldSinceMs: since });
       }

@@ -749,4 +749,34 @@ describe("RemoteControl", () => {
     expect(builds).toBe(1);
     h.control.stop();
   });
+  it("answers no deferred offer once its device has stopped waiting for it", async () => {
+    // Codex review: a deferred offer skipped the age check when a slot freed,
+    // and an abandoned attempt then held that slot for another 30 s.
+    const h = harness();
+    h.control.start();
+    const stale = { ...remoteOffer("4444dddd"), heldSinceMs: h.now - 25_000 };
+    h.control["acceptOffer"](stale);
+    expect(h.peers).toHaveLength(0);
+    h.control.stop();
+  });
+
+  it("says nothing to its owner about a request that outlived a stop", async () => {
+    // Codex review: a claim in flight across stop() reported "room_taken" for
+    // an instance the store had already replaced, orphaning the new one.
+    let refuse: (e: unknown) => void = () => {};
+    const h = harness({
+      signal: {
+        claimRoom: () => new Promise<void>((_, reject) => (refuse = reject)),
+        releaseRoom: async () => {},
+        pullOffers: async () => [],
+        sendAnswer: async () => {},
+      } as unknown as SignalClient,
+    });
+    h.control.start();
+    h.control.stop();
+    refuse(new SignalError("no", "room_taken"));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(h.stopped).toEqual([]);
+    expect(h.errors).toEqual([]);
+  });
 });

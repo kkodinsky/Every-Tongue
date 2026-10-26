@@ -1286,7 +1286,7 @@ export class AppStore {
   /// standing (see channel/remoteControl.ts).
   startRemote(): void {
     if (this.remote || !this.settings.remoteEnabled) return;
-    this.remote = new RemoteControl({
+    const remote: RemoteControl = new RemoteControl({
       signal: this.signal,
       pairing: () => ({ room: this.settings.remoteRoom, key: this.settings.remoteKey }),
       snapshot: () => this.remoteSnapshot(),
@@ -1310,6 +1310,10 @@ export class AppStore {
       },
       onChange: () => this.emit(),
       onStopped: (why) => {
+        // Only the CURRENT instance may clear itself. One the operator already
+        // replaced (switched off and on again) can still hear back from a
+        // request it sent before, and must not orphan its successor.
+        if (this.remote !== remote) return;
         // Forgotten, so a later start is a real start rather than a no-op on
         // an instance that is no longer polling.
         this.remote = null;
@@ -1331,7 +1335,8 @@ export class AppStore {
         this.emit();
       },
     });
-    this.remote.start();
+    this.remote = remote;
+    remote.start();
   }
 
   /// "Unpair all devices": a new key, and every device on the old one off now.
