@@ -563,17 +563,11 @@ export class SettingsScreen implements Screen {
           {
             class: "subtle",
             onclick: () => {
-              s.rotateRemoteKey();
               // The drawn code is now stale in the one way that matters — it
               // encodes a key nothing accepts — so it is redrawn before the
               // operator can scan it.
               this.renderedPairingUrl = null;
-              this.store.errorLog.record(
-                Date.now(),
-                "state",
-                "remote: paired devices were unpaired — a new pairing code was minted",
-              );
-              this.store.emit();
+              this.store.unpairRemotes();
             },
           },
           ["Unpair all devices"],

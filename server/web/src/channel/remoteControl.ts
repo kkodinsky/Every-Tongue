@@ -68,6 +68,22 @@ export const MAX_REMOTES = 4;
 /// legitimate reason to have two is a device rebuilding over a flaky wifi.
 const MAX_PENDING = 2;
 
+/// How long an unproved peer may hold one of those slots, counted from the
+/// moment it knocked rather than from its channel opening. A device that got an
+/// answer and then walked out of wifi range never opens a channel, so the auth
+/// timer in challenge() never starts — and the browser may sit in "checking"
+/// far longer than this before it calls the connection failed. Two such peers
+/// would otherwise lock the booth's own iPad out for as long as that takes.
+export const NEGOTIATE_TIMEOUT_MS = 30_000;
+
+/// How long a peer's last words get before its connection is torn down. A
+/// refusal sent and followed at once by RTCPeerConnection.close() is discarded
+/// with the rest of the buffer, so the device never learns it was refused and
+/// retries forever on a key nothing accepts. Closing the CHANNEL first runs its
+/// graceful closing procedure, which sends what is queued; this is only the
+/// ceiling for a channel that never reports closed.
+export const FAREWELL_MS = 1000;
+
 /// Poll cadences, in the order the comment at the top of this file explains
 /// them.
 /// With something already connected the poll is no longer about that device —
@@ -86,6 +102,10 @@ const POLL_IDLE_SLOW_MS = 20_000;
 /// before it backs off. Five minutes covers the pre-service window where
 /// somebody is actually picking the iPad up.
 const IDLE_PATIENCE_MS = 5 * 60_000;
+/// How long a deferred offer is worth answering: the remote page's own answer
+/// window (remote.ts, ANSWER_TIMEOUT_MS). Past it the device has already moved
+/// to a fresh offer of its own.
+const OFFER_PATIENCE_MS = 20_000;
 
 /// How eagerly to look for a device, given what the console is doing.
 ///
@@ -144,6 +164,11 @@ export interface RemoteControlDeps {
   onEvent: (message: string) => void;
   onError: (message: string) => void;
   onChange: () => void;
+  /// Called when this control room stopped ITSELF — its code is held by
+  /// another console, or the deployment cannot signal at all. The owner must
+  /// hear about it: a stopped instance it still holds would make every later
+  /// start a no-op, and Settings would wait on a room that is never opening.
+  onStopped?: (why: "room_taken" | "not_configured") => void;
   createPeer?: () => RTCPeerConnection;
   now?: () => number;
   storage?: KeyValueStorage | null;
@@ -157,6 +182,9 @@ interface RemotePeer {
   authenticated: boolean;
   /// Cleared on a successful handshake; fires a refusal otherwise.
   authTimer: ReturnType<typeof setTimeout> | null;
+  /// Bounds the whole negotiation, from the knock to the proof. See
+  /// NEGOTIATE_TIMEOUT_MS.
+  negotiateTimer: ReturnType<typeof setTimeout> | null;
   /// Last snapshot written, so an unchanged console costs nothing. Same trick
   /// the listener caption push uses, and it matters more here: a standby
   /// console with nobody speaking is byte-identical twice a second forever.
@@ -166,6 +194,12 @@ interface RemotePeer {
   /// nothing to report from one that has gone away.
   sentSnapshotAtMs?: number;
   lastLevel?: number;
+}
+
+/// A snapshot as sent, and as the string the per-device dedupe compares.
+interface BuiltSnapshot {
+  snapshot: Omit<RemoteSnapshot, "t" | "atMs">;
+  payload: string;
 }
 
 export class RemoteControl {
@@ -178,6 +212,12 @@ export class RemoteControl {
   private levelTimer: ReturnType<typeof setInterval> | null = null;
   /// When this console last had an authenticated remote, for the poll backoff.
   private lastSeenMs: number;
+  /// Offers that arrived while every negotiating slot was taken. The pull
+  /// CONSUMES offers from the store, so one that is turned away here is gone
+  /// for good unless it is kept — and the device that sent it would sit out
+  /// its whole answer window for nothing. Retried on the next poll, and
+  /// dropped once older than that window, when the device has given up on it.
+  private deferred: (PendingOffer & { heldSinceMs?: number })[] = [];
 
   constructor(deps: RemoteControlDeps) {
     this.deps = deps;
@@ -224,17 +264,58 @@ export class RemoteControl {
     this.levelTimer = null;
     for (const peer of this.peers.values()) this.closePeer(peer);
     this.peers.clear();
+    this.deferred = [];
     this.releaseClaim(room, secret);
+    this.deps.onChange();
+  }
+
+  /// Every device off, at once — the other half of "Unpair all devices".
+  ///
+  /// Rotating the key alone only stops the NEXT handshake: a device already
+  /// proved stays proved, and an operator who unpaired because the code had
+  /// been seen by the wrong person would still have that person able to end
+  /// the service. Each device is told why before it goes, so it drops its
+  /// stored pairing and shows the pairing panel instead of retrying.
+  unpairAll(): void {
+    const why = "This console unpaired its devices. Scan the new pairing code at the desk.";
+    for (const [peer, entry] of [...this.peers]) {
+      this.send(entry, { t: "denied", why });
+      this.dropPeer(peer, "unpaired at the console");
+    }
     this.deps.onChange();
   }
 
   private closePeer(peer: RemotePeer): void {
     if (peer.authTimer !== null) clearTimeout(peer.authTimer);
+    if (peer.negotiateTimer !== null) clearTimeout(peer.negotiateTimer);
     peer.authTimer = null;
+    peer.negotiateTimer = null;
+    const pc = peer.pc;
+    const channel = peer.channel;
+    const closePc = (): void => {
+      try {
+        pc.close();
+      } catch {
+        /* already gone */
+      }
+    };
+    // Nothing queued, or nothing to queue it on: no reason to wait.
+    if (!channel || channel.readyState !== "open") {
+      closePc();
+      return;
+    }
+    // The channel first, so whatever was just sent (a refusal, above all)
+    // reaches the device; the connection once it has, or at the ceiling.
+    const ceiling = setTimeout(closePc, FAREWELL_MS);
+    channel.onclose = () => {
+      clearTimeout(ceiling);
+      closePc();
+    };
     try {
-      peer.pc.close();
+      channel.close();
     } catch {
-      /* already gone */
+      clearTimeout(ceiling);
+      closePc();
     }
   }
 
@@ -295,12 +376,16 @@ export class RemoteControl {
       const current = this.roomCode;
       if (!current) break;
       try {
-        const offers = await this.deps.signal.pullOffers(current, this.hostSecret ?? undefined);
+        const offers = [
+          ...this.deferred.splice(0),
+          ...(await this.deps.signal.pullOffers(current, this.hostSecret ?? undefined)),
+        ];
         for (const offer of offers) this.acceptOffer(offer);
       } catch (e) {
         if (e instanceof SignalError && e.code === "not_configured") {
           this.deps.onError("remote control needs the signalling store — stopping");
           this.stop();
+          this.deps.onStopped?.("not_configured");
           return;
         }
         if (e instanceof SignalError && e.code === "not_host") {
@@ -316,12 +401,16 @@ export class RemoteControl {
     }
   }
 
+  /// The owner decides what happens next (see onStopped). The store mints a
+  /// fresh room and reopens on it, which is why the line says to re-pair
+  /// rather than how to get this room back: no button at this desk can.
   private roomTaken(room: string): void {
     this.deps.onError(
-      `remote control room ${room} is held by another console — pair again from ` +
-        `Settings → Remote control to mint a new one`,
+      `remote control room ${room} is held by another console — a new one was ` +
+        `opened; pair devices again from Settings → Remote control`,
     );
     this.stop();
+    this.deps.onStopped?.("room_taken");
   }
 
   /// A peer knocked. Reserve its slot synchronously — before any await — for
@@ -339,7 +428,15 @@ export class RemoteControl {
     }
     let pending = 0;
     for (const peer of this.peers.values()) if (!peer.authenticated) pending++;
-    if (pending >= MAX_PENDING) return;
+    if (pending >= MAX_PENDING) {
+      const now = this.deps.now?.() ?? Date.now();
+      const held = offer as PendingOffer & { heldSinceMs?: number };
+      const since = held.heldSinceMs ?? now;
+      if (now - since < OFFER_PATIENCE_MS && !this.deferred.some((o) => o.peer === offer.peer)) {
+        this.deferred.push({ ...offer, heldSinceMs: since });
+      }
+      return;
+    }
 
     const pc = this.deps.createPeer?.() ?? new RTCPeerConnection({ iceServers: REMOTE_ICE_SERVERS });
     const entry: RemotePeer = {
@@ -348,8 +445,12 @@ export class RemoteControl {
       nonce: generateNonce(),
       authenticated: false,
       authTimer: null,
+      negotiateTimer: null,
     };
     this.peers.set(offer.peer, entry);
+    entry.negotiateTimer = setTimeout(() => {
+      if (!entry.authenticated) this.dropPeer(offer.peer, "did not finish connecting");
+    }, NEGOTIATE_TIMEOUT_MS);
 
     // The REMOTE opens the channel: an answerer cannot add a data section the
     // offer did not carry, so anything this side created would never be
@@ -461,7 +562,9 @@ export class RemoteControl {
       return;
     }
     if (entry.authTimer !== null) clearTimeout(entry.authTimer);
+    if (entry.negotiateTimer !== null) clearTimeout(entry.negotiateTimer);
     entry.authTimer = null;
+    entry.negotiateTimer = null;
     entry.authenticated = true;
     this.lastSeenMs = this.deps.now?.() ?? Date.now();
     this.send(entry, { t: "welcome", proof: mine, console: this.deps.name() });
@@ -469,7 +572,8 @@ export class RemoteControl {
     // Straight away, rather than on the next tick: the surface is blank until
     // the first snapshot lands, and half a second of blank on a control surface
     // reads as a device that did not connect.
-    this.pushTo(peer, entry);
+    const built = this.buildSnapshot();
+    if (built) this.pushTo(entry, built);
     this.deps.onChange();
   }
 
@@ -515,37 +619,45 @@ export class RemoteControl {
   }
 
   private pushSnapshots(): void {
-    if (this.peers.size === 0) return;
-    for (const [peer, entry] of this.peers) {
-      if (!entry.authenticated) continue;
-      this.pushTo(peer, entry);
+    const targets = [...this.peers.values()].filter((entry) => entry.authenticated);
+    if (targets.length === 0) return;
+    // Built and serialized ONCE per tick, however many devices are watching:
+    // this runs twice a second on the laptop that is also carrying the capture
+    // and the engine sockets.
+    const built = this.buildSnapshot();
+    if (!built) return;
+    for (const entry of targets) this.pushTo(entry, built);
+  }
+
+  /// The snapshot as an object and as the string the dedupe compares, or null
+  /// when it could not be built. A snapshot that cannot be built must never
+  /// reach the service: the device sees a stale surface and its own "not
+  /// updating" warning, which is the honest outcome.
+  private buildSnapshot(): BuiltSnapshot | null {
+    try {
+      const snapshot = this.deps.snapshot();
+      return { snapshot, payload: JSON.stringify(snapshot) };
+    } catch (e) {
+      console.warn(`[remote] snapshot failed: ${String(e)}`);
+      return null;
     }
   }
 
   /// One device's snapshot. Skipped when nothing has changed — the steady state
   /// of a console in standby, and of one between utterances mid-service — but
   /// never skipped for longer than the heartbeat.
-  private pushTo(peer: string, entry: RemotePeer): void {
-    let payload: string;
-    try {
-      const snapshot = this.deps.snapshot();
-      const now = this.deps.now?.() ?? Date.now();
-      // The clock is left OUT of the comparison and stamped after it, so a
-      // console whose state has not changed does not push a fresh snapshot
-      // twice a second purely because time passed. The remote runs its own
-      // elapsed clock off `elapsedMs` for exactly this reason.
-      payload = JSON.stringify(snapshot);
-      const due = now - (entry.sentSnapshotAtMs ?? 0) >= SNAPSHOT_HEARTBEAT_MS;
-      if (payload === entry.sentSnapshot && !due) return;
-      entry.sentSnapshot = payload;
-      entry.sentSnapshotAtMs = now;
-      this.send(entry, { t: "snap", atMs: now, ...snapshot });
-    } catch (e) {
-      // A snapshot that cannot be built must never reach the service. The
-      // device sees a stale surface and its own "not updating" warning, which
-      // is the honest outcome.
-      console.warn(`[remote] snapshot for ${peer.slice(0, 8)} failed: ${String(e)}`);
-    }
+  ///
+  /// The clock is left OUT of the comparison and stamped after it, so a console
+  /// whose state has not changed does not push a fresh snapshot twice a second
+  /// purely because time passed. The remote runs its own elapsed clock off
+  /// `elapsedMs` for exactly this reason.
+  private pushTo(entry: RemotePeer, built: BuiltSnapshot): void {
+    const now = this.deps.now?.() ?? Date.now();
+    const due = now - (entry.sentSnapshotAtMs ?? 0) >= SNAPSHOT_HEARTBEAT_MS;
+    if (built.payload === entry.sentSnapshot && !due) return;
+    entry.sentSnapshot = built.payload;
+    entry.sentSnapshotAtMs = now;
+    this.send(entry, { t: "snap", atMs: now, ...built.snapshot });
   }
 
   private pushLevels(): void {

@@ -576,6 +576,17 @@ export class Settings {
     return key;
   }
 
+  /// A fresh control room, for the one case the stable room cannot survive:
+  /// another console holds it. Unpairing keeps the room on purpose (above), so
+  /// without this there is no way off a code somebody else claimed. The key
+  /// rotates with it — a device that knew the old room is re-paired anyway.
+  rotateRemoteRoom(): string {
+    const room = generateRoomCode();
+    this.storage.setItem(KEYS.remoteRoom, room);
+    this.rotateRemoteKey();
+    return room;
+  }
+
   /// The simultaneous translation feeds. Always returns exactly SLOT_COUNT
   /// slots with slot 0 forced enabled, so malformed/partial stored data can
   /// never leave the console with nothing to run.

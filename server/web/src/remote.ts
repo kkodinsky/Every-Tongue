@@ -30,7 +30,14 @@ import {
   type RemoteCommand,
   type RemoteSnapshot,
 } from "./lib/remoteProtocol";
-import { pairingUrl, parsePairing, proofFor, sameProof, type Pairing } from "./lib/remoteAuth";
+import {
+  generateNonce,
+  pairingUrl,
+  parsePairing,
+  proofFor,
+  sameProof,
+  type Pairing,
+} from "./lib/remoteAuth";
 import { generatePeerId, iceGathered, rateLimitWaitMs, SignalClient } from "./lib/signaling";
 import type { CaptionLine } from "./lib/captionBuffer";
 import type { LogEntry } from "./ui/errorLog";
@@ -291,10 +298,24 @@ async function connect(): Promise<void> {
   // asking for a track would put a microphone prompt in front of an operator
   // holding a tablet, and offering one would send a second copy of the sermon
   // out of the booth laptop for nobody.
-  await connection.setLocalDescription(await connection.createOffer());
-  await iceGathered(connection);
-  const sdp = connection.localDescription?.sdp;
-  if (!sdp) throw new Error("no local description");
+  //
+  // Inside a try of its own: connect() is called with `void`, so anything this
+  // throws would be an unhandled rejection with no retry behind it, and the band
+  // would read "connecting…" for as long as anyone cared to watch it.
+  let sdp: string;
+  try {
+    await connection.setLocalDescription(await connection.createOffer());
+    await iceGathered(connection);
+    const local = connection.localDescription?.sdp;
+    if (!local) throw new Error("no local description");
+    sdp = local;
+  } catch (e) {
+    if (mine !== run) return;
+    setLink("could not start a connection", "bad");
+    console.warn(`[remote] offer failed: ${String(e)}`);
+    scheduleReconnect();
+    return;
+  }
 
   let throttledMs = 0;
   async function waitOutThrottle(e: unknown): Promise<number> {
@@ -399,8 +420,7 @@ async function answerChallenge(version: number, consoleNonce: string): Promise<v
     setLink("version mismatch — reload both", "bad");
     return;
   }
-  const remoteNonce = crypto.getRandomValues(new Uint8Array(16));
-  const nonce = Array.from(remoteNonce, (b) => b.toString(16).padStart(2, "0")).join("");
+  const nonce = generateNonce();
   let proof: string;
   let expected: string;
   try {
@@ -504,8 +524,18 @@ holdButton.addEventListener("click", () => {
   send({ do: "hold", on: !(latest?.transport.holding ?? false) });
 });
 endButton.addEventListener("click", () => askConfirm());
-volume.addEventListener("input", () => send({ do: "volume", v: Number(volume.value) }));
+// Sliders send on RELEASE ("change"), not on every step of the drag
+// ("input"). Each command the console lands is a line in the operator's event
+// log, so one drag from 40% to 80% used to write some forty of them — enough to
+// push a real failure out of the log tail both surfaces show. While dragging,
+// the gate's readout follows the thumb locally so the operator still sees the
+// number they are choosing.
+volume.addEventListener("change", () => send({ do: "volume", v: Number(volume.value) }));
 gate.addEventListener("input", () => {
+  const v = Number(gate.value);
+  gateReadout.textContent = v <= GATE_FLOOR_MIN_DB ? "off" : `${v} dBFS`;
+});
+gate.addEventListener("change", () => {
   const v = Number(gate.value);
   send({ do: "gate", db: v <= GATE_FLOOR_MIN_DB ? null : v });
 });

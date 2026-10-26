@@ -210,6 +210,9 @@ export class AppStore {
   /// back through applyRemoteCommand, and it runs whether or not a session is
   /// live — the first thing a remote has to be able to do is start one.
   private remote: RemoteControl | null = null;
+  /// When a taken control room was last replaced, so that can only happen
+  /// once a minute (see startRemote's onStopped).
+  private remoteRemintedAtMs: number | null = null;
 
   /// The primary feed. Most UI (status pill, elapsed clock) reflects this one;
   /// kept as a getter so single-channel screens work unchanged.
@@ -1306,8 +1309,45 @@ export class AppStore {
         this.emit();
       },
       onChange: () => this.emit(),
+      onStopped: (why) => {
+        // Forgotten, so a later start is a real start rather than a no-op on
+        // an instance that is no longer polling.
+        this.remote = null;
+        // A room another console holds can never be won back from this desk,
+        // so a new one is minted and opened at once. A missing signalling
+        // store is a deployment fault: retrying would only fail again.
+        //
+        // Once a minute at most: a fresh random code being taken too means
+        // something other than bad luck (a misbehaving deployment), and a loop
+        // of minting and claiming would only hammer it.
+        if (why === "room_taken") {
+          const now = this.now();
+          if (this.remoteRemintedAtMs === null || now - this.remoteRemintedAtMs > 60_000) {
+            this.remoteRemintedAtMs = now;
+            this.settings.rotateRemoteRoom();
+            this.startRemote();
+          }
+        }
+        this.emit();
+      },
     });
     this.remote.start();
+  }
+
+  /// "Unpair all devices": a new key, and every device on the old one off now.
+  ///
+  /// Both halves, because the key alone only refuses the NEXT handshake. A
+  /// device already connected would keep full control — End Session included
+  /// — after the operator unpaired precisely to take that away.
+  unpairRemotes(): void {
+    this.settings.rotateRemoteKey();
+    this.remote?.unpairAll();
+    this.errorLog.record(
+      this.now(),
+      "state",
+      "remote: paired devices were unpaired — a new pairing code was minted",
+    );
+    this.emit();
   }
 
   stopRemote(): void {

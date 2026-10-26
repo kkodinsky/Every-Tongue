@@ -1,6 +1,12 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { MAX_REMOTES, pollDelayFor, RemoteControl } from "./remoteControl";
+import {
+  FAREWELL_MS,
+  MAX_REMOTES,
+  NEGOTIATE_TIMEOUT_MS,
+  pollDelayFor,
+  RemoteControl,
+} from "./remoteControl";
 import type { RemoteControlDeps } from "./remoteControl";
 import { proofFor } from "../lib/remoteAuth";
 import {
@@ -24,10 +30,26 @@ class FakeChannel {
   readyState: RTCDataChannelState = "connecting";
   onopen: (() => void) | null = null;
   onmessage: ((e: { data: unknown }) => void) | null = null;
+  onclose: (() => void) | null = null;
   readonly sent: ConsoleMessage[] = [];
+  /// How many messages had been sent when close() was called, or null while
+  /// open — so a test can say a refusal went out BEFORE the channel shut.
+  closedAfter: number | null = null;
+  /// Set to keep close() from reporting closed, as a real channel does while it
+  /// drains; finish() then reports it.
+  holdClose = false;
   constructor(readonly label = REMOTE_CHANNEL) {}
   send(data: string): void {
     this.sent.push(JSON.parse(data) as ConsoleMessage);
+  }
+  close(): void {
+    this.closedAfter = this.sent.length;
+    this.readyState = "closing";
+    if (!this.holdClose) this.finish();
+  }
+  finish(): void {
+    this.readyState = "closed";
+    this.onclose?.();
   }
   open(): void {
     this.readyState = "open";
@@ -88,6 +110,7 @@ interface Harness {
   claimError: string | null;
   live: boolean;
   now: number;
+  stopped: string[];
   /// Whatever the snapshot builder should currently report.
   snapshotState: { transportKind: string };
   level: number | null;
@@ -107,6 +130,7 @@ function harness(overrides: Partial<RemoteControlDeps> = {}): Harness {
     claimError: null,
     live: false,
     now: 1_000_000,
+    stopped: [],
     snapshotState: { transportKind: "idle" },
     level: null,
   };
@@ -159,6 +183,7 @@ function harness(overrides: Partial<RemoteControlDeps> = {}): Harness {
     onEvent: (m) => void h.events.push(m),
     onError: (m) => void h.errors.push(m),
     onChange: () => {},
+    onStopped: (why) => void h.stopped.push(why),
     createPeer: () => {
       const peer = new FakePeer();
       h.peers.push(peer);
@@ -592,6 +617,136 @@ describe("RemoteControl", () => {
     await vi.waitFor(() => expect(h.answers).toHaveLength(1));
     // A room still opens; it just cannot be re-claimed after a crash.
     expect(h.answers[0]!.host).toMatch(/^[0-9a-f]{32}$/);
+    h.control.stop();
+  });
+
+  // MARK: - Review fixes (2026-10-26)
+
+  it("unpairing takes an already-connected device off at once, and tells it why", async () => {
+    // Rotating the key alone only refuses the NEXT handshake; a device already
+    // proved kept full control, End Session included.
+    const h = harness();
+    const channel = await pair(h);
+    expect(h.control.connectedCount).toBe(1);
+    h.control.unpairAll();
+    expect(h.control.connectedCount).toBe(0);
+    expect(channel.last("denied")?.why).toContain("unpaired");
+    expect(channel.closedAfter).toBe(channel.sent.length);
+    expect(h.peers[0]!.closed).toBe(true);
+    expect(h.events.some((e) => e.includes("unpaired at the console"))).toBe(true);
+    h.control.stop();
+  });
+
+  it("lets a refusal reach the device before the connection is torn down", async () => {
+    // RTCPeerConnection.close() straight after send() discarded the "denied",
+    // so a device paired on a rotated key retried forever instead of showing
+    // the pairing panel. The channel closes first; the connection after it.
+    const h = harness();
+    h.queue = [remoteOffer()];
+    h.control.start();
+    await vi.waitFor(() => expect(h.peers).toHaveLength(1));
+    const channel = new FakeChannel();
+    channel.holdClose = true;
+    h.peers[0]!.attach(channel);
+    channel.open();
+    channel.receive({
+      t: "auth",
+      nonce: "f".repeat(32),
+      proof: "0".repeat(64),
+    });
+    await vi.waitFor(() => expect(channel.closedAfter).not.toBeNull());
+    // The refusal was the last thing sent before the channel began to close…
+    expect(channel.sent[channel.closedAfter! - 1]?.t).toBe("denied");
+    // …and the connection is still up while the channel drains.
+    expect(h.peers[0]!.closed).toBe(false);
+    channel.finish();
+    expect(h.peers[0]!.closed).toBe(true);
+    h.control.stop();
+  });
+
+  it("closes the connection anyway if a draining channel never reports closed", async () => {
+    vi.useFakeTimers();
+    const h = harness();
+    h.control.start();
+    h.control["acceptOffer"](remoteOffer());
+    await vi.advanceTimersByTimeAsync(0);
+    const channel = new FakeChannel();
+    channel.holdClose = true;
+    h.peers[0]!.attach(channel);
+    channel.open();
+    h.control.unpairAll();
+    expect(h.peers[0]!.closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(FAREWELL_MS);
+    expect(h.peers[0]!.closed).toBe(true);
+    h.control.stop();
+  });
+
+  it("tells its owner when it stopped itself over a taken room", async () => {
+    // The store held on to a stopped instance, so every later start was a
+    // no-op and Settings waited on a room that was never going to open.
+    const h = harness();
+    h.claimError = "room_taken";
+    h.control.start();
+    await vi.waitFor(() => expect(h.stopped).toEqual(["room_taken"]));
+  });
+
+  it("tells its owner when the deployment cannot signal", async () => {
+    const h = harness();
+    h.refuse = "not_configured";
+    h.control.start();
+    await vi.waitFor(() => expect(h.stopped).toEqual(["not_configured"]));
+  });
+
+  it("frees a negotiating slot whose channel never opens", async () => {
+    // The auth timer only starts when a channel opens. A device that got its
+    // answer and left wifi held a slot until the browser gave up on ICE.
+    vi.useFakeTimers();
+    const h = harness();
+    h.control.start();
+    h.control["acceptOffer"](remoteOffer());
+    await vi.advanceTimersByTimeAsync(NEGOTIATE_TIMEOUT_MS);
+    expect(h.peers[0]!.closed).toBe(true);
+    h.control.stop();
+  });
+
+  it("keeps an offer that arrived while every slot was taken, for the next poll", async () => {
+    // The pull consumes offers; one turned away at the cap was lost for good.
+    const h = harness();
+    h.control.start();
+    h.control["acceptOffer"](remoteOffer("1111aaaa"));
+    h.control["acceptOffer"](remoteOffer("2222bbbb"));
+    h.control["acceptOffer"](remoteOffer("3333cccc"));
+    expect(h.peers).toHaveLength(2);
+    h.peers[0]!.drive("failed");
+    // The deferred offer is answered on the next poll without being re-sent.
+    await vi.waitFor(() => expect(h.peers).toHaveLength(3), { timeout: 7000 });
+    h.control.stop();
+  });
+
+  it("builds one snapshot per tick, however many devices are watching", async () => {
+    let builds = 0;
+    const h = harness();
+    const original = h.control["deps"].snapshot;
+    h.control["deps"].snapshot = () => {
+      builds++;
+      return original();
+    };
+    await pair(h, "aaaa0001");
+    h.control["acceptOffer"](remoteOffer("aaaa0002"));
+    const pc = h.peers[h.peers.length - 1]!;
+    const second = new FakeChannel();
+    pc.attach(second);
+    second.open();
+    const nonce = "d".repeat(32);
+    second.receive({
+      t: "auth",
+      nonce,
+      proof: await proofFor(KEY, "remote", second.last("hello")!.nonce, nonce),
+    });
+    await vi.waitFor(() => expect(h.control.connectedCount).toBe(2));
+    builds = 0;
+    h.control["pushSnapshots"]();
+    expect(builds).toBe(1);
     h.control.stop();
   });
 });

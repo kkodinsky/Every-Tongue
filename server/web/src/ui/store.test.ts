@@ -7,6 +7,7 @@ import type { ChannelHandle } from "./store";
 import { AppStore } from "./store";
 import { fakeStorage, offlineSignal, silentRouter } from "./testing/fakes";
 import { LOG_TAIL } from "../lib/remoteProtocol";
+import { SignalClient } from "../lib/signaling";
 
 // A hand-drivable channel: the store only reads these fields and calls these
 // methods, so this stands in for TranslationChannel without a peer connection.
@@ -844,6 +845,58 @@ describe("AppStore — the paired remote", () => {
       expect(store.listenerRoom).toBeNull();
       store.stopRemote();
       expect(store.remoteRoom).toBeNull();
+    });
+
+    it("opens a fresh control room when another console holds its own", async () => {
+      // A stopped instance used to stay in the store, so every later start was
+      // a no-op and Settings read "Opening the control room…" forever; and the
+      // fix its error named (re-pair) kept the same room, so could not work.
+      let claims = 0;
+      const taken = new SignalClient("/api/signal", async (_url, init) => {
+        const body = JSON.parse(String(init?.body)) as { action: string };
+        if (body.action === "claim-room" && claims++ === 0) {
+          return {
+            ok: false,
+            status: 409,
+            headers: new Headers(),
+            json: async () => ({ error: "room_taken" }),
+          } as unknown as Response;
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ offers: [] }),
+        } as unknown as Response;
+      });
+      const remoteSettings = new Settings(fakeStorage());
+      remoteSettings.remoteEnabled = true;
+      const firstRoom = remoteSettings.remoteRoom;
+      const firstKey = remoteSettings.remoteKey;
+      const remoteStore = new AppStore({
+        settings: remoteSettings,
+        audioElement: document.createElement("audio"),
+        signal: taken,
+        createRouter: silentRouter,
+      });
+      remoteStore.startRemote();
+      await vi.waitFor(() => expect(claims).toBe(2));
+      expect(remoteSettings.remoteRoom).not.toBe(firstRoom);
+      expect(remoteSettings.remoteKey).not.toBe(firstKey);
+      expect(remoteStore.remoteRoom).toBe(remoteSettings.remoteRoom);
+      expect(
+        remoteStore.errorLog.entries.some((e) => e.message.includes("held by another console")),
+      ).toBe(true);
+      remoteStore.stopRemote();
+    });
+
+    it("unpairing rotates the key and writes it in the log", () => {
+      settings.remoteEnabled = true;
+      store.startRemote();
+      const before = settings.remoteKey;
+      store.unpairRemotes();
+      expect(settings.remoteKey).not.toBe(before);
+      expect(store.errorLog.entries.some((e) => e.message.includes("unpaired"))).toBe(true);
+      store.stopRemote();
     });
 
     it("is safe to start twice and stop twice", () => {
