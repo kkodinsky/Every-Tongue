@@ -418,11 +418,14 @@ export class SettingsScreen implements Screen {
         this.interpreterInput,
         el("span", { class: "switch", "aria-hidden": "true" }),
         el("span", { class: "switch-copy" }, [
-          el("span", { class: "switch-title" }, ["A human interpreter is speaking in the room"]),
+          el("span", { class: "switch-title" }, ["Someone also interprets out loud in the room"]),
           el("span", { class: "switch-hint" }, [
-            "Asks the translator not to repeat itself on speech already delivered in the " +
-              "target language. It does not stop the interpreter reaching this input: for " +
-              "that, send the console an aux carrying the speaker's mic alone.",
+            "Turn this on if a person translates the sermon aloud (a stage interpreter) " +
+              "and their voice can reach this input. The translator then skips sentences " +
+              "that are already in the listeners' language, so they don't hear them twice. " +
+              "Takes effect at the next Go Live. It only helps — it can't remove the " +
+              "interpreter's voice. The real fix is to send this console the speaker's mic " +
+              "alone, without the interpreter.",
           ]),
         ]),
       ]),

@@ -22,6 +22,7 @@ import "./remote.css";
 import { DBFS_FLOOR, faderLabel } from "./lib/audioMath";
 import { holdInert, pointerHeld } from "./ui/dom";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "./lib/noiseGate";
+import { SliderHold } from "./lib/sliderHold";
 import { tallyFor } from "./lib/consoleView";
 import {
   parseConsoleMessage,
@@ -536,6 +537,16 @@ endButton.addEventListener("click", () => askConfirm());
 // push a real failure out of the log tail both surfaces show. While dragging,
 // the gate's readout follows the thumb locally so the operator still sees the
 // number they are choosing.
+//
+// The gate is HELD from the first touch until the console reports the value it
+// was let go at (see lib/sliderHold.ts): snapshots keep arriving mid-drag, and
+// on a phone a touched range input is never focused, so a focus check let them
+// snap the thumb back under the operator's finger. Volume has the same rule,
+// written out below (volumeHeld, volumePending).
+const gateHold = new SliderHold();
+gate.addEventListener("pointerdown", () => gateHold.grab());
+gate.addEventListener("pointerup", () => gateHold.cancel());
+gate.addEventListener("pointercancel", () => gateHold.cancel());
 volume.addEventListener("input", () => {
   volumeReadout.textContent = faderLabel(Number(volume.value));
 });
@@ -548,11 +559,13 @@ volume.addEventListener("change", () => {
   send({ do: "volume", v });
 });
 gate.addEventListener("input", () => {
+  gateHold.grab();
   const v = Number(gate.value);
   gateReadout.textContent = v <= GATE_FLOOR_MIN_DB ? "off" : `${v} dBFS`;
 });
 gate.addEventListener("change", () => {
   const v = Number(gate.value);
+  gateHold.release(v);
   send({ do: "gate", db: v <= GATE_FLOOR_MIN_DB ? null : v });
 });
 listenerSwitch.addEventListener("change", () =>
@@ -644,12 +657,13 @@ function render(snapshot: RemoteSnapshot): void {
     bandError.style.display = "none";
   }
 
-  if (document.activeElement !== gate) {
-    gate.value = String(snapshot.input.floorDb ?? GATE_FLOOR_MIN_DB);
+  const floor = snapshot.input.floorDb ?? GATE_FLOOR_MIN_DB;
+  if (gateHold.shouldApply(floor)) {
+    gate.value = String(floor);
+    gateReadout.textContent =
+      snapshot.input.floorDb === null ? "off" : `${snapshot.input.floorDb} dBFS`;
+    gateReadout.className = `gate-readout${snapshot.input.floorDb === null ? "" : " engaged"}`;
   }
-  gateReadout.textContent =
-    snapshot.input.floorDb === null ? "off" : `${snapshot.input.floorDb} dBFS`;
-  gateReadout.className = `gate-readout${snapshot.input.floorDb === null ? "" : " engaged"}`;
   inputDevice.textContent = snapshot.input.device;
   inputWarning.textContent = snapshot.input.silenceRisk ?? "";
   bleedWarning.textContent = snapshot.input.bleed ?? "";

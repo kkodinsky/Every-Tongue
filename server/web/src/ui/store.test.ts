@@ -846,7 +846,7 @@ describe("the test tone", () => {
   it("beeps every feed's output by default", async () => {
     await runTest();
     expect(beeped).toEqual(["ch 1 mono", "ch 3 mono"]);
-    expect(store.audioTestResult).toContain("ch 1 mono, then ch 3 mono");
+    expect(store.audioTestResult).toContain("ch 1 mono and ch 3 mono");
     expect(store.setupSnapshot.outputTest).toBe("pass");
   });
 
@@ -868,10 +868,11 @@ describe("the test tone", () => {
     expect(store.errorLog.entries.some((e) => e.message.includes("scheduled m0"))).toBe(true);
   });
 
-  // At once, two beeps sound like one and a dead second channel goes unheard.
-  it("beeps the outputs one after another, not together", async () => {
+  // The church's tech team: "All outputs" should play on every output
+  // together, not one after another from the first.
+  it("beeps every output at the same time", async () => {
     await runTest();
-    expect(beepedAt[1]! - beepedAt[0]!).toBeGreaterThanOrEqual(TEST_TONE_SECONDS * 1000);
+    expect(beepedAt[1]! - beepedAt[0]!).toBeLessThan(TEST_TONE_SECONDS * 1000);
   });
 
   it("credits the device that was tested, even if it changes mid-tone", async () => {

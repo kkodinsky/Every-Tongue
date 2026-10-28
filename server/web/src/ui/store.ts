@@ -637,20 +637,20 @@ export class AppStore {
       router.onDiagnostic = (message) =>
         this.errorLog.record(this.now(), "device", `audio test: ${message}`);
       await router.init(deviceId, this.outputChannelCount, specs);
-      // One output at a time, never all at once. Simultaneous beeps sound like
-      // one beep, so a second channel patched to the wrong place — or to
-      // nowhere — passes unnoticed; in turn, the operator hears each output
-      // start and stop and can count them. Each wait is the full beep plus a
-      // gap, and the last adds headroom for decode/scheduling so close()
-      // can't cut it short.
-      for (const [i, target] of targets.entries()) {
-        router.enqueue(tone, parseOutputSpec(target));
-        const last = i === targets.length - 1;
-        await new Promise((resolve) => setTimeout(resolve, TEST_TONE_SECONDS * 1000 + (last ? 900 : 400)));
-      }
+      // Every target at once. It used to be one output at a time, so that a
+      // dead second channel could not hide inside one combined beep — but the
+      // church's tech team asked for the opposite (the operator, 2026-10-28): with
+      // several headset transmitters on the desk, "All outputs" should light
+      // them all together, and the picker's single-output choices already do
+      // the one-channel-at-a-time check. Each target is its own router queue,
+      // so the beeps are scheduled side by side on the context clock. The wait
+      // is one beep plus headroom for decode/scheduling, so close() can't cut
+      // it short.
+      for (const target of targets) router.enqueue(tone, parseOutputSpec(target));
+      await new Promise((resolve) => setTimeout(resolve, TEST_TONE_SECONDS * 1000 + 900));
       const state = router.state;
       router.close();
-      const where = targets.map(formatOutputSpec).join(", then ");
+      const where = targets.map(formatOutputSpec).join(" and ");
       this.audioTestResult =
         problems.length > 0
           ? `✗ ${problems.join("; ")}`
