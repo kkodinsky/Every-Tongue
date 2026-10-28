@@ -597,6 +597,28 @@ body {
   border-radius: var(--radius);
 }
 
+/* MARK: - Setup */
+
+.setup > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+/* On a wrapper, not the details element: Chrome does not lay a <details>
+   element's contents out as flex items. */
+.setup-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 6px;
+}
+
+.setup .feed-select {
+  width: 100%;
+}
+
 /* MARK: - Output */
 
 .outstate {

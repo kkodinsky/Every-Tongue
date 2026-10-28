@@ -1140,6 +1140,43 @@ describe("AppStore — the paired remote", () => {
       // Not awaited, so a second ask lands on the feed already starting.
       expect(store.applyRemoteCommand({ do: "startFeed", lang: "ko" })).toBe("already running");
     });
+
+    // The church's tech team: re-patch from the remote when the laptop is busy.
+    it("re-patches a feed's language and output from the remote", () => {
+      store.outputChannelCount = 4;
+      expect(store.applyRemoteCommand({ do: "feed", slot: 1, enabled: true, lang: "ko" })).toBeNull();
+      expect(store.applyRemoteCommand({ do: "feed", slot: 0, output: "m3" })).toBeNull();
+      expect(settings.channelSlots[1]).toMatchObject({ enabled: true, targetLanguage: "ko" });
+      expect(settings.channelSlots[0]!.output).toBe("m3");
+      expect(store.remoteSnapshot().setup?.slots[1]).toMatchObject({ enabled: true, language: "ko" });
+    });
+
+    it("refuses setup it cannot honour, in the operator's words", () => {
+      store.outputChannelCount = 2;
+      expect(store.applyRemoteCommand({ do: "feed", slot: 0, enabled: false })).toBe(
+        "feed 1 is always on",
+      );
+      expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "xx" })).toBe(
+        "this build does not speak that language",
+      );
+      expect(store.applyRemoteCommand({ do: "feed", slot: 0, output: "m5" })).toBe(
+        "the output device has no such channel",
+      );
+      expect(store.applyRemoteCommand({ do: "inputDevice", id: "gone" })).toBe(
+        "that device is not connected to the console — try Refresh",
+      );
+      expect(store.applyRemoteCommand({ do: "inputChannel", ch: 3 })).toBe(
+        "the input has 1 channel(s)",
+      );
+    });
+
+    it("refuses setup while live, as the console's own Settings does", () => {
+      store.goLive();
+      expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru" })).toBe(
+        "end the session first — setup applies at the next Go Live",
+      );
+      expect(settings.channelSlots[0]!.targetLanguage).toBe("en");
+    });
   });
 
   describe("remoteSnapshot", () => {

@@ -23,6 +23,9 @@ import { DBFS_FLOOR, faderLabel } from "./lib/audioMath";
 import { holdInert, pointerHeld } from "./ui/dom";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "./lib/noiseGate";
 import { SliderHold } from "./lib/sliderHold";
+import { outputChannelOptions } from "./lib/outputChannels";
+import { channelOptions } from "./channel/audioDevices";
+import { GEMINI_TARGETS, geminiTargetName, isGeminiTarget } from "./lib/geminiLive";
 import { tallyFor } from "./lib/consoleView";
 import {
   parseConsoleMessage,
@@ -126,6 +129,18 @@ const listenerCode = need("listenerCode");
 const listenerExtra = need("listenerExtra");
 const listenerSwitch = need<HTMLInputElement>("listenerSwitch");
 const logEl = need("log");
+const setupBlock = need("setupBlock");
+const setupLiveNote = need("setupLiveNote");
+const setupInput = need<HTMLSelectElement>("setupInput");
+const setupInputChannel = need<HTMLSelectElement>("setupInputChannel");
+const setupInputChannelField = need("setupInputChannelField");
+const setupOutput = need<HTMLSelectElement>("setupOutput");
+const setupOn1 = need<HTMLInputElement>("setupOn1");
+const setupFeed1 = need("setupFeed1");
+const setupLang = [need<HTMLSelectElement>("setupLang0"), need<HTMLSelectElement>("setupLang1")];
+const setupOut = [need<HTMLSelectElement>("setupOut0"), need<HTMLSelectElement>("setupOut1")];
+const setupChannels = need("setupChannels");
+const setupRefresh = need<HTMLButtonElement>("setupRefresh");
 const confirm = need("confirm");
 const confirmTitle = need("confirmTitle");
 const confirmBody = need("confirmBody");
@@ -568,6 +583,25 @@ gate.addEventListener("change", () => {
   gateHold.release(v);
   send({ do: "gate", db: v <= GATE_FLOOR_MIN_DB ? null : v });
 });
+// Setup. Every pick names the value it wants; the console checks it, refuses
+// while live, and the next snapshot shows what it actually took.
+setupInput.addEventListener("change", () =>
+  send({ do: "inputDevice", id: setupInput.value || null }),
+);
+setupInputChannel.addEventListener("change", () =>
+  send({ do: "inputChannel", ch: setupInputChannel.value === "" ? null : Number(setupInputChannel.value) }),
+);
+setupOutput.addEventListener("change", () =>
+  send({ do: "outputDevice", id: setupOutput.value || null }),
+);
+setupOn1.addEventListener("change", () => send({ do: "feed", slot: 1, enabled: setupOn1.checked }));
+setupLang.forEach((select, slot) =>
+  select.addEventListener("change", () => send({ do: "feed", slot, lang: select.value })),
+);
+setupOut.forEach((select, slot) =>
+  select.addEventListener("change", () => send({ do: "feed", slot, output: select.value })),
+);
+setupRefresh.addEventListener("click", () => send({ do: "refreshDevices" }));
 listenerSwitch.addEventListener("change", () =>
   send({ do: "listeners", on: listenerSwitch.checked }),
 );
@@ -693,9 +727,94 @@ function render(snapshot: RemoteSnapshot): void {
   outDetail.textContent = snapshot.output.detail;
 
   renderFeeds(snapshot);
+  renderSetup(snapshot);
   renderListeners(snapshot);
   renderCaptions(snapshot);
   renderLog(snapshot.log);
+}
+
+/// Fill a select only when its options changed, and set its value only when
+/// nobody is in it, so a snapshot never closes a picker under a thumb.
+function fillSelect(
+  select: HTMLSelectElement,
+  options: { value: string; label: string }[],
+  value: string,
+): void {
+  const key = options.map((o) => `${o.value}\u0000${o.label}`).join("|");
+  if (select.dataset["options"] !== key) {
+    select.dataset["options"] = key;
+    select.replaceChildren(
+      ...options.map((o) => {
+        const option = document.createElement("option");
+        option.value = o.value;
+        option.textContent = o.label;
+        return option;
+      }),
+    );
+  }
+  if (document.activeElement !== select) select.value = value;
+}
+
+function renderSetup(snapshot: RemoteSnapshot): void {
+  const setup = snapshot.setup;
+  setupBlock.hidden = !setup;
+  if (!setup) return;
+  const live = snapshot.transport.live;
+  setupLiveNote.textContent = live
+    ? "Live — end the session to change these. They apply at the next Go Live."
+    : "";
+
+  const devices = (list: { id: string; label: string }[], saved: string | null) => {
+    const options = [
+      { value: "", label: "System default" },
+      ...list.map((d) => ({ value: d.id, label: d.label || "Unnamed device" })),
+    ];
+    // A saved device the console can no longer see (the unplugged cable) is
+    // shown as itself rather than silently reading as the default.
+    if (saved !== null && !list.some((d) => d.id === saved)) {
+      options.push({ value: saved, label: "Not connected — previously chosen" });
+    }
+    return options;
+  };
+  fillSelect(setupInput, devices(setup.inputs, setup.inputId), setup.inputId ?? "");
+  fillSelect(setupOutput, devices(setup.outputs, setup.outputId), setup.outputId ?? "");
+  setupInputChannelField.hidden = setup.inputChannelCount <= 1;
+  fillSelect(
+    setupInputChannel,
+    channelOptions(setup.inputChannelCount),
+    setup.inputChannel === null ? "" : String(setup.inputChannel),
+  );
+
+  const outputs = outputChannelOptions(setup.outputChannelCount);
+  setup.slots.slice(0, 2).forEach((slot, i) => {
+    const languages = GEMINI_TARGETS.map((t) => ({ value: t.code, label: t.name }));
+    if (!isGeminiTarget(slot.language)) {
+      languages.push({ value: slot.language, label: `${geminiTargetName(slot.language)} (not on this device)` });
+    }
+    fillSelect(setupLang[i]!, languages, slot.language);
+    const outs = outputs.some((o) => o.value === slot.output)
+      ? outputs
+      : [...outputs, { value: slot.output, label: `${slot.output} (not on this device)` }];
+    fillSelect(setupOut[i]!, outs, slot.output);
+  });
+  const second = setup.slots[1];
+  if (document.activeElement !== setupOn1) setupOn1.checked = second?.enabled ?? false;
+  setupFeed1.hidden = !(second?.enabled ?? false);
+
+  setupChannels.textContent =
+    `The console's browser sees ${setup.inputChannelCount} input and ` +
+    `${setup.outputChannelCount} output channels.`;
+
+  for (const control of [
+    setupInput,
+    setupInputChannel,
+    setupOutput,
+    setupOn1,
+    ...setupLang,
+    ...setupOut,
+  ]) {
+    control.disabled = live;
+  }
 }
 
 function renderFeeds(snapshot: RemoteSnapshot): void {

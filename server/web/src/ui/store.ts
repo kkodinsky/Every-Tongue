@@ -15,7 +15,13 @@ import { OutputRouter } from "../channel/outputRouter";
 import { GEMINI_TARGETS, geminiTargetName, isGeminiTarget } from "../lib/geminiLive";
 import { withinMs } from "../lib/timing";
 import { feedViews, outputTelemetry, type FeedFacts } from "../lib/consoleView";
-import { LOG_TAIL, type RemoteCommand, type RemoteFeed, type RemoteSnapshot } from "../lib/remoteProtocol";
+import {
+  LOG_TAIL,
+  type RemoteCommand,
+  type RemoteFeed,
+  type RemoteSetup,
+  type RemoteSnapshot,
+} from "../lib/remoteProtocol";
 import {
   listenerMenu,
   ON_DEMAND_GRACE_MS,
@@ -29,6 +35,7 @@ import {
   distinctOutputs,
   encodeOutputSpec,
   formatOutputSpec,
+  outputChannelOptions,
   type OutputSpec,
   parseOutputSpec,
   planOutputRouting,
@@ -1812,7 +1819,84 @@ export class AppStore {
               .filter((feed) => feed.onDemand === true)
               .map((feed) => ({ code: feed.code, name: feed.name }))
           : [],
+      setup: this.remoteSetup(),
     };
+  }
+
+  /// The Settings → Audio and feed choices, for the remote's Setup block.
+  private remoteSetup(): RemoteSetup {
+    const devices = (list: { deviceId: string; label: string }[] | undefined) =>
+      (list ?? []).map((d) => ({ id: d.deviceId, label: d.label }));
+    return {
+      inputs: devices(this.devices?.inputs),
+      outputs: devices(this.devices?.outputs),
+      inputId: this.settings.inputDeviceId,
+      outputId: this.settings.outputDeviceId,
+      inputChannel: this.settings.inputChannel,
+      inputChannelCount: this.inputChannelCount,
+      outputChannelCount: this.outputChannelCount,
+      slots: this.settings.channelSlots.map((slot) => ({
+        enabled: slot.enabled,
+        language: slot.targetLanguage,
+        output: slot.output,
+      })),
+    };
+  }
+
+  /// Setup changes from a remote, under the console's own Settings rules: not
+  /// while live (they apply at the next Go Live, and Settings disables the
+  /// same pickers), and only to a device or channel this console can see.
+  private applyRemoteSetup(
+    cmd: Extract<
+      RemoteCommand,
+      { do: "inputDevice" | "inputChannel" | "outputDevice" | "feed" | "refreshDevices" }
+    >,
+  ): string | null {
+    if (cmd.do === "refreshDevices") {
+      void this.loadDevices();
+      return null;
+    }
+    if (this.channels.length > 0) return "end the session first — setup applies at the next Go Live";
+    switch (cmd.do) {
+      case "inputDevice":
+      case "outputDevice": {
+        const list = cmd.do === "inputDevice" ? this.devices?.inputs : this.devices?.outputs;
+        if (cmd.id !== null && !list?.some((d) => d.deviceId === cmd.id)) {
+          return "that device is not connected to the console — try Refresh";
+        }
+        void (cmd.do === "inputDevice" ? this.setInputDevice(cmd.id) : this.setOutputDevice(cmd.id));
+        return null;
+      }
+      case "inputChannel":
+        if (cmd.ch !== null && cmd.ch >= this.inputChannelCount) {
+          return `the input has ${this.inputChannelCount} channel(s)`;
+        }
+        this.setInputChannel(cmd.ch);
+        return null;
+      case "feed": {
+        const slots = this.settings.channelSlots;
+        const slot = slots[cmd.slot];
+        if (!slot) return "no such feed";
+        // Feed 1 is the service: Settings offers no switch for it either.
+        if (cmd.slot === 0 && cmd.enabled === false) return "feed 1 is always on";
+        if (cmd.lang !== undefined && !isGeminiTarget(cmd.lang)) {
+          return "this build does not speak that language";
+        }
+        if (cmd.output !== undefined) {
+          const offered = outputChannelOptions(this.outputChannelCount).map((o) => o.value);
+          if (!offered.includes(cmd.output)) return "the output device has no such channel";
+        }
+        slots[cmd.slot] = {
+          ...slot,
+          ...(cmd.enabled === undefined ? {} : { enabled: cmd.enabled }),
+          ...(cmd.lang === undefined ? {} : { targetLanguage: cmd.lang }),
+          ...(cmd.output === undefined ? {} : { output: cmd.output }),
+        };
+        this.settings.channelSlots = slots;
+        this.emit();
+        return null;
+      }
+    }
   }
 
   /// One command from a paired remote. Returns null when it went through, or
@@ -1885,6 +1969,12 @@ export class AppStore {
         void this.startOnDemandFeed(cmd.lang);
         return null;
       }
+      case "inputDevice":
+      case "inputChannel":
+      case "outputDevice":
+      case "feed":
+      case "refreshDevices":
+        return this.applyRemoteSetup(cmd);
     }
   }
 

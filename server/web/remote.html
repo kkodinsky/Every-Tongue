@@ -136,6 +136,51 @@
         </label>
       </section>
 
+      <!-- SETUP. For the booth whose laptop is busy with slides when a cable
+           goes: re-pick the input, the output or a feed's language and channel
+           from here. Closed by default, on the rule that keeps the operating
+           controls above uncluttered, and refused by the console while live —
+           exactly as its own Settings is. Hidden when the console is too old
+           to send its setup. -->
+      <section id="setupBlock" class="block" hidden>
+        <details id="setupDetails" class="setup">
+          <summary class="silkscreen">Setup</summary>
+          <div class="setup-body">
+            <div id="setupLiveNote" class="hint hint-warn"></div>
+            <div class="field">
+              <label class="microlabel" for="setupInput">Input — from the soundboard</label>
+              <select id="setupInput" class="feed-select"></select>
+            </div>
+            <div id="setupInputChannelField" class="field">
+              <label class="microlabel" for="setupInputChannel">Input channel</label>
+              <select id="setupInputChannel" class="feed-select"></select>
+            </div>
+            <div class="field">
+              <label class="microlabel" for="setupOutput">Output — to the headset transmitter</label>
+              <select id="setupOutput" class="feed-select"></select>
+            </div>
+            <div class="field">
+              <span class="microlabel">Feed 1</span>
+              <select id="setupLang0" class="feed-select" aria-label="Feed 1 language"></select>
+              <select id="setupOut0" class="feed-select" aria-label="Feed 1 output"></select>
+            </div>
+            <label class="switch-row">
+              <input id="setupOn1" type="checkbox" />
+              <span class="switch" aria-hidden="true"></span>
+              <span class="switch-copy">
+                <span class="switch-title">Feed 2 — second language</span>
+              </span>
+            </label>
+            <div id="setupFeed1" class="field">
+              <select id="setupLang1" class="feed-select" aria-label="Feed 2 language"></select>
+              <select id="setupOut1" class="feed-select" aria-label="Feed 2 output"></select>
+            </div>
+            <div id="setupChannels" class="hint"></div>
+            <button id="setupRefresh" class="subtle">Refresh devices</button>
+          </div>
+        </details>
+      </section>
+
       <section class="block">
         <span class="silkscreen">Event log</span>
         <div id="log" class="well log"></div>
