@@ -196,3 +196,13 @@ describe("the church wifi", () => {
     ]);
   });
 });
+
+describe("the volume pair", () => {
+  // Codex review: an older laptop's linear volume merged with this browser's
+  // pending dB fader produced a row the two builds played 6 dB apart.
+  it("counts both volume keys as changed when either moved", () => {
+    const before = { defaultVolume: "1" };
+    const after = { defaultVolume: "1", outputFader: "1" };
+    expect(changedKeys(before, after).sort()).toEqual(["defaultVolume", "outputFader"]);
+  });
+});
