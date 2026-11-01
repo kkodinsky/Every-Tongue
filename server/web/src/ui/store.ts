@@ -38,6 +38,10 @@ import {
 } from "../lib/outputChannels";
 import { makeToneWav, TEST_TONE_SECONDS } from "../lib/testTone";
 import { dbToGain, faderToGain, HOUSE_TRIM_DB } from "../lib/audioMath";
+
+/// The output test's refusal at mute. Named, so Setup can tell it from a
+/// device that failed and send the operator to the fader, not the wiring.
+const MUTED_TEST_RESULT = "✗ the volume fader is at mute — raise it and test again.";
 import type { NoiseGate } from "../lib/noiseGate";
 import type { CaptionBuffer, CaptionLine } from "../lib/captionBuffer";
 import { Account } from "../lib/account";
@@ -377,11 +381,13 @@ export class AppStore {
       outputTest:
         result === "testing…"
           ? null
-          : result?.startsWith("✗")
-            ? "fail"
-            : untested.length === 0
-              ? "pass"
-              : null,
+          : result === MUTED_TEST_RESULT
+            ? "muted"
+            : result?.startsWith("✗")
+              ? "fail"
+              : untested.length === 0
+                ? "pass"
+                : null,
       untestedOutputs: untested.length < this.plannedOutputs().length ? untested.map(formatOutputSpec) : [],
       listenersEnabled: this.settings.listenersEnabled,
       fixedRoomCode: this.settings.fixedRoomCode,
@@ -502,7 +508,7 @@ export class AppStore {
     // The beep follows the volume fader, so at mute it plays nothing — say so,
     // rather than pass and send the operator off to check the wiring.
     if (this.volume <= 0) {
-      this.audioTestResult = "✗ the volume fader is at mute — raise it and test again.";
+      this.audioTestResult = MUTED_TEST_RESULT;
       for (const key of keys) this.audioTestPassed.delete(key);
       this.emit();
       return;
@@ -1241,6 +1247,10 @@ export class AppStore {
     this.router = null;
     this.liveSinceMs = null;
     this.inputStream = null;
+    // A pull during the service was not adopted then (it would have moved
+    // the room's level); now nothing is live, take it, so the faders and the
+    // test beep show what the next Go Live will play.
+    this.volume = this.settings.defaultVolume;
     this.emit();
     void this.startPreview();
   }

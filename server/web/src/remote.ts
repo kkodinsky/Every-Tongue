@@ -19,7 +19,8 @@
 /// glancing at a tablet has no way to tell a comforting lie about a dead
 /// service from the truth (see lib/remoteAuth.ts).
 import "./remote.css";
-import { DBFS_FLOOR } from "./lib/audioMath";
+import { DBFS_FLOOR, faderLabel } from "./lib/audioMath";
+import { pointerHeld } from "./ui/dom";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "./lib/noiseGate";
 import { tallyFor } from "./lib/consoleView";
 import {
@@ -112,6 +113,8 @@ const outState = need("outState");
 const outWord = need("outWord");
 const outDetail = need("outDetail");
 const volume = need<HTMLInputElement>("volume");
+const volumeReadout = need("volumeReadout");
+const volumeHeld = pointerHeld(volume);
 const volumeRow = need("volumeRow");
 const listenerBlock = need("listenerBlock");
 const listenerCount = need("listenerCount");
@@ -621,7 +624,10 @@ function render(snapshot: RemoteSnapshot): void {
   inputWarning.textContent = snapshot.input.silenceRisk ?? "";
   bleedWarning.textContent = snapshot.input.bleed ?? "";
 
-  if (document.activeElement !== volume) volume.value = String(snapshot.output.volume);
+  // Not "while focused": a slider keeps focus after a touch, and this one
+  // would stop following the desk until someone tapped elsewhere.
+  if (!volumeHeld()) volume.value = String(snapshot.output.volume);
+  volumeReadout.textContent = faderLabel(snapshot.output.volume);
   // Live-only, exactly as on the console: volume is an operating control, and
   // the two surfaces must not disagree about which controls a standby console
   // has.

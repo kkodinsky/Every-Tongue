@@ -85,6 +85,7 @@ export function pointerHeld(input: HTMLInputElement): () => boolean {
     held = false;
     document.removeEventListener("pointerup", release);
     document.removeEventListener("pointercancel", release);
+    window.removeEventListener("blur", release);
   };
   // The release is listened for on the document, and only while held: the
   // pointer is often let go outside the thumb, and a screen built more than
@@ -93,7 +94,10 @@ export function pointerHeld(input: HTMLInputElement): () => boolean {
     held = true;
     document.addEventListener("pointerup", release);
     document.addEventListener("pointercancel", release);
+    // A drag the window loses mid-way may never see its pointerup.
+    window.addEventListener("blur", release);
   });
   input.addEventListener("change", release);
+  input.addEventListener("lostpointercapture", release);
   return () => held;
 }

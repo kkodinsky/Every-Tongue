@@ -617,7 +617,7 @@ describe("the test tone", () => {
     await runTest();
     expect(beeped).toEqual([]);
     expect(store.audioTestResult).toMatch(/^✗.*mute/);
-    expect(store.setupSnapshot.outputTest).not.toBe("pass");
+    expect(store.setupSnapshot.outputTest).toBe("muted");
   });
 
   // Every fresh router reports its first schedules. Read as faults, they
@@ -795,6 +795,18 @@ describe("AppStore — the paired remote", () => {
       settings.defaultVolume = 0.3;
       store.goLive();
       expect(store.volume).toBeCloseTo(0.3);
+    });
+
+    it("adopts a pulled volume while idle, and not under a live service", () => {
+      settings.defaultVolume = 0.6;
+      store.account.onRemoteApplied?.(); // a token refresh or a lost write race
+      expect(store.volume).toBeCloseTo(0.6);
+      store.goLive();
+      settings.defaultVolume = 0.2; // pulled mid-service
+      store.account.onRemoteApplied?.();
+      expect(store.volume).toBeCloseTo(0.6);
+      store.stopLive();
+      expect(store.volume).toBeCloseTo(0.2); // what the next Go Live will play
     });
 
     it("moves the volume and the gate whether or not anything is live", () => {
