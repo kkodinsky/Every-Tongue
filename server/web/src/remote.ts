@@ -19,7 +19,8 @@
 /// glancing at a tablet has no way to tell a comforting lie about a dead
 /// service from the truth (see lib/remoteAuth.ts).
 import "./remote.css";
-import { DBFS_FLOOR } from "./lib/audioMath";
+import { DBFS_FLOOR, faderLabel } from "./lib/audioMath";
+import { pointerHeld } from "./ui/dom";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "./lib/noiseGate";
 import { tallyFor } from "./lib/consoleView";
 import {
@@ -112,6 +113,11 @@ const outState = need("outState");
 const outWord = need("outWord");
 const outDetail = need("outDetail");
 const volume = need<HTMLInputElement>("volume");
+const volumeReadout = need("volumeReadout");
+const volumeHeld = pointerHeld(volume);
+/// A released volume not yet echoed by the desk (see the change handler).
+let volumePending: { v: number; until: number } | null = null;
+const VOLUME_PENDING_MS = 2_000;
 const volumeRow = need("volumeRow");
 const listenerBlock = need("listenerBlock");
 const listenerCount = need("listenerCount");
@@ -530,7 +536,17 @@ endButton.addEventListener("click", () => askConfirm());
 // push a real failure out of the log tail both surfaces show. While dragging,
 // the gate's readout follows the thumb locally so the operator still sees the
 // number they are choosing.
-volume.addEventListener("change", () => send({ do: "volume", v: Number(volume.value) }));
+volume.addEventListener("input", () => {
+  volumeReadout.textContent = faderLabel(Number(volume.value));
+});
+volume.addEventListener("change", () => {
+  const v = Number(volume.value);
+  // Held at the released value until a snapshot carries it back, or briefly
+  // if none ever does: one built before the command landed would otherwise
+  // snap the thumb back for half a second and look like it never took.
+  volumePending = { v, until: Date.now() + VOLUME_PENDING_MS };
+  send({ do: "volume", v });
+});
 gate.addEventListener("input", () => {
   const v = Number(gate.value);
   gateReadout.textContent = v <= GATE_FLOOR_MIN_DB ? "off" : `${v} dBFS`;
@@ -621,7 +637,19 @@ function render(snapshot: RemoteSnapshot): void {
   inputWarning.textContent = snapshot.input.silenceRisk ?? "";
   bleedWarning.textContent = snapshot.input.bleed ?? "";
 
-  if (document.activeElement !== volume) volume.value = String(snapshot.output.volume);
+  // Not "while focused": a slider keeps focus after a touch, and this one
+  // would stop following the desk until someone tapped elsewhere.
+  const deskVolume = snapshot.output.volume;
+  if (
+    volumePending &&
+    (Math.abs(deskVolume - volumePending.v) < 1e-9 || Date.now() > volumePending.until)
+  ) {
+    volumePending = null;
+  }
+  if (!volumeHeld() && !volumePending) {
+    volume.value = String(deskVolume);
+    volumeReadout.textContent = faderLabel(deskVolume);
+  }
   // Live-only, exactly as on the console: volume is an operating control, and
   // the two surfaces must not disagree about which controls a standby console
   // has.

@@ -1,5 +1,6 @@
 import { createContextForDevice, type SinkAwareContext } from "../lib/outputChannels";
 import type { OutputSpec } from "../lib/outputChannels";
+import { dbToGain, faderToGain, HOUSE_TRIM_DB } from "../lib/audioMath";
 import { Resampler } from "../lib/resample";
 
 /// Routes each translation channel's audio to specific output channels of one
@@ -162,7 +163,7 @@ export class OutputRouter {
 
   setVolume(volume: number): void {
     this.volume = Math.max(0, Math.min(volume, 1));
-    for (const gain of this.gains.values()) gain.gain.value = this.volume;
+    for (const gain of this.gains.values()) gain.gain.value = faderToGain(this.volume);
   }
 
   /// Queue one WAV utterance on the given output channel. Since the engines
@@ -338,23 +339,28 @@ export class OutputRouter {
     if (existing) return existing;
 
     const gain = context.createGain();
-    gain.gain.value = this.volume;
+    gain.gain.value = faderToGain(this.volume);
+    // The house trim sits between the fader and the hardware only; listener
+    // taps hang off `gain`, so phones skip it (see HOUSE_TRIM_DB).
+    const house = context.createGain();
+    house.gain.value = dbToGain(HOUSE_TRIM_DB);
+    gain.connect(house);
     const last = this.channelCount - 1;
     if (!this.merger) {
       // Destination untouched, so the browser routes this the ordinary way.
-      gain.connect(context.destination);
+      house.connect(context.destination);
     } else if (spec.mode === "device") {
       // A merger exists because some OTHER feed named a channel, so the
       // destination is discrete and a bare connection would land this on
       // channel 1 alone. "Whole device" means the ordinary first pair.
-      gain.connect(this.merger, 0, 0);
-      gain.connect(this.merger, 0, Math.min(1, last));
+      house.connect(this.merger, 0, 0);
+      house.connect(this.merger, 0, Math.min(1, last));
     } else if (spec.mode === "mono") {
-      gain.connect(this.merger, 0, Math.min(spec.base, last));
+      house.connect(this.merger, 0, Math.min(spec.base, last));
     } else {
       // Stereo pair: engine output is mono, so feed both channels of the pair.
-      gain.connect(this.merger, 0, Math.min(spec.base, last));
-      gain.connect(this.merger, 0, Math.min(spec.base + 1, last));
+      house.connect(this.merger, 0, Math.min(spec.base, last));
+      house.connect(this.merger, 0, Math.min(spec.base + 1, last));
     }
     this.gains.set(key, gain);
     return gain;

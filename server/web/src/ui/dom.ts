@@ -74,3 +74,30 @@ export function holdInert(target: Element): () => void {
     target.removeAttribute("inert");
   };
 }
+
+/// Whether the pointer is holding this range input right now. A slider keeps
+/// focus after release, so "focused" is the wrong test for "leave it alone":
+/// it would stop following every other control until the operator clicks
+/// elsewhere. Only an active drag must not be written under.
+export function pointerHeld(input: HTMLInputElement): () => boolean {
+  let held = false;
+  const release = () => {
+    held = false;
+    document.removeEventListener("pointerup", release);
+    document.removeEventListener("pointercancel", release);
+    window.removeEventListener("blur", release);
+  };
+  // The release is listened for on the document, and only while held: the
+  // pointer is often let go outside the thumb, and a screen built more than
+  // once must not leave a listener behind per build.
+  input.addEventListener("pointerdown", () => {
+    held = true;
+    document.addEventListener("pointerup", release);
+    document.addEventListener("pointercancel", release);
+    // A drag the window loses mid-way may never see its pointerup.
+    window.addEventListener("blur", release);
+  });
+  input.addEventListener("change", release);
+  input.addEventListener("lostpointercapture", release);
+  return () => held;
+}

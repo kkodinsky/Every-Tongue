@@ -1,13 +1,13 @@
 import { channelOptions, resolveDevice, type AudioDeviceInfo } from "../../channel/audioDevices";
 import { LISTEN_PATH, qrElement } from "../../lib/joinQr";
 import { pairingUrl } from "../../lib/remoteAuth";
-import { DBFS_FLOOR } from "../../lib/audioMath";
+import { DBFS_FLOOR, faderLabel, HOUSE_TRIM_DB } from "../../lib/audioMath";
 import { GEMINI_TARGETS, isGeminiTarget } from "../../lib/geminiLive";
 import { checkGlossaryFile, formatGlossarySize, GLOSSARY_ACCEPT } from "../../lib/glossaryFile";
 import { outputChannelOptions } from "../../lib/outputChannels";
 import { ON_DEMAND_LIMIT_MAX, SLOT_COUNT, type ChannelSlot } from "../../lib/settings";
 import { generateRoomCode, normalizeRoomCode, ROOM_CODE_LENGTH } from "../../lib/signaling";
-import { el } from "../dom";
+import { el, pointerHeld } from "../dom";
 import { KeyPicker } from "../keyPicker";
 import type { AppStore } from "../store";
 import { VuMeter } from "../vuMeter";
@@ -68,6 +68,8 @@ export class SettingsScreen implements Screen {
   private feedsSection!: HTMLElement;
   private slots: SlotControls[] = [];
   private volumeInput!: HTMLInputElement;
+  private volumeReadout!: HTMLElement;
+  private volumeHeld: () => boolean = () => false;
   private listenersInput!: HTMLInputElement;
   private onDemandInput!: HTMLInputElement;
   private roomCodeInput!: HTMLInputElement;
@@ -422,8 +424,11 @@ export class SettingsScreen implements Screen {
       max: 1,
       step: 0.05,
       value: s.defaultVolume,
+      "aria-label": "Output volume",
       oninput: (e) => this.store.setVolume(Number((e.target as HTMLInputElement).value)),
     });
+    this.volumeHeld = pointerHeld(this.volumeInput);
+    this.volumeReadout = el("span", { class: "gate-readout" }, [faderLabel(s.defaultVolume)]);
     this.lineCountInput = el("input", {
       type: "number",
       min: 1,
@@ -656,7 +661,14 @@ export class SettingsScreen implements Screen {
           "Adds a second QR to the printed sheet that joins the wifi, so a visitor scans one code then the other. Listener audio never leaves the building, so a phone on cellular hears nothing — this is how they get on the network without asking anyone. Leave the name blank to print the room code alone. When you are signed in, the wifi follows the church's account to any machine you sign in on.",
         ]),
       ]),
-      el("div", { class: "field" }, [el("label", {}, ["Default output volume"]), this.volumeInput]),
+      el("div", { class: "field" }, [
+        el("label", {}, ["Output volume"]),
+        el("div", { class: "gate-row fader-row" }, [this.volumeInput, this.volumeReadout]),
+        el("span", { class: "hint" }, [
+          `The same fader as Volume on the Live screen, and it follows the church's account. ` +
+            `Speakers and the desk get the translation ${Math.abs(HOUSE_TRIM_DB)} dB below this; phones get it as shown.`,
+        ]),
+      ]),
       el("div", { class: "field" }, [el("label", {}, ["Caption lines on screen"]), this.lineCountInput]),
     ]);
 
@@ -910,6 +922,9 @@ export class SettingsScreen implements Screen {
   update(): void {
     this.updateKeySync();
     const s = this.store.settings;
+    // The volume follows the Live fader, the remote and a sign-in's pull.
+    this.volumeReadout.textContent = faderLabel(this.store.volume);
+    if (!this.volumeHeld()) this.volumeInput.value = String(this.store.volume);
     // Signing in can bring the church's wifi onto this machine. Left alone
     // while focused, so a store update mid-typing does not put back the value
     // the operator is replacing.

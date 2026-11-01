@@ -1,3 +1,4 @@
+import { faderToLinearVolume, linearVolumeToFader } from "./audioMath";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "./noiseGate";
 import { generateRemoteKey, isValidRemoteKey } from "./remoteAuth";
 import { generateRoomCode, normalizeRoomCode } from "./signaling";
@@ -17,7 +18,12 @@ const KEYS = {
   inputDevice: "inputDeviceId",
   inputChannel: "inputChannel",
   outputDevice: "outputDeviceId",
+  /// Legacy: the output volume as a LINEAR gain, before the fader went dB.
+  /// Still written (as the equivalent gain) so a console on an older build
+  /// that pulls the church's config plays at the same level.
   defaultVolume: "defaultVolume",
+  /// The output fader position on the dB fader (see faderToGain).
+  outputFader: "outputFader",
   captionLineCount: "captionLineCount",
   tourSeen: "tourSeen",
   notesSeen: "notesSeenDate",
@@ -403,15 +409,29 @@ export class Settings {
     else this.storage.setItem(KEYS.outputDevice, id);
   }
 
-  /// Output volume the console opens at each service (0…1). Default full.
+  /// Output fader position the console opens at each service (0…1 on the dB
+  /// fader, see faderToGain). Default full. A browser that only has the old
+  /// linear volume is read through linearVolumeToFader, so the level it plays
+  /// at survives the change of fader.
   get defaultVolume(): number {
-    const raw = this.storage.getItem(KEYS.defaultVolume);
-    if (raw === null) return 1;
-    const parsed = Number(raw);
-    return Number.isFinite(parsed) ? clampVolume(parsed) : 1;
+    const legacyRaw = this.storage.getItem(KEYS.defaultVolume);
+    const legacyParsed = legacyRaw === null ? Number.NaN : Number(legacyRaw);
+    const legacy = Number.isFinite(legacyParsed) ? clampVolume(legacyParsed) : null;
+    const raw = this.storage.getItem(KEYS.outputFader);
+    const parsed = raw === null ? Number.NaN : Number(raw);
+    if (Number.isFinite(parsed)) {
+      const position = clampVolume(parsed);
+      // This build always writes the pair together, so a legacy value that
+      // no longer matches the fader was written since by an older build (a
+      // stale tab, another laptop) — the newer of the two, so it wins.
+      if (legacy === null || Math.abs(faderToLinearVolume(position) - legacy) < 1e-6) return position;
+    }
+    return legacy === null ? 1 : linearVolumeToFader(legacy);
   }
   set defaultVolume(value: number) {
-    this.storage.setItem(KEYS.defaultVolume, String(clampVolume(value)));
+    const position = clampVolume(value);
+    this.storage.setItem(KEYS.outputFader, String(position));
+    this.storage.setItem(KEYS.defaultVolume, String(faderToLinearVolume(position)));
   }
 
   /// The date of the newest release note this console has been shown, or null

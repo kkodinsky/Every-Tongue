@@ -35,6 +35,19 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "1.1",
+    date: "2026-11-01",
+    title: "Translation comes out 10 dB lower, and the volume fader reads in dB",
+    lines: [
+      "The translated voice now leaves the console 10 decibels lower on every speaker and desk output. If you pulled the translation channels down at the desk to make up for it running hot, bring them back up before the service, or they will be 10 decibels too quiet. If you turned the console's own volume down instead, raise it by the same amount.",
+      "Reload every console that is open, on every machine, so they all play at the new level. One left open from before still plays 10 decibels hotter.",
+      "The volume fader now works in decibels, from muted up to full, and shows its level beside it. Every part of its travel does something you can hear. Your saved level was converted, so it plays at the same loudness as before, apart from the 10 decibels above. A level saved within a hair of mute comes back at the fader's lowest audible step instead.",
+      "Phones are not turned down by the 10 decibels. They still follow the volume fader.",
+      "The volume you saved is now used when you go live, including on a machine that just signed in to the church's account. Before, a fresh sign-in could go live at full volume while Settings showed the saved level.",
+      "The test beep now plays at the same level the translation will, so you can set the desk from it.",
+    ],
+  },
+  {
     version: "1.0",
     date: "2026-08-30",
     title: "Phones stay connected, and pick their own language",

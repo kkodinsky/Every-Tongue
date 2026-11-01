@@ -184,7 +184,8 @@ a transmission map, top to bottom:
 3. **The rail** — the whole signal path in one dense strip, four sections
    in signal order: INPUT (meter in a well over a printed dBFS ruler, gate
    fader + readout) · ENGINE (name + per-feed chips with state word and
-   honest counts) · OUTPUT (state dot, detail, volume fader when live) ·
+   honest counts) · OUTPUT (state dot, detail, volume fader + dB readout
+   when live) ·
    LISTENERS (count, room code in lamp gold, QR plate + Show big).
    Two columns ≤1360px, one ≤880px.
 4. **Routing & devices** — read-only route table + device line folded into

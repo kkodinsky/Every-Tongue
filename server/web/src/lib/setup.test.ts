@@ -82,6 +82,8 @@ describe("setup steps", () => {
     expect(step(snapshot({ outputTest: null }), "output").state).toBe("todo");
     expect(step(snapshot({ outputTest: "fail" }), "output").state).toBe("todo");
     expect(step(snapshot({ outputTest: "fail" }), "output").fix).toContain("failed");
+    expect(step(snapshot({ outputTest: "muted" }), "output").state).toBe("todo");
+    expect(step(snapshot({ outputTest: "muted" }), "output").fix).toContain("Raise it");
     // Two feeds, one beeped: the step names the output still owed a tone.
     const partial = step(snapshot({ outputTest: null, untestedOutputs: ["ch 3 mono"] }), "output");
     expect(partial.state).toBe("todo");

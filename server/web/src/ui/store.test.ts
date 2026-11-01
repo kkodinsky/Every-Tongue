@@ -610,6 +610,16 @@ describe("the test tone", () => {
     expect(store.setupSnapshot.outputTest).toBe("pass");
   });
 
+  // The beep follows the volume fader, so at mute nothing plays — that must
+  // read as the fader, not pass and blame the wiring.
+  it("refuses to pass a muted fader", async () => {
+    store.setVolume(0);
+    await runTest();
+    expect(beeped).toEqual([]);
+    expect(store.audioTestResult).toMatch(/^✗.*mute/);
+    expect(store.setupSnapshot.outputTest).toBe("muted");
+  });
+
   // Every fresh router reports its first schedules. Read as faults, they
   // failed every routed test on real hardware and Setup could never pass.
   it("does not count the router's scheduling diagnostics as failures", async () => {
@@ -777,6 +787,26 @@ describe("AppStore — the paired remote", () => {
       store.goLive();
       expect(store.applyRemoteCommand({ do: "end" })).toBeNull();
       expect(channel.stopped).toBe(true);
+    });
+
+    it("goes live at the stored volume, even when a sync replaced it after load", () => {
+      // An account pull writes the church's level straight into storage; the
+      // store must not go live at the value it read when the page opened.
+      settings.defaultVolume = 0.3;
+      store.goLive();
+      expect(store.volume).toBeCloseTo(0.3);
+    });
+
+    it("adopts a pulled volume while idle, and not under a live service", () => {
+      settings.defaultVolume = 0.6;
+      store.account.onRemoteApplied?.(); // a token refresh or a lost write race
+      expect(store.volume).toBeCloseTo(0.6);
+      store.goLive();
+      settings.defaultVolume = 0.2; // pulled mid-service
+      store.account.onRemoteApplied?.();
+      expect(store.volume).toBeCloseTo(0.6);
+      store.stopLive();
+      expect(store.volume).toBeCloseTo(0.2); // what the next Go Live will play
     });
 
     it("moves the volume and the gate whether or not anything is live", () => {

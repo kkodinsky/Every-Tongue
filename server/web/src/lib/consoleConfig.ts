@@ -62,6 +62,7 @@ export const SYNCED_KEYS = [
   "onDemandFeedLimit",
   "captionLineCount",
   "defaultVolume",
+  "outputFader",
   "inputFloorDb",
   // Which channel of the interface carries the desk's send. Kept because the
   // wiring is the church's, not the laptop's — and Setup's sound-in step
@@ -92,6 +93,13 @@ export const SYNCED_KEYS = [
 /// wifi synced at all — from erasing it on the machines that have it.
 const WIFI_PAIR = ["wifiSsid", "wifiPassword"] as const;
 const isWifiKey = (key: string): boolean => (WIFI_PAIR as readonly string[]).includes(key);
+
+/// The output volume, written as a pair: the dB fader position and the same
+/// level as the old linear gain, for consoles on an older build. A merge that
+/// took one from this browser and the other from the row would leave the two
+/// builds playing different levels, so they move together like the wifi.
+const VOLUME_PAIR = ["outputFader", "defaultVolume"] as const;
+const isVolumeKey = (key: string): boolean => (VOLUME_PAIR as readonly string[]).includes(key);
 
 export type ConsoleConfig = Record<string, string>;
 
@@ -171,6 +179,9 @@ export function changedKeys(before: ConsoleConfig, after: ConsoleConfig): string
   const changed: string[] = SYNCED_KEYS.filter((key) => before[key] !== after[key]);
   if (changed.some(isWifiKey)) {
     for (const key of WIFI_PAIR) if (!changed.includes(key)) changed.push(key);
+  }
+  if (changed.some(isVolumeKey)) {
+    for (const key of VOLUME_PAIR) if (!changed.includes(key)) changed.push(key);
   }
   return changed;
 }

@@ -80,7 +80,9 @@ export interface SetupSnapshot {
   /// Result of the last "Test audio output" run, or null if it has not been
   /// run since this page loaded. Deliberately not persisted — a pass from last
   /// Sunday says nothing about today's cabling.
-  outputTest: "pass" | "fail" | null;
+  /// "muted": the test refused because the volume fader is at mute — a
+  /// different fix from a failed device, so it is kept apart.
+  outputTest: "pass" | "fail" | "muted" | null;
   /// With several outputs, the ones a tone has not reached yet — named only
   /// once at least one has, so the step can say "half done" instead of "not
   /// tested". "pass" above needs every output, not just the last one beeped.
@@ -175,11 +177,13 @@ function outputStep(snapshot: SetupSnapshot): SetupStep {
     stamp: "Sound out",
     value: device,
     fix:
-      snapshot.outputTest === "fail"
-        ? "The test tone failed. Check the device and its channel in Settings → Audio."
-        : snapshot.untestedOutputs.length > 0
-          ? `Not tested yet on ${snapshot.untestedOutputs.join(", ")}. Run Test audio output in Settings → Audio — each output beeps in turn, so listen for every one.`
-          : "Not tested yet. Run Test audio output in Settings → Audio and listen for the beep.",
+      snapshot.outputTest === "muted"
+        ? "The volume fader is at mute, so the test tone had nothing to play. Raise it, then run Test audio output again."
+        : snapshot.outputTest === "fail"
+          ? "The test tone failed. Check the device and its channel in Settings → Audio."
+          : snapshot.untestedOutputs.length > 0
+            ? `Not tested yet on ${snapshot.untestedOutputs.join(", ")}. Run Test audio output in Settings → Audio — each output beeps in turn, so listen for every one.`
+            : "Not tested yet. Run Test audio output in Settings → Audio and listen for the beep.",
     state: "todo",
   };
 }

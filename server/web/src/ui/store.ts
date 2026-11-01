@@ -37,6 +37,11 @@ import {
   WHOLE_DEVICE,
 } from "../lib/outputChannels";
 import { makeToneWav, TEST_TONE_SECONDS } from "../lib/testTone";
+import { dbToGain, faderToGain, HOUSE_TRIM_DB } from "../lib/audioMath";
+
+/// The output test's refusal at mute. Named, so Setup can tell it from a
+/// device that failed and send the operator to the fader, not the wiring.
+const MUTED_TEST_RESULT = "✗ the volume fader is at mute — raise it and test again.";
 import type { NoiseGate } from "../lib/noiseGate";
 import type { CaptionBuffer, CaptionLine } from "../lib/captionBuffer";
 import { Account } from "../lib/account";
@@ -376,11 +381,13 @@ export class AppStore {
       outputTest:
         result === "testing…"
           ? null
-          : result?.startsWith("✗")
-            ? "fail"
-            : untested.length === 0
-              ? "pass"
-              : null,
+          : result === MUTED_TEST_RESULT
+            ? "muted"
+            : result?.startsWith("✗")
+              ? "fail"
+              : untested.length === 0
+                ? "pass"
+                : null,
       untestedOutputs: untested.length < this.plannedOutputs().length ? untested.map(formatOutputSpec) : [],
       listenersEnabled: this.settings.listenersEnabled,
       fixedRoomCode: this.settings.fixedRoomCode,
@@ -498,11 +505,22 @@ export class AppStore {
       this.devices?.outputs.find((d) => d.deviceId === deviceId)?.label ?? "system default";
     const tone = makeToneWav();
 
+    // The beep follows the volume fader, so at mute it plays nothing — say so,
+    // rather than pass and send the operator off to check the wiring.
+    if (this.volume <= 0) {
+      this.audioTestResult = MUTED_TEST_RESULT;
+      for (const key of keys) this.audioTestPassed.delete(key);
+      this.emit();
+      return;
+    }
+
     this.audioTestResult = "testing…";
     this.emit();
 
     if (usesRouter) {
       const router = this.createRouter();
+      // At the operator's fader, so the beep lands where the service will.
+      router.setVolume(this.volume);
       const problems: string[] = [];
       router.onError = (message) => problems.push(message);
       // "scheduled …" lines are the router saying the beep is on its way, not
@@ -544,7 +562,10 @@ export class AppStore {
         }
         el.srcObject = null;
         el.src = URL.createObjectURL(new Blob([tone], { type: "audio/wav" }));
-        el.volume = this.volume;
+        // The same gain the service gets on this path (GeminiChannel's fader
+        // and house trim), so desk gain set from the beep is right for the
+        // translation too. Both factors are ≤ 1, as el.volume requires.
+        el.volume = faderToGain(this.volume) * dbToGain(HOUSE_TRIM_DB);
         await el.play();
         this.audioTestResult = `✓ Beep sent to ${deviceLabel} (whole device). If you heard nothing, check the device choice and its physical output.`;
       } catch (e) {
@@ -568,6 +589,16 @@ export class AppStore {
       // passphrase with the session and leaves the keys in the browser.
       if (this.account.state.kind === "signed-in") void this.keySync.refresh();
       else this.keySync.forget();
+      // Signing in may have brought the church's saved volume into storage.
+      // Adopted only while idle — a token refresh mid-service must not move
+      // the level under the room; Go Live re-reads it anyway.
+      if (this.channels.length === 0) this.volume = this.settings.defaultVolume;
+      this.emit();
+    };
+    // Any later pull too (token refresh, a lost write race): what the faders
+    // show and the test beep plays must be what Go Live will use.
+    this.account.onRemoteApplied = () => {
+      if (this.channels.length === 0) this.volume = this.settings.defaultVolume;
       this.emit();
     };
     this.audioElement = deps.audioElement;
@@ -799,6 +830,10 @@ export class AppStore {
 
     this.channels = slots.map((slot) => this.createChannel(slot, () => this.onChannelChange()));
 
+    // Storage is the authority: every fader move writes it, and an account
+    // pull (sign-in, token refresh, another laptop's edit) may have replaced
+    // it since this store last looked.
+    this.volume = this.settings.defaultVolume;
     for (const channel of this.channels) channel.setVolume(this.volume);
     this.liveSinceMs = this.now();
     for (const channel of this.channels) channel.start();
@@ -1212,6 +1247,10 @@ export class AppStore {
     this.router = null;
     this.liveSinceMs = null;
     this.inputStream = null;
+    // A pull during the service was not adopted then (it would have moved
+    // the room's level); now nothing is live, take it, so the faders and the
+    // test beep show what the next Go Live will play.
+    this.volume = this.settings.defaultVolume;
     this.emit();
     void this.startPreview();
   }
@@ -1262,6 +1301,10 @@ export class AppStore {
     // Phones follow the operator's volume: the listener taps sit after the
     // feed gain on the router graph, and an on-demand feed's own gain is the
     // only thing between its engine and the phone.
+    //
+    // Emitted so the church's copy is synced (emit schedules it) and every
+    // other fader — Live, Settings, the remote — follows this one.
+    this.emit();
   }
 
   // MARK: - What the operator reads
@@ -1539,7 +1582,6 @@ export class AppStore {
         return null;
       case "volume":
         this.setVolume(cmd.v);
-        this.emit();
         return null;
       case "gate":
         this.setInputFloorDb(cmd.db);

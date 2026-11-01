@@ -1,3 +1,4 @@
+import { dbToGain, faderToGain, HOUSE_TRIM_DB } from "../lib/audioMath";
 import { CaptionBuffer } from "../lib/captionBuffer";
 import {
   buildAudioChunk,
@@ -558,12 +559,18 @@ export class GeminiChannel implements ChannelHandle {
     const context = new AudioContext(options);
     this.playContext = context;
     const gain = context.createGain();
-    gain.gain.value = this.volume;
+    gain.gain.value = faderToGain(this.volume);
     // The one line that decides whether this feed is audible in the building.
     // Left unconnected, the graph is still rendered — listenerStream() hangs a
     // MediaStreamDestination off this same gain, and that IS a destination, so
     // the context pulls the chain for the phones without a speaker hearing it.
-    if (!this.deps.listenersOnly) gain.connect(context.destination);
+    // The house trim goes on that line only, so the phones' tap off `gain`
+    // skips it (see HOUSE_TRIM_DB).
+    if (!this.deps.listenersOnly) {
+      const house = context.createGain();
+      house.gain.value = dbToGain(HOUSE_TRIM_DB);
+      gain.connect(house).connect(context.destination);
+    }
     this.playGain = gain;
     this.playHead = 0;
     await context.resume().catch(() => {});
@@ -784,7 +791,7 @@ export class GeminiChannel implements ChannelHandle {
   setVolume(volume: number): void {
     this.volume = Math.max(0, Math.min(volume, 1));
     if (this.deps.router) this.deps.router.setVolume(this.volume);
-    else if (this.playGain) this.playGain.gain.value = this.volume;
+    else if (this.playGain) this.playGain.gain.value = faderToGain(this.volume);
   }
 
   private diag(message: string, always = false): void {
