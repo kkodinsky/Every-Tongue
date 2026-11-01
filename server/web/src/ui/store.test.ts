@@ -779,6 +779,14 @@ describe("AppStore — the paired remote", () => {
       expect(channel.stopped).toBe(true);
     });
 
+    it("goes live at the stored volume, even when a sync replaced it after load", () => {
+      // An account pull writes the church's level straight into storage; the
+      // store must not go live at the value it read when the page opened.
+      settings.defaultVolume = 0.3;
+      store.goLive();
+      expect(store.volume).toBeCloseTo(0.3);
+    });
+
     it("moves the volume and the gate whether or not anything is live", () => {
       // Both are ordinary operating controls, and both are persisted — an
       // operator who set them from the tablet must not find them reverted at

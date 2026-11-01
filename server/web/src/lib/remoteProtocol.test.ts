@@ -194,7 +194,9 @@ describe("describeCommand", () => {
     expect(describeCommand({ do: "end" })).toBe("end session");
     expect(describeCommand({ do: "hold", on: true })).toBe("hold");
     expect(describeCommand({ do: "hold", on: false })).toBe("resume");
-    expect(describeCommand({ do: "volume", v: 0.55 })).toBe("volume 55%");
+    expect(describeCommand({ do: "volume", v: 0.55 })).toBe("volume \u221218 dB");
+    expect(describeCommand({ do: "volume", v: 0 })).toBe("volume muted");
+    expect(describeCommand({ do: "volume", v: 1 })).toBe("volume 0 dB");
     expect(describeCommand({ do: "gate", db: null })).toBe("gate off");
     expect(describeCommand({ do: "gate", db: -42 })).toBe("gate -42 dBFS");
     expect(describeCommand({ do: "listeners", on: true })).toBe("open the listener room");

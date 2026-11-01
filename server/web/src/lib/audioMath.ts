@@ -51,3 +51,38 @@ export function faderToGain(position: number): number {
   if (p === 0) return 0;
   return dbToGain(FADER_FLOOR_DB * (1 - p));
 }
+
+/// The fader position as dB below unity, or null for muted.
+export function faderToDb(position: number): number | null {
+  const p = Math.max(0, Math.min(position, 1));
+  return p === 0 ? null : FADER_FLOOR_DB * (1 - p);
+}
+
+/// How the fader reads to an engineer: "muted", "0 dB", "−20 dB". Fader
+/// position only; the house output also carries HOUSE_TRIM_DB.
+export function faderLabel(position: number): string {
+  const db = faderToDb(position);
+  if (db === null) return "muted";
+  const rounded = Math.round(db);
+  return rounded === 0 ? "0 dB" : `\u2212${Math.abs(rounded)} dB`;
+}
+
+/// The bottom of the fader's travel that still makes sound. A saved linear
+/// volume quieter than the dB fader can reach lands here, not on mute: a
+/// church that had the output turned right down still had it ON.
+export const FADER_MIN_AUDIBLE = 0.05;
+
+/// A volume saved under the old LINEAR fader (gain 0…1) → the dB fader
+/// position that plays at the same gain, so an upgrade does not move anyone's
+/// level. 0 stays muted.
+export function linearVolumeToFader(gain: number): number {
+  if (!(gain > 0)) return 0;
+  const position = 1 + (20 * Math.log10(Math.min(gain, 1))) / -FADER_FLOOR_DB;
+  return Math.max(FADER_MIN_AUDIBLE, Math.min(position, 1));
+}
+
+/// The inverse, for a console still on the old build reading a synced value:
+/// the linear gain the dB fader position plays at.
+export function faderToLinearVolume(position: number): number {
+  return faderToGain(position);
+}

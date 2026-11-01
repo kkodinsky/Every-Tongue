@@ -2,7 +2,7 @@ import { resolveDevice } from "../../channel/audioDevices";
 import { geminiTargetName } from "../../lib/geminiLive";
 import { feedViews, outputTelemetry, tallyFor, type FeedView } from "../../lib/consoleView";
 import { joinUrl, LISTEN_PATH, qrElement, wifiPayload } from "../../lib/joinQr";
-import { DBFS_FLOOR } from "../../lib/audioMath";
+import { DBFS_FLOOR, faderLabel } from "../../lib/audioMath";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "../../lib/noiseGate";
 import type { TranslationState } from "../../lib/stateMachine";
 import { clockTime, el, formatElapsed, holdInert } from "../dom";
@@ -44,6 +44,7 @@ export class LiveScreen implements Screen {
   private captions!: HTMLElement;
   private holdButton!: HTMLButtonElement;
   private volume!: HTMLInputElement;
+  private volumeReadout!: HTMLElement;
   private gateSlider!: HTMLInputElement;
   private gateReadout!: HTMLElement;
   private inputWarning!: HTMLElement;
@@ -209,12 +210,15 @@ export class LiveScreen implements Screen {
       max: 1,
       step: 0.05,
       value: this.store.volume,
+      "aria-label": "Output volume",
       oninput: (e) => this.store.setVolume(Number((e.target as HTMLInputElement).value)),
     });
-    // Same row grammar as the gate fader: label · fader. Live-only.
+    this.volumeReadout = el("span", { class: "gate-readout" }, [faderLabel(this.store.volume)]);
+    // Same row grammar as the gate fader: label · fader · readout. Live-only.
     this.liveControls = el("div", { class: "gate-row fader-row" }, [
       el("span", { class: "microlabel" }, ["Volume"]),
       this.volume,
+      this.volumeReadout,
     ]);
 
     this.feedList = el("div", { class: "feed-list" });
@@ -670,6 +674,9 @@ export class LiveScreen implements Screen {
     if (document.activeElement !== this.gateSlider) {
       this.gateSlider.value = String(floor ?? GATE_FLOOR_MIN_DB);
     }
+    // Volume the same way: the remote or the Settings fader may have moved it.
+    this.volumeReadout.textContent = faderLabel(this.store.volume);
+    if (document.activeElement !== this.volume) this.volume.value = String(this.store.volume);
     // Clears itself the moment the input rises past the floor, so it reports a
     // live condition rather than a verdict passed at Go Live.
     this.inputWarning.textContent = this.store.inputSilenceRisk ?? "";

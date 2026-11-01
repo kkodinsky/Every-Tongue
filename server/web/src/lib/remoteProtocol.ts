@@ -24,6 +24,7 @@
 /// same promise listener audio ships under. That is a design constraint, not an
 /// optimisation: relaying operator state through a store would put sermon text
 /// on a server the church does not own, to save code nobody asked to save.
+import { faderLabel } from "./audioMath";
 import type { CaptionLine } from "./captionBuffer";
 import type { LogEntry } from "../ui/errorLog";
 import type { FeedView, OutputTelemetry } from "./consoleView";
@@ -413,7 +414,7 @@ export function describeCommand(cmd: RemoteCommand): string {
     case "hold":
       return cmd.on ? "hold" : "resume";
     case "volume":
-      return `volume ${Math.round(cmd.v * 100)}%`;
+      return `volume ${faderLabel(cmd.v)}`;
     case "gate":
       return cmd.db === null ? "gate off" : `gate ${cmd.db} dBFS`;
     case "listeners":

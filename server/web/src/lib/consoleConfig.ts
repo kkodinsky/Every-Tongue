@@ -62,6 +62,7 @@ export const SYNCED_KEYS = [
   "onDemandFeedLimit",
   "captionLineCount",
   "defaultVolume",
+  "outputFader",
   "inputFloorDb",
   // Which channel of the interface carries the desk's send. Kept because the
   // wiring is the church's, not the laptop's — and Setup's sound-in step

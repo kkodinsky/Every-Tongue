@@ -37,6 +37,7 @@ import {
   WHOLE_DEVICE,
 } from "../lib/outputChannels";
 import { makeToneWav, TEST_TONE_SECONDS } from "../lib/testTone";
+import { dbToGain, faderToGain, HOUSE_TRIM_DB } from "../lib/audioMath";
 import type { NoiseGate } from "../lib/noiseGate";
 import type { CaptionBuffer, CaptionLine } from "../lib/captionBuffer";
 import { Account } from "../lib/account";
@@ -503,6 +504,8 @@ export class AppStore {
 
     if (usesRouter) {
       const router = this.createRouter();
+      // At the operator's fader, so the beep lands where the service will.
+      router.setVolume(this.volume);
       const problems: string[] = [];
       router.onError = (message) => problems.push(message);
       // "scheduled …" lines are the router saying the beep is on its way, not
@@ -544,7 +547,10 @@ export class AppStore {
         }
         el.srcObject = null;
         el.src = URL.createObjectURL(new Blob([tone], { type: "audio/wav" }));
-        el.volume = this.volume;
+        // The same gain the service gets on this path (GeminiChannel's fader
+        // and house trim), so desk gain set from the beep is right for the
+        // translation too. Both factors are ≤ 1, as el.volume requires.
+        el.volume = faderToGain(this.volume) * dbToGain(HOUSE_TRIM_DB);
         await el.play();
         this.audioTestResult = `✓ Beep sent to ${deviceLabel} (whole device). If you heard nothing, check the device choice and its physical output.`;
       } catch (e) {
@@ -568,6 +574,10 @@ export class AppStore {
       // passphrase with the session and leaves the keys in the browser.
       if (this.account.state.kind === "signed-in") void this.keySync.refresh();
       else this.keySync.forget();
+      // Signing in may have brought the church's saved volume into storage.
+      // Adopted only while idle — a token refresh mid-service must not move
+      // the level under the room; Go Live re-reads it anyway.
+      if (this.channels.length === 0) this.volume = this.settings.defaultVolume;
       this.emit();
     };
     this.audioElement = deps.audioElement;
@@ -799,6 +809,10 @@ export class AppStore {
 
     this.channels = slots.map((slot) => this.createChannel(slot, () => this.onChannelChange()));
 
+    // Storage is the authority: every fader move writes it, and an account
+    // pull (sign-in, token refresh, another laptop's edit) may have replaced
+    // it since this store last looked.
+    this.volume = this.settings.defaultVolume;
     for (const channel of this.channels) channel.setVolume(this.volume);
     this.liveSinceMs = this.now();
     for (const channel of this.channels) channel.start();
@@ -1262,6 +1276,10 @@ export class AppStore {
     // Phones follow the operator's volume: the listener taps sit after the
     // feed gain on the router graph, and an on-demand feed's own gain is the
     // only thing between its engine and the phone.
+    //
+    // Emitted so the church's copy is synced (emit schedules it) and every
+    // other fader — Live, Settings, the remote — follows this one.
+    this.emit();
   }
 
   // MARK: - What the operator reads
@@ -1539,7 +1557,6 @@ export class AppStore {
         return null;
       case "volume":
         this.setVolume(cmd.v);
-        this.emit();
         return null;
       case "gate":
         this.setInputFloorDb(cmd.db);

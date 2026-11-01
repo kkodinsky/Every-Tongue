@@ -1,3 +1,4 @@
+import { FADER_MIN_AUDIBLE, faderToGain } from "./audioMath";
 import { describe, expect, it } from "vitest";
 import {
   ON_DEMAND_LIMIT_DEFAULT,
@@ -67,6 +68,31 @@ describe("Settings", () => {
     expect(new Settings(storage).defaultVolume).toBe(1);
     settings.defaultVolume = 0.4;
     expect(new Settings(storage).defaultVolume).toBe(0.4);
+  });
+
+  // The fader went from linear gain to dB. A church's saved level must play
+  // at the same gain after the upgrade, not 14–24 dB quieter.
+  it("reads a volume saved on the old linear fader at the same gain", () => {
+    const storage = fakeStorage();
+    storage.setItem("defaultVolume", "0.5");
+    const position = new Settings(storage).defaultVolume;
+    expect(faderToGain(position)).toBeCloseTo(0.5, 6);
+    storage.setItem("defaultVolume", "0");
+    expect(new Settings(storage).defaultVolume).toBe(0);
+    storage.setItem("defaultVolume", "0.001"); // below the fader's floor: quiet, not muted
+    expect(new Settings(storage).defaultVolume).toBe(FADER_MIN_AUDIBLE);
+    storage.setItem("defaultVolume", "1");
+    expect(new Settings(storage).defaultVolume).toBe(1);
+  });
+
+  it("prefers the dB fader, and keeps the legacy linear value in step for older consoles", () => {
+    const storage = fakeStorage();
+    const settings = new Settings(storage);
+    settings.defaultVolume = 0.5;
+    expect(storage.getItem("outputFader")).toBe("0.5");
+    expect(Number(storage.getItem("defaultVolume"))).toBeCloseTo(faderToGain(0.5), 10);
+    storage.setItem("defaultVolume", "0.9"); // an old console wrote this
+    expect(new Settings(storage).defaultVolume).toBe(0.5);
   });
 
   // Azure was removed. A console that still has it saved was running two
