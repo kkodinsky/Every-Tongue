@@ -414,15 +414,19 @@ export class Settings {
   /// linear volume is read through linearVolumeToFader, so the level it plays
   /// at survives the change of fader.
   get defaultVolume(): number {
+    const legacyRaw = this.storage.getItem(KEYS.defaultVolume);
+    const legacyParsed = legacyRaw === null ? Number.NaN : Number(legacyRaw);
+    const legacy = Number.isFinite(legacyParsed) ? clampVolume(legacyParsed) : null;
     const raw = this.storage.getItem(KEYS.outputFader);
-    if (raw !== null) {
-      const parsed = Number(raw);
-      if (Number.isFinite(parsed)) return clampVolume(parsed);
+    const parsed = raw === null ? Number.NaN : Number(raw);
+    if (Number.isFinite(parsed)) {
+      const position = clampVolume(parsed);
+      // This build always writes the pair together, so a legacy value that
+      // no longer matches the fader was written since by an older build (a
+      // stale tab, another laptop) — the newer of the two, so it wins.
+      if (legacy === null || Math.abs(faderToLinearVolume(position) - legacy) < 1e-6) return position;
     }
-    const legacy = this.storage.getItem(KEYS.defaultVolume);
-    if (legacy === null) return 1;
-    const parsed = Number(legacy);
-    return Number.isFinite(parsed) ? linearVolumeToFader(clampVolume(parsed)) : 1;
+    return legacy === null ? 1 : linearVolumeToFader(legacy);
   }
   set defaultVolume(value: number) {
     const position = clampVolume(value);

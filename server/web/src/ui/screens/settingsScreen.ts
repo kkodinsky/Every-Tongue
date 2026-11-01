@@ -7,7 +7,7 @@ import { checkGlossaryFile, formatGlossarySize, GLOSSARY_ACCEPT } from "../../li
 import { outputChannelOptions } from "../../lib/outputChannels";
 import { ON_DEMAND_LIMIT_MAX, SLOT_COUNT, type ChannelSlot } from "../../lib/settings";
 import { generateRoomCode, normalizeRoomCode, ROOM_CODE_LENGTH } from "../../lib/signaling";
-import { el } from "../dom";
+import { el, pointerHeld } from "../dom";
 import { KeyPicker } from "../keyPicker";
 import type { AppStore } from "../store";
 import { VuMeter } from "../vuMeter";
@@ -69,6 +69,7 @@ export class SettingsScreen implements Screen {
   private slots: SlotControls[] = [];
   private volumeInput!: HTMLInputElement;
   private volumeReadout!: HTMLElement;
+  private volumeHeld: () => boolean = () => false;
   private listenersInput!: HTMLInputElement;
   private onDemandInput!: HTMLInputElement;
   private roomCodeInput!: HTMLInputElement;
@@ -426,6 +427,7 @@ export class SettingsScreen implements Screen {
       "aria-label": "Output volume",
       oninput: (e) => this.store.setVolume(Number((e.target as HTMLInputElement).value)),
     });
+    this.volumeHeld = pointerHeld(this.volumeInput);
     this.volumeReadout = el("span", { class: "gate-readout" }, [faderLabel(s.defaultVolume)]);
     this.lineCountInput = el("input", {
       type: "number",
@@ -922,7 +924,7 @@ export class SettingsScreen implements Screen {
     const s = this.store.settings;
     // The volume follows the Live fader, the remote and a sign-in's pull.
     this.volumeReadout.textContent = faderLabel(this.store.volume);
-    if (document.activeElement !== this.volumeInput) this.volumeInput.value = String(this.store.volume);
+    if (!this.volumeHeld()) this.volumeInput.value = String(this.store.volume);
     // Signing in can bring the church's wifi onto this machine. Left alone
     // while focused, so a store update mid-typing does not put back the value
     // the operator is replacing.

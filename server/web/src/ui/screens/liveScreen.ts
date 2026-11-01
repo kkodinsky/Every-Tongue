@@ -5,7 +5,7 @@ import { joinUrl, LISTEN_PATH, qrElement, wifiPayload } from "../../lib/joinQr";
 import { DBFS_FLOOR, faderLabel } from "../../lib/audioMath";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "../../lib/noiseGate";
 import type { TranslationState } from "../../lib/stateMachine";
-import { clockTime, el, formatElapsed, holdInert } from "../dom";
+import { clockTime, el, formatElapsed, holdInert, pointerHeld } from "../dom";
 import type { AppStore } from "../store";
 import { VuMeter } from "../vuMeter";
 import type { Screen } from "./screen";
@@ -45,6 +45,7 @@ export class LiveScreen implements Screen {
   private holdButton!: HTMLButtonElement;
   private volume!: HTMLInputElement;
   private volumeReadout!: HTMLElement;
+  private volumeHeld: () => boolean = () => false;
   private gateSlider!: HTMLInputElement;
   private gateReadout!: HTMLElement;
   private inputWarning!: HTMLElement;
@@ -213,6 +214,7 @@ export class LiveScreen implements Screen {
       "aria-label": "Output volume",
       oninput: (e) => this.store.setVolume(Number((e.target as HTMLInputElement).value)),
     });
+    this.volumeHeld = pointerHeld(this.volume);
     this.volumeReadout = el("span", { class: "gate-readout" }, [faderLabel(this.store.volume)]);
     // Same row grammar as the gate fader: label · fader · readout. Live-only.
     this.liveControls = el("div", { class: "gate-row fader-row" }, [
@@ -676,7 +678,7 @@ export class LiveScreen implements Screen {
     }
     // Volume the same way: the remote or the Settings fader may have moved it.
     this.volumeReadout.textContent = faderLabel(this.store.volume);
-    if (document.activeElement !== this.volume) this.volume.value = String(this.store.volume);
+    if (!this.volumeHeld()) this.volume.value = String(this.store.volume);
     // Clears itself the moment the input rises past the floor, so it reports a
     // live condition rather than a verdict passed at Go Live.
     this.inputWarning.textContent = this.store.inputSilenceRisk ?? "";

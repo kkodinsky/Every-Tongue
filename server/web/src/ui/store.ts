@@ -499,6 +499,15 @@ export class AppStore {
       this.devices?.outputs.find((d) => d.deviceId === deviceId)?.label ?? "system default";
     const tone = makeToneWav();
 
+    // The beep follows the volume fader, so at mute it plays nothing — say so,
+    // rather than pass and send the operator off to check the wiring.
+    if (this.volume <= 0) {
+      this.audioTestResult = "✗ the volume fader is at mute — raise it and test again.";
+      for (const key of keys) this.audioTestPassed.delete(key);
+      this.emit();
+      return;
+    }
+
     this.audioTestResult = "testing…";
     this.emit();
 
@@ -577,6 +586,12 @@ export class AppStore {
       // Signing in may have brought the church's saved volume into storage.
       // Adopted only while idle — a token refresh mid-service must not move
       // the level under the room; Go Live re-reads it anyway.
+      if (this.channels.length === 0) this.volume = this.settings.defaultVolume;
+      this.emit();
+    };
+    // Any later pull too (token refresh, a lost write race): what the faders
+    // show and the test beep plays must be what Go Live will use.
+    this.account.onRemoteApplied = () => {
       if (this.channels.length === 0) this.volume = this.settings.defaultVolume;
       this.emit();
     };

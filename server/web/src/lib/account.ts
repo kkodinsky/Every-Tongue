@@ -78,6 +78,10 @@ export class Account {
   /// freshest value without anyone awaiting anything mid-service.
   accessToken: string | null = null;
   onChange: (() => void) | null = null;
+  /// After the church's row has been written into this browser's storage — on
+  /// every pull, not only sign-in (a token refresh or a lost write race pulls
+  /// without changing state), so the console can re-read what it caches.
+  onRemoteApplied: (() => void) | null = null;
   /// Created in init(), not the constructor: the Supabase library is a third
   /// of the console's bundle, and a deployment with no accounts configured —
   /// or one that has not signed in yet — should not pay for it before the
@@ -432,6 +436,7 @@ export class Account {
       else this.storage.setItem(key, value);
     }
     if (!configsEqual(this.pushed, snapshotConfig(this.storage))) this.scheduleSync();
+    this.onRemoteApplied?.();
   }
 
   /// Note that settings may have changed. Cheap and safe to call on every store

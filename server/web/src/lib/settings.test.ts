@@ -91,8 +91,15 @@ describe("Settings", () => {
     settings.defaultVolume = 0.5;
     expect(storage.getItem("outputFader")).toBe("0.5");
     expect(Number(storage.getItem("defaultVolume"))).toBeCloseTo(faderToGain(0.5), 10);
-    storage.setItem("defaultVolume", "0.9"); // an old console wrote this
-    expect(new Settings(storage).defaultVolume).toBe(0.5);
+    // An older build changed the volume since: it wrote only the legacy key,
+    // so that is the newer level and wins.
+    storage.setItem("defaultVolume", "0.9");
+    expect(faderToGain(new Settings(storage).defaultVolume)).toBeCloseTo(0.9, 6);
+    // Every position the fader can sit at reads back as itself.
+    for (let step = 0; step <= 20; step++) {
+      settings.defaultVolume = step / 20;
+      expect(new Settings(storage).defaultVolume).toBeCloseTo(step / 20, 10);
+    }
   });
 
   // Azure was removed. A console that still has it saved was running two

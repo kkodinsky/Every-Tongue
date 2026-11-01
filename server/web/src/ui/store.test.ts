@@ -610,6 +610,16 @@ describe("the test tone", () => {
     expect(store.setupSnapshot.outputTest).toBe("pass");
   });
 
+  // The beep follows the volume fader, so at mute nothing plays — that must
+  // read as the fader, not pass and blame the wiring.
+  it("refuses to pass a muted fader", async () => {
+    store.setVolume(0);
+    await runTest();
+    expect(beeped).toEqual([]);
+    expect(store.audioTestResult).toMatch(/^✗.*mute/);
+    expect(store.setupSnapshot.outputTest).not.toBe("pass");
+  });
+
   // Every fresh router reports its first schedules. Read as faults, they
   // failed every routed test on real hardware and Setup could never pass.
   it("does not count the router's scheduling diagnostics as failures", async () => {
