@@ -185,6 +185,55 @@ The relay fixes reach, not scale: the console still sends one stream per
 phone and still caps the room at 40 (`MAX_LISTENERS`). Phone 41 is told the
 room is full. Past that needs an SFU.
 
+## Included translation time (trial, Event Pass, Managed)
+
+An organization without its own Google key can translate on the deployment's
+key, drawing on a balance in `churches.translation_seconds` (seconds of
+one-language translation; an hour in two languages is 7,200). For each session
+the console asks `api/gemini-token.ts` for a one-use token; the server takes up
+to 10 minutes from the balance **up front, with no refunds**, and mints a token
+that stops working when that slice ends. Google cannot revoke a token early, so
+any refund would trust a console to stop using a token that still works. Ten
+minutes is Gemini's own connection lifetime, so continuous use is charged
+almost exactly; a session ended early costs the rest of its slice at most. The
+only refund is automatic and server-side: a slice taken when no token could be
+minted.
+
+Every new organization gets a 30-minute trial on its first session (counted
+per language: 30 minutes in one, 15 each in two), at most 50 new trials a day
+across the deployment. When fewer than 20 minutes remain, each new session
+writes how much is left to the console's event log.
+
+Needs, in Vercel (production):
+
+```
+GEMINI_API_KEY              the owner's PAID Google AI key (free-tier keys train on the audio)
+SUPABASE_SERVICE_ROLE_KEY   the Supabase SECRET key (sb_secret_…; legacy service_role also works). Writes the balance; never sent to a browser
+```
+
+plus the `VITE_SUPABASE_*` pair and the Upstash store already used elsewhere,
+and the migration `supabase/migrations/20261108170000_translation_balance.sql`.
+Anything missing answers 501 and the console says included translation is not
+set up, once, instead of retrying.
+
+Selling time, in the Supabase SQL editor. Names are not unique and members can
+rename themselves, so find the organization's **id** first and credit by id:
+
+```sql
+select c.id, c.name, c.translation_seconds, u.email
+  from public.churches c
+  join public.memberships m on m.church_id = c.id
+  join auth.users u on u.id = m.user_id
+ order by c.created_at desc;
+
+-- Event Pass: 8 hours in 2 languages
+update public.churches set translation_seconds = translation_seconds + 57600 where id = '<id>';
+-- Managed month: 25 hours in 2 languages (50 language-hours)
+update public.churches set translation_seconds = translation_seconds + 180000 where id = '<id>';
+```
+
+An organization with its own key selected always uses that key instead.
+
 ## Church accounts (optional)
 
 Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (Production) to

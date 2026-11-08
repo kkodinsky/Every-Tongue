@@ -34,6 +34,10 @@ import { withinMs } from "./timing";
 export interface Church {
   id: string;
   name: string;
+  /// Included translation time left, in seconds (see setup.ts IncludedTime).
+  /// Read-only from here: only the server's balance functions write it.
+  translationSeconds?: number;
+  trialGranted?: boolean;
 }
 
 /// Where this build points, or null when accounts are not configured. The
@@ -373,6 +377,36 @@ export class Account {
     const church = { id, name };
     await this.pull(church);
     this.settle({ kind: "signed-in", church, email });
+    void this.refreshIncluded();
+  }
+
+  /// Included translation time, read on its own rather than in the sign-in
+  /// lookup: a database without the balance columns yet (or a blip) must cost
+  /// the console its included-time line, never its sign-in. Called after
+  /// sign-in and after every session that spent or returned time.
+  async refreshIncluded(): Promise<void> {
+    if (!this.client || this.state.kind !== "signed-in") return;
+    const church = this.state.church;
+    try {
+      const { data, error } = await this.client
+        .from("churches")
+        .select("translation_seconds, trial_granted")
+        .eq("id", church.id)
+        .limit(1);
+      const row = (data as { translation_seconds?: unknown; trial_granted?: unknown }[] | null)?.[0];
+      if (error || !row || typeof row.translation_seconds !== "number") return;
+      if (this.state.kind !== "signed-in" || this.state.church.id !== church.id) return;
+      this.set({
+        ...this.state,
+        church: {
+          ...this.state.church,
+          translationSeconds: row.translation_seconds,
+          trialGranted: row.trial_granted === true,
+        },
+      });
+    } catch {
+      /* the line stays as it was */
+    }
   }
 
   /// set(), for the states adopt() reaches after an await. A recovery event can

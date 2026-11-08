@@ -10,7 +10,7 @@ import { extractInputChannel, type ExtractedInput } from "../channel/channelExtr
 import { ListenerBroadcast, type ListenerFeed } from "../channel/listenerBroadcast";
 import { RemoteControl } from "../channel/remoteControl";
 import { SignalClient, type RoomFeed } from "../lib/signaling";
-import { GeminiChannel } from "../channel/geminiChannel";
+import { GeminiChannel, type IncludedGrant } from "../channel/geminiChannel";
 import { OutputRouter } from "../channel/outputRouter";
 import { GEMINI_TARGETS, geminiTargetName, isGeminiTarget } from "../lib/geminiLive";
 import { withinMs } from "../lib/timing";
@@ -260,7 +260,11 @@ export class AppStore {
   /// thing only: the church has selected its own provider key. The gate on Go
   /// Live and on navigation.
   get canOperate(): boolean {
-    return canOperate(this.credentialInputs);
+    // A running session is proof enough. Included time is paid for up front,
+    // so the balance can read zero while feeds are translating on what they
+    // already took — and the Live screen, its band and End must not vanish
+    // under the operator because of it (found in review, 2026-11-08).
+    return this.channels.length > 0 || canOperate(this.credentialInputs);
   }
 
   /// Which account a session bills to, for anywhere the console reports it.
@@ -269,7 +273,62 @@ export class AppStore {
   }
 
   private get credentialInputs() {
-    return { hasOwnKey: this.settings.geminiKeys.active() !== null };
+    const account = this.account.state;
+    const church = account.kind === "signed-in" ? account.church : null;
+    return {
+      hasOwnKey: this.settings.geminiKeys.active() !== null,
+      // Known once the account has read its balance; until then (or signed
+      // out) there is no included time to offer.
+      included:
+        church && typeof church.translationSeconds === "number"
+          ? { seconds: church.translationSeconds, trialAvailable: church.trialGranted !== true }
+          : null,
+    };
+  }
+
+  /// Included time for a feed: a one-session token from our server when the
+  /// organization has no key of its own. Paid up front and never given back,
+  /// so there is no release: see api/gemini-token.ts. The balance shown in
+  /// Setup is re-read after each.
+  private includedDeps(): { includedToken: () => Promise<IncludedGrant | null> } {
+    const permanent = (message: string) => Object.assign(new Error(message), { permanent: true });
+    return {
+      includedToken: async () => {
+        const auth = this.account.accessToken;
+        if (!auth) throw permanent("Signed out — sign in again to use included translation time.");
+        const response = await fetch("/api/gemini-token", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "issue", auth }),
+        });
+        void this.account.refreshIncluded();
+        if (response.status === 401) {
+          throw permanent("The sign-in has expired — sign in again to use included translation time.");
+        }
+        if (response.status === 402) {
+          const error = ((await response.json().catch(() => ({}))) as { error?: string }).error;
+          if (error === "trials_full") {
+            throw permanent(
+              "Today's free trials are taken — try again tomorrow, or add your organization's own key in Settings.",
+            );
+          }
+          return null; // no time left
+        }
+        if (response.status === 501) {
+          throw permanent(
+            "Included translation is not set up on this deployment — add your organization's own key in Settings.",
+          );
+        }
+        if (!response.ok) throw new Error(`included time unavailable (${response.status})`);
+        const grant = (await response.json()) as Partial<IncludedGrant>;
+        if (typeof grant.token !== "string") throw new Error("included time: malformed grant");
+        return {
+          token: grant.token,
+          seconds: Number(grant.seconds) || 0,
+          remaining: Number(grant.remaining) || 0,
+        };
+      },
+    };
   }
 
   /// A screen's VU meter reporting what it just measured. Only the peak is
@@ -1157,6 +1216,7 @@ export class AppStore {
     const channel = new GeminiChannel({
       targetLanguage: slot.targetLanguage,
       apiKey: () => this.settings.geminiKeys.active(),
+      ...this.includedDeps(),
       inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []).deviceId,
       inputChannel: this.settings.inputChannel,
       inputChannelCount: this.inputChannelCount,
@@ -1207,6 +1267,7 @@ export class AppStore {
     const channel = new GeminiChannel({
       targetLanguage: language,
       apiKey: () => this.settings.geminiKeys.active(),
+      ...this.includedDeps(),
       inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []).deviceId,
       inputChannel: this.settings.inputChannel,
       inputChannelCount: this.inputChannelCount,

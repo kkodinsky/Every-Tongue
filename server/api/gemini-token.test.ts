@@ -1,0 +1,201 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST } from "./gemini-token";
+
+const post = (body: unknown) =>
+  POST(
+    new Request("https://example.com/api/gemini-token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  );
+
+const AUTH = "header.payload.signature-of-a-real-session";
+const CHURCH = "c0ffee00-0000-4000-8000-000000000001";
+
+/// Supabase (PostgREST + RPC), Gemini's token endpoint, and the store, routed
+/// by URL. `balance` and `trialGranted` model the organization's row.
+function world(
+  opts: { trialGranted?: boolean; balance?: number; member?: boolean; mint?: boolean | "throw"; schema?: boolean } = {},
+) {
+  const state = {
+    balance: opts.balance ?? 0,
+    trialGranted: opts.trialGranted ?? true,
+    store: new Map<string, string | number>(),
+    rpcs: [] as { fn: string; args: Record<string, unknown>; key: string | null }[],
+    mints: [] as Record<string, unknown>[],
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      if (url.startsWith("https://sb.example.com/rest/v1/memberships")) {
+        if (headers.get("Authorization") !== `Bearer ${AUTH}`) return new Response("{}", { status: 401 });
+        // A database without the migration: PostgREST rejects the column.
+        if (opts.schema === false) return new Response("{}", { status: 400 });
+        return new Response(
+          JSON.stringify(
+            opts.member === false
+              ? []
+              : [{ church_id: CHURCH, churches: { trial_granted: state.trialGranted, translation_seconds: state.balance } }],
+          ),
+        );
+      }
+      if (url.startsWith("https://sb.example.com/rest/v1/rpc/")) {
+        const fn = url.split("/").pop()!;
+        const args = JSON.parse(String(init?.body)) as Record<string, number>;
+        state.rpcs.push({ fn, args, key: headers.get("apikey") });
+        if (fn === "debit_translation") {
+          const granted = Math.min(args["wanted"]!, state.balance);
+          state.balance -= granted;
+          return new Response(JSON.stringify(granted));
+        }
+        if (fn === "credit_translation") state.balance += args["seconds"]!;
+        if (fn === "grant_translation_trial") {
+          if (state.trialGranted) return new Response("false");
+          state.trialGranted = true;
+          state.balance += args["seconds"]!;
+          return new Response("true");
+        }
+        return new Response("null");
+      }
+      if (url.startsWith("https://generativelanguage.googleapis.com/v1beta/auth_tokens")) {
+        state.mints.push(JSON.parse(String(init?.body)));
+        if (opts.mint === "throw") throw new Error("timeout");
+        return opts.mint === false
+          ? new Response("no", { status: 500 })
+          : new Response(JSON.stringify({ name: "auth_tokens/abc123" }));
+      }
+      // The store.
+      const [cmd, key, value] = JSON.parse(String(init?.body)) as [string, string, string];
+      if (cmd === "INCR") state.store.set(key, Number(state.store.get(key) ?? 0) + 1);
+      if (cmd === "SET") state.store.set(key, value);
+      const result =
+        cmd === "INCR" || cmd === "GET" ? (state.store.get(key) ?? null) : cmd === "GETDEL" ? (() => { const v = state.store.get(key) ?? null; state.store.delete(key); return v; })() : "OK";
+      return new Response(JSON.stringify({ result }));
+    }),
+  );
+  return state;
+}
+
+beforeEach(() => {
+  process.env.VITE_SUPABASE_URL = "https://sb.example.com";
+  process.env.VITE_SUPABASE_PUBLISHABLE_KEY = "anon";
+  process.env.SUPABASE_SERVICE_ROLE_KEY = "service";
+  process.env.GEMINI_API_KEY = "AIzaOwner";
+  process.env.UPSTASH_REDIS_REST_URL = "https://redis.example.com";
+  process.env.UPSTASH_REDIS_REST_TOKEN = "t";
+});
+afterEach(() => {
+  for (const k of ["VITE_SUPABASE_URL", "VITE_SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SERVICE_ROLE_KEY", "GEMINI_API_KEY", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"]) {
+    delete process.env[k];
+  }
+  vi.useRealTimers();
+});
+
+describe("POST /api/gemini-token", () => {
+  it("grants the trial on first use, takes a slice, and mints a token that ends with it", async () => {
+    const state = world({ trialGranted: false, balance: 0 });
+    const res = await post({ action: "issue", auth: AUTH });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { token: string; seconds: number; remaining: number };
+    expect(body.token).toBe("auth_tokens/abc123");
+    expect(body.seconds).toBe(10 * 60);
+    expect(body.remaining).toBe(20 * 60);
+    expect(state.balance).toBe(20 * 60);
+    const mint = state.mints[0]!;
+    expect(mint["uses"]).toBe(1);
+    const window = (Date.parse(String(mint["expireTime"])) - Date.now()) / 1000;
+    expect(window).toBeGreaterThan(10 * 60 - 5);
+    expect(window).toBeLessThanOrEqual(10 * 60);
+    expect(mint["liveConnectConstraints"]).toEqual({ model: "models/gemini-3.5-live-translate-preview" });
+    expect(state.rpcs.every((r) => r.key === "service")).toBe(true);
+  });
+
+  // A new-style secret key is not a JWT: apikey only, never as a Bearer token.
+  // A legacy service_role JWT goes in both.
+  it("sends a secret key as apikey only, and a legacy JWT as both", async () => {
+    for (const [key, bearer] of [["sb_secret_abc", null], ["eyJlegacy", "Bearer eyJlegacy"]] as const) {
+      process.env.SUPABASE_SERVICE_ROLE_KEY = key;
+      const seen: (string | null)[] = [];
+      world({ balance: 3600 });
+      const inner = globalThis.fetch;
+      vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+        if (url.includes("/rpc/")) seen.push(new Headers(init?.headers).get("Authorization"));
+        return inner(url, init);
+      });
+      await post({ action: "issue", auth: AUTH });
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen.every((h) => h === bearer)).toBe(true);
+    }
+    // One trial granted, one counted.
+    expect(state.store.get(`gt:trials:${new Date().toISOString().slice(0, 10)}`)).toBe(1);
+  });
+
+  // The refund that used to follow a session let a modified console release at
+  // once and keep using a token Google cannot revoke. There is no release now.
+  it("has no way to give time back", async () => {
+    world({ balance: 3600 });
+    expect((await post({ action: "release", id: "0".repeat(32) })).status).toBe(400);
+  });
+
+  it("grants the trial once, and gives only what is left", async () => {
+    const state = world({ trialGranted: true, balance: 120 });
+    const body = (await (await post({ action: "issue", auth: AUTH })).json()) as { seconds: number; remaining: number };
+    expect(body.seconds).toBe(120);
+    expect(body.remaining).toBe(0);
+    expect(state.rpcs.map((r) => r.fn)).not.toContain("grant_translation_trial");
+    const out = await post({ action: "issue", auth: AUTH });
+    expect(out.status).toBe(402);
+    expect(await out.json()).toEqual({ error: "no_time" });
+  });
+
+  // Counted only when granted: repeated or refused requests from one new
+  // organization cannot use up everyone else's trials.
+  it("counts a trial only when it is actually granted", async () => {
+    const state = world({ trialGranted: false, balance: 0 });
+    await post({ action: "issue", auth: AUTH });
+    await post({ action: "issue", auth: AUTH });
+    expect(state.store.get(`gt:trials:${new Date().toISOString().slice(0, 10)}`)).toBe(1);
+  });
+
+  it("tells a new organization the day's trials are taken, rather than that it used time up", async () => {
+    const state = world({ trialGranted: false, balance: 0 });
+    state.store.set(`gt:trials:${new Date().toISOString().slice(0, 10)}`, 50);
+    const res = await post({ action: "issue", auth: AUTH });
+    expect(res.status).toBe(402);
+    expect(await res.json()).toEqual({ error: "trials_full" });
+    expect(state.rpcs.map((r) => r.fn)).not.toContain("grant_translation_trial");
+  });
+
+  it("gives nothing to a caller who is not signed in to an organization", async () => {
+    const state = world({ balance: 3600 });
+    expect((await post({ action: "issue", auth: "a-forged-token-that-is-long-enough" })).status).toBe(401);
+    expect((await post({ action: "issue" })).status).toBe(401);
+    world({ balance: 3600, member: false });
+    expect((await post({ action: "issue", auth: AUTH })).status).toBe(401);
+    expect(state.mints).toHaveLength(0);
+  });
+
+  // Our failure after the slice was taken: the slice goes back, or every retry
+  // through an outage would pay again.
+  it("returns the slice when Gemini will not mint, or does not answer", async () => {
+    for (const mint of [false, "throw"] as const) {
+      const state = world({ balance: 3600, mint });
+      expect((await post({ action: "issue", auth: AUTH })).status).toBe(502);
+      expect(state.balance).toBe(3600);
+    }
+  });
+
+  it("calls a missing setup a setup problem, not a retryable outage", async () => {
+    world({ balance: 3600 });
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    expect((await post({ action: "issue", auth: AUTH })).status).toBe(501);
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "service";
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    expect((await post({ action: "issue", auth: AUTH })).status).toBe(501);
+    process.env.UPSTASH_REDIS_REST_URL = "https://redis.example.com";
+    world({ balance: 3600, schema: false });
+    expect((await post({ action: "issue", auth: AUTH })).status).toBe(501);
+  });
+});

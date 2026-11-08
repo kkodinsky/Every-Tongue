@@ -6,6 +6,7 @@ import {
   floatToPcm16Base64,
   INTERPRETER_INSTRUCTION,
   geminiTargetName,
+  geminiTokenWsUrl,
   geminiWsUrl,
   MAX_RECONNECT_ATTEMPTS,
   parseGeminiMessage,
@@ -201,6 +202,12 @@ describe("geminiWsUrl", () => {
   // (field-verified 2026-08-02 — this exact mispairing shipped and broke a
   // remote operator's session). Ephemeral tokens are gone with the server key,
   // so nothing should be routed there any more.
+  it("routes an included-time token only to the Constrained endpoint", () => {
+    const url = geminiTokenWsUrl("auth_tokens/abc");
+    expect(url).toContain("BidiGenerateContentConstrained?access_token=auth_tokens%2Fabc");
+    expect(url).not.toContain("key=");
+  });
+
   it("never routes a key to the Constrained endpoint", () => {
     expect(geminiWsUrl("AIzaTest")).not.toContain("Constrained");
   });

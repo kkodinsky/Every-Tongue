@@ -70,6 +70,45 @@ describe("GeminiChannel after the reconnect ladder is spent", () => {
     expect(start).toHaveBeenCalledTimes(2);
   });
 
+  // Included time is paid up front and never given back. What the channel
+  // must get right is which failures are retried: our server being down is a
+  // drop (retry), a deployment that cannot help is said once and left.
+  const includedChannel = (includedToken: () => Promise<null>) =>
+    new GeminiChannel({
+      targetLanguage: "ru",
+      apiKey: () => null,
+      includedToken,
+      inputDeviceId: null,
+      inputChannel: null,
+      inputChannelCount: 1,
+      outputDeviceId: null,
+    });
+
+  it("retries when the included-time service cannot be reached", async () => {
+    const ch = includedChannel(async () => {
+      throw new Error("included time unavailable (503)");
+    });
+    await ch.start();
+    expect(ch.state.kind).toBe("reconnecting");
+    ch.stop();
+  });
+
+  it("says once, without retrying, when retrying cannot help", async () => {
+    const ch = includedChannel(async () => {
+      throw Object.assign(new Error("Today's free trials are taken"), { permanent: true });
+    });
+    await ch.start();
+    expect(ch.state.kind === "failed" && ch.state.message).toContain("trials are taken");
+    await vi.advanceTimersByTimeAsync(STALLED_RETRY_MS * 2);
+    expect(ch.state.kind).toBe("failed");
+  });
+
+  it("says the time is used up when there is none left", async () => {
+    const ch = includedChannel(async () => null);
+    await ch.start();
+    expect(ch.state.kind === "failed" && ch.state.message).toContain("used up");
+  });
+
   it("does not retry a feed the operator stopped", async () => {
     const { ch, inner, start } = channel();
     inner.handleDrop("socket closed 1006");
