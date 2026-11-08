@@ -35,6 +35,17 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "1.2",
+    date: "2026-11-08",
+    title: "Phones off the wifi can listen, a full room says so, and a failed feed retries",
+    lines: [
+      "When this console is signed in and the deployment has a relay, phones that cannot reach the laptop directly — guest wifi that keeps devices apart, or cellular — now get their audio through that relay. Phones on the same network as the laptop still connect directly, as before.",
+      "A room holds 40 phones. The 41st now reads that the room is full, in its own language, instead of waiting and then saying nothing has started.",
+      "A feed that fails after a long outage still shows FAILED, but now tries again every 30 seconds on its own, and phones already listening to it hear it again when it comes back. End stops the retries.",
+      "Wording across the console now says organization and event instead of church and service. There is a second glossary template for events; the church one is still offered beside it.",
+    ],
+  },
+  {
     version: "1.1",
     date: "2026-11-01",
     title: "Translation comes out 10 dB lower, and the volume fader reads in dB",
@@ -43,7 +54,7 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
       "Reload every console that is open, on every machine, so they all play at the new level. One left open from before still plays 10 decibels hotter.",
       "The volume fader now works in decibels, from muted up to full, and shows its level beside it. Every part of its travel does something you can hear. Your saved level was converted, so it plays at the same loudness as before, apart from the 10 decibels above. A level saved within a hair of mute comes back at the fader's lowest audible step instead.",
       "Phones are not turned down by the 10 decibels. They still follow the volume fader.",
-      "The volume you saved is now used when you go live, including on a machine that just signed in to the church's account. Before, a fresh sign-in could go live at full volume while Settings showed the saved level.",
+      "The volume you saved is now used when you go live, including on a machine that just signed in to the organization's account. Before, a fresh sign-in could go live at full volume while Settings showed the saved level.",
       "The test beep now plays at the same level the translation will, so you can set the desk from it.",
     ],
   },
@@ -53,11 +64,11 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
     title: "Phones stay connected, and pick their own language",
     lines: [
       "A phone that drops now reconnects itself instead of showing the join screen again. Nobody has to keep tapping Start listening through a service.",
-      "A visitor can pick a language you did not configure, and the console starts a translation for it on the spot. Settings sets how many of these may run at once; each one is billed to this church's API key and appears on the Live screen while it runs.",
+      "A visitor can pick a language you did not configure, and the console starts a translation for it on the spot. Settings sets how many of these may run at once; each one is billed to your organization's API key and appears on the Live screen while it runs.",
       "Korean was added, along with the rest of the languages the listener page can speak.",
       "The console now warns you when its input carries two voices — a speaker and a stage interpreter both reaching the desk send. It appears under the gate fader while the service is running.",
       "Settings has a switch for when a human interpreter is in the room, which asks the translator not to repeat what the interpreter already said.",
-      "The QR screen prints. With the church wifi filled in under Settings, the sheet carries a second code that joins the network, so a visitor scans one and then the other.",
+      "The QR screen prints. With the venue wifi filled in under Settings, the sheet carries a second code that joins the network, so a visitor scans one and then the other.",
     ],
   },
 ];

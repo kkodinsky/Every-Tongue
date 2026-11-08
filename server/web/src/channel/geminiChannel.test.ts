@@ -45,6 +45,31 @@ describe("GeminiChannel after the reconnect ladder is spent", () => {
     expect(start).toHaveBeenCalledTimes(1);
   });
 
+  // Phones took their track off the playback graph once, when they joined.
+  // Closing it at give-up left them on an ended track after the feed came back.
+  it("keeps the phones' playback graph while failed, so they hear the recovery", async () => {
+    const { inner } = channel();
+    const tap = { label: "listener tap" };
+    const graph = inner as unknown as { listenerTap: unknown; playContext: unknown };
+    graph.listenerTap = tap;
+    graph.playContext = { close: async () => {} };
+    inner.handleDrop("socket closed 1006");
+    expect(graph.listenerTap).toBe(tap);
+  });
+
+  // A USB interface that blinks during one retry must not end the retries.
+  it("keeps retrying when a retry fails locally", async () => {
+    const { ch, inner, start } = channel();
+    inner.handleDrop("socket closed 1006");
+    await vi.advanceTimersByTimeAsync(STALLED_RETRY_MS);
+    expect(start).toHaveBeenCalledTimes(1);
+    // What start()'s local-failure path does on a stalled feed.
+    (inner as unknown as { failStalled(reason: string): void }).failStalled("no microphone");
+    expect(ch.state.kind === "failed" && ch.state.message).toContain("no microphone");
+    await vi.advanceTimersByTimeAsync(STALLED_RETRY_MS);
+    expect(start).toHaveBeenCalledTimes(2);
+  });
+
   it("does not retry a feed the operator stopped", async () => {
     const { ch, inner, start } = channel();
     inner.handleDrop("socket closed 1006");

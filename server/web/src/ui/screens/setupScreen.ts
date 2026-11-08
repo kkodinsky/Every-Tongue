@@ -256,7 +256,7 @@ export class SetupScreen implements Screen {
     this.bandTally.textContent = ready ? "READY" : "SETUP";
     this.band.className = `statusband setup-band${ready ? "" : " state-idle"}`;
     this.bandNote.textContent = ready
-      ? "ready to carry a service"
+      ? "ready to go live"
       : `still needed · ${remainingStamps(steps).join(" · ")}`;
     this.goLiveButton.style.display = ready ? "" : "none";
 

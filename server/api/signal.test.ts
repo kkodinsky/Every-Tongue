@@ -812,8 +812,9 @@ describe("rate limiting", () => {
   });
 });
 
-/// Relay credentials. Two outside services answer here, so the fetcher routes
-/// by URL: Cloudflare's TURN API, and the store for everything else.
+/// Relay credentials. Three outside services answer here, so the fetcher
+/// routes by URL: Supabase (who is signed in), Cloudflare's TURN API, and the
+/// store for everything else.
 describe("POST /api/signal — relay", () => {
   const CF = [
     { urls: ["stun:stun.cloudflare.com:3478", "stun:stun.cloudflare.com:53"] },
@@ -827,21 +828,40 @@ describe("POST /api/signal — relay", () => {
       credential: "pass",
     },
   ];
+  const FILTERED = [
+    { urls: ["stun:stun.cloudflare.com:3478"] },
+    {
+      urls: ["turn:turn.cloudflare.com:3478?transport=udp", "turns:turn.cloudflare.com:443?transport=tcp"],
+      username: "user",
+      credential: "pass",
+    },
+  ];
+  const TOKEN = "header.payload.signature-of-a-real-session";
+  const ask = (extra: Record<string, unknown> = {}) =>
+    request({ action: "ice", room: ROOM, host: HOST, auth: TOKEN, ...extra });
 
-  function routed(store: unknown[], turn: () => Response) {
+  function routed(
+    store: unknown[],
+    opts: { turn?: () => Response; user?: () => Response } = {},
+  ) {
     const commands: unknown[][] = [];
     const turnCalls: { url: string; init?: RequestInit }[] = [];
+    const userCalls: { url: string; init?: RequestInit }[] = [];
     const queue = [...store];
     const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
       if (url.includes("rtc.live.cloudflare.com")) {
         turnCalls.push({ url, init });
-        return turn();
+        return (opts.turn ?? ok)();
+      }
+      if (url.includes("supabase.example.com")) {
+        userCalls.push({ url, init });
+        return (opts.user ?? (() => new Response(JSON.stringify({ id: "user-1" }))))();
       }
       commands.push(JSON.parse(String(init?.body)) as unknown[]);
       return new Response(JSON.stringify({ result: queue.length > 0 ? queue.shift() : "OK" }));
     });
     vi.stubGlobal("fetch", fetcher);
-    return { commands, turnCalls };
+    return { commands, turnCalls, userCalls };
   }
 
   const ok = () => new Response(JSON.stringify({ iceServers: CF }), { status: 201 });
@@ -849,56 +869,88 @@ describe("POST /api/signal — relay", () => {
   beforeEach(() => {
     process.env.CLOUDFLARE_TURN_KEY_ID = "key-id";
     process.env.CLOUDFLARE_TURN_API_TOKEN = "key-token";
+    process.env.VITE_SUPABASE_URL = "https://supabase.example.com";
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY = "publishable";
   });
   afterEach(() => {
     delete process.env.CLOUDFLARE_TURN_KEY_ID;
     delete process.env.CLOUDFLARE_TURN_API_TOKEN;
+    delete process.env.VITE_SUPABASE_URL;
+    delete process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
   });
 
-  it("offers nothing, and asks nobody, when no relay is configured", async () => {
-    delete process.env.CLOUDFLARE_TURN_KEY_ID;
-    const { commands, turnCalls } = routed([], ok);
-    const res = await POST(request({ action: "ice", room: ROOM }));
-    expect(await res.json()).toEqual({ iceServers: null });
-    expect(commands).toHaveLength(0);
-    expect(turnCalls).toHaveLength(0);
-  });
-
-  it("mints nothing for a room no console has claimed", async () => {
-    const { commands, turnCalls } = routed([0], ok);
-    const res = await POST(request({ action: "ice", room: ROOM }));
-    expect(await res.json()).toEqual({ iceServers: null });
-    expect(commands).toEqual([["EXISTS", HOST_KEY]]);
-    expect(turnCalls).toHaveLength(0);
-  });
-
-  it("hands an open room day-long credentials, without the port browsers block", async () => {
-    const { turnCalls } = routed([1], ok);
-    const res = await POST(request({ action: "ice", room: ROOM }));
-    expect(await res.json()).toEqual({
-      iceServers: [
-        { urls: ["stun:stun.cloudflare.com:3478"] },
-        {
-          urls: [
-            "turn:turn.cloudflare.com:3478?transport=udp",
-            "turns:turn.cloudflare.com:443?transport=tcp",
-          ],
-          username: "user",
-          credential: "pass",
-        },
-      ],
-    });
+  it("mints a fresh set for the signed-in holder, cached for the room, without port 53", async () => {
+    // GET host (held by us), GET cache (none), INCR mints (1), EXPIRE, SET cache.
+    const { commands, turnCalls, userCalls } = routed([HOST, null, 1, 1, "OK"]);
+    const res = await POST(ask());
+    expect(await res.json()).toEqual({ iceServers: FILTERED });
+    expect(commands.map((c) => c[0])).toEqual(["GET", "GET", "INCR", "EXPIRE", "SET"]);
+    expect(commands[4]?.slice(0, 2)).toEqual(["SET", `sig:${ROOM}:ice`]);
+    expect(commands[4]?.[4]).toBeLessThan(6 * 3600);
+    expect(new Headers(userCalls[0]?.init?.headers).get("Authorization")).toBe(`Bearer ${TOKEN}`);
     expect(turnCalls[0]?.url).toBe(
       "https://rtc.live.cloudflare.com/v1/turn/keys/key-id/credentials/generate-ice-servers",
     );
-    expect(new Headers(turnCalls[0]?.init?.headers).get("Authorization")).toBe("Bearer key-token");
-    expect(JSON.parse(String(turnCalls[0]?.init?.body))).toEqual({ ttl: 86_400 });
+    expect(JSON.parse(String(turnCalls[0]?.init?.body))).toEqual({ ttl: 6 * 3600 });
+  });
+
+  it("reuses the room's cached set rather than minting again", async () => {
+    const { turnCalls } = routed([HOST, JSON.stringify(FILTERED)]);
+    expect(await (await POST(ask())).json()).toEqual({ iceServers: FILTERED });
+    expect(turnCalls).toHaveLength(0);
+  });
+
+  // The hole this closes: claiming a free code with a self-minted secret
+  // used to be enough. Now the account is checked by Supabase itself.
+  it("gives nothing to a holder that is not signed in", async () => {
+    for (const auth of [undefined, "short", TOKEN]) {
+      const { turnCalls } = routed([HOST], {
+        user: () => new Response("{}", { status: 401 }),
+      });
+      const res = await POST(ask({ auth }));
+      expect(await res.json()).toEqual({ iceServers: null });
+      expect(turnCalls).toHaveLength(0);
+    }
+  });
+
+  it("gives nothing to anyone but the room's holder, and nothing to a phone", async () => {
+    // Someone else's secret: refused outright.
+    const { turnCalls, userCalls } = routed([OTHER_HOST]);
+    expect((await POST(ask())).status).toBe(403);
+    // No secret (a phone): refused before the store is asked.
+    expect((await POST(request({ action: "ice", room: ROOM }))).status).toBe(403);
+    // A secret on a room nobody holds: allowed as a console, but not verified.
+    routed([null]);
+    expect(await (await POST(ask())).json()).toEqual({ iceServers: null });
+    expect(turnCalls).toHaveLength(0);
+    expect(userCalls).toHaveLength(0);
+  });
+
+  it("stops minting for an account past its daily cap", async () => {
+    const { turnCalls } = routed([HOST, null, 21]);
+    expect(await (await POST(ask())).json()).toEqual({ iceServers: null });
+    expect(turnCalls).toHaveLength(0);
+  });
+
+  it("offers nothing, and asks nobody outside, when no relay is configured", async () => {
+    delete process.env.CLOUDFLARE_TURN_KEY_ID;
+    const { turnCalls, userCalls } = routed([HOST]);
+    expect(await (await POST(ask())).json()).toEqual({ iceServers: null });
+    expect(turnCalls).toHaveLength(0);
+    expect(userCalls).toHaveLength(0);
   });
 
   it("falls back to direct connections when the relay service fails", async () => {
-    routed([1], () => new Response("nope", { status: 500 }));
-    const res = await POST(request({ action: "ice", room: ROOM }));
+    routed([HOST, null, 1, 1], { turn: () => new Response("nope", { status: 500 }) });
+    const res = await POST(ask());
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ iceServers: null });
+  });
+
+  it("puts a deadline on both outside calls", async () => {
+    const { turnCalls, userCalls } = routed([HOST, null, 1, 1, "OK"]);
+    await POST(ask());
+    expect(userCalls[0]?.init?.signal).toBeInstanceOf(AbortSignal);
+    expect(turnCalls[0]?.init?.signal).toBeInstanceOf(AbortSignal);
   });
 });

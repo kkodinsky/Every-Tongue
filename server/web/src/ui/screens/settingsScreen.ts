@@ -493,7 +493,7 @@ export class SettingsScreen implements Screen {
     this.roomCodeInput = el("input", {
       type: "text",
       maxlength: ROOM_CODE_LENGTH,
-      placeholder: "New code each service",
+      placeholder: "New code each session",
       spellcheck: false,
       autocapitalize: "characters",
       value: s.fixedRoomCode ?? "",
@@ -579,7 +579,7 @@ export class SettingsScreen implements Screen {
         el("label", { class: "hint" }, [
           "Point the device's camera at this code. It opens a page that mirrors " +
             "this console and can control it. Anyone who can read this code can " +
-            "hold or end a service, so show it only at the desk.",
+            "hold or end a session, so show it only at the desk.",
         ]),
         this.remoteQr,
         this.remoteManual,
@@ -617,7 +617,7 @@ export class SettingsScreen implements Screen {
         el("span", { class: "switch-copy" }, [
           el("span", { class: "switch-title" }, ["Listeners on their phones"]),
           el("span", { class: "switch-hint" }, [
-            `Opens a room at Go Live. Listeners scan the QR, or open ${location.host}${LISTEN_PATH} on the venue wifi and enter the code shown on the Live screen. Audio goes direct to their phones and never leaves the building.`,
+            `Opens a room at Go Live. Listeners scan the QR, or open ${location.host}${LISTEN_PATH} on the venue wifi and enter the code shown on the Live screen. Audio goes direct to their phones over the local network. When this console is signed in and the deployment has a relay, a phone that cannot reach the laptop (guest wifi that isolates devices, or cellular) gets its audio through that relay instead — off-site, via Cloudflare.`,
           ]),
         ]),
       ]),
@@ -657,7 +657,7 @@ export class SettingsScreen implements Screen {
         ]),
         this.roomCodeError,
         el("label", { class: "hint" }, [
-          "Set one and the QR never changes, so it can be printed on the bulletin or a sign by the door. Leave it blank for a fresh code every service.",
+          "Set one and the QR never changes, so it can be printed on an agenda, a program or a sign by the door. Leave it blank for a fresh code every session.",
         ]),
       ]),
       el("div", { class: "field" }, [
@@ -665,7 +665,7 @@ export class SettingsScreen implements Screen {
         this.wifiSsidInput,
         this.wifiPasswordInput,
         el("label", { class: "hint" }, [
-          "Adds a second QR to the printed sheet that joins the wifi, so a visitor scans one code then the other. Listener audio never leaves the building, so a phone on cellular hears nothing — this is how they get on the network without asking anyone. Leave the name blank to print the room code alone. When you are signed in, the wifi follows the organization's account to any machine you sign in on.",
+          "Adds a second QR to the printed sheet that joins the wifi, so a visitor scans one code then the other. A phone on the same network as this laptop connects directly; without the relay, a phone on cellular hears nothing — this is how they get on the network without asking anyone. Leave the name blank to print the room code alone. When you are signed in, the wifi follows the organization's account to any machine you sign in on.",
         ]),
       ]),
       el("div", { class: "field" }, [

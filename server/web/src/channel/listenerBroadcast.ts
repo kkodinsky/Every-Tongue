@@ -54,6 +54,8 @@ export const MAX_LISTENERS = 40;
 export const ROOM_FULL_ANSWER = "x-every-tongue:room-full";
 
 const POLL_MS = 1000;
+const RELAY_RETRY_MS = 60_000;
+const RELAY_REFRESH_MS = 4 * 3600_000;
 /// Re-publish the language list this often even when it hasn't changed, so it
 /// outlives the room TTL for as long as the console is actually running.
 const FEED_REPUBLISH_MS = 60_000;
@@ -127,6 +129,9 @@ export interface ListenerBroadcastDeps {
   /// Where the per-room host secret is kept between console restarts. Defaults
   /// to the browser's localStorage; injected by tests.
   storage?: KeyValueStorage | null;
+  /// The signed-in account's access token, when there is one. The relay is
+  /// only handed to a signed-in console; without a token it is not asked for.
+  relayAuth?: () => string | null;
 }
 
 export interface ListenerInfo {
@@ -156,6 +161,8 @@ export class ListenerBroadcast {
   /// Relay servers for this room, when the deployment offers them; null means
   /// direct connections only.
   private relay: RTCIceServer[] | null = null;
+  private relayAskedAt = Number.NEGATIVE_INFINITY;
+  private relayAsking = false;
   /// Last language list successfully published, and when — so an unchanged list
   /// costs one request a minute rather than one a second.
   private publishedFeeds: string | null = null;
@@ -276,6 +283,7 @@ export class ListenerBroadcast {
     this.roomCode = null;
     this.hostSecret = null;
     this.relay = null;
+    this.relayAskedAt = Number.NEGATIVE_INFINITY;
     for (const { pc } of this.peers.values()) {
       try {
         pc.close();
@@ -312,19 +320,45 @@ export class ListenerBroadcast {
     }
   }
 
+  /// Whether phones that cannot reach this laptop directly can be relayed.
+  get hasRelay(): boolean {
+    return this.relay !== null;
+  }
+
+  /// Asks for relay credentials from the poll loop, never blocking it: phones
+  /// that arrive before an answer connect directly. A miss (not signed in yet,
+  /// a blip, the relay down) is asked again a minute later rather than leaving
+  /// the whole event without a relay; a hit is refreshed every four hours, well
+  /// inside the credentials' six, so a console left running for days keeps
+  /// handing out live ones.
+  private refreshRelay(room: string): void {
+    const auth = this.deps.relayAuth?.() ?? null;
+    if (!auth || !this.hostSecret || this.relayAsking) return;
+    const now = this.deps.now?.() ?? Date.now();
+    const every = this.relay ? RELAY_REFRESH_MS : RELAY_RETRY_MS;
+    if (now - this.relayAskedAt < every) return;
+    this.relayAskedAt = now;
+    this.relayAsking = true;
+    void this.deps.signal
+      .relayServers(room, this.hostSecret, auth)
+      .then((servers) => {
+        if (this.roomCode !== room) return;
+        const had = this.relay !== null;
+        if (servers) this.relay = servers;
+        if (had !== (this.relay !== null)) this.deps.onChange();
+      })
+      .finally(() => {
+        this.relayAsking = false;
+      });
+  }
+
   private async pollLoop(): Promise<void> {
     const claimedRoom = this.roomCode;
     if (!claimedRoom || !(await this.claimRoom(claimedRoom))) return;
-    // Asked once per room, after the claim (the server only hands relay
-    // credentials to a claimed room). Not awaited: the first phones should not
-    // wait on it, and the ones that arrive before it lands connect directly.
-    void this.deps.signal.relayServers?.(claimedRoom).then((servers) => {
-      if (this.roomCode !== claimedRoom) return;
-      this.relay = servers;
-    });
     while (this.polling) {
       const room = this.roomCode;
       if (!room) break;
+      this.refreshRelay(room);
       await this.publishLanguages(room);
       this.pushCaptions();
       // Contained like everything else here: the sweep decides whether to shut

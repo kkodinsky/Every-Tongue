@@ -191,6 +191,9 @@ export class GeminiChannel implements ChannelHandle {
   /// stopped feed can never come back to life on a timer.
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempt = 0;
+  /// Set when the reconnect ladder ran out; cleared when the feed goes live
+  /// again or is stopped. While set, every failure schedules another retry.
+  private stalled = false;
   /// Whether this socket asked for the session cap to be lifted, and whether
   /// the model has already refused it. Per-channel and sticky: once refused we
   /// never ask again for the life of the feed.
@@ -214,7 +217,7 @@ export class GeminiChannel implements ChannelHandle {
 
   async start(): Promise<void> {
     // A slow retry pending on a failed feed (handleDrop's give-up) is
-    // superseded by any start, whether it is that retry's own or Go Live.
+    // superseded by any start, including that retry's own.
     if (this.reconnectTimer !== null) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -370,7 +373,14 @@ export class GeminiChannel implements ChannelHandle {
       closeQuietly(this.ws);
       this.ws = null;
       this.releaseEverything();
-      this.lastError = e instanceof Error ? e.message : "Gemini start failed";
+      const reason = e instanceof Error ? e.message : "Gemini start failed";
+      // Except on a feed that is already retrying after an outage: a USB
+      // interface that blinked during one retry must not end the retries.
+      if (this.stalled) {
+        this.failStalled(reason);
+        return;
+      }
+      this.lastError = reason;
       this.setState({ kind: "failed", message: this.lastError });
     }
   }
@@ -384,6 +394,7 @@ export class GeminiChannel implements ChannelHandle {
     // cap fires every ~10 min forever; without this reset the delays would
     // compound until the gap was minutes long.
     this.reconnectAttempt = 0;
+    this.stalled = false;
     this.setState({ kind: this.holdRequested ? "holding" : "live" });
     this.diag(
       `live: auto→${this.targetLanguage} ` +
@@ -464,23 +475,17 @@ export class GeminiChannel implements ChannelHandle {
     const plan = planReconnect(this.reconnectAttempt);
     if (plan.kind === "giveUp") {
       this.diag(`${message} — giving up after ${this.reconnectAttempt} attempts`, true);
-      // A failed feed holds nothing: no mic (the tab's recording indicator
-      // would otherwise stay lit on a dead feed), no contexts, no phone taps.
+      // A failed feed holds no mic (the tab's recording indicator would
+      // otherwise stay lit on a dead feed) and no socket. It KEEPS its
+      // playback graph: phones took their track off `listenerTap` once, when
+      // they joined, and are still connected to it. Closing it here meant a
+      // feed that came back on its own came back to phones holding an ended
+      // track — LIVE in the booth, silence in every ear. stop() closes it.
       this.startEpoch += 1;
       this.dropSocket();
       this.releaseEverything();
-      this.closePlayback();
-      this.lastError = `${message} — retrying every ${STALLED_RETRY_MS / 1000} s`;
-      this.setState({ kind: "failed", message: this.lastError });
-      // Still FAILED on the band, but not abandoned: a network that comes
-      // back brings the feed back without anyone in the booth. Only a feed
-      // that is still failed retries; Go Live or stop() clears the timer.
-      this.reconnectTimer = setTimeout(() => {
-        this.reconnectTimer = null;
-        if (this._state.kind !== "failed") return;
-        this.diag("retrying a failed feed", true);
-        void this.start();
-      }, STALLED_RETRY_MS);
+      this.stalled = true;
+      this.failStalled(message);
       return;
     }
     const { attempt, delayMs } = plan;
@@ -501,6 +506,21 @@ export class GeminiChannel implements ChannelHandle {
       if (this._state.kind === "idle") return;
       void this.start();
     }, delayMs);
+  }
+
+  /// FAILED on the band, but not abandoned: retried every STALLED_RETRY_MS
+  /// for as long as it stays failed, so a network that comes back brings the
+  /// feed back — and, because the playback graph is kept, its phones too —
+  /// without anyone in the booth. End (stop()) clears the retry.
+  private failStalled(reason: string): void {
+    this.lastError = `${reason} — retrying every ${STALLED_RETRY_MS / 1000} s`;
+    this.setState({ kind: "failed", message: this.lastError });
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this._state.kind !== "failed") return;
+      this.diag("retrying a failed feed", true);
+      void this.start();
+    }, STALLED_RETRY_MS);
   }
 
   /// 16 kHz capture context + the tested capture worklet; batches ~250 ms of
@@ -749,6 +769,7 @@ export class GeminiChannel implements ChannelHandle {
     }
     this.clearSetupTimer();
     this.reconnectAttempt = 0;
+    this.stalled = false;
     this.holdRequested = false;
     this.captions.reset();
     // Per-session totals: a reconnect keeps counting, ending the service does not.

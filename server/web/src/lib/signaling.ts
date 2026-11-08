@@ -1,7 +1,9 @@
 /// Client for /api/signal — the thin coordination layer that lets a listener's
 /// phone and the console's laptop find each other. Only SDP passes through it;
-/// once the peer connection is up, audio goes direct over the LAN and never
-/// touches the server. That split is what keeps listener streaming free to run.
+/// once the peer connection is up, audio goes direct over the venue's network
+/// and never touches this server. Where a phone cannot reach the laptop
+/// directly and the deployment has a TURN relay, the audio goes through
+/// Cloudflare's relay instead (see relayServers).
 ///
 /// The listener OFFERS and the console ANSWERS, not the other way round: one
 /// console serves many phones, and offer-per-listener means the console never
@@ -153,6 +155,10 @@ type Fetcher = typeof fetch;
 /// shows up in a real browser.
 const boundFetch: Fetcher = (input, init) => fetch(input, init);
 
+/// Longer than the server's own outside-call budget (3 s each for Supabase and
+/// Cloudflare), short enough that a slow relay never holds anything up.
+const RELAY_TIMEOUT_MS = 8000;
+
 export class SignalClient {
   constructor(
     private readonly endpoint = "/api/signal",
@@ -285,13 +291,18 @@ export class SignalClient {
     return parsed.length > 0 ? parsed : null;
   }
 
-  /// Relay (TURN) servers for an open room, or null when the deployment has
-  /// none configured or the room is not open. Never throws: without a relay
-  /// the caller simply connects directly, as it always has.
-  async relayServers(room: string): Promise<RTCIceServer[] | null> {
+  /// Relay (TURN) servers for the room this console holds, or null: no relay
+  /// configured, not signed in, not the room's holder, or the relay slow or
+  /// down. Console only — phones never need credentials, because one side on
+  /// the relay reaches them. Never throws and never waits more than a few
+  /// seconds: without a relay the console simply connects directly.
+  async relayServers(room: string, host: string, auth: string): Promise<RTCIceServer[] | null> {
     try {
-      const result = await this.post({ action: "ice", room });
-      const servers = result["iceServers"];
+      const result = await Promise.race([
+        this.post({ action: "ice", room, host, auth }),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), RELAY_TIMEOUT_MS)),
+      ]);
+      const servers = result?.["iceServers"];
       return Array.isArray(servers) && servers.length > 0 ? (servers as RTCIceServer[]) : null;
     } catch {
       return null;
