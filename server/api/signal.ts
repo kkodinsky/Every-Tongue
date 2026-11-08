@@ -377,12 +377,20 @@ const TURN_CACHE_SECONDS = 5 * 3600;
 /// Fresh credential sets per account per day. A real console mints one per
 /// room per five hours; this only bounds an account that has been scripted.
 const TURN_MINTS_PER_ACCOUNT_PER_DAY = 20;
+/// Fresh sets per day across the whole deployment. Accounts are free to make,
+/// so the per-account cap alone bounds nothing against someone who scripts
+/// signups; this one does, whatever the number of accounts. Generous for real
+/// use (a busy weekend is a few dozen rooms), and when it is hit, consoles
+/// simply connect directly as they did before the relay existed.
+const TURN_MINTS_PER_DAY = 200;
 /// Outside services get this long. A relay that is slow must cost a console a
 /// few seconds once, never an event.
 const OUTSIDE_TIMEOUT_MS = 3000;
 
 const iceKey = (room: string) => `sig:${room}:ice`;
-const mintKey = (account: string) => `sig:icecap:${account}:${new Date().toISOString().slice(0, 10)}`;
+const today = () => new Date().toISOString().slice(0, 10);
+const mintKey = (account: string) => `sig:icecap:${account}:${today()}`;
+const globalMintKey = () => `sig:icecap:all:${today()}`;
 
 function turnConfigured(): boolean {
   return Boolean(process.env.CLOUDFLARE_TURN_KEY_ID && process.env.CLOUDFLARE_TURN_API_TOKEN);
@@ -464,6 +472,9 @@ async function relayFor(room: string, auth: unknown): Promise<unknown[] | null> 
   const mints = await redis(["INCR", mintKey(account)]);
   if (mints === 1) await redis(["EXPIRE", mintKey(account), 86_400]);
   if (typeof mints !== "number" || mints > TURN_MINTS_PER_ACCOUNT_PER_DAY) return null;
+  const all = await redis(["INCR", globalMintKey()]);
+  if (all === 1) await redis(["EXPIRE", globalMintKey(), 86_400]);
+  if (typeof all !== "number" || all > TURN_MINTS_PER_DAY) return null;
   const servers = await turnServers();
   if (servers) await redis(["SET", iceKey(room), JSON.stringify(servers), "EX", TURN_CACHE_SECONDS]);
   return servers;

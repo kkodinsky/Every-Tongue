@@ -158,8 +158,10 @@ CLOUDFLARE_TURN_API_TOKEN
 ```
 
 The relay bills this deployment's owner, so it is bounded: one credential set
-per room (cached), six-hour credentials, at most 20 fresh sets per account per
-day, and 3-second deadlines on the outside calls. A signed-out console gets no
+per room (cached), six-hour credentials, at most 20 fresh sets per account and
+200 across the deployment per day, and 3-second deadlines on the outside calls.
+Accounts are free to create, so the strong gate is still to come: an
+entitlement flag only the service role can set, tied to the paid plan. A signed-out console gets no
 relay and phones off its network cannot join. Set a spending alert in
 Cloudflare (Billing → Notifications) as well.
 

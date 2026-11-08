@@ -880,13 +880,14 @@ describe("POST /api/signal — relay", () => {
   });
 
   it("mints a fresh set for the signed-in holder, cached for the room, without port 53", async () => {
-    // GET host (held by us), GET cache (none), INCR mints (1), EXPIRE, SET cache.
-    const { commands, turnCalls, userCalls } = routed([HOST, null, 1, 1, "OK"]);
+    // GET host (held by us), GET cache (none), INCR account (1), EXPIRE,
+    // INCR deployment (1), EXPIRE, SET cache.
+    const { commands, turnCalls, userCalls } = routed([HOST, null, 1, 1, 1, 1, "OK"]);
     const res = await POST(ask());
     expect(await res.json()).toEqual({ iceServers: FILTERED });
-    expect(commands.map((c) => c[0])).toEqual(["GET", "GET", "INCR", "EXPIRE", "SET"]);
-    expect(commands[4]?.slice(0, 2)).toEqual(["SET", `sig:${ROOM}:ice`]);
-    expect(commands[4]?.[4]).toBeLessThan(6 * 3600);
+    expect(commands.map((c) => c[0])).toEqual(["GET", "GET", "INCR", "EXPIRE", "INCR", "EXPIRE", "SET"]);
+    expect(commands[6]?.slice(0, 2)).toEqual(["SET", `sig:${ROOM}:ice`]);
+    expect(commands[6]?.[4]).toBeLessThan(6 * 3600);
     expect(new Headers(userCalls[0]?.init?.headers).get("Authorization")).toBe(`Bearer ${TOKEN}`);
     expect(turnCalls[0]?.url).toBe(
       "https://rtc.live.cloudflare.com/v1/turn/keys/key-id/credentials/generate-ice-servers",
@@ -932,6 +933,14 @@ describe("POST /api/signal — relay", () => {
     expect(turnCalls).toHaveLength(0);
   });
 
+  // Accounts are free to make, so the per-account cap alone does not bound a
+  // scripted signup loop. The deployment-wide one does.
+  it("stops minting for everyone past the deployment's daily cap", async () => {
+    const { turnCalls } = routed([HOST, null, 1, 1, 201]);
+    expect(await (await POST(ask())).json()).toEqual({ iceServers: null });
+    expect(turnCalls).toHaveLength(0);
+  });
+
   it("offers nothing, and asks nobody outside, when no relay is configured", async () => {
     delete process.env.CLOUDFLARE_TURN_KEY_ID;
     const { turnCalls, userCalls } = routed([HOST]);
@@ -941,14 +950,14 @@ describe("POST /api/signal — relay", () => {
   });
 
   it("falls back to direct connections when the relay service fails", async () => {
-    routed([HOST, null, 1, 1], { turn: () => new Response("nope", { status: 500 }) });
+    routed([HOST, null, 1, 1, 1, 1], { turn: () => new Response("nope", { status: 500 }) });
     const res = await POST(ask());
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ iceServers: null });
   });
 
   it("puts a deadline on both outside calls", async () => {
-    const { turnCalls, userCalls } = routed([HOST, null, 1, 1, "OK"]);
+    const { turnCalls, userCalls } = routed([HOST, null, 1, 1, 1, 1, "OK"]);
     await POST(ask());
     expect(userCalls[0]?.init?.signal).toBeInstanceOf(AbortSignal);
     expect(turnCalls[0]?.init?.signal).toBeInstanceOf(AbortSignal);
