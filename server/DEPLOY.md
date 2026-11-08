@@ -208,7 +208,7 @@ Needs, in Vercel (production):
 
 ```
 GEMINI_API_KEY              the owner's PAID Google AI key (free-tier keys train on the audio)
-SUPABASE_SERVICE_ROLE_KEY   writes the balance; never exposed to a browser
+SUPABASE_SERVICE_ROLE_KEY   the Supabase SECRET key (sb_secret_…; legacy service_role also works). Writes the balance; never sent to a browser
 ```
 
 plus the `VITE_SUPABASE_*` pair and the Upstash store already used elsewhere,

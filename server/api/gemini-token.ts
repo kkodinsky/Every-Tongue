@@ -108,9 +108,12 @@ async function organizationOf(
 async function rpc(sb: { url: string; service: string }, fn: string, args: object): Promise<unknown> {
   const res = await fetch(`${sb.url}/rest/v1/rpc/${fn}`, {
     method: "POST",
+    // A new-style secret key (sb_secret_…) is not a JWT and goes in `apikey`
+    // alone; Supabase rejects it as a Bearer token. A legacy service_role JWT
+    // (eyJ…) needs both. Either way the request runs as the service role.
     headers: {
       apikey: sb.service,
-      Authorization: `Bearer ${sb.service}`,
+      ...(sb.service.startsWith("eyJ") ? { Authorization: `Bearer ${sb.service}` } : {}),
       "Content-Type": "application/json",
     },
     body: JSON.stringify(args),

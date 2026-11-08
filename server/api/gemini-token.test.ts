@@ -110,6 +110,24 @@ describe("POST /api/gemini-token", () => {
     expect(window).toBeLessThanOrEqual(10 * 60);
     expect(mint["liveConnectConstraints"]).toEqual({ model: "models/gemini-3.5-live-translate-preview" });
     expect(state.rpcs.every((r) => r.key === "service")).toBe(true);
+  });
+
+  // A new-style secret key is not a JWT: apikey only, never as a Bearer token.
+  // A legacy service_role JWT goes in both.
+  it("sends a secret key as apikey only, and a legacy JWT as both", async () => {
+    for (const [key, bearer] of [["sb_secret_abc", null], ["eyJlegacy", "Bearer eyJlegacy"]] as const) {
+      process.env.SUPABASE_SERVICE_ROLE_KEY = key;
+      const seen: (string | null)[] = [];
+      world({ balance: 3600 });
+      const inner = globalThis.fetch;
+      vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+        if (url.includes("/rpc/")) seen.push(new Headers(init?.headers).get("Authorization"));
+        return inner(url, init);
+      });
+      await post({ action: "issue", auth: AUTH });
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen.every((h) => h === bearer)).toBe(true);
+    }
     // One trial granted, one counted.
     expect(state.store.get(`gt:trials:${new Date().toISOString().slice(0, 10)}`)).toBe(1);
   });
