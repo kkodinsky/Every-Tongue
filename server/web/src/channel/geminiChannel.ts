@@ -11,6 +11,7 @@ import {
   parseGeminiMessage,
   pcm16Base64ToFloat,
   planReconnect,
+  STALLED_RETRY_MS,
 } from "../lib/geminiLive";
 import {
   interpreterBleedWarning,
@@ -212,6 +213,12 @@ export class GeminiChannel implements ChannelHandle {
   }
 
   async start(): Promise<void> {
+    // A slow retry pending on a failed feed (handleDrop's give-up) is
+    // superseded by any start, whether it is that retry's own or Go Live.
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     const epoch = ++this.startEpoch;
     this.setState({ kind: "connecting" });
     this.lastError = null;
@@ -226,7 +233,7 @@ export class GeminiChannel implements ChannelHandle {
       const apiKey = this.deps.apiKey();
       if (!apiKey) {
         throw new Error(
-          "No Gemini API key selected — add this church's key in Settings.",
+          "No Gemini API key selected — add your organization's key in Settings.",
         );
       }
       if (this.cancelled(epoch)) return;
@@ -463,7 +470,17 @@ export class GeminiChannel implements ChannelHandle {
       this.dropSocket();
       this.releaseEverything();
       this.closePlayback();
-      this.setState({ kind: "failed", message });
+      this.lastError = `${message} — retrying every ${STALLED_RETRY_MS / 1000} s`;
+      this.setState({ kind: "failed", message: this.lastError });
+      // Still FAILED on the band, but not abandoned: a network that comes
+      // back brings the feed back without anyone in the booth. Only a feed
+      // that is still failed retries; Go Live or stop() clears the timer.
+      this.reconnectTimer = setTimeout(() => {
+        this.reconnectTimer = null;
+        if (this._state.kind !== "failed") return;
+        this.diag("retrying a failed feed", true);
+        void this.start();
+      }, STALLED_RETRY_MS);
       return;
     }
     const { attempt, delayMs } = plan;

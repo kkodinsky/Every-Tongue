@@ -257,6 +257,11 @@ export const RECONNECT_DELAYS_MS = [0, 1_000, 3_000, 8_000, 15_000] as const;
 /// Enough to ride out a minutes-long outage; past this the booth needs to know
 /// it is broken rather than watch it retry forever.
 export const MAX_RECONNECT_ATTEMPTS = 12;
+/// After the ladder is spent the feed reads FAILED, so the booth knows. It
+/// keeps trying at this slower pace anyway: before, a feed stayed dead until
+/// somebody clicked Go Live, and at an event nobody was watching that was the
+/// rest of the event. The network usually comes back on its own.
+export const STALLED_RETRY_MS = 30_000;
 
 export function planReconnect(previousAttempts: number): ReconnectPlan {
   if (previousAttempts >= MAX_RECONNECT_ATTEMPTS) return { kind: "giveUp" };
