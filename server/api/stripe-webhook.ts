@@ -177,11 +177,15 @@ async function syncSubscription(env: Env, id: string): Promise<Record<string, un
   return null;
 }
 
-/// The Checkout session a payment came from, for taking its grant back.
-async function sessionOfPayment(env: Env, paymentIntent: string): Promise<string | null> {
+/// The Checkout session a payment came from, and its organization, for
+/// taking its grant back.
+async function sessionOfPayment(env: Env, paymentIntent: string): Promise<{ id: string; org: string } | null> {
   const list = await stripeGet(env, `checkout/sessions?payment_intent=${encodeURIComponent(paymentIntent)}&limit=1`);
   const data = list["data"];
-  return Array.isArray(data) ? str(obj(data[0])["id"]) : null;
+  const session = Array.isArray(data) ? obj(data[0]) : {};
+  const id = str(session["id"]);
+  const org = str(obj(session["metadata"])["org"]) ?? str(session["client_reference_id"]);
+  return id && org && UUID.test(org) ? { id, org } : null;
 }
 
 async function handle(env: Env, event: Record<string, unknown>): Promise<void> {
@@ -272,7 +276,7 @@ async function handle(env: Env, event: Record<string, unknown>): Promise<void> {
       const paymentIntent = idOf(object["payment_intent"]);
       if (!paymentIntent) return;
       const session = await sessionOfPayment(env, paymentIntent);
-      if (session) await rpc(env, "billing_revoke", { grant_key: `checkout:${session}` });
+      if (session) await rpc(env, "billing_revoke", { grant_key: `checkout:${session.id}`, church: session.org });
       return;
     }
   }

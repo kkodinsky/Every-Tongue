@@ -347,7 +347,9 @@ const RECHECK_SECONDS = 12 * 3600;
 /// given this long to refresh before the room is refused.
 const RECHECK_SIGNIN_GRACE_SECONDS = 3600;
 
-/// The holder of `room` keeping it. Usually nothing to do: the claim was
+/// The holder of `room` keeping it, called only right after GETEX renewed the
+/// claim (so it cannot lapse mid-check; the restamp's XX never creates one).
+/// Usually nothing to do: the claim was
 /// checked against a plan under RECHECK_SECONDS ago. Past that, the plan is
 /// asked again — "yes" (or Supabase unreachable) restamps the claim; no plan
 /// refuses; a sign-in that will not verify is tolerated for an hour, then
@@ -357,14 +359,14 @@ async function recheckHeld(room: string, host: string, held: string, auth: unkno
   const now = Math.floor(Date.now() / 1000);
   if (checkedAt === null) {
     // Taken before the stamp existed: start its clock now.
-    await redis(["SET", hostKey(room), claimValue(host), "KEEPTTL"]);
+    await redis(["SET", hostKey(room), claimValue(host), "XX", "KEEPTTL"]);
     return { allowed: true, verified: true };
   }
   const age = now - checkedAt;
   if (age < RECHECK_SECONDS) return { allowed: true, verified: true };
   const access = await roomAccess(auth);
   if (access === "yes") {
-    await redis(["SET", hostKey(room), claimValue(host), "KEEPTTL"]);
+    await redis(["SET", hostKey(room), claimValue(host), "XX", "KEEPTTL"]);
     return { allowed: true, verified: true };
   }
   if (access === "not_signed_in" && age < RECHECK_SECONDS + RECHECK_SIGNIN_GRACE_SECONDS) {
@@ -722,13 +724,15 @@ export async function POST(request: Request): Promise<Response> {
         // The same console again — restarted after a crash, or a second tab of
         // the same booth laptop — keeps its room without being asked again
         // what it pays for (see checkHost).
-        const current = await redis(["GET", hostKey(room)]);
+        // GETEX: renewed BEFORE any re-check, so the claim cannot lapse (and
+        // be taken by another console) while the plan is being asked about —
+        // the restamp's XX then only ever writes over our own claim.
+        const current = await redis(["GETEX", hostKey(room), "EX", ROOM_TTL_SECONDS]);
         if (typeof current === "string") {
           if (!sameSecret(claimOf(current).secret, host)) return bad("room_taken", 409);
           const kept = await recheckHeld(room, host, current, body["auth"]);
           if (kept.refused === "not_signed_in") return bad("not_signed_in", 401);
           if (kept.refused === "no_plan") return bad("no_plan", 402);
-          await redis(["EXPIRE", hostKey(room), ROOM_TTL_SECONDS]);
           return Response.json({ ok: true });
         }
         const access = await roomAccess(body["auth"]);

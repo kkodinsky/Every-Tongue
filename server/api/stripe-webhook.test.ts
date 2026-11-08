@@ -190,13 +190,13 @@ describe("POST /api/stripe-webhook", () => {
   });
 
   it("takes back a one-off purchase refunded in full or disputed, and not a partial refund", async () => {
-    let w = world({}, { sessions: [{ id: "cs_1" }] });
+    let w = world({}, { sessions: [{ id: "cs_1", metadata: { org: ORG } }] });
     await deliver({ id: "e", type: "charge.refunded", data: { object: { refunded: true, payment_intent: "pi_1" } } });
-    expect(w.rpcs).toEqual([{ fn: "billing_revoke", args: { grant_key: "checkout:cs_1" } }]);
-    w = world({}, { sessions: [{ id: "cs_1" }] });
+    expect(w.rpcs).toEqual([{ fn: "billing_revoke", args: { grant_key: "checkout:cs_1", church: ORG } }]);
+    w = world({}, { sessions: [{ id: "cs_1", metadata: { org: ORG } }] });
     await deliver({ id: "e", type: "charge.dispute.created", data: { object: { payment_intent: "pi_1" } } });
     expect(w.rpcs.map((r) => r.fn)).toEqual(["billing_revoke"]);
-    w = world({}, { sessions: [{ id: "cs_1" }] });
+    w = world({}, { sessions: [{ id: "cs_1", metadata: { org: ORG } }] });
     await deliver({ id: "e", type: "charge.refunded", data: { object: { refunded: false, payment_intent: "pi_1" } } });
     expect(w.rpcs).toHaveLength(0);
   });

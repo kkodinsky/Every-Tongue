@@ -174,8 +174,11 @@ end;
 $$;
 
 -- Takes a grant back (a refund or a dispute): its seconds, as far as they are
--- still there, and an Event Pass's rooms from now on. Once per grant.
-create or replace function public.billing_revoke(grant_key text)
+-- still there, and an Event Pass's rooms from now on. Once per grant. A refund
+-- can arrive BEFORE the purchase it refunds (Stripe does not order events):
+-- then a revoked, empty row is left under the key, so the late grant finds
+-- the key taken and gives nothing.
+create or replace function public.billing_revoke(grant_key text, church uuid)
 returns boolean
 language plpgsql
 security definer
@@ -184,6 +187,12 @@ as $$
 declare
   g public.billing_grants;
 begin
+  insert into public.billing_grants (key, church_id, seconds, pass_days, revoked_at)
+  values (grant_key, church, 0, 0, now())
+  on conflict (key) do nothing;
+  if found then
+    return true;
+  end if;
   update public.billing_grants
      set revoked_at = now()
    where key = grant_key and revoked_at is null
@@ -202,11 +211,11 @@ $$;
 revoke all on function public.billing_link_customer(uuid, text) from public, anon, authenticated;
 revoke all on function public.billing_sync_subscription(uuid, text, text, text, timestamptz, boolean) from public, anon, authenticated;
 revoke all on function public.billing_grant(text, uuid, integer, integer) from public, anon, authenticated;
-revoke all on function public.billing_revoke(text) from public, anon, authenticated;
+revoke all on function public.billing_revoke(text, uuid) from public, anon, authenticated;
 grant execute on function public.billing_link_customer(uuid, text) to service_role;
 grant execute on function public.billing_sync_subscription(uuid, text, text, text, timestamptz, boolean) to service_role;
 grant execute on function public.billing_grant(text, uuid, integer, integer) to service_role;
-grant execute on function public.billing_revoke(text) to service_role;
+grant execute on function public.billing_revoke(text, uuid) to service_role;
 
 -- The owner's own church, which has run the product since August (both of its
 -- rows; checked 2026-11-08, when these were the only two organizations). Named

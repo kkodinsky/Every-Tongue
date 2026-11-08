@@ -439,7 +439,7 @@ describe("room claims", () => {
     expect(res.status).toBe(200);
     // NX: first come, first held. EX: a console that vanishes lets go of its
     // code within minutes rather than holding it until somebody clears Redis.
-    expect(commands[0]).toEqual(["GET", HOST_KEY]);
+    expect(commands[0]).toEqual(["GETEX", HOST_KEY, "EX", expect.any(Number)]);
     expect(commands[1]).toEqual(["SET", HOST_KEY, expect.stringMatching(new RegExp(`^${HOST}\\.\\d+$`)), "NX", "EX", expect.any(Number)]);
     expect(commands).toHaveLength(2);
   });
@@ -448,15 +448,15 @@ describe("room claims", () => {
   // laptop — presents the secret it saved, and must not be told its own room
   // is taken.
   it("lets the holder re-claim its own room, renewing the claim", async () => {
-    const { commands, fetcher } = fakeRedis([HELD, 1]);
+    const { commands, fetcher } = fakeRedis([HELD]);
     vi.stubGlobal("fetch", fetcher);
 
     const res = await POST(request({ action: "claim-room", room: ROOM, host: HOST }));
 
     expect(res.status).toBe(200);
-    expect(commands[0]).toEqual(["GET", HOST_KEY]);
-    expect(commands[1]?.slice(0, 2)).toEqual(["EXPIRE", HOST_KEY]);
-    expect(commands).toHaveLength(2);
+    // Read and renewed in one command.
+    expect(commands[0]).toEqual(["GETEX", HOST_KEY, "EX", expect.any(Number)]);
+    expect(commands).toHaveLength(1);
   });
 
   it("refuses a room another console holds, with the status the operator can act on", async () => {
@@ -1049,7 +1049,7 @@ describe("plans open rooms", () => {
     const res = await POST(request({ action: "claim-room", room: ROOM, host: HOST, auth: TOKEN }));
     expect(res.status).toBe(200);
     expect(accessCalls[0]).toContain("room_access");
-    expect(commands.map((c) => c[0])).toEqual(["GET", "SET"]);
+    expect(commands.map((c) => c[0])).toEqual(["GETEX", "SET"]);
   });
 
   it("refuses a free room to an organization without one, and to no sign-in at all", async () => {
@@ -1057,7 +1057,7 @@ describe("plans open rooms", () => {
     const res = await POST(request({ action: "claim-room", room: ROOM, host: HOST, auth: TOKEN }));
     expect(res.status).toBe(402);
     expect(await res.json()).toEqual({ error: "no_plan" });
-    expect(commands.map((c) => c[0])).toEqual(["GET"]);
+    expect(commands.map((c) => c[0])).toEqual(["GETEX"]);
 
     routed([null], rows(true));
     const anon = await POST(request({ action: "claim-room", room: ROOM, host: HOST }));
@@ -1079,7 +1079,7 @@ describe("plans open rooms", () => {
   });
 
   it("keeps a room already held without asking about the plan again", async () => {
-    const { accessCalls } = routed([HELD, 1], rows(false));
+    const { accessCalls } = routed([HELD], rows(false));
     expect((await POST(request({ action: "claim-room", room: ROOM, host: HOST }))).status).toBe(200);
     const poll = routed([HELD], rows(false));
     const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
@@ -1110,7 +1110,7 @@ describe("plans open rooms", () => {
 
     const renewed = routed([old, "OK", []], rows(true));
     expect((await POST(request({ action: "pull-offers", room: ROOM, host: HOST, auth: TOKEN }))).status).toBe(200);
-    expect(renewed.commands[1]).toEqual(["SET", HOST_KEY, expect.stringMatching(/\.\d+$/), "KEEPTTL"]);
+    expect(renewed.commands[1]).toEqual(["SET", HOST_KEY, expect.stringMatching(/\.\d+$/), "XX", "KEEPTTL"]);
   });
 
   // A laptop that slept comes back with a stale sign-in; it gets an hour to
@@ -1126,7 +1126,7 @@ describe("plans open rooms", () => {
   it("starts the clock on a claim made before claims were stamped", async () => {
     const { commands, accessCalls } = routed([HOST, "OK", []], rows(false));
     expect((await POST(request({ action: "pull-offers", room: ROOM, host: HOST }))).status).toBe(200);
-    expect(commands[1]).toEqual(["SET", HOST_KEY, expect.stringMatching(new RegExp(`^${HOST}\\.\\d+$`)), "KEEPTTL"]);
+    expect(commands[1]).toEqual(["SET", HOST_KEY, expect.stringMatching(new RegExp(`^${HOST}\\.\\d+$`)), "XX", "KEEPTTL"]);
     expect(accessCalls).toHaveLength(0);
   });
 
@@ -1145,6 +1145,6 @@ describe("plans open rooms", () => {
       throw new Error("timeout");
     });
     expect((await POST(request({ action: "claim-room", room: ROOM, host: HOST, auth: TOKEN }))).status).toBe(200);
-    expect(commands.map((c) => c[0])).toEqual(["GET", "SET"]);
+    expect(commands.map((c) => c[0])).toEqual(["GETEX", "SET"]);
   });
 });
