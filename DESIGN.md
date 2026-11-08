@@ -13,10 +13,10 @@ stock photos; nobody shows the miracle. We do.
 - **What this is:** CLT-1 — real-time AI sermon translation run from a
   church's own sound desk. Operator console (booth laptop), remote surface
   (the booth's own phone or tablet, paired to that console), listener page
-  (congregants' phones), landing page (persuades other churches).
+  (congregants' phones), landing page (persuades event organizers and churches).
 - **Who it's for:** volunteer AV techs (console), congregants including
-  elderly non-technical listeners (listener page), church decision-makers
-  (landing).
+  elderly non-technical listeners (listener page), event organizers and church
+  decision-makers (landing).
 - **First impressions to earn:** console — "a serious live instrument, and
   it's alive"; remote — "this is that instrument, in my hand"; listener —
   "it already speaks to me"; landing — "wait, it's doing it right now."
@@ -408,3 +408,4 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-08-30 | A congregant may ask for a language the operator did not configure | A Korean family visited and sat through the service in English, because nobody had put Korean on a slot last Tuesday. The picker is now every language the page can speak; the console starts a feed on request, phone-only, and drops it when the last listener leaves. Two decisions follow from money: the extras appear as ordinary feed tiles because they are ordinary billed sessions and the operator must see every session running, and a language the room would refuse is never offered at all |
 | 2026-09-08 | A fourth surface: the console, paired, on a device you can hold | The booth laptop is usually also the slides machine, so the surface that answers "is the translation still working?" sits behind ProPresenter for the whole sermon — the exact shape of the failure this product exists to prevent. The console cannot be moved or run twice (it owns the capture, the engine sockets and every listener's peer connection, and iPadOS has neither setSinkId nor multi-channel WebAudio), so the second device is a REMOTE: it renders what the console sends and asks the console to act. Tokens moved to `src/tokens.css` so the two faces cannot drift; the layout deliberately did not move, because an instrument read across a desk and one read in a hand are not the same grid |
 | 2026-09-03 | The walkthrough may ring a section, not only a control | Ringing one feed's dropdown for "languages" taught the dropdown; the lesson is that there are two feeds. Ringing the key picker alone taught a field; the lesson is that the key and the line saying where to get one (and its backup) are one thing. The ring lands on whatever the step is about, and that is sometimes a section |
+| 2026-11-08 | Landing speaks to any live event, not only churches | A corporate-event lead came through the church's AV team. The page said "sermon" and "Set up your church" in every headline, so a conference organizer would bounce in the first viewport. Same anatomy and tokens; copy now leads with "One speaker", names conferences, corporate events and churches, and the masthead uses the domain's name, Every Tongue. Phones joined the route table as their own output |

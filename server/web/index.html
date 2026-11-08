@@ -4,25 +4,25 @@ THESIS: the product sells itself by being seen working — and what's working
 is language, alive. "The Living Word", Ember temperature (2026-08-11).
 OWN-WORLD: the threshold. Warm sanctuary paper on the light side (copy,
 Piazzolla headlines), the lamplit console on the dark side, and a real
-recorded sermon visibly becoming other languages across the seam. The live
+recorded talk visibly becoming other languages across the seam. The live
 state is candlelight (gold lamp), the accent is flame; spoken language is
 serif, UI is Golos Text, telemetry is JetBrains Mono.
-STORY: a church tech volunteer watches a sermon become three languages in
-real time, believes it because nothing on the page decorates or invents,
+STORY: an event's AV lead (a conference, an all-hands, a church) watches one
+speaker become three languages in real time, believes it because nothing on the page decorates or invents,
 and writes to us.
 FIRST VIEWPORT: paper masthead; a serif headline at poster scale beside the
 running console — ON AIR lamp, ticking tabular clock, typing trilingual
-captions from a real service, labeled Replay.
+captions from a real recording, labeled Replay.
 -->
 
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Church Live Translate — live translation for multilingual congregations</title>
+    <title>Every Tongue — live translation for conferences, events and churches</title>
     <meta
       name="description"
-      content="Real-time sermon translation from your own sound desk: translated audio on your house channels and live captions, in each listener's language."
+      content="Real-time speech translation for any live event, run from your own sound desk: translated audio on your house channels and on every listener's phone, in their own language."
     />
     <link rel="stylesheet" href="/fonts/fonts.css" />
     <style>
@@ -31,7 +31,7 @@ captions from a real service, labeled Replay.
          console on the dark side, and the product carrying language across
          the seam. Spoken language is Piazzolla; prose and UI are Golos Text;
          JetBrains Mono is telemetry only. Nothing here is a stock photo —
-         the hero object is the console itself, replaying a real service. */
+         the hero object is the console itself, replaying a real recording. */
       :root {
         color-scheme: light;
         --paper: #fbf7ee;
@@ -483,7 +483,7 @@ captions from a real service, labeled Replay.
       /* MARK: Close */
 
       /* The last thing before the console, so it is already the console's
-         world: click "Set up your church" from warm paper and you land on a
+         world: click "Set up your event" from warm paper and you land on a
          black sign-in, and that jolt is the seam a visitor feels as two
          different products. Ending in the dark prepares the handover. */
       .close {
@@ -596,7 +596,7 @@ captions from a real service, labeled Replay.
   <body>
     <div class="rack">
       <header class="masthead">
-        <span class="microlabel">Church Live Translate</span>
+        <span class="microlabel">Every Tongue</span>
         <a href="/console">Open the console</a>
       </header>
 
@@ -604,32 +604,33 @@ captions from a real service, labeled Replay.
            the right, the product carrying language across the seam. -->
       <div class="hero">
         <div class="hero-copy">
-          <span class="microlabel">CLT-1 · Live translation console · For multilingual congregations</span>
-          <h1>One sermon, in every listener&rsquo;s language.</h1>
+          <span class="microlabel">Live translation console · Conferences · Corporate events · Churches</span>
+          <h1>One speaker, in every listener&rsquo;s language.</h1>
           <p class="lede">
-            Live translation that runs from <b>your own sound desk</b>: the preacher&rsquo;s words
-            become translated audio on your house channels and live captions on a screen — each
-            language on its own feed, while the service simply carries on.
+            Live translation that runs from <b>your own sound desk</b>: the speaker&rsquo;s words
+            become translated audio on your house channels and on listeners&rsquo; own phones —
+            each language on its own feed, while the event simply carries on. Keynotes, all-hands,
+            trainings, panels, Sunday services: if someone is talking into a microphone, it works.
           </p>
           <div class="actions">
-            <a class="button primary" href="/console">Set up your church</a>
+            <a class="button primary" href="/console">Set up your event</a>
             <a class="button quiet" href="#route">How it works</a>
           </div>
-          <!-- The first question a church asks, answered before they have to
-               write and wait for a reply. Stated plainly because it is plainly
-               true: the translation is billed by the provider, to them. -->
+          <!-- The first question an organizer asks, answered before they have
+               to write and wait for a reply. Stated plainly because it is
+               plainly true: the translation is billed by the provider, to them. -->
           <p class="fine">
-            Free to use. Your church brings its own API key, so the translation bills to your
+            Free to use. You bring your own Google API key, so the translation bills to your
             account and nobody stands between you and it.
           </p>
         </div>
 
         <!-- The hero object is the product: the console's own status band and
-             caption surface, running lines from a real recorded service. The
+             caption surface, running lines from a real recorded talk. The
              clock and typing captions are the page's one orchestrated motion —
              they report the (labeled) demo's state, matching the console's
              rule that nothing moves decoratively. -->
-        <div class="console" aria-label="The operator console running a demonstration service">
+        <div class="console" aria-label="The operator console replaying a real recording">
           <div class="statusband">
             <span class="tally">On air</span>
             <span class="elapsed" id="clock">47:12</span>
@@ -637,7 +638,7 @@ captions from a real service, labeled Replay.
               source <b>Estonian</b><br />
               targets <b id="targets">English + Русский</b>
             </span>
-            <span class="microlabel demo-note">Replay · real recorded service</span>
+            <span class="microlabel demo-note">Replay · real recording</span>
           </div>
           <div class="captions">
             <div class="cap-row source">
@@ -660,15 +661,15 @@ captions from a real service, labeled Replay.
         <span class="microlabel">01 · Route</span>
         <h2>It sits at the sound desk, next to everything you already run.</h2>
         <p class="body">
-          No new stage gear and no app the congregation must fight with. A laptop at the sound
+          No new stage gear and no app your audience must download. A laptop at the sound
           position takes a feed from the board and gives you back translated audio, routed
           wherever your room needs it.
         </p>
         <div class="routetable">
           <div class="r">
             <span class="k">In</span>
-            <span class="v">Pulpit microphone
-              <small>The same mic and board you use every Sunday — an aux send feeds the console.</small>
+            <span class="v">Speaker microphone
+              <small>The same mic and board you already run — an aux send feeds the console.</small>
             </span>
           </div>
           <div class="r">
@@ -685,6 +686,13 @@ captions from a real service, labeled Replay.
             </span>
           </div>
           <div class="r">
+            <span class="k">Out · phones</span>
+            <span class="v">Listeners&rsquo; own phones
+              <small>On the venue wifi, they scan a QR code and hear their language in their own
+              earbuds &mdash; no app, no account, no headsets to hand out.</small>
+            </span>
+          </div>
+          <div class="r">
             <span class="k">Out · ch 2</span>
             <span class="v">Second language, simultaneously
               <small>Two feeds run at once, each on its own output channel. The voice follows the
@@ -695,23 +703,23 @@ captions from a real service, labeled Replay.
       </section>
 
       <section>
-        <span class="microlabel">02 · Tested on real services</span>
-        <h2>Built for how services actually sound.</h2>
+        <span class="microlabel">02 · Tested in real rooms</span>
+        <h2>Built for how live rooms actually sound.</h2>
         <div class="evidence">
           <div class="tile">
             <!-- Truth rule: the console does not "handle" a second voice on its
                  input — it notices, and says so. The fix is at the desk (an aux
                  send carrying only the speaker's mic), and pretending otherwise
-                 would send a church into its first service expecting a thing the
+                 would send an organizer into their first event expecting a thing the
                  software does not do. See src/lib/interpreterBleed.ts. -->
             <span class="state ok"><span class="dot"></span>Noticed</span>
             <h3>Two voices on one send</h3>
             <p>
-              Many congregations already interpret in the room, preacher and interpreter taking
+              Plenty of events already interpret in the room, speaker and interpreter taking
               turns. If the interpreter&rsquo;s microphone ends up in the feed the console is given,
               it translates both &mdash; so the console listens to what is arriving and says so on
               the Live screen once the speech keeps switching alphabets. The fix is one aux send
-              at the desk, and now you find out within the first minutes, not from the pews.
+              at the desk, and now you find out within the first minutes, not from the audience.
             </p>
           </div>
           <div class="tile">
@@ -720,7 +728,7 @@ captions from a real service, labeled Replay.
             <p>
               The console&rsquo;s job is to make an unnoticed failure impossible: output telemetry,
               per-feed state, and an event log answer &ldquo;is it still working?&rdquo; at a
-              glance, before anyone in the pews wonders.
+              glance, before anyone in the room wonders.
             </p>
           </div>
           <div class="tile">
@@ -729,7 +737,7 @@ captions from a real service, labeled Replay.
             <p>
               Every feed goes to the channel you choose on your own interface. The operator sets an
               input gate against a live meter, runs a test tone, and confirms routing before the
-              first hymn.
+              first word.
             </p>
           </div>
         </div>
@@ -737,7 +745,7 @@ captions from a real service, labeled Replay.
 
       <section>
         <span class="microlabel">03 · Languages</span>
-        <h2>Whatever your congregation speaks.</h2>
+        <h2>Whatever your audience speaks.</h2>
         <div class="langs">
           <div class="tile">
             <span class="microlabel">The speaker speaks</span>
@@ -757,8 +765,8 @@ captions from a real service, labeled Replay.
 
       <footer class="close">
         <span class="microlabel">Ready when you are</span>
-        <h2>Bring every listener into the same service.</h2>
-        <a class="button primary" href="/console">Set up your church</a>
+        <h2>Bring every listener into the same room.</h2>
+        <a class="button primary" href="/console">Set up your event</a>
         <p class="fine">
           Runs in Chrome or Edge alongside your existing AV setup · audio is never recorded or
           stored. Questions first?
@@ -769,7 +777,7 @@ captions from a real service, labeled Replay.
 
     <script>
       // The one orchestrated moment: the console replays lines from a real
-      // recorded service (labeled on the band). Clock ticks, the Estonian
+      // recorded talk (labeled on the band). Clock ticks, the Estonian
       // source types in, and the two output feeds rotate through the language
       // roster each pass — tags, routing line, and renderings swap together,
       // as if the operator reconfigured the feeds. Lines condensed for
@@ -831,10 +839,10 @@ captions from a real service, labeled Replay.
       ];
 
       // Whatever language the visitor arrives in leads the rotation: a German
-      // pastor should find Deutsch in the first frame, not seven seconds and
+      // organizer should find Deutsch in the first frame, not seven seconds and
       // one pass later, having already concluded this does English and
       // Russian. `?lang=de` is the deterministic form, for a link sent to a
-      // particular church; the browser's own preference is the fallback, and
+      // particular organizer; the browser's own preference is the fallback, and
       // it is a preference rather than a location — plenty of German speakers
       // browse in English. So this only ever *reorders* the roster. Every
       // language still comes round, and a wrong guess costs the visitor one
@@ -852,7 +860,7 @@ captions from a real service, labeled Replay.
           // Own properties only: `in` walks the prototype, so `?lang=constructor`
           // resolved to Object's constructor and the demo threw on first paint.
           // The long form rather than Object.hasOwn, which is ES2022 and throws
-          // on Safari before 15.4 — a congregant's older iPhone opening the
+          // on Safari before 15.4 — a visitor's older iPhone opening the
           // landing page would lose the whole demo to the fix for a hostile URL.
           if (Object.prototype.hasOwnProperty.call(LANGS, base)) return base;
         }
