@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CAPTION_CHANNEL, ListenerBroadcast, MAX_LISTENERS, type ListenerFeed } from "./listenerBroadcast";
+import {
+  CAPTION_CHANNEL,
+  ListenerBroadcast,
+  MAX_LISTENERS,
+  ROOM_FULL_ANSWER,
+  type ListenerFeed,
+} from "./listenerBroadcast";
 import { SignalError, type PendingOffer, type RoomFeed } from "../lib/signaling";
 import type { CaptionLine } from "../lib/captionBuffer";
 import type { KeyValueStorage } from "../lib/settings";
@@ -94,6 +100,9 @@ function harness(
     claim?: () => Promise<void>;
     /// Whether release-room fails, as it would with the store down at stop.
     releaseFails?: boolean;
+    /// The signed-in token, and what the relay endpoint answers.
+    relayAuth?: () => string | null;
+    relay?: () => RTCIceServer[] | null;
   } = {},
 ) {
   const peers: FakePeer[] = [];
@@ -110,6 +119,7 @@ function harness(
     sendAnswer: vi.fn(async (_room: string, peer: string, sdp: string, host?: string) => {
       answers.push({ peer, sdp, ...(host ? { host } : {}) });
     }),
+    relayServers: vi.fn(async (_room: string, _host: string, _auth: string) => options.relay?.() ?? null),
     publishFeeds: vi.fn(async (_room: string, feeds: RoomFeed[], _host?: string) => {
       if (options.publishFails) throw new Error("store down");
       published.push(feeds);
@@ -123,6 +133,7 @@ function harness(
     captions: options.captions ?? (() => []),
     ...(options.startFeed ? { startFeed: options.startFeed } : {}),
     ...(options.onTick ? { onTick: options.onTick } : {}),
+    ...(options.relayAuth ? { relayAuth: options.relayAuth } : {}),
     // No browser here, so a test that does not care gets no storage at all —
     // the console then mints a fresh secret per start, which is the fallback
     // a real console without localStorage takes too.
@@ -353,11 +364,49 @@ describe("ListenerBroadcast", () => {
     const many = Array.from({ length: MAX_LISTENERS + 3 }, (_, i) =>
       offer(i.toString(16).padStart(8, "0")),
     );
-    const { broadcast, errors } = harness({ offers: [many] });
+    const { broadcast, errors, answers } = harness({ offers: [many] });
     broadcast.start();
     await settle();
     expect(broadcast.listenerCount).toBe(MAX_LISTENERS);
     expect(errors.some((e) => e.includes("listener limit reached"))).toBe(true);
+    // The three it could not seat are told so, rather than left to time out
+    // and conclude the event never started.
+    const refused = answers.filter((a) => a.sdp === ROOM_FULL_ANSWER).map((a) => a.peer);
+    expect(refused).toEqual(many.slice(MAX_LISTENERS).map((o) => o.peer));
+    broadcast.stop();
+  });
+
+  it("asks for the relay only when signed in, as the room's holder", async () => {
+    const relay = [{ urls: ["turn:turn.example.com:3478"], username: "u", credential: "c" }];
+    const signedOut = harness();
+    signedOut.broadcast.start();
+    await settle();
+    expect(signedOut.signal.relayServers).not.toHaveBeenCalled();
+    signedOut.broadcast.stop();
+
+    const signedIn = harness({ relayAuth: () => "token", relay: () => relay });
+    const room = signedIn.broadcast.start();
+    await settle();
+    expect(signedIn.signal.relayServers).toHaveBeenCalledWith(room, expect.any(String), "token");
+    expect(signedIn.broadcast.hasRelay).toBe(true);
+    signedIn.broadcast.stop();
+    expect(signedIn.broadcast.hasRelay).toBe(false);
+  });
+
+  it("asks again after a miss instead of running the event without a relay", async () => {
+    let answer: RTCIceServer[] | null = null;
+    const { broadcast, signal } = harness({
+      relayAuth: () => "token",
+      relay: () => answer,
+    });
+    broadcast.start();
+    await settle();
+    expect(signal.relayServers).toHaveBeenCalledTimes(1);
+    expect(broadcast.hasRelay).toBe(false);
+    answer = [{ urls: ["turn:turn.example.com:3478"] }];
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(signal.relayServers).toHaveBeenCalledTimes(2);
+    expect(broadcast.hasRelay).toBe(true);
     broadcast.stop();
   });
 

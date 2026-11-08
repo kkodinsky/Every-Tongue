@@ -27,7 +27,7 @@ import {
 } from "./lib/signaling";
 import { GEMINI_TARGETS, planReconnect } from "./lib/geminiLive";
 import type { Language } from "./lib/languages";
-import { CAPTION_CHANNEL } from "./channel/listenerBroadcast";
+import { CAPTION_CHANNEL, ROOM_FULL_ANSWER } from "./channel/listenerBroadcast";
 import type { CaptionLine } from "./lib/captionBuffer";
 import {
   baseLanguage,
@@ -142,7 +142,8 @@ type StatusKey =
   | "badCode"
   | "notStarted"
   | "starting"
-  | "noLanguage";
+  | "noLanguage"
+  | "roomFull";
 let statusKey: StatusKey = "notJoined";
 
 type LangNote =
@@ -175,6 +176,7 @@ function setStatus(key: StatusKey): void {
     notStarted: strings.statusNotStarted,
     starting: strings.statusStarting,
     noLanguage: strings.statusNoLanguage,
+    roomFull: strings.statusRoomFull,
   }[key];
 }
 
@@ -769,6 +771,21 @@ function cancelReconnect(): void {
   reconnectAttempts = 0;
 }
 
+/// The dead connection goes with the attempt, the same way Leave ends one:
+/// epoch first, so closing it cannot report itself as one more drop and start
+/// the ladder this just climbed off. Until 2026-09-03 the peer and the channel
+/// were left behind here, holding their sockets until the next tap happened to
+/// replace them.
+function endReconnecting(status: StatusKey): void {
+  joinRun++;
+  captionChannel = null;
+  receiver?.close();
+  receiver = null;
+  setTally("lost");
+  setStatus(status);
+  showJoin();
+}
+
 /// Rebuild, or stop and hand the page back. Giving up is a real outcome rather
 /// than a failure to try hard enough: twelve rungs is minutes of a dead room,
 /// and past that the person holding the phone is better served by a button they
@@ -778,18 +795,7 @@ function scheduleReconnect(): void {
   const plan = planReconnect(reconnectAttempts);
   if (plan.kind === "giveUp") {
     log(`reconnect: gave up after ${reconnectAttempts} attempts`);
-    // The dead connection goes with the attempt, the same way Leave ends one:
-    // epoch first, so closing it cannot report itself as one more drop and
-    // start the ladder this just climbed off. Until 2026-09-03 the peer and
-    // the channel were left behind here, holding their sockets until the next
-    // tap happened to replace them.
-    joinRun++;
-    captionChannel = null;
-    receiver?.close();
-    receiver = null;
-    setTally("lost");
-    setStatus("failed");
-    showJoin();
+    endReconnecting("failed");
     return;
   }
   reconnectAttempts = plan.attempt;
@@ -799,6 +805,12 @@ function scheduleReconnect(): void {
     reconnectTimer = null;
     void join({ reconnecting: true }).catch((e: unknown) => {
       log(`reconnect: attempt ${plan.attempt} failed — ${String(e)}`);
+      // A seat does not free itself on the ladder's schedule, and every rung
+      // would hand the console one more refusal to send. Say so and stop.
+      if (e instanceof RoomFull) {
+        endReconnecting("roomFull");
+        return;
+      }
       scheduleReconnect();
     });
   }, plan.delayMs);
@@ -855,6 +867,10 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
   stopRoomWatch();
 
   const peer = generatePeerId();
+  // STUN only on this side. When the deployment has a relay, the CONSOLE
+  // holds the credentials and offers a relay candidate in its answer, and that
+  // is enough to reach a phone on isolated wifi or cellular — so a phone never
+  // asks for credentials and never waits on anyone before it offers.
   const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
   receiver = pc;
   pc.ontrack = (e) => {
@@ -903,12 +919,12 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
       case "ignore":
         break;
     }
-    // Only STUN is configured — no TURN, because a relay would put media on a
-    // paid server and defeat the design. So "failed" almost always means the
-    // two devices could not reach each other directly.
+    // "failed" means no path at all: not direct, and not through the
+    // console's relay — either the deployment has none, the console is not
+    // signed in, or this network blocks even that.
     if (pc.connectionState === "failed") {
-      log("FAILED — are the phone and laptop on the same wifi? (cellular or a");
-      log("guest network with client isolation will block the direct connection)");
+      log("FAILED — no route to the console: not on the same wifi, and no relay");
+      log("(the console must be signed in for the relay; some networks block it)");
     }
   };
   pc.oniceconnectionstatechange = () => log(`ice ${pc.iceConnectionState}`);
@@ -1008,6 +1024,15 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
       deadline += await waitOutThrottle(e);
       continue;
     }
+    if (answer === ROOM_FULL_ANSWER) {
+      // The console is at its listener limit. Not watched: a seat does not
+      // free itself on a schedule, and re-joining on a timer would hand the
+      // console a refusal to send every few seconds for the rest of the event.
+      if (!reconnecting) offeredRoom = null;
+      pc.close();
+      if (receiver === pc) receiver = null;
+      throw new RoomFull();
+    }
     if (answer) {
       await pc.setRemoteDescription({ type: "answer", sdp: answer });
       log("answer applied");
@@ -1047,6 +1072,13 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
   throw new NobodyAnswered(onDemand);
 }
 
+class RoomFull extends Error {
+  constructor() {
+    super("the console is at its listener limit");
+    this.name = "RoomFull";
+  }
+}
+
 class NobodyAnswered extends Error {
   constructor(readonly wasOnDemand: boolean) {
     super("nobody answered — is the console broadcasting this code?");
@@ -1064,7 +1096,9 @@ function joinFailed(e: unknown): void {
       ? "server has no signalling store yet"
       : String(e);
   setStatus(
-    e instanceof NobodyAnswered
+    e instanceof RoomFull
+      ? "roomFull"
+      : e instanceof NobodyAnswered
       ? e.wasOnDemand
         ? "noLanguage"
         : "notStarted"

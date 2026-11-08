@@ -53,7 +53,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     // "Never touches our server" has to stay true alongside the key backup
     // one card down: only ciphertext ever travels, sealed under a passphrase
     // the deployment never receives. So the promise is about the key itself.
-    body: "Translation is a paid service, billed by the provider to whoever owns the key. Add your church's own key here and it goes straight to them — nobody running this console ever sees it. No key yet? The line under this field links straight to where your provider hands them out — about five minutes, and Google's is free to start.",
+    body: "Translation is a paid service, billed by the provider to whoever owns the key. Add your organization's own key here and it goes straight to them — nobody running this console ever sees it. No key yet? The line under this field links straight to where your provider hands them out — about five minutes, and Google's is free to start.",
     satisfied: (s) => credentialFor(s) !== null,
   },
   {
@@ -61,7 +61,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     screen: "settings",
     target: "languages",
     title: "Choose what it speaks",
-    body: "The language your listeners hear. The preacher's language is detected automatically, so there is nothing to set for it.",
+    body: "The language your listeners hear. The speaker's language is detected automatically, so there is nothing to set for it.",
     // Never skipped: there is always a default, and a church that never looks
     // at this ends up broadcasting whatever it happened to ship with.
     satisfied: () => false,
@@ -79,7 +79,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     screen: "settings",
     target: "input",
     title: "Sound in, from the desk",
-    body: "Pick the interface carrying an aux send from your mixing desk — the preacher's microphone. This is the same board you use every Sunday.",
+    body: "Pick the interface carrying an aux send from your mixing desk — the speaker's microphone. This is the same board you already run.",
     satisfied: (s) => s.inputHasSignal,
   },
   {
@@ -111,7 +111,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     screen: "settings",
     target: "listeners",
     title: "Phones, if you want them",
-    body: "Optional. Congregants can listen on their own phones instead of a headset, over the church wifi. You can turn this on later.",
+    body: "Optional. Listeners can use their own phones instead of a headset, over the venue wifi. You can turn this on later.",
     // Optional, and a church on headsets is fully set up — but it is shown
     // once, because nobody discovers a feature they were never told about.
     satisfied: () => false,

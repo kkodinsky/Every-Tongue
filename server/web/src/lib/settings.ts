@@ -317,11 +317,11 @@ export class Settings {
 
   /// The church wifi, so the printed sheet can carry a second QR that joins it.
   ///
-  /// Listener audio goes phone-to-laptop across the local network and never
-  /// leaves the building, which is the design — and which means a visitor on
-  /// cellular hears nothing at all. Getting them onto the wifi is therefore
-  /// part of getting them the sermon, and today it is done by someone reading a
-  /// password aloud across a foyer.
+  /// Listener audio goes phone-to-laptop across the local network, so a
+  /// visitor on cellular hears nothing unless the deployment has a relay and
+  /// this console is signed in (see listenerBroadcast). Getting them onto the
+  /// wifi is therefore part of getting them the audio, and without this it is
+  /// done by someone reading a password aloud across a foyer.
   ///
   /// A PASSWORD IN localStorage, deliberately, and it is worth being plain
   /// about what that is: the church's own guest wifi key, on the church's own

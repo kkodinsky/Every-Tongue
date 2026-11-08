@@ -89,13 +89,13 @@ export class SetupScreen implements Screen {
     // ever reports who the desk belongs to and lets them correct the name.
     this.churchNameInput = el("input", {
       type: "text",
-      placeholder: "e.g. Example Church Kogudus",
+      placeholder: "e.g. Northwind Summit, or Grace Church",
       onkeydown: (e) => {
         if ((e as KeyboardEvent).key === "Enter") void this.submitChurchName();
       },
     });
     this.saveNameButton = el("button", { onclick: () => void this.submitChurchName() }, [
-      "Create church",
+      "Create organization",
     ]);
     this.cancelRenameButton = el(
       "button",
@@ -103,7 +103,7 @@ export class SetupScreen implements Screen {
       ["Cancel"],
     );
     this.churchNameForm = el("div", { class: "church-form" }, [
-      el("div", { class: "field" }, [el("label", {}, ["Church name"]), this.churchNameInput]),
+      el("div", { class: "field" }, [el("label", {}, ["Organization name"]), this.churchNameInput]),
       el("div", { class: "row" }, [this.saveNameButton, this.cancelRenameButton]),
     ]);
 
@@ -121,7 +121,7 @@ export class SetupScreen implements Screen {
     );
 
     this.churchSection = el("div", { class: "chassis-section" }, [
-      el("span", { class: "silkscreen" }, ["Church"]),
+      el("span", { class: "silkscreen" }, ["Organization"]),
       el("div", { class: "church-plate" }, [
         el("div", {}, [this.churchName, this.churchSub]),
         el("div", { class: "row church-actions" }, [this.renameButton, this.signOutButton]),
@@ -225,7 +225,7 @@ export class SetupScreen implements Screen {
     this.signOutButton.style.display = signedIn ? "" : "none";
     this.saveNameButton.textContent = "Save name";
 
-    this.churchName.textContent = signedIn ? state.church.name : "No church signed in";
+    this.churchName.textContent = signedIn ? state.church.name : "No organization signed in";
     this.churchName.classList.toggle("dim", !signedIn);
     this.churchSub.textContent = signedIn
       ? state.email
@@ -256,7 +256,7 @@ export class SetupScreen implements Screen {
     this.bandTally.textContent = ready ? "READY" : "SETUP";
     this.band.className = `statusband setup-band${ready ? "" : " state-idle"}`;
     this.bandNote.textContent = ready
-      ? "ready to carry a service"
+      ? "ready to go live"
       : `still needed · ${remainingStamps(steps).join(" · ")}`;
     this.goLiveButton.style.display = ready ? "" : "none";
 
