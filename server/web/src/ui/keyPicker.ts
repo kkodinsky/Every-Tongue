@@ -100,7 +100,7 @@ export class KeyPicker {
         // goes to the provider, and at most a sealed copy goes to the server.
         el("label", { class: "hint" }, [
           `Which ${this.deps.provider} account this console's usage bills to. ` +
-            `Keys live in this browser and go straight to ${this.deps.provider}; if this church ` +
+            `Keys live in this browser and go straight to ${this.deps.provider}; if this organization ` +
             `backs them up, only an encrypted copy leaves, sealed under a passphrase we never hold. ` +
             `No key yet? Get one at `,
           el("a", { href: this.deps.keyUrl, target: "_blank", rel: "noopener" }, [
