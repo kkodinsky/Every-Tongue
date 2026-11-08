@@ -1902,6 +1902,55 @@ input[type="checkbox"] {
   margin: 0;
 }
 
+/* The plan: one prose line under the nameplate, its controls beside it. */
+.church-billing {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.church-plan {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.church-plan.warn {
+  color: var(--warn);
+}
+
+.plan-chooser {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.plan-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px;
+  text-align: left;
+  white-space: normal;
+  height: auto;
+}
+
+.plan-choice-title {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.plan-choice-price {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.plan-choice-note {
+  font-size: 12px;
+  color: var(--dim);
+}
+
 /* Credential and name fields stay narrow: this is a form on an instrument,
    not a sign-up page. */
 .church-form {

@@ -252,9 +252,9 @@ export class GateScreen {
       ? action === "signUp"
         ? "To create an account, enter your email and choose a password first."
         : "Enter the email you signed up with."
-      : password.length < (action === "signUp" ? 8 : 1)
+      : password.length < (action === "signUp" ? 12 : 1)
         ? action === "signUp"
-          ? "Choose a password of at least 8 characters."
+          ? "Choose a password of at least 12 characters."
           : "Enter your password."
         : null;
     if (this.formError) {

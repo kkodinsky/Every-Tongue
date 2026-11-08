@@ -168,9 +168,9 @@ describe("the sign-in form", () => {
     const { host, store } = mount({ kind: "signed-out" });
     const signUp = vi.spyOn(store.account, "signUp");
     (host.querySelector('input[type="email"]') as HTMLInputElement).value = "ada@example.org";
-    (host.querySelector('input[type="password"]') as HTMLInputElement).value = "short";
+    (host.querySelector('input[type="password"]') as HTMLInputElement).value = "elevenchars";
     button(host, /create an account/i)!.click();
     expect(signUp).not.toHaveBeenCalled();
-    expect(text(host)).toContain("at least 8 characters");
+    expect(text(host)).toContain("at least 12 characters");
   });
 });

@@ -1,0 +1,201 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST } from "./stripe-webhook";
+
+const SECRET = "whsec_test_secret";
+const ORG = "c0ffee00-0000-4000-8000-000000000001";
+
+async function sign(payload: string, t = Math.floor(Date.now() / 1000), secret = SECRET): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${t}.${payload}`));
+  return `t=${t},v1=${[...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+async function deliver(event: unknown, opts: { header?: string; t?: number } = {}): Promise<Response> {
+  const payload = JSON.stringify(event);
+  return POST(
+    new Request("https://example.com/api/stripe-webhook", {
+      method: "POST",
+      headers: { "stripe-signature": opts.header ?? (await sign(payload, opts.t)) },
+      body: payload,
+    }),
+  );
+}
+
+/// Stripe's API (subscriptions read back) and Supabase's RPCs, by URL.
+function world(subscription: Record<string, unknown> = {}, opts: { rpcFails?: boolean } = {}) {
+  const rpcs: { fn: string; args: Record<string, unknown> }[] = [];
+  const stripeCalls: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("https://api.stripe.com/")) {
+        stripeCalls.push(url);
+        return new Response(
+          JSON.stringify({
+            id: "sub_1",
+            status: "active",
+            customer: "cus_1",
+            metadata: { org: ORG },
+            items: { data: [{ price: { id: "price_managed" }, current_period_end: 1_900_000_000 }] },
+            ...subscription,
+          }),
+        );
+      }
+      if (url.includes("/rest/v1/rpc/")) {
+        if (opts.rpcFails) return new Response("no", { status: 500 });
+        rpcs.push({ fn: url.split("/").pop()!, args: JSON.parse(String(init?.body)) });
+        return new Response("true");
+      }
+      return new Response("unexpected", { status: 500 });
+    }),
+  );
+  return { rpcs, stripeCalls };
+}
+
+beforeEach(() => {
+  process.env.VITE_SUPABASE_URL = "https://sb.example.com";
+  process.env.SUPABASE_SERVICE_ROLE_KEY = "sb_secret_x";
+  process.env.STRIPE_SECRET_KEY = "sk_test_x";
+  process.env.STRIPE_WEBHOOK_SECRET = SECRET;
+  process.env.STRIPE_PRICE_BYOK = "price_byok";
+  process.env.STRIPE_PRICE_MANAGED = "price_managed";
+});
+afterEach(() => {
+  for (const k of [
+    "VITE_SUPABASE_URL",
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "STRIPE_SECRET_KEY",
+    "STRIPE_WEBHOOK_SECRET",
+    "STRIPE_PRICE_BYOK",
+    "STRIPE_PRICE_MANAGED",
+  ]) {
+    delete process.env[k];
+  }
+});
+
+const paidPass = (languages: string, id = "cs_1") => ({
+  id: "evt_1",
+  type: "checkout.session.completed",
+  data: {
+    object: {
+      id,
+      mode: "payment",
+      payment_status: "paid",
+      customer: "cus_1",
+      metadata: { org: ORG, product: "pass", languages },
+    },
+  },
+});
+
+describe("POST /api/stripe-webhook", () => {
+  it("believes nothing without Stripe's signature, a fresh one, made with our secret", async () => {
+    const { rpcs } = world();
+    expect((await deliver(paidPass("2"), { header: "t=1,v1=00" })).status).toBe(400);
+    expect((await deliver(paidPass("2"), { t: Math.floor(Date.now() / 1000) - 600 })).status).toBe(400);
+    const payload = JSON.stringify(paidPass("2"));
+    const forged = await POST(
+      new Request("https://example.com/api/stripe-webhook", {
+        method: "POST",
+        headers: { "stripe-signature": await sign(payload, undefined, "whsec_someone_else") },
+        body: payload,
+      }),
+    );
+    expect(forged.status).toBe(400);
+    expect(rpcs).toHaveLength(0);
+  });
+
+  it("gives an Event Pass its hours per language and thirty days of rooms, keyed to the session", async () => {
+    const { rpcs } = world();
+    expect((await deliver(paidPass("3"))).status).toBe(200);
+    expect(rpcs.map((r) => r.fn)).toEqual(["billing_link_customer", "billing_grant"]);
+    expect(rpcs[1]!.args).toEqual({
+      grant_key: "checkout:cs_1",
+      church: ORG,
+      seconds: 3 * 8 * 3600,
+      mode: "add",
+      pass_days: 30,
+    });
+  });
+
+  it("gives nothing for a checkout that is not paid yet", async () => {
+    const { rpcs } = world();
+    const event = paidPass("2");
+    (event.data.object as Record<string, unknown>)["payment_status"] = "unpaid";
+    await deliver(event);
+    expect(rpcs.map((r) => r.fn)).toEqual(["billing_link_customer"]);
+  });
+
+  it("records a subscription as Stripe reports it now, not as the event said", async () => {
+    const { rpcs, stripeCalls } = world({ status: "past_due" });
+    await deliver({
+      id: "evt_2",
+      type: "customer.subscription.updated",
+      data: { object: { id: "sub_1", status: "active" } },
+    });
+    expect(stripeCalls[0]).toBe("https://api.stripe.com/v1/subscriptions/sub_1");
+    const sync = rpcs.find((r) => r.fn === "billing_sync_subscription")!;
+    expect(sync.args).toEqual({
+      church: ORG,
+      subscription: "sub_1",
+      new_plan: "managed",
+      status: "past_due",
+      period_end: new Date(1_900_000_000 * 1000).toISOString(),
+    });
+  });
+
+  it("ignores a subscription for a price that is none of our plans", async () => {
+    const { rpcs } = world({ items: { data: [{ price: { id: "price_other" } }] } });
+    await deliver({ id: "e", type: "customer.subscription.created", data: { object: { id: "sub_1" } } });
+    expect(rpcs).toHaveLength(0);
+  });
+
+  it("refills Managed hours on a new subscription and on each renewal, once per invoice", async () => {
+    for (const billing_reason of ["subscription_create", "subscription_cycle"]) {
+      const { rpcs } = world();
+      await deliver({
+        id: "evt_3",
+        type: "invoice.paid",
+        data: { object: { id: "in_1", billing_reason, parent: { subscription_details: { subscription: "sub_1" } } } },
+      });
+      const grant = rpcs.find((r) => r.fn === "billing_grant")!;
+      expect(grant.args).toEqual({ grant_key: "invoice:in_1", church: ORG, seconds: 50 * 3600, mode: "refill", pass_days: 0 });
+    }
+  });
+
+  // Switching plan mid-period must not be a way to collect a month twice.
+  it("gives no hours for a mid-period change, or for a Self-serve invoice", async () => {
+    let { rpcs } = world();
+    await deliver({
+      id: "e",
+      type: "invoice.paid",
+      data: { object: { id: "in_2", billing_reason: "subscription_update", subscription: "sub_1" } },
+    });
+    expect(rpcs.some((r) => r.fn === "billing_grant")).toBe(false);
+    ({ rpcs } = world({ items: { data: [{ price: { id: "price_byok" } }] } }));
+    await deliver({
+      id: "e",
+      type: "invoice.paid",
+      data: { object: { id: "in_3", billing_reason: "subscription_cycle", subscription: "sub_1" } },
+    });
+    expect(rpcs.some((r) => r.fn === "billing_grant")).toBe(false);
+    expect(rpcs.find((r) => r.fn === "billing_sync_subscription")!.args["new_plan"]).toBe("byok");
+  });
+
+  // A failure on our side must make Stripe try again; the grant keys make the
+  // retry safe.
+  it("answers 500 when the database will not take it, so Stripe retries", async () => {
+    world({}, { rpcFails: true });
+    expect((await deliver(paidPass("2"))).status).toBe(500);
+  });
+
+  it("acknowledges an event it does not act on", async () => {
+    const { rpcs } = world();
+    expect((await deliver({ id: "e", type: "customer.created", data: { object: {} } })).status).toBe(200);
+    expect(rpcs).toHaveLength(0);
+  });
+
+  it("is a setup problem when the deployment has no Stripe secret", async () => {
+    delete process.env.STRIPE_WEBHOOK_SECRET;
+    expect((await deliver(paidPass("2"))).status).toBe(501);
+  });
+});

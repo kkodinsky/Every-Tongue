@@ -234,6 +234,75 @@ update public.churches set translation_seconds = translation_seconds + 180000 wh
 
 An organization with its own key selected always uses that key instead.
 
+Normally Stripe does this (next section); the SQL above is for a sale made
+by hand, such as an invoice paid by bank transfer.
+
+## Billing (Stripe)
+
+What each plan gives, and how it is enforced:
+
+| Product | Price | Gives |
+|---|---|---|
+| Self-serve (`byok`) | $29/month | Phone rooms, relay, remote. Translation on the organization's own key |
+| Managed (`managed`) | $149/month | The same, plus 50 language-hours each paid month (unused hours roll over, capped at two months' worth) |
+| Event Pass (`pass`) | $349 once, +$79 per language beyond two | Phone rooms for 30 days, plus 8 hours per language |
+| Language-hours (`hours`) | $50 once | 10 more language-hours |
+| Trial | free | Phone rooms for 14 days from signup while the 30 included minutes last |
+| `comp` | set by hand | Everything. Every organization created before billing existed got it |
+
+**Opening a phone room is what a plan pays for.** Translation on an
+organization's own key goes from the browser straight to Google and never
+through this server, so the room (`api/signal.ts`, `roomAccess`) is where it is
+enforced: taking a free room needs `room_access`, a Postgres function in
+`supabase/migrations/20261109090000_billing.sql` that the console reads too.
+Keeping a room already open is never re-checked, so billing cannot cut off a
+service in progress, and a Supabase outage lets rooms open rather than refusing
+an event. Translation to the desk outputs needs no plan; that is the honest
+limit of enforcing anything in a browser.
+
+`api/billing.ts` starts Stripe Checkout (or the customer portal) for the
+signed-in organization. `api/stripe-webhook.ts` is the only thing that grants
+anything, on Stripe's signed word: it re-reads each subscription from Stripe,
+and every grant of time is keyed (Checkout session, invoice) so a repeated
+delivery changes nothing.
+
+### Setting it up
+
+1. In Stripe, create the products as **prices** and note each price id
+   (`price_…`): Self-serve $29 monthly, Managed $149 monthly, Event Pass $349
+   one-time, Extra language $79 one-time, 10 language-hours $50 one-time.
+2. Webhook (Developers → Webhooks → Add endpoint):
+   `https://every-tongue.com/api/stripe-webhook`, events
+   `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+   `customer.subscription.created`, `customer.subscription.updated`,
+   `customer.subscription.deleted`, `invoice.paid`. Copy its signing secret.
+3. Customer portal (Settings → Billing → Customer portal): allow updating the
+   payment method, viewing invoices, and cancelling **at the end of the
+   period**. Do **not** allow switching plans. Changing plan is cancel, then
+   choose, so a switch cannot be used to collect a month's hours twice.
+4. In Vercel (production):
+
+```
+STRIPE_SECRET_KEY            sk_live_… (sk_test_… on a preview to try it first)
+STRIPE_WEBHOOK_SECRET        whsec_… from step 2
+STRIPE_PRICE_BYOK            price_…
+STRIPE_PRICE_MANAGED         price_…
+STRIPE_PRICE_PASS            price_…
+STRIPE_PRICE_PASS_LANGUAGE   price_…
+STRIPE_PRICE_HOURS           price_…
+```
+
+5. Apply the migration (`supabase db push`). It also marks every existing
+   organization `comp`, so nobody already using the product loses phones.
+
+Before the migration, the console's plan line is hidden and rooms open as
+before. With the migration but no Stripe keys, rooms follow `room_access` and
+the plan buttons say billing is not set up. Comp an organization by hand:
+
+```sql
+update public.churches set plan = 'comp', plan_status = 'active' where id = '<id>';
+```
+
 ## Church accounts (optional)
 
 Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (Production) to

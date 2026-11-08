@@ -668,7 +668,7 @@ export class AppStore {
     this.createOnDemandChannel =
       deps.createOnDemandChannel ??
       ((language, onChange) => this.buildOnDemandChannel(language, onChange));
-    this.signal = deps.signal ?? new SignalClient();
+    this.signal = deps.signal ?? new SignalClient(undefined, undefined, () => this.account.accessToken);
     this.createRouter = deps.createRouter ?? (() => new OutputRouter());
   }
 

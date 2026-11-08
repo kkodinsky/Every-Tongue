@@ -30,6 +30,7 @@ import {
 } from "./consoleConfig";
 import type { KeyValueStorage } from "./settings";
 import { withinMs } from "./timing";
+import type { Billing, BillingProduct } from "./billing";
 
 export interface Church {
   id: string;
@@ -38,6 +39,9 @@ export interface Church {
   /// Read-only from here: only the server's balance functions write it.
   translationSeconds?: number;
   trialGranted?: boolean;
+  /// What the organization has paid for (lib/billing.ts). Absent until read,
+  /// and on a database without the billing columns.
+  billing?: Billing;
 }
 
 /// Where this build points, or null when accounts are not configured. The
@@ -280,6 +284,10 @@ export class Account {
     this.pushed = null;
     this.set({ kind: "signed-in", church: { id: church.id, name: church.name }, email });
     this.scheduleSync();
+    // The trial and the plan line, as on any sign-in: a new organization is
+    // exactly the one that needs to see its 30 minutes and what they open.
+    void this.refreshIncluded();
+    void this.refreshBilling();
   }
 
   /// Correct the church's name. Display only — nothing about access hangs off
@@ -378,6 +386,12 @@ export class Account {
     await this.pull(church);
     this.settle({ kind: "signed-in", church, email });
     void this.refreshIncluded();
+    void this.refreshBilling();
+    // Back from Stripe: the webhook that records the payment can land a few
+    // seconds after the browser does, so the plan is read again until it has.
+    if (typeof location !== "undefined" && new URLSearchParams(location.search).get("billing") === "done") {
+      for (const ms of [3000, 8000, 20000]) setTimeout(() => void this.refreshBilling(), ms);
+    }
   }
 
   /// Included translation time, read on its own rather than in the sign-in
@@ -406,6 +420,63 @@ export class Account {
       });
     } catch {
       /* the line stays as it was */
+    }
+  }
+
+  /// The plan, read on its own for the same reason as refreshIncluded: a
+  /// database without the billing columns costs the console this line, never
+  /// its sign-in. `room_access` is computed by Postgres (the billing
+  /// migration), so the console says exactly what the server will do.
+  async refreshBilling(): Promise<void> {
+    if (!this.client || this.state.kind !== "signed-in") return;
+    const church = this.state.church;
+    try {
+      const { data, error } = await this.client
+        .from("churches")
+        .select("plan, plan_status, plan_period_end, pass_until, stripe_customer_id, room_access")
+        .eq("id", church.id)
+        .limit(1);
+      const row = (data as Record<string, unknown>[] | null)?.[0];
+      if (error || !row) return;
+      if (this.state.kind !== "signed-in" || this.state.church.id !== church.id) return;
+      const text = (v: unknown) => (typeof v === "string" && v.length > 0 ? v : null);
+      const plan = row["plan"];
+      this.set({
+        ...this.state,
+        church: {
+          ...this.state.church,
+          billing: {
+            plan: plan === "byok" || plan === "managed" || plan === "comp" ? plan : null,
+            status: text(row["plan_status"]),
+            periodEnd: text(row["plan_period_end"]),
+            passUntil: text(row["pass_until"]),
+            roomAccess: row["room_access"] === true,
+            hasCustomer: text(row["stripe_customer_id"]) !== null,
+          },
+        },
+      });
+    } catch {
+      /* the line stays as it was */
+    }
+  }
+
+  /// A Stripe page to send this browser to: Checkout for `product`, or the
+  /// customer portal. Returns the URL, or an error code the screen words.
+  async billingPage(
+    request: { action: "checkout"; product: BillingProduct; languages?: number } | { action: "portal" },
+  ): Promise<{ url: string } | { error: string }> {
+    if (!this.accessToken) return { error: "not_signed_in" };
+    try {
+      const response = await fetch("/api/billing", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...request, auth: this.accessToken }),
+      });
+      const body = (await response.json().catch(() => ({}))) as { url?: unknown; error?: unknown };
+      if (response.ok && typeof body.url === "string") return { url: body.url };
+      return { error: typeof body.error === "string" ? body.error : `http_${response.status}` };
+    } catch {
+      return { error: "offline" };
     }
   }
 

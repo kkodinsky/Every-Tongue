@@ -5,6 +5,7 @@ import {
   setupSteps,
   type SetupStep,
 } from "../../lib/setup";
+import { describePlan, type BillingProduct } from "../../lib/billing";
 import { el } from "../dom";
 import type { AppStore } from "../store";
 import { VuMeter } from "../vuMeter";
@@ -43,6 +44,14 @@ export class SetupScreen implements Screen {
   private churchSection!: HTMLElement;
   private churchName!: HTMLElement;
   private churchSub!: HTMLElement;
+  private planLine!: HTMLElement;
+  private planActions!: HTMLElement;
+  private planChooser!: HTMLElement;
+  private choosePlanButton!: HTMLButtonElement;
+  private manageBillingButton!: HTMLButtonElement;
+  private buyHoursButton!: HTMLButtonElement;
+  private choosing = false;
+  private billingBusy = false;
   private signOutButton!: HTMLButtonElement;
   private churchNameForm!: HTMLElement;
   private churchNameInput!: HTMLInputElement;
@@ -120,6 +129,38 @@ export class SetupScreen implements Screen {
       ["Sign out"],
     );
 
+    // The plan: what this organization has paid for, in one line, and the way
+    // to pay or change it. Payment itself happens on Stripe's pages; nothing
+    // here grants anything (api/stripe-webhook.ts does, once Stripe says so).
+    this.planLine = el("div", { class: "church-plan" });
+    this.choosePlanButton = el("button", { class: "subtle", onclick: () => this.setChoosing(!this.choosing) }, [
+      "Choose a plan",
+    ]);
+    this.manageBillingButton = el("button", { class: "subtle", onclick: () => void this.goToBilling({ action: "portal" }) }, [
+      "Manage billing",
+    ]);
+    this.buyHoursButton = el(
+      "button",
+      { class: "subtle", onclick: () => void this.goToBilling({ action: "checkout", product: "hours" }) },
+      ["Add 10 language-hours · $50"],
+    );
+    this.planActions = el("div", { class: "row church-actions" }, [
+      this.choosePlanButton,
+      this.buyHoursButton,
+      this.manageBillingButton,
+    ]);
+    const choice = (product: BillingProduct, title: string, price: string, note: string) =>
+      el("button", { class: "plan-choice", onclick: () => void this.goToBilling({ action: "checkout", product }) }, [
+        el("span", { class: "plan-choice-title" }, [title]),
+        el("span", { class: "plan-choice-price mono" }, [price]),
+        el("span", { class: "plan-choice-note" }, [note]),
+      ]);
+    this.planChooser = el("div", { class: "plan-chooser" }, [
+      choice("byok", "Self-serve", "$29 / month", "Your own Google key. Phones, relay, remote, sync."),
+      choice("managed", "Managed", "$149 / month", "No key: 50 language-hours a month on our account."),
+      choice("pass", "Event Pass", "$349 once", "One event: 8 hours in 2 languages, phones for 30 days."),
+    ]);
+
     this.churchSection = el("div", { class: "chassis-section" }, [
       el("span", { class: "silkscreen" }, ["Organization"]),
       el("div", { class: "church-plate" }, [
@@ -127,6 +168,8 @@ export class SetupScreen implements Screen {
         el("div", { class: "row church-actions" }, [this.renameButton, this.signOutButton]),
       ]),
       this.churchNameForm,
+      el("div", { class: "church-plate church-billing" }, [this.planLine, this.planActions]),
+      this.planChooser,
     ]);
 
     // MARK: Steps + meter
@@ -230,6 +273,52 @@ export class SetupScreen implements Screen {
     this.churchSub.textContent = signedIn
       ? state.email
       : "Settings are saved in this browser only · reload to sign in";
+
+    const billing = signedIn ? state.church.billing : undefined;
+    const view = billing ? describePlan(billing) : null;
+    this.planLine.parentElement!.style.display = view ? "" : "none";
+    if (!view) {
+      this.planChooser.style.display = "none";
+      return;
+    }
+    if (!this.billingBusy) this.planLine.textContent = view.line;
+    this.planLine.classList.toggle("warn", view.warn);
+    this.choosePlanButton.style.display = view.canSubscribe ? "" : "none";
+    this.choosePlanButton.textContent = this.choosing ? "Close" : "Choose a plan";
+    this.manageBillingButton.style.display = view.canManage ? "" : "none";
+    this.buyHoursButton.style.display = view.canBuyHours ? "" : "none";
+    this.planChooser.style.display = view.canSubscribe && this.choosing ? "" : "none";
+  }
+
+  private setChoosing(choosing: boolean): void {
+    this.choosing = choosing;
+    this.updateChurch();
+  }
+
+  /// Off to Stripe. The page is left, so there is nothing to undo on success;
+  /// a refusal is said on the plan line in words, and the line comes back on
+  /// the next update.
+  private async goToBilling(
+    request: { action: "checkout"; product: BillingProduct } | { action: "portal" },
+  ): Promise<void> {
+    if (this.billingBusy) return;
+    this.billingBusy = true;
+    this.planLine.textContent = "Opening Stripe…";
+    const result = await this.store.account.billingPage(request);
+    if ("url" in result) {
+      window.location.assign(result.url);
+      return;
+    }
+    this.billingBusy = false;
+    const messages: Record<string, string> = {
+      already_subscribed: "This organization already has a plan — use Manage billing to change it.",
+      not_signed_in: "Signed out — sign in again to choose a plan.",
+      not_configured: "Billing is not set up on this deployment yet.",
+      no_customer: "No billing account yet — choose a plan first.",
+      offline: "Could not reach the server — check the connection and try again.",
+    };
+    this.planLine.textContent = messages[result.error] ?? "Stripe did not answer — try again in a minute.";
+    this.planLine.classList.add("warn");
   }
 
   update(): void {

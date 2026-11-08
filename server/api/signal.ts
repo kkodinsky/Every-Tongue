@@ -273,6 +273,9 @@ const waitKey = (room: string, peer: string) => `sig:${room}:wait:${peer}`;
 interface HostCheck {
   allowed: boolean;
   verified: boolean;
+  /// Why an unclaimed room was not taken: the caller has no plan, or is not
+  /// signed in at all. Absent for every other outcome.
+  refused?: "no_plan" | "not_signed_in";
 }
 
 /// Checks `host` against the room's claim, and — when `renew` is set, which is
@@ -290,7 +293,12 @@ interface HostCheck {
 /// long outage is re-taken by the console coming home rather than left open
 /// for whoever asks next. If that SET loses a race with another console, one
 /// GET settles whose the room is.
-async function checkHost(room: string, host: string | undefined, renew: boolean): Promise<HostCheck> {
+async function checkHost(
+  room: string,
+  host: string | undefined,
+  renew: boolean,
+  auth: unknown,
+): Promise<HostCheck> {
   // No secret, no console. The allowance for consoles that predated claims
   // expired on 2026-10-01 (see the header); every console now claims on start.
   if (host === undefined) return { allowed: false, verified: false };
@@ -298,6 +306,11 @@ async function checkHost(room: string, host: string | undefined, renew: boolean)
   if (renew) {
     held = await redis(["GETEX", hostKey(room), "EX", ROOM_TTL_SECONDS]);
     if (held == null) {
+      // TAKING a room is what a plan pays for (see roomAccess). Keeping one
+      // already held is not re-checked: a service in progress does not stop
+      // because a token expired or Supabase blinked.
+      const access = await roomAccess(auth);
+      if (access !== "yes") return { allowed: false, verified: false, refused: access };
       const set = await redis(["SET", hostKey(room), host, "NX", "EX", ROOM_TTL_SECONDS]);
       if (set === "OK") return { allowed: true, verified: true };
       held = await redis(["GET", hostKey(room)]);
@@ -397,6 +410,40 @@ function turnConfigured(): boolean {
   return Boolean(process.env.CLOUDFLARE_TURN_KEY_ID && process.env.CLOUDFLARE_TURN_API_TOKEN);
 }
 
+/// May the signed-in caller's organization open a phone room? This is what
+/// the plans sell (supabase/migrations/20261109090000_billing.sql,
+/// `room_access`): a subscription, an Event Pass, or the trial. Translation on
+/// an organization's own key never passes through this deployment, so the
+/// phone room — the thing a console cannot do alone — is where a plan is
+/// enforced.
+///
+/// "yes" also for a deployment without Supabase (a developer's own, with no
+/// accounts to check), and when Supabase cannot be reached: a console about to
+/// open for an event should not be refused because of our outage, and the
+/// worst that buys anyone is a room for the length of one.
+async function roomAccess(token: unknown): Promise<"yes" | "no_plan" | "not_signed_in"> {
+  const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
+  const key = process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+  if (!url || !key) return "yes";
+  if (typeof token !== "string" || token.length < 20 || token.length > 4096) return "not_signed_in";
+  let res: Response;
+  try {
+    res = await fetch(`${url}/rest/v1/memberships?select=churches(room_access)&limit=20`, {
+      headers: { apikey: key, Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(OUTSIDE_TIMEOUT_MS),
+    });
+  } catch {
+    return "yes";
+  }
+  if (res.status === 401) return "not_signed_in";
+  if (!res.ok) return res.status >= 500 ? "yes" : "no_plan";
+  const rows = (await res.json().catch(() => null)) as unknown;
+  if (!Array.isArray(rows)) return "yes";
+  return rows.some((r) => (r as { churches?: { room_access?: unknown } | null }).churches?.room_access === true)
+    ? "yes"
+    : "no_plan";
+}
+
 /// The account behind a Supabase access token, when that account belongs to
 /// an organization the owner has switched the relay on for
 /// (`churches.relay_enabled`, writable only with the service role — see
@@ -414,7 +461,7 @@ async function relayAccount(token: unknown): Promise<string | null> {
   if (typeof token !== "string" || token.length < 20 || token.length > 4096 || !url || !key) return null;
   try {
     const res = await fetch(
-      `${url}/rest/v1/memberships?select=user_id,churches(relay_enabled)&limit=20`,
+      `${url}/rest/v1/memberships?select=user_id,churches(relay_enabled,room_access)&limit=20`,
       {
         headers: { apikey: key, Authorization: `Bearer ${token}` },
         signal: AbortSignal.timeout(OUTSIDE_TIMEOUT_MS),
@@ -424,8 +471,12 @@ async function relayAccount(token: unknown): Promise<string | null> {
     const rows = (await res.json()) as unknown;
     if (!Array.isArray(rows)) return null;
     for (const row of rows) {
-      const r = row as { user_id?: unknown; churches?: { relay_enabled?: unknown } | null };
-      if (typeof r.user_id === "string" && r.churches?.relay_enabled === true) return r.user_id;
+      const r = row as { user_id?: unknown; churches?: { relay_enabled?: unknown; room_access?: unknown } | null };
+      // Every plan carries the relay (and the trial, so it can be tried on the
+      // guest wifi it is for); relay_enabled stays as a hand-set override.
+      if (typeof r.user_id === "string" && (r.churches?.relay_enabled === true || r.churches?.room_access === true)) {
+        return r.user_id;
+      }
     }
     return null;
   } catch {
@@ -531,7 +582,7 @@ export async function POST(request: Request): Promise<Response> {
       } else if (action === "publish-feeds" && !parseFeeds(body["feeds"])) {
         return bad("bad_feeds");
       }
-      check = await checkHost(room, host, action === "pull-offers");
+      check = await checkHost(room, host, action === "pull-offers", body["auth"]);
     }
 
     // Counted after parsing, because which bucket a request belongs to depends
@@ -561,6 +612,8 @@ export async function POST(request: Request): Promise<Response> {
         { status: 429, headers: { "Retry-After": String(wait) } },
       );
     }
+    if (check?.refused === "not_signed_in") return bad("not_signed_in", 401);
+    if (check?.refused === "no_plan") return bad("no_plan", 402);
     if (check && !check.allowed) return bad("not_host", 403);
 
     switch (action) {
@@ -609,6 +662,18 @@ export async function POST(request: Request): Promise<Response> {
         // taken code is reported before anyone is listening. The poll would
         // claim the room anyway (checkHost); what this adds is the 409 in
         // time for the operator to act on it.
+        // The same console again — restarted after a crash, or a second tab of
+        // the same booth laptop — keeps its room without being asked again
+        // what it pays for (see checkHost).
+        const current = await redis(["GET", hostKey(room)]);
+        if (typeof current === "string") {
+          if (!sameSecret(current, host)) return bad("room_taken", 409);
+          await redis(["EXPIRE", hostKey(room), ROOM_TTL_SECONDS]);
+          return Response.json({ ok: true });
+        }
+        const access = await roomAccess(body["auth"]);
+        if (access === "not_signed_in") return bad("not_signed_in", 401);
+        if (access === "no_plan") return bad("no_plan", 402);
         const set = await redis(["SET", hostKey(room), host, "NX", "EX", ROOM_TTL_SECONDS]);
         if (set === "OK") return Response.json({ ok: true });
         const held = await redis(["GET", hostKey(room)]);

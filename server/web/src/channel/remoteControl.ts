@@ -168,7 +168,7 @@ export interface RemoteControlDeps {
   /// another console, or the deployment cannot signal at all. The owner must
   /// hear about it: a stopped instance it still holds would make every later
   /// start a no-op, and Settings would wait on a room that is never opening.
-  onStopped?: (why: "room_taken" | "not_configured") => void;
+  onStopped?: (why: "room_taken" | "not_configured" | "no_plan") => void;
   createPeer?: () => RTCPeerConnection;
   now?: () => number;
   storage?: KeyValueStorage | null;
@@ -379,6 +379,10 @@ export class RemoteControl {
         this.roomTaken(room);
         return;
       }
+      if (e instanceof SignalError && (e.code === "no_plan" || e.code === "not_signed_in")) {
+        this.refused(e.code);
+        return;
+      }
     }
     while (this.polling) {
       const current = this.roomCode;
@@ -401,6 +405,10 @@ export class RemoteControl {
           this.roomTaken(current);
           return;
         }
+        if (e instanceof SignalError && (e.code === "no_plan" || e.code === "not_signed_in")) {
+          this.refused(e.code);
+          return;
+        }
         // Everything else is transient by assumption. A remote already
         // connected is unaffected — its channel is peer-to-peer — so retrying
         // quietly beats a line in the log every two seconds.
@@ -420,6 +428,19 @@ export class RemoteControl {
     );
     this.stop();
     this.deps.onStopped?.("room_taken");
+  }
+
+  /// The server will not open a room for this organization (no plan, or
+  /// signed out). Retrying or minting a new code would be refused the same way,
+  /// so the owner is told to stop rather than to reopen.
+  private refused(code: "no_plan" | "not_signed_in"): void {
+    this.deps.onError(
+      code === "no_plan"
+        ? "remote control needs an active plan — choose one under Account"
+        : "remote control: signed out — sign in again to pair devices",
+    );
+    this.stop();
+    this.deps.onStopped?.("no_plan");
   }
 
   /// A peer knocked. Reserve its slot synchronously — before any await — for

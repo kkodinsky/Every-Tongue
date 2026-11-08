@@ -428,7 +428,7 @@ describe("POST /api/signal", () => {
 /// and a room nobody has claimed keeps working for consoles that predate this.
 describe("room claims", () => {
   it("claims an unheld room with a secret that expires with the room", async () => {
-    const { commands, fetcher } = fakeRedis(["OK"]);
+    const { commands, fetcher } = fakeRedis([null, "OK"]);
     vi.stubGlobal("fetch", fetcher);
 
     const res = await POST(request({ action: "claim-room", room: ROOM, host: HOST }));
@@ -436,26 +436,28 @@ describe("room claims", () => {
     expect(res.status).toBe(200);
     // NX: first come, first held. EX: a console that vanishes lets go of its
     // code within minutes rather than holding it until somebody clears Redis.
-    expect(commands[0]).toEqual(["SET", HOST_KEY, HOST, "NX", "EX", expect.any(Number)]);
-    expect(commands).toHaveLength(1);
+    expect(commands[0]).toEqual(["GET", HOST_KEY]);
+    expect(commands[1]).toEqual(["SET", HOST_KEY, HOST, "NX", "EX", expect.any(Number)]);
+    expect(commands).toHaveLength(2);
   });
 
   // A console that crashed and came back — or a second tab on the same booth
   // laptop — presents the secret it saved, and must not be told its own room
   // is taken.
   it("lets the holder re-claim its own room, renewing the claim", async () => {
-    const { commands, fetcher } = fakeRedis([null, HOST, 1]);
+    const { commands, fetcher } = fakeRedis([HOST, 1]);
     vi.stubGlobal("fetch", fetcher);
 
     const res = await POST(request({ action: "claim-room", room: ROOM, host: HOST }));
 
     expect(res.status).toBe(200);
-    expect(commands[1]).toEqual(["GET", HOST_KEY]);
-    expect(commands[2]?.slice(0, 2)).toEqual(["EXPIRE", HOST_KEY]);
+    expect(commands[0]).toEqual(["GET", HOST_KEY]);
+    expect(commands[1]?.slice(0, 2)).toEqual(["EXPIRE", HOST_KEY]);
+    expect(commands).toHaveLength(2);
   });
 
   it("refuses a room another console holds, with the status the operator can act on", async () => {
-    const { fetcher } = fakeRedis([null, OTHER_HOST]);
+    const { fetcher } = fakeRedis([OTHER_HOST]);
     vi.stubGlobal("fetch", fetcher);
 
     const res = await POST(request({ action: "claim-room", room: ROOM, host: HOST }));
@@ -468,7 +470,8 @@ describe("room claims", () => {
   // Telling a console "taken" about a room nobody holds would send an operator
   // to change a printed code for nothing.
   it("tries once more when the previous claim lapsed under it", async () => {
-    const { fetcher } = fakeRedis([null, null, "OK"]);
+    // GET (free), SET NX (lost a race), GET (lapsed already), SET NX (ours).
+    const { fetcher } = fakeRedis([null, null, null, "OK"]);
     vi.stubGlobal("fetch", fetcher);
     const res = await POST(request({ action: "claim-room", room: ROOM, host: HOST }));
     expect(res.status).toBe(200);
@@ -899,6 +902,17 @@ describe("POST /api/signal — relay", () => {
     expect(JSON.parse(String(turnCalls[0]?.init?.body))).toEqual({ ttl: 6 * 3600 });
   });
 
+  // Every plan (and the trial) carries the relay; relay_enabled is only the
+  // hand-set override now.
+  it("mints for an organization whose plan opens rooms, without the override", async () => {
+    const { turnCalls } = routed([HOST, null, 1, 1, 1, 1, "OK"], {
+      user: () =>
+        new Response(JSON.stringify([{ user_id: "user-1", churches: { relay_enabled: false, room_access: true } }])),
+    });
+    expect(await (await POST(ask())).json()).toEqual({ iceServers: FILTERED });
+    expect(turnCalls).toHaveLength(1);
+  });
+
   it("reuses the room's cached set rather than minting again", async () => {
     const { turnCalls } = routed([HOST, JSON.stringify(FILTERED)]);
     expect(await (await POST(ask())).json()).toEqual({ iceServers: FILTERED });
@@ -981,5 +995,103 @@ describe("POST /api/signal — relay", () => {
     await POST(ask());
     expect(userCalls[0]?.init?.signal).toBeInstanceOf(AbortSignal);
     expect(turnCalls[0]?.init?.signal).toBeInstanceOf(AbortSignal);
+  });
+});
+
+/// Opening a phone room is what the plans sell (api/signal.ts, roomAccess):
+/// translation on an organization's own key never passes through this server,
+/// so the room is where a plan is enforced. Keeping a room already open is
+/// never re-checked, so a service in progress cannot be cut off by billing.
+describe("plans open rooms", () => {
+  const TOKEN = "header.payload.signature-of-a-real-session";
+  function routed(store: unknown[], access: () => Response) {
+    const commands: unknown[][] = [];
+    const accessCalls: string[] = [];
+    const queue = [...store];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.includes("supabase.example.com")) {
+          accessCalls.push(url);
+          return access();
+        }
+        commands.push(JSON.parse(String(init?.body)) as unknown[]);
+        return new Response(JSON.stringify({ result: queue.length > 0 ? queue.shift() : "OK" }));
+      }),
+    );
+    return { commands, accessCalls };
+  }
+  const rows = (roomAccess: boolean) => () =>
+    new Response(JSON.stringify([{ churches: { room_access: roomAccess } }]));
+
+  beforeEach(() => {
+    process.env.VITE_SUPABASE_URL = "https://supabase.example.com";
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY = "publishable";
+  });
+  afterEach(() => {
+    delete process.env.VITE_SUPABASE_URL;
+    delete process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+  });
+
+  it("opens a free room for an organization with a plan, asking with the caller's token", async () => {
+    const { commands, accessCalls } = routed([null, "OK"], rows(true));
+    const res = await POST(request({ action: "claim-room", room: ROOM, host: HOST, auth: TOKEN }));
+    expect(res.status).toBe(200);
+    expect(accessCalls[0]).toContain("room_access");
+    expect(commands.map((c) => c[0])).toEqual(["GET", "SET"]);
+  });
+
+  it("refuses a free room to an organization without one, and to no sign-in at all", async () => {
+    const { commands } = routed([null], rows(false));
+    const res = await POST(request({ action: "claim-room", room: ROOM, host: HOST, auth: TOKEN }));
+    expect(res.status).toBe(402);
+    expect(await res.json()).toEqual({ error: "no_plan" });
+    expect(commands.map((c) => c[0])).toEqual(["GET"]);
+
+    routed([null], rows(true));
+    const anon = await POST(request({ action: "claim-room", room: ROOM, host: HOST }));
+    expect(anon.status).toBe(401);
+    expect(await anon.json()).toEqual({ error: "not_signed_in" });
+
+    routed([null], () => new Response("{}", { status: 401 }));
+    expect((await POST(request({ action: "claim-room", room: ROOM, host: HOST, auth: TOKEN }))).status).toBe(401);
+  });
+
+  // The poll takes a free room too (checkHost), so it is gated the same way —
+  // or a console could skip claim-room and simply start polling.
+  it("refuses to let the poll take a free room without a plan", async () => {
+    // Rate counting happens after the check, so the store sees only GETEX.
+    const { commands } = routed([null], rows(false));
+    const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST, auth: TOKEN }));
+    expect(res.status).toBe(402);
+    expect(commands.map((c) => c[0])).toEqual(["GETEX"]);
+  });
+
+  it("keeps a room already held without asking about the plan again", async () => {
+    const { accessCalls } = routed([HOST, 1], rows(false));
+    expect((await POST(request({ action: "claim-room", room: ROOM, host: HOST }))).status).toBe(200);
+    const poll = routed([HOST], rows(false));
+    const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
+    expect(res.status).toBe(200);
+    expect(accessCalls).toHaveLength(0);
+    expect(poll.accessCalls).toHaveLength(0);
+  });
+
+  // Our outage must not be what refuses an event its room.
+  it("opens the room when Supabase cannot answer", async () => {
+    routed([null, "OK"], () => new Response("down", { status: 503 }));
+    expect((await POST(request({ action: "claim-room", room: ROOM, host: HOST, auth: TOKEN }))).status).toBe(200);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("supabase.example.com")) throw new Error("timeout");
+        return new Response(JSON.stringify({ result: url.includes("redis") ? null : "OK" }));
+      }),
+    );
+    const { commands } = routed([null, "OK"], () => {
+      throw new Error("timeout");
+    });
+    expect((await POST(request({ action: "claim-room", room: ROOM, host: HOST, auth: TOKEN }))).status).toBe(200);
+    expect(commands.map((c) => c[0])).toEqual(["GET", "SET"]);
   });
 });

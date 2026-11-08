@@ -255,6 +255,10 @@ export class ListenerBroadcast {
         this.roomTaken(room);
         return false;
       }
+      if (e instanceof SignalError && (e.code === "no_plan" || e.code === "not_signed_in")) {
+        this.refused(e.code);
+        return false;
+      }
       this.deps.onError(
         `listeners: could not claim room ${room} — running unclaimed until the next poll succeeds`,
       );
@@ -270,6 +274,19 @@ export class ListenerBroadcast {
     this.deps.onError(
       `room ${room} is held by another console — pick a different permanent room code ` +
         `(Settings → Preferences), or wait a few minutes for the other console's claim to lapse`,
+    );
+    this.stop();
+  }
+
+  /// The server will not open a room for this organization: no plan (or the
+  /// trial is over), or the sign-in has lapsed. Stated in words the operator
+  /// can act on, and the room is not retried — it would be refused again.
+  private refused(code: "no_plan" | "not_signed_in"): void {
+    this.deps.onError(
+      code === "no_plan"
+        ? "phones: this organization has no active plan, so the phone room cannot open — " +
+            "choose a plan under Account (translation to the desk outputs still runs)"
+        : "phones: signed out — sign in again to open the phone room",
     );
     this.stop();
   }
@@ -382,6 +399,10 @@ export class ListenerBroadcast {
         }
         if (e instanceof SignalError && e.code === "not_host") {
           this.roomTaken(room);
+          return;
+        }
+        if (e instanceof SignalError && (e.code === "no_plan" || e.code === "not_signed_in")) {
+          this.refused(e.code);
           return;
         }
         // Any other signalling failure is transient by assumption. Retrying
