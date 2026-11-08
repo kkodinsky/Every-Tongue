@@ -121,13 +121,14 @@ an operator who is not through yet should not be reading the nav of an
 instrument they cannot reach. Sign in / create an account, or, for an account
 that has none, name the church.
 
-It is a **door, not a wall.** Below a hairline sits the quiet local path,
-*"Use this console without an account"*. Nothing about carrying a service
-technically needs an account — every church brings its own API key — so an
-unconditional login would add a Sunday-morning failure mode (expired session,
-our servers down, church wifi flaky at 10:55) in exchange for no capability.
-The account path is the obvious one; the local one is quiet, never hidden, and
-remembered for the session only, so a new tab asks again.
+Since 2026-11-08 it is a **wall**. Until then a quiet local path, *"Use this
+console without an account"*, let a church run on its own key with no account.
+Self-serve is a paid plan now, and the plan, the trial and included time all
+hang on the account, so there is no way around the door. Under the card, one dim
+line says what a new organization gets: 30 minutes of translation to try it.
+"Create an account" checks the fields before anything is sent — Supabase answers
+an empty form with "Anonymous sign-ins are disabled", which tells an operator
+nothing.
 
 ## The walkthrough (`src/ui/tour.ts`, Learn)
 
@@ -410,3 +411,4 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-09-03 | The walkthrough may ring a section, not only a control | Ringing one feed's dropdown for "languages" taught the dropdown; the lesson is that there are two feeds. Ringing the key picker alone taught a field; the lesson is that the key and the line saying where to get one (and its backup) are one thing. The ring lands on whatever the step is about, and that is sometimes a section |
 | 2026-11-08 | Landing speaks to any live event, not only churches | A corporate-event lead came through the church's AV team. The page said "sermon" and "Set up your church" in every headline, so a conference organizer would bounce in the first viewport. Same anatomy and tokens; copy now leads with "One speaker", names conferences, corporate events and churches, and the masthead uses the domain's name, Every Tongue. Phones joined the route table as their own output |
 | 2026-11-08 | Phones may be relayed, so nothing promises audio stays in the building | The 2026-08-30 row's premise (listener audio never leaves the building) stopped being true when the console gained an optional TURN relay for phones on isolated guest wifi or cellular. Settings says plainly when audio can go off-site via Cloudflare. The relay is console-only and only for a signed-in console, because it bills the deployment owner |
+| 2026-11-08 | The gate becomes a wall | Self-serve is paid and the trial spends the owner's key, so the local no-account path was a free way around both. Accepted cost: a console cannot open while Supabase is unreachable |

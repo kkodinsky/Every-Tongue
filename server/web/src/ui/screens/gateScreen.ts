@@ -20,7 +20,10 @@ import type { AppStore } from "../store";
 export class GateScreen {
   private root!: HTMLElement;
   private mounted = false;
-  private skipped = false;
+  /// A problem with what was typed, said before anything is sent. Supabase's
+  /// own answer to an empty form is "Anonymous sign-ins are disabled", which
+  /// tells an operator nothing they can act on.
+  private formError: string | null = null;
 
   private title!: HTMLElement;
   private blurb!: HTMLElement;
@@ -33,7 +36,6 @@ export class GateScreen {
   private nameForm!: HTMLElement;
   private nameInput!: HTMLInputElement;
   private nameButton!: HTMLButtonElement;
-  private skipRow!: HTMLElement;
   private signOutRow!: HTMLElement;
   private forgotRow!: HTMLElement;
   /// The hairline-separated panel the escape hatch sits in. Held so it can be
@@ -52,10 +54,12 @@ export class GateScreen {
   constructor(private readonly store: AppStore) {}
 
   /// Whether the door should be standing in the way right now. Unconfigured
-  /// deployments never see it; neither does an operator who has already gone
-  /// through, or around.
+  /// deployments (no Supabase: a developer's own copy) never see it; everyone
+  /// else signs in. Until 2026-11-08 there was a way around — "use this
+  /// console without an account" — kept so a church could run a service with
+  /// our servers down. Self-serve is a paid plan now, and the account is what
+  /// the plan, the trial and included time all hang on, so the door is a wall.
   get blocks(): boolean {
-    if (this.skipped) return false;
     const state = this.store.account.state;
     return state.kind !== "unconfigured" && state.kind !== "signed-in";
   }
@@ -188,23 +192,6 @@ export class GateScreen {
     this.title = el("h1", { class: "gate-title" });
     this.blurb = el("p", { class: "gate-blurb" });
 
-    this.skipRow = el("div", { class: "gate-skip" }, [
-      el(
-        "button",
-        {
-          class: "linklike",
-          onclick: () => {
-            this.skipped = true;
-            this.store.emit();
-          },
-        },
-        ["Use this console without an account"],
-      ),
-      el("span", { class: "gate-skip-note" }, [
-        "Settings stay in this browser and follow no one to another laptop.",
-      ]),
-    ]);
-
     this.signOutRow = el("div", { class: "row" }, [
       el(
         "button",
@@ -213,7 +200,11 @@ export class GateScreen {
       ),
     ]);
 
-    this.footSection = el("div", { class: "chassis-section gate-foot" }, [this.skipRow]);
+    this.footSection = el("div", { class: "chassis-section gate-foot" }, [
+      el("span", { class: "gate-skip-note" }, [
+        "New organizations get 30 minutes of translation on us to try it. After that, bring your own Google AI key or choose a plan at every-tongue.com.",
+      ]),
+    ]);
 
     this.shell = el("div", { class: "gate" }, [
       el("div", { class: "chassis gate-card" }, [
@@ -255,11 +246,25 @@ export class GateScreen {
   }
 
   private async run(action: "signIn" | "signUp"): Promise<void> {
+    const email = this.emailInput.value.trim();
+    const password = this.passwordInput.value;
+    this.formError = !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+      ? action === "signUp"
+        ? "To create an account, enter your email and choose a password first."
+        : "Enter the email you signed up with."
+      : password.length < (action === "signUp" ? 8 : 1)
+        ? action === "signUp"
+          ? "Choose a password of at least 8 characters."
+          : "Enter your password."
+        : null;
+    if (this.formError) {
+      this.update();
+      (email ? this.passwordInput : this.emailInput).focus();
+      return;
+    }
     this.signInButton.disabled = true;
     this.signUpButton.disabled = true;
     try {
-      const email = this.emailInput.value.trim();
-      const password = this.passwordInput.value;
       if (action === "signIn") await this.store.account.signIn(email, password);
       else await this.store.account.signUp(email, password);
     } finally {
@@ -298,23 +303,8 @@ export class GateScreen {
     this.newPasswordForm.style.display = recovering ? "" : "none";
     this.nameForm.style.display = naming ? "" : "none";
     this.signOutRow.style.display = naming ? "" : "none";
-    // An account that just needs a name is one step from done — offering the
-    // local path there would be inviting someone to abandon what they already
-    // started.
-    //
-    // Hidden mid-recovery for a sharper reason: skipping would leave the
-    // operator inside the console on a recovery session with their OLD password
-    // still in force, which is the half-finished state this flow exists to
-    // prevent. The only way out is to set the password.
-    //
-    // NOT hidden while `loading`. That is the state a configured deployment
-    // opens in, and it lasts exactly as long as the account lookup takes —
-    // which on a dead church network is forever. The local path exists for
-    // that Sunday; a door that hides it until our servers answer is the wall
-    // this screen's header comment promises it is not.
-    const escapable = !(naming || recovering);
-    this.skipRow.style.display = escapable ? "" : "none";
-    this.footSection.style.display = escapable ? "" : "none";
+    // The trial note belongs to the sign-in and create step only.
+    this.footSection.style.display = signingIn ? "" : "none";
 
     this.title.textContent = recovering
       ? "Set a new password"
@@ -337,10 +327,11 @@ export class GateScreen {
             ? "This is the last step. Your current settings become the organization's saved setup."
             : busy
               ? ""
-              : "Your organization's setup follows the account, so any laptop at the desk picks up where the last one left off. Free — you bring your own API key.";
+              : "Sign in to run the console. Your organization's setup follows the account, so any laptop at the desk picks up where the last one left off. New here? Enter an email and a password, then press Create an account.";
 
-    this.error.textContent = state.kind === "error" ? state.message : "";
-    this.error.style.display = state.kind === "error" ? "" : "none";
+    const message = signingIn && this.formError ? this.formError : state.kind === "error" ? state.message : "";
+    this.error.textContent = message;
+    this.error.style.display = message ? "" : "none";
   }
 
   unmount(): void {

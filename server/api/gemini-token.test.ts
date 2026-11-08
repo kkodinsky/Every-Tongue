@@ -110,6 +110,8 @@ describe("POST /api/gemini-token", () => {
     expect(window).toBeLessThanOrEqual(10 * 60);
     expect(mint["liveConnectConstraints"]).toEqual({ model: "models/gemini-3.5-live-translate-preview" });
     expect(state.rpcs.every((r) => r.key === "service")).toBe(true);
+    // One trial granted, one counted.
+    expect(state.store.get(`gt:trials:${new Date().toISOString().slice(0, 10)}`)).toBe(1);
   });
 
   // A new-style secret key is not a JWT: apikey only, never as a Bearer token.
@@ -128,8 +130,6 @@ describe("POST /api/gemini-token", () => {
       expect(seen.length).toBeGreaterThan(0);
       expect(seen.every((h) => h === bearer)).toBe(true);
     }
-    // One trial granted, one counted.
-    expect(state.store.get(`gt:trials:${new Date().toISOString().slice(0, 10)}`)).toBe(1);
   });
 
   // The refund that used to follow a session let a modified console release at
