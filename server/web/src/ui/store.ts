@@ -260,7 +260,11 @@ export class AppStore {
   /// thing only: the church has selected its own provider key. The gate on Go
   /// Live and on navigation.
   get canOperate(): boolean {
-    return canOperate(this.credentialInputs);
+    // A running session is proof enough. Included time is paid for up front,
+    // so the balance can read zero while feeds are translating on what they
+    // already took — and the Live screen, its band and End must not vanish
+    // under the operator because of it (found in review, 2026-11-08).
+    return this.channels.length > 0 || canOperate(this.credentialInputs);
   }
 
   /// Which account a session bills to, for anywhere the console reports it.
@@ -283,46 +287,46 @@ export class AppStore {
   }
 
   /// Included time for a feed: a one-session token from our server when the
-  /// organization has no key of its own, and the unused part given back when
-  /// the session ends. The balance shown in Setup is re-read after both.
-  private includedDeps(): {
-    includedToken: () => Promise<IncludedGrant | null>;
-    releaseIncluded: (id: string) => void;
-  } {
+  /// organization has no key of its own. Paid up front and never given back,
+  /// so there is no release: see api/gemini-token.ts. The balance shown in
+  /// Setup is re-read after each.
+  private includedDeps(): { includedToken: () => Promise<IncludedGrant | null> } {
+    const permanent = (message: string) => Object.assign(new Error(message), { permanent: true });
     return {
       includedToken: async () => {
         const auth = this.account.accessToken;
-        if (!auth) return null;
+        if (!auth) throw permanent("Signed out — sign in again to use included translation time.");
         const response = await fetch("/api/gemini-token", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action: "issue", auth }),
         });
         void this.account.refreshIncluded();
-        // No time left, or not an organization: nothing to retry.
-        if (response.status === 402 || response.status === 401) return null;
+        if (response.status === 401) {
+          throw permanent("The sign-in has expired — sign in again to use included translation time.");
+        }
+        if (response.status === 402) {
+          const error = ((await response.json().catch(() => ({}))) as { error?: string }).error;
+          if (error === "trials_full") {
+            throw permanent(
+              "Today's free trials are taken — try again tomorrow, or add your organization's own key in Settings.",
+            );
+          }
+          return null; // no time left
+        }
         if (response.status === 501) {
-          throw Object.assign(
-            new Error("Included translation is not set up on this deployment — add your organization's own key in Settings."),
-            { permanent: true },
+          throw permanent(
+            "Included translation is not set up on this deployment — add your organization's own key in Settings.",
           );
         }
         if (!response.ok) throw new Error(`included time unavailable (${response.status})`);
         const grant = (await response.json()) as Partial<IncludedGrant>;
-        if (typeof grant.token !== "string" || typeof grant.id !== "string") {
-          throw new Error("included time: malformed grant");
-        }
-        return { token: grant.token, id: grant.id, seconds: Number(grant.seconds) || 0 };
-      },
-      releaseIncluded: (id) => {
-        void fetch("/api/gemini-token", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "release", id }),
-          keepalive: true,
-        })
-          .then(() => this.account.refreshIncluded())
-          .catch(() => {});
+        if (typeof grant.token !== "string") throw new Error("included time: malformed grant");
+        return {
+          token: grant.token,
+          seconds: Number(grant.seconds) || 0,
+          remaining: Number(grant.remaining) || 0,
+        };
       },
     };
   }

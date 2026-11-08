@@ -189,11 +189,20 @@ room is full. Past that needs an SFU.
 
 An organization without its own Google key can translate on the deployment's
 key, drawing on a balance in `churches.translation_seconds` (seconds of
-one-language translation; an hour in two languages is 7,200). The console asks
-`api/gemini-token.ts` for a one-session token, the server takes up to 15
-minutes from the balance up front and gives back what goes unused when the
-session ends, measured on its own clock. Every new organization gets a 30-minute
-trial on its first session (at most 50 new trials a day across the deployment).
+one-language translation; an hour in two languages is 7,200). For each session
+the console asks `api/gemini-token.ts` for a one-use token; the server takes up
+to 10 minutes from the balance **up front, with no refunds**, and mints a token
+that stops working when that slice ends. Google cannot revoke a token early, so
+any refund would trust a console to stop using a token that still works. Ten
+minutes is Gemini's own connection lifetime, so continuous use is charged
+almost exactly; a session ended early costs the rest of its slice at most. The
+only refund is automatic and server-side: a slice taken when no token could be
+minted.
+
+Every new organization gets a 30-minute trial on its first session (counted
+per language: 30 minutes in one, 15 each in two), at most 50 new trials a day
+across the deployment. When fewer than 20 minutes remain, each new session
+writes how much is left to the console's event log.
 
 Needs, in Vercel (production):
 
@@ -204,14 +213,23 @@ SUPABASE_SERVICE_ROLE_KEY   writes the balance; never exposed to a browser
 
 plus the `VITE_SUPABASE_*` pair and the Upstash store already used elsewhere,
 and the migration `supabase/migrations/20261108170000_translation_balance.sql`.
+Anything missing answers 501 and the console says included translation is not
+set up, once, instead of retrying.
 
-Selling time is a SQL statement in the Supabase SQL editor:
+Selling time, in the Supabase SQL editor. Names are not unique and members can
+rename themselves, so find the organization's **id** first and credit by id:
 
 ```sql
+select c.id, c.name, c.translation_seconds, u.email
+  from public.churches c
+  join public.memberships m on m.church_id = c.id
+  join auth.users u on u.id = m.user_id
+ order by c.created_at desc;
+
 -- Event Pass: 8 hours in 2 languages
-update public.churches set translation_seconds = translation_seconds + 57600 where name = 'Organization name';
+update public.churches set translation_seconds = translation_seconds + 57600 where id = '<id>';
 -- Managed month: 25 hours in 2 languages (50 language-hours)
-update public.churches set translation_seconds = translation_seconds + 180000 where name = 'Organization name';
+update public.churches set translation_seconds = translation_seconds + 180000 where id = '<id>';
 ```
 
 An organization with its own key selected always uses that key instead.

@@ -39,7 +39,7 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
     date: "2026-11-08",
     title: "Translate without a key on included time",
     lines: [
-      "An organization without its own Google key can now go live on included translation time: a 30-minute trial for every new organization, and more with an Event Pass or a Managed plan. Setup shows how much is left.",
+      "An organization without its own Google key can now go live on included translation time: a 30-minute trial for every new organization (minutes count per language, so 15 each in two), and more with an Event Pass or a Managed plan. Setup shows how much is left, and the event log warns when less than 20 minutes remain.",
       "If your organization has its own key selected, nothing changes — the console always uses your key first.",
     ],
   },

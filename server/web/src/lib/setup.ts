@@ -158,7 +158,7 @@ function credentialStep(snapshot: SetupSnapshot): SetupStep {
       value:
         included.seconds > 0
           ? `Included translation · ${formatIncluded(included.seconds)} left`
-          : "Included translation · 30 min trial",
+          : "Included translation · 30 min trial (per language)",
       fix: null,
       state: "done",
     };

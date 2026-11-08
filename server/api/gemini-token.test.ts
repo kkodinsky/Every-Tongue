@@ -15,7 +15,9 @@ const CHURCH = "c0ffee00-0000-4000-8000-000000000001";
 
 /// Supabase (PostgREST + RPC), Gemini's token endpoint, and the store, routed
 /// by URL. `balance` and `trialGranted` model the organization's row.
-function world(opts: { trialGranted?: boolean; balance?: number; member?: boolean; mint?: boolean } = {}) {
+function world(
+  opts: { trialGranted?: boolean; balance?: number; member?: boolean; mint?: boolean | "throw"; schema?: boolean } = {},
+) {
   const state = {
     balance: opts.balance ?? 0,
     trialGranted: opts.trialGranted ?? true,
@@ -29,8 +31,14 @@ function world(opts: { trialGranted?: boolean; balance?: number; member?: boolea
       const headers = new Headers(init?.headers);
       if (url.startsWith("https://sb.example.com/rest/v1/memberships")) {
         if (headers.get("Authorization") !== `Bearer ${AUTH}`) return new Response("{}", { status: 401 });
+        // A database without the migration: PostgREST rejects the column.
+        if (opts.schema === false) return new Response("{}", { status: 400 });
         return new Response(
-          JSON.stringify(opts.member === false ? [] : [{ church_id: CHURCH, churches: { trial_granted: state.trialGranted } }]),
+          JSON.stringify(
+            opts.member === false
+              ? []
+              : [{ church_id: CHURCH, churches: { trial_granted: state.trialGranted, translation_seconds: state.balance } }],
+          ),
         );
       }
       if (url.startsWith("https://sb.example.com/rest/v1/rpc/")) {
@@ -43,14 +51,17 @@ function world(opts: { trialGranted?: boolean; balance?: number; member?: boolea
           return new Response(JSON.stringify(granted));
         }
         if (fn === "credit_translation") state.balance += args["seconds"]!;
-        if (fn === "grant_translation_trial" && !state.trialGranted) {
+        if (fn === "grant_translation_trial") {
+          if (state.trialGranted) return new Response("false");
           state.trialGranted = true;
           state.balance += args["seconds"]!;
+          return new Response("true");
         }
         return new Response("null");
       }
       if (url.startsWith("https://generativelanguage.googleapis.com/v1beta/auth_tokens")) {
         state.mints.push(JSON.parse(String(init?.body)));
+        if (opts.mint === "throw") throw new Error("timeout");
         return opts.mint === false
           ? new Response("no", { status: 500 })
           : new Response(JSON.stringify({ name: "auth_tokens/abc123" }));
@@ -60,7 +71,7 @@ function world(opts: { trialGranted?: boolean; balance?: number; member?: boolea
       if (cmd === "INCR") state.store.set(key, Number(state.store.get(key) ?? 0) + 1);
       if (cmd === "SET") state.store.set(key, value);
       const result =
-        cmd === "INCR" ? state.store.get(key) : cmd === "GETDEL" ? (() => { const v = state.store.get(key) ?? null; state.store.delete(key); return v; })() : "OK";
+        cmd === "INCR" || cmd === "GET" ? (state.store.get(key) ?? null) : cmd === "GETDEL" ? (() => { const v = state.store.get(key) ?? null; state.store.delete(key); return v; })() : "OK";
       return new Response(JSON.stringify({ result }));
     }),
   );
@@ -87,34 +98,55 @@ describe("POST /api/gemini-token", () => {
     const state = world({ trialGranted: false, balance: 0 });
     const res = await post({ action: "issue", auth: AUTH });
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { token: string; id: string; seconds: number };
+    const body = (await res.json()) as { token: string; seconds: number; remaining: number };
     expect(body.token).toBe("auth_tokens/abc123");
-    expect(body.seconds).toBe(15 * 60);
-    expect(body.id).toMatch(/^[0-9a-f]{32}$/);
-    // 30 trial minutes in, 15 taken for this session.
-    expect(state.balance).toBe(15 * 60);
+    expect(body.seconds).toBe(10 * 60);
+    expect(body.remaining).toBe(20 * 60);
+    expect(state.balance).toBe(20 * 60);
     const mint = state.mints[0]!;
     expect(mint["uses"]).toBe(1);
     const window = (Date.parse(String(mint["expireTime"])) - Date.now()) / 1000;
-    expect(window).toBeGreaterThan(15 * 60 - 5);
-    expect(window).toBeLessThanOrEqual(15 * 60);
+    expect(window).toBeGreaterThan(10 * 60 - 5);
+    expect(window).toBeLessThanOrEqual(10 * 60);
     expect(mint["liveConnectConstraints"]).toEqual({ model: "models/gemini-3.5-live-translate-preview" });
-    // Balance writes only ever as the service role.
     expect(state.rpcs.every((r) => r.key === "service")).toBe(true);
+    // One trial granted, one counted.
+    expect(state.store.get(`gt:trials:${new Date().toISOString().slice(0, 10)}`)).toBe(1);
+  });
+
+  // The refund that used to follow a session let a modified console release at
+  // once and keep using a token Google cannot revoke. There is no release now.
+  it("has no way to give time back", async () => {
+    world({ balance: 3600 });
+    expect((await post({ action: "release", id: "0".repeat(32) })).status).toBe(400);
   });
 
   it("grants the trial once, and gives only what is left", async () => {
     const state = world({ trialGranted: true, balance: 120 });
-    const body = (await (await post({ action: "issue", auth: AUTH })).json()) as { seconds: number };
+    const body = (await (await post({ action: "issue", auth: AUTH })).json()) as { seconds: number; remaining: number };
     expect(body.seconds).toBe(120);
+    expect(body.remaining).toBe(0);
     expect(state.rpcs.map((r) => r.fn)).not.toContain("grant_translation_trial");
-    expect((await post({ action: "issue", auth: AUTH })).status).toBe(402);
+    const out = await post({ action: "issue", auth: AUTH });
+    expect(out.status).toBe(402);
+    expect(await out.json()).toEqual({ error: "no_time" });
   });
 
-  it("stops granting new trials past the daily ceiling", async () => {
+  // Counted only when granted: repeated or refused requests from one new
+  // organization cannot use up everyone else's trials.
+  it("counts a trial only when it is actually granted", async () => {
+    const state = world({ trialGranted: false, balance: 0 });
+    await post({ action: "issue", auth: AUTH });
+    await post({ action: "issue", auth: AUTH });
+    expect(state.store.get(`gt:trials:${new Date().toISOString().slice(0, 10)}`)).toBe(1);
+  });
+
+  it("tells a new organization the day's trials are taken, rather than that it used time up", async () => {
     const state = world({ trialGranted: false, balance: 0 });
     state.store.set(`gt:trials:${new Date().toISOString().slice(0, 10)}`, 50);
-    expect((await post({ action: "issue", auth: AUTH })).status).toBe(402);
+    const res = await post({ action: "issue", auth: AUTH });
+    expect(res.status).toBe(402);
+    expect(await res.json()).toEqual({ error: "trials_full" });
     expect(state.rpcs.map((r) => r.fn)).not.toContain("grant_translation_trial");
   });
 
@@ -127,29 +159,25 @@ describe("POST /api/gemini-token", () => {
     expect(state.mints).toHaveLength(0);
   });
 
-  it("returns the slice if Gemini will not mint", async () => {
-    const state = world({ balance: 3600, mint: false });
-    expect((await post({ action: "issue", auth: AUTH })).status).toBe(502);
-    expect(state.balance).toBe(3600);
+  // Our failure after the slice was taken: the slice goes back, or every retry
+  // through an outage would pay again.
+  it("returns the slice when Gemini will not mint, or does not answer", async () => {
+    for (const mint of [false, "throw"] as const) {
+      const state = world({ balance: 3600, mint });
+      expect((await post({ action: "issue", auth: AUTH })).status).toBe(502);
+      expect(state.balance).toBe(3600);
+    }
   });
 
-  it("gives back the unused part of a slice once, measured on its own clock", async () => {
-    vi.useFakeTimers({ now: new Date("2026-11-08T12:00:00Z") });
-    const state = world({ balance: 3600 });
-    const { id } = (await (await post({ action: "issue", auth: AUTH })).json()) as { id: string };
-    expect(state.balance).toBe(3600 - 900);
-    vi.setSystemTime(new Date("2026-11-08T12:04:00Z")); // 240 s used
-    const first = (await (await post({ action: "release", id })).json()) as { returned: number };
-    expect(first.returned).toBe(900 - 240);
-    expect(state.balance).toBe(3600 - 240);
-    // Released twice: nothing more comes back.
-    expect(((await (await post({ action: "release", id })).json()) as { returned: number }).returned).toBe(0);
-    expect(state.balance).toBe(3600 - 240);
-  });
-
-  it("refuses to run without its configuration", async () => {
+  it("calls a missing setup a setup problem, not a retryable outage", async () => {
     world({ balance: 3600 });
     delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    expect((await post({ action: "issue", auth: AUTH })).status).toBe(501);
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "service";
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    expect((await post({ action: "issue", auth: AUTH })).status).toBe(501);
+    process.env.UPSTASH_REDIS_REST_URL = "https://redis.example.com";
+    world({ balance: 3600, schema: false });
     expect((await post({ action: "issue", auth: AUTH })).status).toBe(501);
   });
 });

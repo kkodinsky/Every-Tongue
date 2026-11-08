@@ -44,7 +44,8 @@ as $$
   select coalesce((select granted from taken), 0);
 $$;
 
--- Gives seconds back: the unused part of a session that ended early.
+-- Gives seconds back. Used only by the server, for a slice it took and then
+-- could not deliver a token for — never on a client's word (no refunds).
 create or replace function public.credit_translation(church uuid, seconds integer)
 returns void
 language sql
