@@ -145,14 +145,23 @@ a dead QR.
 Phones hear the room over a direct connection to the console laptop. Guest
 wifi that isolates clients (most hotels and conference venues) and phones on
 cellular cannot make that connection, and without a relay they time out. With
-these two set, `api/signal.ts` hands a claimed room day-long relay credentials
-(the `ice` action), and both the console and the phones add them to their
-connection config:
+these two set, `api/signal.ts` (the `ice` action) hands relay credentials to a
+console that holds its room AND is signed in to an account — checked with
+Supabase, so the function also needs `VITE_SUPABASE_URL` and
+`VITE_SUPABASE_PUBLISHABLE_KEY` (or `SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY`)
+at runtime. Phones never get credentials; the console's relay candidate is
+enough to reach them:
 
 ```
 CLOUDFLARE_TURN_KEY_ID
 CLOUDFLARE_TURN_API_TOKEN
 ```
+
+The relay bills this deployment's owner, so it is bounded: one credential set
+per room (cached), six-hour credentials, at most 20 fresh sets per account per
+day, and 3-second deadlines on the outside calls. A signed-out console gets no
+relay and phones off its network cannot join. Set a spending alert in
+Cloudflare (Billing → Notifications) as well.
 
 Create both in the Cloudflare dashboard under Realtime → TURN Server → Create.
 ICE still prefers a direct path, so a network that works without the relay
