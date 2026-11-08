@@ -617,7 +617,7 @@ export class SettingsScreen implements Screen {
         el("span", { class: "switch-copy" }, [
           el("span", { class: "switch-title" }, ["Listeners on their phones"]),
           el("span", { class: "switch-hint" }, [
-            `Opens a room at Go Live. Listeners scan the QR, or open ${location.host}${LISTEN_PATH} on the venue wifi and enter the code shown on the Live screen. Audio goes direct to their phones over the local network. When this console is signed in and the deployment has a relay, a phone that cannot reach the laptop (guest wifi that isolates devices, or cellular) gets its audio through that relay instead — off-site, via Cloudflare.`,
+            `Opens a room at Go Live. Listeners scan the QR, or open ${location.host}${LISTEN_PATH} on the venue wifi and enter the code shown on the Live screen. Audio goes direct to their phones over the local network. When this console is signed in to an organization with the phone relay switched on, a phone that cannot reach the laptop (guest wifi that isolates devices, or cellular) gets its audio through that relay instead — off-site, via Cloudflare.`,
           ]),
         ]),
       ]),

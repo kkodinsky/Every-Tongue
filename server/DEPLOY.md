@@ -146,8 +146,12 @@ Phones hear the room over a direct connection to the console laptop. Guest
 wifi that isolates clients (most hotels and conference venues) and phones on
 cellular cannot make that connection, and without a relay they time out. With
 these two set, `api/signal.ts` (the `ice` action) hands relay credentials to a
-console that holds its room AND is signed in to an account — checked with
-Supabase, so the function also needs `VITE_SUPABASE_URL` and
+console that holds its room AND is signed in to an organization whose
+`churches.relay_enabled` is true. That flag is off for everyone and only the
+service role can set it (`supabase/migrations/20261108150000_relay_entitlement.sql`),
+because accounts are free and instant and the relay bills this deployment's
+owner. The check reads the caller's own memberships through Supabase with
+their token, so the function needs `VITE_SUPABASE_URL` and
 `VITE_SUPABASE_PUBLISHABLE_KEY` (or `SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY`)
 at runtime. Phones never get credentials; the console's relay candidate is
 enough to reach them:
@@ -160,8 +164,14 @@ CLOUDFLARE_TURN_API_TOKEN
 The relay bills this deployment's owner, so it is bounded: one credential set
 per room (cached), six-hour credentials, at most 20 fresh sets per account and
 200 across the deployment per day, and 3-second deadlines on the outside calls.
-Accounts are free to create, so the strong gate is still to come: an
-entitlement flag only the service role can set, tied to the paid plan. A signed-out console gets no
+To switch the relay on for an organization, in the Supabase SQL editor (which
+runs as the service role):
+
+```sql
+update public.churches set relay_enabled = true where name = 'Organization name';
+```
+
+and `false` to switch it off again. A signed-out console gets no
 relay and phones off its network cannot join. Set a spending alert in
 Cloudflare (Billing → Notifications) as well.
 

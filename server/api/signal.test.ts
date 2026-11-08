@@ -855,7 +855,7 @@ describe("POST /api/signal — relay", () => {
       }
       if (url.includes("supabase.example.com")) {
         userCalls.push({ url, init });
-        return (opts.user ?? (() => new Response(JSON.stringify({ id: "user-1" }))))();
+        return (opts.user ?? (() => memberships(true)))();
       }
       commands.push(JSON.parse(String(init?.body)) as unknown[]);
       return new Response(JSON.stringify({ result: queue.length > 0 ? queue.shift() : "OK" }));
@@ -865,6 +865,9 @@ describe("POST /api/signal — relay", () => {
   }
 
   const ok = () => new Response(JSON.stringify({ iceServers: CF }), { status: 201 });
+  /// What PostgREST answers for the caller's own memberships under RLS.
+  const memberships = (relayEnabled: boolean) =>
+    new Response(JSON.stringify([{ user_id: "user-1", churches: { relay_enabled: relayEnabled } }]));
 
   beforeEach(() => {
     process.env.CLOUDFLARE_TURN_KEY_ID = "key-id";
@@ -889,6 +892,7 @@ describe("POST /api/signal — relay", () => {
     expect(commands[6]?.slice(0, 2)).toEqual(["SET", `sig:${ROOM}:ice`]);
     expect(commands[6]?.[4]).toBeLessThan(6 * 3600);
     expect(new Headers(userCalls[0]?.init?.headers).get("Authorization")).toBe(`Bearer ${TOKEN}`);
+    expect(userCalls[0]?.url).toContain("/rest/v1/memberships");
     expect(turnCalls[0]?.url).toBe(
       "https://rtc.live.cloudflare.com/v1/turn/keys/key-id/credentials/generate-ice-servers",
     );
@@ -911,6 +915,22 @@ describe("POST /api/signal — relay", () => {
       const res = await POST(ask({ auth }));
       expect(await res.json()).toEqual({ iceServers: null });
       expect(turnCalls).toHaveLength(0);
+    }
+  });
+
+  // Accounts are free and instant, so being signed in proves nothing about who
+  // pays. Only an organization the owner switched the relay on for gets it.
+  it("gives nothing to a signed-in account whose organization has no relay", async () => {
+    for (const user of [
+      () => memberships(false),
+      () => new Response("[]"),
+      () => new Response(JSON.stringify([{ user_id: "user-1", churches: null }])),
+    ]) {
+      const { commands, turnCalls } = routed([HOST], { user });
+      expect(await (await POST(ask())).json()).toEqual({ iceServers: null });
+      expect(turnCalls).toHaveLength(0);
+      // Turned away before touching the caps, so free accounts cannot drain them.
+      expect(commands.map((c) => c[0])).toEqual(["GET"]);
     }
   });
 

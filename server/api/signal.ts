@@ -360,8 +360,9 @@ function bad(error: string, status = 400): Response {
 /// Cloudflare TURN, configured by two environment variables. The relay is
 /// billed to whoever owns this deployment, so credentials are handed out only
 /// to a console that (a) holds the room it asks for, by its secret, and (b) is
-/// signed in to an account — a room code on a door sign, or a self-minted
-/// secret on a free code, gets nothing. Phones never ask: one side of a
+/// signed in to an organization the owner has switched the relay on for — a
+/// room code on a door sign, a self-minted secret on a free code, or a fresh
+/// free account gets nothing. Phones never ask: one side of a
 /// connection on the relay is enough to reach a phone on isolated wifi or
 /// cellular, so only the console needs credentials.
 ///
@@ -377,11 +378,11 @@ const TURN_CACHE_SECONDS = 5 * 3600;
 /// Fresh credential sets per account per day. A real console mints one per
 /// room per five hours; this only bounds an account that has been scripted.
 const TURN_MINTS_PER_ACCOUNT_PER_DAY = 20;
-/// Fresh sets per day across the whole deployment. Accounts are free to make,
-/// so the per-account cap alone bounds nothing against someone who scripts
-/// signups; this one does, whatever the number of accounts. Generous for real
-/// use (a busy weekend is a few dozen rooms), and when it is hit, consoles
-/// simply connect directly as they did before the relay existed.
+/// Fresh sets per day across the whole deployment: a backstop behind the
+/// entitlement, so even an owner-approved organization whose console is
+/// compromised or misbehaving cannot run up an open-ended bill. Generous for
+/// real use (a busy weekend is a few dozen rooms); past it, consoles connect
+/// directly as they did before the relay existed.
 const TURN_MINTS_PER_DAY = 200;
 /// Outside services get this long. A relay that is slow must cost a console a
 /// few seconds once, never an event.
@@ -396,21 +397,37 @@ function turnConfigured(): boolean {
   return Boolean(process.env.CLOUDFLARE_TURN_KEY_ID && process.env.CLOUDFLARE_TURN_API_TOKEN);
 }
 
-/// The account behind a Supabase access token, asked of Supabase itself
-/// rather than by verifying the JWT here. Null for no token, a bad one, no
-/// Supabase configured, or Supabase not answering in time.
-async function accountFor(token: unknown): Promise<string | null> {
+/// The account behind a Supabase access token, when that account belongs to
+/// an organization the owner has switched the relay on for
+/// (`churches.relay_enabled`, writable only with the service role — see
+/// supabase/migrations/20261108150000_relay_entitlement.sql). Signing up is
+/// free and instant, so being signed in proves nothing about who pays; the flag
+/// is the gate.
+///
+/// One request does both jobs: PostgREST checks the token (a bad one is a 401)
+/// and row-level security returns only the caller's own memberships. Null for
+/// no token, a bad one, no organization with the relay on, no Supabase
+/// configured, or Supabase not answering in time.
+async function relayAccount(token: unknown): Promise<string | null> {
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
   const key = process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
   if (typeof token !== "string" || token.length < 20 || token.length > 4096 || !url || !key) return null;
   try {
-    const res = await fetch(`${url}/auth/v1/user`, {
-      headers: { apikey: key, Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(OUTSIDE_TIMEOUT_MS),
-    });
+    const res = await fetch(
+      `${url}/rest/v1/memberships?select=user_id,churches(relay_enabled)&limit=20`,
+      {
+        headers: { apikey: key, Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(OUTSIDE_TIMEOUT_MS),
+      },
+    );
     if (!res.ok) return null;
-    const user = (await res.json()) as { id?: unknown };
-    return typeof user.id === "string" ? user.id : null;
+    const rows = (await res.json()) as unknown;
+    if (!Array.isArray(rows)) return null;
+    for (const row of rows) {
+      const r = row as { user_id?: unknown; churches?: { relay_enabled?: unknown } | null };
+      if (typeof r.user_id === "string" && r.churches?.relay_enabled === true) return r.user_id;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -458,7 +475,7 @@ async function turnServers(): Promise<unknown[] | null> {
 /// The relay for `room`, for a console already verified as its holder.
 async function relayFor(room: string, auth: unknown): Promise<unknown[] | null> {
   if (!turnConfigured()) return null;
-  const account = await accountFor(auth);
+  const account = await relayAccount(auth);
   if (!account) return null;
   const cached = await redis(["GET", iceKey(room)]);
   if (typeof cached === "string") {

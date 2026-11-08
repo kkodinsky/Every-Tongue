@@ -39,7 +39,7 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
     date: "2026-11-08",
     title: "Phones off the wifi can listen, a full room says so, and a failed feed retries",
     lines: [
-      "When this console is signed in and the deployment has a relay, phones that cannot reach the laptop directly — guest wifi that keeps devices apart, or cellular — now get their audio through that relay. Phones on the same network as the laptop still connect directly, as before.",
+      "When this console is signed in to an organization with the phone relay switched on, phones that cannot reach the laptop directly — guest wifi that keeps devices apart, or cellular — now get their audio through that relay. Phones on the same network as the laptop still connect directly, as before.",
       "A room holds 40 phones. The 41st now reads that the room is full, in its own language, instead of waiting and then saying nothing has started.",
       "A feed that fails after a long outage still shows FAILED, but now tries again every 30 seconds on its own, and phones already listening to it hear it again when it comes back. End stops the retries.",
       "Wording across the console now says organization and event instead of church and service. There is a second glossary template for events; the church one is still offered beside it.",
