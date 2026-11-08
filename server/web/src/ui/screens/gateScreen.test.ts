@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Settings, type KeyValueStorage } from "../../lib/settings";
 import { AppStore } from "../store";
 import { GateScreen } from "./gateScreen";
@@ -97,22 +97,12 @@ describe("after the reset email is sent", () => {
 });
 
 describe("while the account is still being looked up", () => {
-  /// `loading` is the state a configured deployment OPENS in, and it ends only
-  /// when the network answers. On a dead church network that is never — so the
-  /// local path has to be on offer here, or an operator with a working console
-  /// on disk is stranded behind a spinner at 10:55 on a Sunday.
-  it("still offers the console without an account", () => {
-    const { host } = mount({ kind: "loading" });
-    expect(visible(host.querySelector(".gate-skip"))).toBe(true);
-    expect(visible(host.querySelector(".gate-foot"))).toBe(true);
-    expect(button(host, /without an account/i)).toBeTruthy();
-  });
-
-  it("lets that button actually open the console", () => {
+  /// Since 2026-11-08 there is no way around the door: self-serve is a paid
+  /// plan and the account is what it hangs on.
+  it("offers no way into the console without an account", () => {
     const { host, gate } = mount({ kind: "loading" });
+    expect(button(host, /without an account/i)).toBeFalsy();
     expect(gate.blocks).toBe(true);
-    button(host, /without an account/i)!.click();
-    expect(gate.blocks).toBe(false);
   });
 
   // The forms themselves stay put until the lookup settles: a sign-in submitted
@@ -159,5 +149,28 @@ describe("arriving on a recovery link", () => {
   it("does not offer sign-in or account creation mid-reset", () => {
     expect(button(host, /^Sign in$/)).toBeFalsy();
     expect(button(host, /create an account/i)).toBeFalsy();
+  });
+});
+
+describe("the sign-in form", () => {
+  // Supabase answers an empty sign-up with "Anonymous sign-ins are disabled",
+  // which is what an operator saw after pressing Create an account first.
+  it("asks for an email and a password before creating an account", () => {
+    const { host, store } = mount({ kind: "signed-out" });
+    const signUp = vi.spyOn(store.account, "signUp");
+    button(host, /create an account/i)!.click();
+    expect(signUp).not.toHaveBeenCalled();
+    expect(text(host)).toContain("enter your email and choose a password");
+    expect(text(host)).not.toContain("Anonymous");
+  });
+
+  it("asks for a password long enough before creating an account", () => {
+    const { host, store } = mount({ kind: "signed-out" });
+    const signUp = vi.spyOn(store.account, "signUp");
+    (host.querySelector('input[type="email"]') as HTMLInputElement).value = "ada@example.org";
+    (host.querySelector('input[type="password"]') as HTMLInputElement).value = "short";
+    button(host, /create an account/i)!.click();
+    expect(signUp).not.toHaveBeenCalled();
+    expect(text(host)).toContain("at least 8 characters");
   });
 });

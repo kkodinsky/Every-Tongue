@@ -265,7 +265,12 @@ double_confirm_changes = true
 # server/web/src/lib/account.ts already handles both paths: with a session the
 # operator lands on "name your church", without one they are told to confirm
 # first.
-enable_confirmations = false
+#
+# TRUE since 2026-11-08: every new organization now gets 30 minutes of
+# translation on the owner's Gemini key, so a throwaway account costs money.
+# A confirmed email is the cheap barrier against farming trials. The hosted
+# project already had it on; this keeps a config push from turning it off.
+enable_confirmations = true
 # If enabled, users will need to reauthenticate or have logged in recently to change their password.
 secure_password_change = false
 # Controls the minimum amount of time that must pass before sending another signup confirmation or password reset email.
