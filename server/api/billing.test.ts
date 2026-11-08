@@ -86,9 +86,25 @@ describe("POST /api/billing", () => {
     expect((await post({ action: "checkout", product: "hours", auth: AUTH })).status).toBe(200);
   });
 
-  it("lets a cancelled organization subscribe again", async () => {
-    world({ plan: "byok", plan_status: "canceled" });
-    expect((await post({ action: "checkout", product: "byok", auth: AUTH })).status).toBe(200);
+  it("lets a cancelled or unpaid organization subscribe again", async () => {
+    for (const plan_status of ["canceled", "unpaid", "incomplete_expired"]) {
+      world({ plan: "byok", plan_status });
+      expect((await post({ action: "checkout", product: "byok", auth: AUTH })).status).toBe(200);
+    }
+  });
+
+  it("keeps a comp organization's comp: no subscription over it", async () => {
+    world({ plan: "comp", plan_status: "active" });
+    expect((await post({ action: "checkout", product: "byok", auth: AUTH })).status).toBe(409);
+    expect((await post({ action: "checkout", product: "pass", auth: AUTH })).status).toBe(200);
+  });
+
+  it("lets a checkout page live only as long as Stripe allows at least", async () => {
+    const sessions = world();
+    await post({ action: "checkout", product: "byok", auth: AUTH });
+    const expires = Number(sessions[0]!.params.get("expires_at"));
+    expect(expires - Date.now() / 1000).toBeGreaterThan(30 * 60);
+    expect(expires - Date.now() / 1000).toBeLessThan(32 * 60);
   });
 
   it("opens the portal only for an organization Stripe knows", async () => {

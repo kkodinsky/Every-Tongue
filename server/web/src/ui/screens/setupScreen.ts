@@ -51,6 +51,10 @@ export class SetupScreen implements Screen {
   private manageBillingButton!: HTMLButtonElement;
   private buyHoursButton!: HTMLButtonElement;
   private choosing = false;
+  private subscriptionChoices: HTMLElement[] = [];
+  private passLanguages!: HTMLSelectElement;
+  private passPrice!: HTMLElement;
+  private passNote!: HTMLElement;
   private billingBusy = false;
   private signOutButton!: HTMLButtonElement;
   private churchNameForm!: HTMLElement;
@@ -155,11 +159,38 @@ export class SetupScreen implements Screen {
         el("span", { class: "plan-choice-price mono" }, [price]),
         el("span", { class: "plan-choice-note" }, [note]),
       ]);
-    this.planChooser = el("div", { class: "plan-chooser" }, [
+    this.subscriptionChoices = [
       choice("byok", "Self-serve", "$29 / month", "Your own Google key. Phones, relay, remote, sync."),
       choice("managed", "Managed", "$149 / month", "No key: 50 language-hours a month on our account."),
-      choice("pass", "Event Pass", "$349 once", "One event: 8 hours in 2 languages, phones for 30 days."),
+    ];
+    // The Event Pass is priced by how many languages the event needs: two
+    // included, $79 for each one beyond. Chosen here, so the price on the card
+    // is the price on Stripe's page.
+    this.passLanguages = el(
+      "select",
+      { "aria-label": "Languages for the event", onchange: () => this.updatePassPrice() },
+      [2, 3, 4, 5, 6, 7, 8].map((n) => el("option", { value: String(n) }, [`${n} languages`])),
+    ) as HTMLSelectElement;
+    this.passPrice = el("span", { class: "plan-choice-price mono" });
+    this.passNote = el("span", { class: "plan-choice-note" });
+    const passCard = el("div", { class: "plan-choice" }, [
+      el("span", { class: "plan-choice-title" }, ["Event Pass"]),
+      this.passPrice,
+      this.passNote,
+      el("div", { class: "row" }, [
+        this.passLanguages,
+        el(
+          "button",
+          {
+            onclick: () =>
+              void this.goToBilling({ action: "checkout", product: "pass", languages: Number(this.passLanguages.value) }),
+          },
+          ["Buy"],
+        ),
+      ]),
     ]);
+    this.updatePassPrice();
+    this.planChooser = el("div", { class: "plan-chooser" }, [...this.subscriptionChoices, passCard]);
 
     this.churchSection = el("div", { class: "chassis-section" }, [
       el("span", { class: "silkscreen" }, ["Organization"]),
@@ -283,11 +314,20 @@ export class SetupScreen implements Screen {
     }
     if (!this.billingBusy) this.planLine.textContent = view.line;
     this.planLine.classList.toggle("warn", view.warn);
-    this.choosePlanButton.style.display = view.canSubscribe ? "" : "none";
-    this.choosePlanButton.textContent = this.choosing ? "Close" : "Choose a plan";
+    // Subscribed: the chooser still sells an Event Pass (a bigger event than
+    // the plan covers), just not a second subscription.
+    this.choosePlanButton.style.display = view.canBuyOnce ? "" : "none";
+    this.choosePlanButton.textContent = this.choosing ? "Close" : view.canSubscribe ? "Choose a plan" : "Event Pass";
     this.manageBillingButton.style.display = view.canManage ? "" : "none";
-    this.buyHoursButton.style.display = view.canBuyHours ? "" : "none";
-    this.planChooser.style.display = view.canSubscribe && this.choosing ? "" : "none";
+    this.buyHoursButton.style.display = view.canBuyOnce ? "" : "none";
+    for (const card of this.subscriptionChoices) card.style.display = view.canSubscribe ? "" : "none";
+    this.planChooser.style.display = view.canBuyOnce && this.choosing ? "" : "none";
+  }
+
+  private updatePassPrice(): void {
+    const n = Number(this.passLanguages.value) || 2;
+    this.passPrice.textContent = `$${349 + 79 * (n - 2)} once`;
+    this.passNote.textContent = `One event: 8 hours in each of ${n} languages, phones for 30 days.`;
   }
 
   private setChoosing(choosing: boolean): void {
@@ -299,7 +339,7 @@ export class SetupScreen implements Screen {
   /// a refusal is said on the plan line in words, and the line comes back on
   /// the next update.
   private async goToBilling(
-    request: { action: "checkout"; product: BillingProduct } | { action: "portal" },
+    request: { action: "checkout"; product: BillingProduct; languages?: number } | { action: "portal" },
   ): Promise<void> {
     if (this.billingBusy) return;
     this.billingBusy = true;
@@ -311,7 +351,9 @@ export class SetupScreen implements Screen {
     }
     this.billingBusy = false;
     const messages: Record<string, string> = {
-      already_subscribed: "This organization already has a plan — use Manage billing to change it.",
+      already_subscribed:
+        "This organization already has a plan. To switch plans mid-month, write to hello@every-tongue.com; to stop, use Manage billing.",
+      complimentary: "This organization's plan is complimentary — nothing to buy.",
       not_signed_in: "Signed out — sign in again to choose a plan.",
       not_configured: "Billing is not set up on this deployment yet.",
       no_customer: "No billing account yet — choose a plan first.",

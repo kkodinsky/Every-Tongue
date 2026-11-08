@@ -433,7 +433,9 @@ export class Account {
     try {
       const { data, error } = await this.client
         .from("churches")
-        .select("plan, plan_status, plan_period_end, pass_until, stripe_customer_id, room_access")
+        .select(
+          "plan, plan_status, plan_period_end, plan_past_due_since, plan_cancel_at_period_end, pass_until, stripe_customer_id, room_access",
+        )
         .eq("id", church.id)
         .limit(1);
       const row = (data as Record<string, unknown>[] | null)?.[0];
@@ -449,6 +451,8 @@ export class Account {
             plan: plan === "byok" || plan === "managed" || plan === "comp" ? plan : null,
             status: text(row["plan_status"]),
             periodEnd: text(row["plan_period_end"]),
+            pastDueSince: text(row["plan_past_due_since"]),
+            cancelAtPeriodEnd: row["plan_cancel_at_period_end"] === true,
             passUntil: text(row["pass_until"]),
             roomAccess: row["room_access"] === true,
             hasCustomer: text(row["stripe_customer_id"]) !== null,

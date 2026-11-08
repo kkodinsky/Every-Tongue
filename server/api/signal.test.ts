@@ -7,6 +7,9 @@ const PEER = "0123456789abcdef";
 const HOST = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
 const OTHER_HOST = "ffffffffffffffffffffffffffffffff";
 const HOST_KEY = `sig:${ROOM}:host`;
+/// The claim as the store holds it: the secret, and when it was last checked
+/// against a plan (signal.ts, claimValue).
+const HELD = `${HOST}.${Math.floor(Date.now() / 1000)}`;
 
 /// Stands in for Upstash's REST endpoint, which takes a command array and
 /// answers `{result}`. Records commands so tests can assert on TTLs and on the
@@ -115,7 +118,7 @@ describe("POST /api/signal", () => {
   });
 
   it("hands the role back on pull-offers", async () => {
-    const { fetcher } = fakeRedis([HOST, [storedOffer({ role: "remote" })]]);
+    const { fetcher } = fakeRedis([HELD, [storedOffer({ role: "remote" })]]);
     vi.stubGlobal("fetch", fetcher);
 
     const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
@@ -128,7 +131,7 @@ describe("POST /api/signal", () => {
   it("re-checks the role on the way out rather than trusting the store", async () => {
     // Same rule the feed list follows: the console switches on this, and what
     // stands behind a stored value is knowledge of a room code.
-    const { fetcher } = fakeRedis([HOST, [storedOffer({ role: "wheelbarrow" })]]);
+    const { fetcher } = fakeRedis([HELD, [storedOffer({ role: "wheelbarrow" })]]);
     vi.stubGlobal("fetch", fetcher);
 
     const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
@@ -137,7 +140,7 @@ describe("POST /api/signal", () => {
   });
 
   it("reads and clears offers in one command so two consoles cannot both claim them", async () => {
-    const { commands, fetcher } = fakeRedis([HOST, [storedOffer()]]);
+    const { commands, fetcher } = fakeRedis([HELD, [storedOffer()]]);
     vi.stubGlobal("fetch", fetcher);
 
     const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
@@ -148,21 +151,21 @@ describe("POST /api/signal", () => {
   });
 
   it("tolerates a single non-array reply from the store", async () => {
-    const { fetcher } = fakeRedis([HOST, storedOffer()]);
+    const { fetcher } = fakeRedis([HELD, storedOffer()]);
     vi.stubGlobal("fetch", fetcher);
     const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
     expect(await res.json()).toEqual({ offers: [{ peer: PEER, sdp: "v=0" }] });
   });
 
   it("reports an empty room rather than failing", async () => {
-    const { fetcher } = fakeRedis([HOST, null]);
+    const { fetcher } = fakeRedis([HELD, null]);
     vi.stubGlobal("fetch", fetcher);
     const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
     expect(await res.json()).toEqual({ offers: [] });
   });
 
   it("skips corrupt entries instead of rejecting the whole poll", async () => {
-    const { fetcher } = fakeRedis([HOST, ["not json", storedOffer()]]);
+    const { fetcher } = fakeRedis([HELD, ["not json", storedOffer()]]);
     vi.stubGlobal("fetch", fetcher);
     const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
     expect(await res.json()).toEqual({ offers: [{ peer: PEER, sdp: "v=0" }] });
@@ -176,7 +179,7 @@ describe("POST /api/signal", () => {
     const stale = storedOffer({ peer: "aaaaaaaa", at: Date.now() - 46_000 });
     const fresh = storedOffer({ peer: "bbbbbbbb", at: Date.now() - 20_000 });
     // GET host, LPOP, then one EXISTS for the stale offer's wait mark: 0.
-    const { commands, fetcher } = fakeRedis([HOST, [stale, fresh], 0]);
+    const { commands, fetcher } = fakeRedis([HELD, [stale, fresh], 0]);
     vi.stubGlobal("fetch", fetcher);
     const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
     expect(await res.json()).toEqual({ offers: [{ peer: "bbbbbbbb", sdp: "v=0" }] });
@@ -190,7 +193,7 @@ describe("POST /api/signal", () => {
   // phone. Its answer polls leave a mark; the mark keeps the offer.
   it("keeps a stale offer whose phone says it is still waiting", async () => {
     const stale = storedOffer({ peer: "aaaaaaaa", at: Date.now() - 90_000 });
-    const { fetcher } = fakeRedis([HOST, [stale], 1]);
+    const { fetcher } = fakeRedis([HELD, [stale], 1]);
     vi.stubGlobal("fetch", fetcher);
     const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
     expect(await res.json()).toEqual({ offers: [{ peer: "aaaaaaaa", sdp: "v=0" }] });
@@ -199,14 +202,14 @@ describe("POST /api/signal", () => {
   // Pushed by the deploy before stamping existed: it can only be seconds old,
   // and throwing it away would drop a real listener mid-deploy.
   it("keeps an offer that carries no stamp", async () => {
-    const { fetcher } = fakeRedis([HOST, [JSON.stringify({ peer: PEER, sdp: "v=0" })]]);
+    const { fetcher } = fakeRedis([HELD, [JSON.stringify({ peer: PEER, sdp: "v=0" })]]);
     vi.stubGlobal("fetch", fetcher);
     const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
     expect(await res.json()).toEqual({ offers: [{ peer: PEER, sdp: "v=0" }] });
   });
 
   it("stores an answer with an expiry", async () => {
-    const { commands, fetcher } = fakeRedis([HOST]);
+    const { commands, fetcher } = fakeRedis([HELD]);
     vi.stubGlobal("fetch", fetcher);
     await POST(request({ action: "answer", room: ROOM, peer: PEER, sdp: "v=0", host: HOST }));
     expect(commands[1]?.slice(0, 3)).toEqual(["SET", `sig:${ROOM}:ans:${PEER}`, "v=0"]);
@@ -294,7 +297,7 @@ describe("POST /api/signal", () => {
     delete process.env.UPSTASH_REDIS_REST_TOKEN;
     process.env.KV_REST_API_URL = "https://kv.example.com";
     process.env.KV_REST_API_TOKEN = "kv-token";
-    const { fetcher } = fakeRedis([HOST, null]);
+    const { fetcher } = fakeRedis([HELD, null]);
     vi.stubGlobal("fetch", fetcher);
 
     const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
@@ -329,7 +332,7 @@ describe("POST /api/signal", () => {
   // nothing and a room that says something malformed must be distinguishable
   // from a room genuinely broadcasting two languages.
   it("publishes the room's languages with an expiry", async () => {
-    const { commands, fetcher } = fakeRedis([HOST]);
+    const { commands, fetcher } = fakeRedis([HELD]);
     vi.stubGlobal("fetch", fetcher);
     const feeds = [
       { code: "ru", name: "Russian" },
@@ -437,7 +440,7 @@ describe("room claims", () => {
     // NX: first come, first held. EX: a console that vanishes lets go of its
     // code within minutes rather than holding it until somebody clears Redis.
     expect(commands[0]).toEqual(["GET", HOST_KEY]);
-    expect(commands[1]).toEqual(["SET", HOST_KEY, HOST, "NX", "EX", expect.any(Number)]);
+    expect(commands[1]).toEqual(["SET", HOST_KEY, expect.stringMatching(new RegExp(`^${HOST}\\.\\d+$`)), "NX", "EX", expect.any(Number)]);
     expect(commands).toHaveLength(2);
   });
 
@@ -445,7 +448,7 @@ describe("room claims", () => {
   // laptop — presents the secret it saved, and must not be told its own room
   // is taken.
   it("lets the holder re-claim its own room, renewing the claim", async () => {
-    const { commands, fetcher } = fakeRedis([HOST, 1]);
+    const { commands, fetcher } = fakeRedis([HELD, 1]);
     vi.stubGlobal("fetch", fetcher);
 
     const res = await POST(request({ action: "claim-room", room: ROOM, host: HOST }));
@@ -507,7 +510,7 @@ describe("room claims", () => {
       [{ action: "answer", room: ROOM, peer: PEER, sdp: "v=0", host: OTHER_HOST }, "GET"],
     ];
     for (const [body, look] of actions) {
-      const { commands, fetcher } = fakeRedis([HOST]);
+      const { commands, fetcher } = fakeRedis([HELD]);
       vi.stubGlobal("fetch", fetcher);
       const res = await POST(request(body));
       expect(res.status, body["action"] as string).toBe(403);
@@ -519,7 +522,7 @@ describe("room claims", () => {
   });
 
   it("serves the holder, renewing its claim in the same command that reads it", async () => {
-    const { commands, fetcher } = fakeRedis([HOST, [storedOffer()]]);
+    const { commands, fetcher } = fakeRedis([HELD, [storedOffer()]]);
     vi.stubGlobal("fetch", fetcher);
 
     const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
@@ -546,7 +549,7 @@ describe("room claims", () => {
     expect(res.status).toBe(200);
     expect(commands.map((c) => c[0])).toEqual(["GETEX", "SET", "LPOP"]);
     // The same NX-with-expiry claim-room would have made.
-    expect(commands[1]).toEqual(["SET", HOST_KEY, HOST, "NX", "EX", expect.any(Number)]);
+    expect(commands[1]).toEqual(["SET", HOST_KEY, expect.stringMatching(new RegExp(`^${HOST}\\.\\d+$`)), "NX", "EX", expect.any(Number)]);
   });
 
   // Two consoles polling an empty room in the same instant: the SET NX decides,
@@ -560,7 +563,7 @@ describe("room claims", () => {
   });
 
   it("lets the holder answer and publish", async () => {
-    const answer = fakeRedis([HOST]);
+    const answer = fakeRedis([HELD]);
     vi.stubGlobal("fetch", answer.fetcher);
     const answered = await POST(
       request({ action: "answer", room: ROOM, peer: PEER, sdp: "v=0", host: HOST }),
@@ -568,7 +571,7 @@ describe("room claims", () => {
     expect(answered.status).toBe(200);
     expect(answer.commands[1]?.[0]).toBe("SET");
 
-    const publish = fakeRedis([HOST]);
+    const publish = fakeRedis([HELD]);
     vi.stubGlobal("fetch", publish.fetcher);
     const published = await POST(
       request({
@@ -604,7 +607,7 @@ describe("room claims", () => {
   // laptop, a different browser with a different secret, goes live minutes
   // later and must not be told the church's own code is somebody else's.
   it("releases the claim when the holder stops", async () => {
-    const { commands, fetcher } = fakeRedis([HOST, 1]);
+    const { commands, fetcher } = fakeRedis([HELD, 1]);
     vi.stubGlobal("fetch", fetcher);
     const res = await POST(request({ action: "release-room", room: ROOM, host: HOST }));
     expect(await res.json()).toEqual({ ok: true, released: true });
@@ -667,7 +670,7 @@ describe("rate limiting", () => {
       { action: "publish-feeds", room: ROOM, feeds: [{ code: "ru", name: "Russian" }], host: HOST },
     ]) {
       // The room is held by HOST, so the secret verifies; then the count.
-      const { commands, fetcher } = fakeRedis([HOST, 1]);
+      const { commands, fetcher } = fakeRedis([HELD, 1]);
       vi.stubGlobal("fetch", fetcher);
       await POST(request(body, "203.0.113.7"));
       expect(commands[1]?.[0], body.action).toBe("INCR");
@@ -703,7 +706,7 @@ describe("rate limiting", () => {
     expect(String(bare.commands[0]?.[1])).not.toContain(":host:");
 
     // The wrong secret for a held room: counted with the phones, then refused.
-    const wrong = fakeRedis([HOST, 1, 1]);
+    const wrong = fakeRedis([HELD, 1, 1]);
     vi.stubGlobal("fetch", wrong.fetcher);
     const res = await POST(request({ action: "pull-offers", room: ROOM, host: OTHER_HOST }, "203.0.113.7"));
     expect(res.status).toBe(403);
@@ -716,7 +719,7 @@ describe("rate limiting", () => {
     vi.stubGlobal("fetch", phones.fetcher);
     expect((await POST(request(offer, "203.0.113.7"))).status).toBe(429);
 
-    const console_ = fakeRedis([HOST, 1, 1, null]);
+    const console_ = fakeRedis([HELD, 1, 1, null]);
     vi.stubGlobal("fetch", console_.fetcher);
     expect(
       (await POST(request({ action: "pull-offers", room: ROOM, host: HOST }, "203.0.113.7"))).status,
@@ -888,7 +891,7 @@ describe("POST /api/signal — relay", () => {
   it("mints a fresh set for the signed-in holder, cached for the room, without port 53", async () => {
     // GET host (held by us), GET cache (none), INCR account (1), EXPIRE,
     // INCR deployment (1), EXPIRE, SET cache.
-    const { commands, turnCalls, userCalls } = routed([HOST, null, 1, 1, 1, 1, "OK"]);
+    const { commands, turnCalls, userCalls } = routed([HELD, null, 1, 1, 1, 1, "OK"]);
     const res = await POST(ask());
     expect(await res.json()).toEqual({ iceServers: FILTERED });
     expect(commands.map((c) => c[0])).toEqual(["GET", "GET", "INCR", "EXPIRE", "INCR", "EXPIRE", "SET"]);
@@ -902,19 +905,27 @@ describe("POST /api/signal — relay", () => {
     expect(JSON.parse(String(turnCalls[0]?.init?.body))).toEqual({ ttl: 6 * 3600 });
   });
 
-  // Every plan (and the trial) carries the relay; relay_enabled is only the
-  // hand-set override now.
-  it("mints for an organization whose plan opens rooms, without the override", async () => {
-    const { turnCalls } = routed([HOST, null, 1, 1, 1, 1, "OK"], {
+  // Every PAID plan carries the relay; the free trial does not (it bills the
+  // owner, and accounts are free). relay_enabled is the hand-set override.
+  it("mints for a paying organization without the override, and never for a trial", async () => {
+    const paying = routed([HELD, null, 1, 1, 1, 1, "OK"], {
       user: () =>
-        new Response(JSON.stringify([{ user_id: "user-1", churches: { relay_enabled: false, room_access: true } }])),
+        new Response(JSON.stringify([{ user_id: "user-1", churches: { relay_enabled: false, paid_access: true } }])),
     });
     expect(await (await POST(ask())).json()).toEqual({ iceServers: FILTERED });
-    expect(turnCalls).toHaveLength(1);
+    expect(paying.turnCalls).toHaveLength(1);
+    const trial = routed([HELD], {
+      user: () =>
+        new Response(
+          JSON.stringify([{ user_id: "user-1", churches: { relay_enabled: false, paid_access: false, room_access: true } }]),
+        ),
+    });
+    expect(await (await POST(ask())).json()).toEqual({ iceServers: null });
+    expect(trial.turnCalls).toHaveLength(0);
   });
 
   it("reuses the room's cached set rather than minting again", async () => {
-    const { turnCalls } = routed([HOST, JSON.stringify(FILTERED)]);
+    const { turnCalls } = routed([HELD, JSON.stringify(FILTERED)]);
     expect(await (await POST(ask())).json()).toEqual({ iceServers: FILTERED });
     expect(turnCalls).toHaveLength(0);
   });
@@ -923,7 +934,7 @@ describe("POST /api/signal — relay", () => {
   // used to be enough. Now the account is checked by Supabase itself.
   it("gives nothing to a holder that is not signed in", async () => {
     for (const auth of [undefined, "short", TOKEN]) {
-      const { turnCalls } = routed([HOST], {
+      const { turnCalls } = routed([HELD], {
         user: () => new Response("{}", { status: 401 }),
       });
       const res = await POST(ask({ auth }));
@@ -940,7 +951,7 @@ describe("POST /api/signal — relay", () => {
       () => new Response("[]"),
       () => new Response(JSON.stringify([{ user_id: "user-1", churches: null }])),
     ]) {
-      const { commands, turnCalls } = routed([HOST], { user });
+      const { commands, turnCalls } = routed([HELD], { user });
       expect(await (await POST(ask())).json()).toEqual({ iceServers: null });
       expect(turnCalls).toHaveLength(0);
       // Turned away before touching the caps, so free accounts cannot drain them.
@@ -962,7 +973,7 @@ describe("POST /api/signal — relay", () => {
   });
 
   it("stops minting for an account past its daily cap", async () => {
-    const { turnCalls } = routed([HOST, null, 21]);
+    const { turnCalls } = routed([HELD, null, 21]);
     expect(await (await POST(ask())).json()).toEqual({ iceServers: null });
     expect(turnCalls).toHaveLength(0);
   });
@@ -970,28 +981,28 @@ describe("POST /api/signal — relay", () => {
   // Accounts are free to make, so the per-account cap alone does not bound a
   // scripted signup loop. The deployment-wide one does.
   it("stops minting for everyone past the deployment's daily cap", async () => {
-    const { turnCalls } = routed([HOST, null, 1, 1, 201]);
+    const { turnCalls } = routed([HELD, null, 1, 1, 201]);
     expect(await (await POST(ask())).json()).toEqual({ iceServers: null });
     expect(turnCalls).toHaveLength(0);
   });
 
   it("offers nothing, and asks nobody outside, when no relay is configured", async () => {
     delete process.env.CLOUDFLARE_TURN_KEY_ID;
-    const { turnCalls, userCalls } = routed([HOST]);
+    const { turnCalls, userCalls } = routed([HELD]);
     expect(await (await POST(ask())).json()).toEqual({ iceServers: null });
     expect(turnCalls).toHaveLength(0);
     expect(userCalls).toHaveLength(0);
   });
 
   it("falls back to direct connections when the relay service fails", async () => {
-    routed([HOST, null, 1, 1, 1, 1], { turn: () => new Response("nope", { status: 500 }) });
+    routed([HELD, null, 1, 1, 1, 1], { turn: () => new Response("nope", { status: 500 }) });
     const res = await POST(ask());
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ iceServers: null });
   });
 
   it("puts a deadline on both outside calls", async () => {
-    const { turnCalls, userCalls } = routed([HOST, null, 1, 1, 1, 1, "OK"]);
+    const { turnCalls, userCalls } = routed([HELD, null, 1, 1, 1, 1, "OK"]);
     await POST(ask());
     expect(userCalls[0]?.init?.signal).toBeInstanceOf(AbortSignal);
     expect(turnCalls[0]?.init?.signal).toBeInstanceOf(AbortSignal);
@@ -1068,13 +1079,55 @@ describe("plans open rooms", () => {
   });
 
   it("keeps a room already held without asking about the plan again", async () => {
-    const { accessCalls } = routed([HOST, 1], rows(false));
+    const { accessCalls } = routed([HELD, 1], rows(false));
     expect((await POST(request({ action: "claim-room", room: ROOM, host: HOST }))).status).toBe(200);
-    const poll = routed([HOST], rows(false));
+    const poll = routed([HELD], rows(false));
     const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
     expect(res.status).toBe(200);
     expect(accessCalls).toHaveLength(0);
     expect(poll.accessCalls).toHaveLength(0);
+  });
+
+  // fetch() throws on a header value it cannot encode, and a throw is the
+  // outage branch, which says yes. So a token must look like one first.
+  it("refuses a token that could not even be sent, rather than reading it as an outage", async () => {
+    for (const auth of ["€".repeat(25), "a.b.c\nInjected: x", "not a jwt at all, but long enough"]) {
+      const { accessCalls } = routed([null, "OK"], rows(true));
+      const res = await POST(request({ action: "claim-room", room: ROOM, host: HOST, auth }));
+      expect(res.status).toBe(401);
+      expect(accessCalls).toHaveLength(0);
+    }
+  });
+
+  // A held room is not held forever on one check: past twelve hours the plan
+  // is asked again, so a console left polling cannot outlive a trial.
+  it("asks about the plan again once a held room has gone twelve hours unchecked", async () => {
+    const old = `${HOST}.${Math.floor(Date.now() / 1000) - 13 * 3600}`;
+    const lapsed = routed([old], rows(false));
+    const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST, auth: TOKEN }));
+    expect(res.status).toBe(402);
+    expect(lapsed.accessCalls).toHaveLength(1);
+
+    const renewed = routed([old, "OK", []], rows(true));
+    expect((await POST(request({ action: "pull-offers", room: ROOM, host: HOST, auth: TOKEN }))).status).toBe(200);
+    expect(renewed.commands[1]).toEqual(["SET", HOST_KEY, expect.stringMatching(/\.\d+$/), "KEEPTTL"]);
+  });
+
+  // A laptop that slept comes back with a stale sign-in; it gets an hour to
+  // refresh before the re-check refuses it.
+  it("gives a stale sign-in an hour at the re-check, then refuses", async () => {
+    const at = (h: number) => `${HOST}.${Math.floor(Date.now() / 1000) - h * 3600}`;
+    routed([at(12.5)], () => new Response("{}", { status: 401 }));
+    expect((await POST(request({ action: "pull-offers", room: ROOM, host: HOST, auth: TOKEN }))).status).toBe(200);
+    routed([at(13.5)], () => new Response("{}", { status: 401 }));
+    expect((await POST(request({ action: "pull-offers", room: ROOM, host: HOST, auth: TOKEN }))).status).toBe(401);
+  });
+
+  it("starts the clock on a claim made before claims were stamped", async () => {
+    const { commands, accessCalls } = routed([HOST, "OK", []], rows(false));
+    expect((await POST(request({ action: "pull-offers", room: ROOM, host: HOST }))).status).toBe(200);
+    expect(commands[1]).toEqual(["SET", HOST_KEY, expect.stringMatching(new RegExp(`^${HOST}\\.\\d+$`)), "KEEPTTL"]);
+    expect(accessCalls).toHaveLength(0);
   });
 
   // Our outage must not be what refuses an event its room.

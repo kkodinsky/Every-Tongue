@@ -245,6 +245,10 @@ export class ListenerBroadcast {
   /// the secret claims an unclaimed room itself (api/signal.ts). The operator
   /// is told once, in the event log, so a claim that keeps failing is a thing
   /// they can see rather than a warning in a devtools pane nobody has open.
+  /// Whether the event log has already been told the sign-in needs
+  /// refreshing, so a long refresh is one line rather than one per poll.
+  private signInWarned = false;
+
   private async claimRoom(room: string): Promise<boolean> {
     if (!this.hostSecret) return true;
     try {
@@ -390,6 +394,7 @@ export class ListenerBroadcast {
       }
       try {
         const offers = await this.deps.signal.pullOffers(room, this.hostSecret ?? undefined);
+        this.signInWarned = false;
         for (const offer of offers) this.acceptOffer(offer);
       } catch (e) {
         if (e instanceof SignalError && e.code === "not_configured") {
@@ -401,9 +406,22 @@ export class ListenerBroadcast {
           this.roomTaken(room);
           return;
         }
-        if (e instanceof SignalError && (e.code === "no_plan" || e.code === "not_signed_in")) {
+        if (e instanceof SignalError && e.code === "no_plan") {
           this.refused(e.code);
           return;
+        }
+        // A sign-in gone stale mid-service (a laptop that slept, an uplink
+        // that dropped for longer than the room's claim) is the account's to
+        // refresh, and it does so on its own. The phones already listening
+        // are connected directly and must not be dropped while it does: say
+        // so once and keep polling.
+        if (e instanceof SignalError && e.code === "not_signed_in") {
+          if (!this.signInWarned) {
+            this.signInWarned = true;
+            this.deps.onError("phones: sign-in needs refreshing — new phones cannot join until it does; listening phones are unaffected");
+          }
+          await new Promise((r) => setTimeout(r, POLL_MS));
+          continue;
         }
         // Any other signalling failure is transient by assumption. Retrying
         // beats tearing down listeners who are already connected and fine.

@@ -35,8 +35,12 @@ const PASS_LANGUAGES_INCLUDED = 2;
 const PASS_LANGUAGES_MAX = 8;
 
 /// A subscription in one of these states is still the organization's plan, so
-/// a second one would bill twice for the same thing.
-const LIVE_STATUSES = new Set(["active", "trialing", "past_due", "unpaid", "incomplete"]);
+/// a second one would bill twice for the same thing. (`unpaid` is not: it
+/// opens nothing, and the way out of it is to choose a plan again.)
+const LIVE_STATUSES = new Set(["active", "trialing", "past_due"]);
+/// Stripe's minimum. A checkout page left open is a second subscription
+/// waiting to happen; the webhook cancels one that gets through anyway.
+const CHECKOUT_LIFETIME_SECONDS = 31 * 60;
 
 function bad(error: string, status = 400): Response {
   return Response.json({ error }, { status });
@@ -146,9 +150,13 @@ export async function POST(request: Request): Promise<Response> {
     const price = process.env[spec.price];
     if (!price) return bad("not_configured", 501);
 
-    // One subscription per organization. Changing plan is cancel-then-choose,
-    // so a switch can never be used to collect a month's hours twice.
-    if (spec.mode === "subscription" && org.plan && org.plan !== "comp" && LIVE_STATUSES.has(org.planStatus ?? "")) {
+    // One subscription per organization. A mid-period switch is done by the
+    // owner by hand (server/DEPLOY.md), so no self-serve path can collect a
+    // month's hours twice.
+    // A comp organization has everything already, and a subscription would
+    // overwrite the comp (and end it when cancelled).
+    if (spec.mode === "subscription" && org.plan === "comp") return bad("complimentary", 409);
+    if (spec.mode === "subscription" && org.plan && LIVE_STATUSES.has(org.planStatus ?? "")) {
       return bad("already_subscribed", 409);
     }
 
@@ -171,6 +179,7 @@ export async function POST(request: Request): Promise<Response> {
       "metadata[org]": org.id,
       "metadata[product]": product,
       allow_promotion_codes: "true",
+      expires_at: String(Math.floor(Date.now() / 1000) + CHECKOUT_LIFETIME_SECONDS),
       success_url: `${origin}/console?billing=done`,
       cancel_url: `${origin}/console?billing=cancelled`,
     };

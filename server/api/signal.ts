@@ -306,14 +306,14 @@ async function checkHost(
   if (renew) {
     held = await redis(["GETEX", hostKey(room), "EX", ROOM_TTL_SECONDS]);
     if (held == null) {
-      // TAKING a room is what a plan pays for (see roomAccess). Keeping one
-      // already held is not re-checked: a service in progress does not stop
-      // because a token expired or Supabase blinked.
+      // TAKING a room is what a plan pays for (see roomAccess).
       const access = await roomAccess(auth);
       if (access !== "yes") return { allowed: false, verified: false, refused: access };
-      const set = await redis(["SET", hostKey(room), host, "NX", "EX", ROOM_TTL_SECONDS]);
+      const set = await redis(["SET", hostKey(room), claimValue(host), "NX", "EX", ROOM_TTL_SECONDS]);
       if (set === "OK") return { allowed: true, verified: true };
       held = await redis(["GET", hostKey(room)]);
+    } else if (typeof held === "string" && sameSecret(claimOf(held).secret, host)) {
+      return recheckHeld(room, host, held, auth);
     }
   } else {
     held = await redis(["GET", hostKey(room)]);
@@ -321,8 +321,56 @@ async function checkHost(
   // Still nobody's (the race above lost AND the winner lapsed in the same
   // microseconds): treated as the unclaimed room it is. The next poll claims.
   if (typeof held !== "string") return { allowed: true, verified: false };
-  const match = sameSecret(held, host);
+  const match = sameSecret(claimOf(held).secret, host);
   return { allowed: match, verified: match };
+}
+
+/// A claim is stored as "<secret>.<unix seconds it was last checked against a
+/// plan>". The secret's alphabet (HOST_PATTERN) has no dot, so the split is
+/// unambiguous; a claim written before the stamp existed has none.
+function claimValue(host: string): string {
+  return `${host}.${Math.floor(Date.now() / 1000)}`;
+}
+function claimOf(value: string): { secret: string; checkedAt: number | null } {
+  const dot = value.lastIndexOf(".");
+  if (dot < 0) return { secret: value, checkedAt: null };
+  const at = Number(value.slice(dot + 1));
+  return { secret: value.slice(0, dot), checkedAt: Number.isFinite(at) ? at : null };
+}
+
+/// How long a room may stay open on one check of its plan. Longer than any
+/// event, so billing never interrupts one; short enough that a console left
+/// polling (or a script) cannot hold a room for weeks after its trial or plan
+/// has ended.
+const RECHECK_SECONDS = 12 * 3600;
+/// A stale sign-in at the moment of the re-check (a laptop that slept) is
+/// given this long to refresh before the room is refused.
+const RECHECK_SIGNIN_GRACE_SECONDS = 3600;
+
+/// The holder of `room` keeping it. Usually nothing to do: the claim was
+/// checked against a plan under RECHECK_SECONDS ago. Past that, the plan is
+/// asked again — "yes" (or Supabase unreachable) restamps the claim; no plan
+/// refuses; a sign-in that will not verify is tolerated for an hour, then
+/// refused.
+async function recheckHeld(room: string, host: string, held: string, auth: unknown): Promise<HostCheck> {
+  const { checkedAt } = claimOf(held);
+  const now = Math.floor(Date.now() / 1000);
+  if (checkedAt === null) {
+    // Taken before the stamp existed: start its clock now.
+    await redis(["SET", hostKey(room), claimValue(host), "KEEPTTL"]);
+    return { allowed: true, verified: true };
+  }
+  const age = now - checkedAt;
+  if (age < RECHECK_SECONDS) return { allowed: true, verified: true };
+  const access = await roomAccess(auth);
+  if (access === "yes") {
+    await redis(["SET", hostKey(room), claimValue(host), "KEEPTTL"]);
+    return { allowed: true, verified: true };
+  }
+  if (access === "not_signed_in" && age < RECHECK_SECONDS + RECHECK_SIGNIN_GRACE_SECONDS) {
+    return { allowed: true, verified: true };
+  }
+  return { allowed: false, verified: false, refused: access };
 }
 
 /// Constant-time over equal lengths, so a comparison cannot leak how much of a
@@ -418,14 +466,22 @@ function turnConfigured(): boolean {
 /// enforced.
 ///
 /// "yes" also for a deployment without Supabase (a developer's own, with no
-/// accounts to check), and when Supabase cannot be reached: a console about to
-/// open for an event should not be refused because of our outage, and the
-/// worst that buys anyone is a room for the length of one.
+/// accounts to check), and when Supabase cannot be reached or answers 5xx: a
+/// console about to open for an event should not be refused because of our
+/// outage. Only a well-formed token gets that far (JWT_PATTERN), and a held
+/// room is checked again within RECHECK_SECONDS, so an outage buys a room
+/// for at most that long.
+const JWT_PATTERN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+
 async function roomAccess(token: unknown): Promise<"yes" | "no_plan" | "not_signed_in"> {
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
   const key = process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) return "yes";
-  if (typeof token !== "string" || token.length < 20 || token.length > 4096) return "not_signed_in";
+  // Shaped like a JWT or it is not a sign-in. Checked BEFORE any request: a
+  // value fetch() refuses to put in a header (a newline, a non-Latin-1
+  // character) would otherwise throw and land in the outage branch below,
+  // which says yes — a room for anyone who sends one (found in review).
+  if (typeof token !== "string" || token.length > 4096 || !JWT_PATTERN.test(token)) return "not_signed_in";
   let res: Response;
   try {
     res = await fetch(`${url}/rest/v1/memberships?select=churches(room_access)&limit=20`, {
@@ -461,7 +517,7 @@ async function relayAccount(token: unknown): Promise<string | null> {
   if (typeof token !== "string" || token.length < 20 || token.length > 4096 || !url || !key) return null;
   try {
     const res = await fetch(
-      `${url}/rest/v1/memberships?select=user_id,churches(relay_enabled,room_access)&limit=20`,
+      `${url}/rest/v1/memberships?select=user_id,churches(relay_enabled,paid_access)&limit=20`,
       {
         headers: { apikey: key, Authorization: `Bearer ${token}` },
         signal: AbortSignal.timeout(OUTSIDE_TIMEOUT_MS),
@@ -471,10 +527,11 @@ async function relayAccount(token: unknown): Promise<string | null> {
     const rows = (await res.json()) as unknown;
     if (!Array.isArray(rows)) return null;
     for (const row of rows) {
-      const r = row as { user_id?: unknown; churches?: { relay_enabled?: unknown; room_access?: unknown } | null };
-      // Every plan carries the relay (and the trial, so it can be tried on the
-      // guest wifi it is for); relay_enabled stays as a hand-set override.
-      if (typeof r.user_id === "string" && (r.churches?.relay_enabled === true || r.churches?.room_access === true)) {
+      const r = row as { user_id?: unknown; churches?: { relay_enabled?: unknown; paid_access?: unknown } | null };
+      // Every PAID plan carries the relay; the free trial does not, because
+      // the relay bills the owner and accounts are free to make.
+      // relay_enabled stays as a hand-set override.
+      if (typeof r.user_id === "string" && (r.churches?.relay_enabled === true || r.churches?.paid_access === true)) {
         return r.user_id;
       }
     }
@@ -667,26 +724,29 @@ export async function POST(request: Request): Promise<Response> {
         // what it pays for (see checkHost).
         const current = await redis(["GET", hostKey(room)]);
         if (typeof current === "string") {
-          if (!sameSecret(current, host)) return bad("room_taken", 409);
+          if (!sameSecret(claimOf(current).secret, host)) return bad("room_taken", 409);
+          const kept = await recheckHeld(room, host, current, body["auth"]);
+          if (kept.refused === "not_signed_in") return bad("not_signed_in", 401);
+          if (kept.refused === "no_plan") return bad("no_plan", 402);
           await redis(["EXPIRE", hostKey(room), ROOM_TTL_SECONDS]);
           return Response.json({ ok: true });
         }
         const access = await roomAccess(body["auth"]);
         if (access === "not_signed_in") return bad("not_signed_in", 401);
         if (access === "no_plan") return bad("no_plan", 402);
-        const set = await redis(["SET", hostKey(room), host, "NX", "EX", ROOM_TTL_SECONDS]);
+        const set = await redis(["SET", hostKey(room), claimValue(host), "NX", "EX", ROOM_TTL_SECONDS]);
         if (set === "OK") return Response.json({ ok: true });
         const held = await redis(["GET", hostKey(room)]);
         if (typeof held !== "string") {
           // Expired between the SET and the GET — a gap of microseconds, but a
           // console told "taken" about a room nobody holds would be told to go
           // change its printed code for no reason. One more try settles it.
-          const again = await redis(["SET", hostKey(room), host, "NX", "EX", ROOM_TTL_SECONDS]);
+          const again = await redis(["SET", hostKey(room), claimValue(host), "NX", "EX", ROOM_TTL_SECONDS]);
           return again === "OK" ? Response.json({ ok: true }) : bad("room_taken", 409);
         }
         // The same console again — restarted after a crash, or a second tab of
         // the same booth laptop — is not a conflict, and its claim is renewed.
-        if (sameSecret(held, host)) {
+        if (sameSecret(claimOf(held).secret, host)) {
           await redis(["EXPIRE", hostKey(room), ROOM_TTL_SECONDS]);
           return Response.json({ ok: true });
         }
@@ -710,7 +770,7 @@ export async function POST(request: Request): Promise<Response> {
         // that went live minutes later was told the church's own code was
         // somebody else's. Stopping now hands the code back at once.
         const held = await redis(["GET", hostKey(room)]);
-        const ours = typeof held === "string" && sameSecret(held, host);
+        const ours = typeof held === "string" && sameSecret(claimOf(held).secret, host);
         if (ours) await redis(["DEL", hostKey(room)]);
         // ok either way: a console that lost its claim while stopping has
         // nothing to release, and is stopping regardless.

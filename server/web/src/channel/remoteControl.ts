@@ -405,10 +405,13 @@ export class RemoteControl {
           this.roomTaken(current);
           return;
         }
-        if (e instanceof SignalError && (e.code === "no_plan" || e.code === "not_signed_in")) {
+        if (e instanceof SignalError && e.code === "no_plan") {
           this.refused(e.code);
           return;
         }
+        // A stale sign-in refreshes on its own; a paired remote's channel is
+        // peer-to-peer and unaffected meanwhile. Falls through to the quiet
+        // retry below.
         // Everything else is transient by assumption. A remote already
         // connected is unaffected — its channel is peer-to-peer — so retrying
         // quietly beats a line in the log every two seconds.

@@ -6,6 +6,8 @@ const none: Billing = {
   plan: null,
   status: null,
   periodEnd: null,
+  pastDueSince: null,
+  cancelAtPeriodEnd: false,
   passUntil: null,
   roomAccess: false,
   hasCustomer: false,
@@ -32,12 +34,25 @@ describe("describePlan", () => {
     expect(v.line).toMatch(/^Managed plan · renews/);
     expect(v.canSubscribe).toBe(false);
     expect(v.canManage).toBe(true);
-    expect(v.canBuyHours).toBe(true);
+    expect(v.canBuyOnce).toBe(true);
+  });
+
+  it("says a cancelled plan ends rather than renews", () => {
+    const v = describePlan(
+      { ...none, plan: "byok", status: "active", periodEnd: "2026-12-09T12:00:00Z", cancelAtPeriodEnd: true, roomAccess: true },
+      NOW,
+    );
+    expect(v.line).toMatch(/· ends /);
   });
 
   it("warns about a failed payment without calling the plan gone", () => {
-    const v = describePlan({ ...none, plan: "byok", status: "past_due", periodEnd: "2026-11-08T00:00:00Z", roomAccess: true }, NOW);
+    const v = describePlan(
+      { ...none, plan: "byok", status: "past_due", periodEnd: "2026-12-08T00:00:00Z", pastDueSince: "2026-11-08T00:00:00Z", roomAccess: true },
+      NOW,
+    );
     expect(v.line).toMatch(/payment failed/);
+    // A week from when the card failed, not from the (already moved) period end.
+    expect(v.line).toContain(new Date("2026-11-15T00:00:00Z").toLocaleDateString(undefined, { day: "numeric", month: "short" }));
     expect(v.warn).toBe(true);
     expect(v.canSubscribe).toBe(false);
   });
@@ -49,16 +64,16 @@ describe("describePlan", () => {
     expect(v.warn).toBe(true);
   });
 
-  it("shows an open Event Pass and offers more hours on it", () => {
+  it("shows an open Event Pass", () => {
     const v = describePlan({ ...none, passUntil: "2026-12-01T00:00:00Z", roomAccess: true }, NOW);
     expect(v.line).toMatch(/^Event Pass/);
-    expect(v.canBuyHours).toBe(true);
-    expect(describePlan({ ...none, passUntil: "2026-11-01T00:00:00Z" }, NOW).canBuyHours).toBe(false);
+    expect(v.canBuyOnce).toBe(true);
   });
 
   it("offers nothing to buy on a complimentary plan", () => {
     const v = describePlan({ ...none, plan: "comp", status: "active", roomAccess: true }, NOW);
     expect(v.line).toMatch(/Complimentary/);
     expect(v.canSubscribe).toBe(false);
+    expect(v.canBuyOnce).toBe(false);
   });
 });

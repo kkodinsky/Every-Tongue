@@ -5,6 +5,7 @@
 ///   checkout.session.completed, checkout.session.async_payment_succeeded
 ///   customer.subscription.created, .updated, .deleted
 ///   invoice.paid
+///   charge.refunded, charge.dispute.created
 ///
 /// Every request is checked against STRIPE_WEBHOOK_SECRET (Stripe's signature
 /// scheme: HMAC-SHA256 over "<timestamp>.<raw body>", five minutes' tolerance)
@@ -13,7 +14,10 @@
 ///   - a subscription is RE-READ from Stripe rather than taken from the event,
 ///     so events that arrive late or out of order still leave the newest state;
 ///   - every grant of time is keyed (the Checkout session, or the invoice) and
-///     applied once, however many times Stripe delivers it.
+///     applied once, however many times Stripe delivers it;
+///   - a full refund or a dispute of a one-off purchase takes its grant back;
+///   - a SECOND live subscription for one organization (two checkout tabs) is
+///     cancelled at once, so nobody pays twice for one plan.
 ///
 /// A failure on our side answers 500, so Stripe retries; the keys make the
 /// retry safe. An event this file does not act on answers 200, so Stripe stops.
@@ -26,7 +30,7 @@ const SIGNATURE_TOLERANCE_SECONDS = 300;
 
 /// What each purchase gives, in seconds of one-language translation.
 const LANGUAGE_HOUR = 3600;
-/// Managed: 25 hours of events a month in two languages.
+/// Managed: 25 hours of events a month in two languages, on each paid invoice.
 const MANAGED_MONTHLY_SECONDS = 50 * LANGUAGE_HOUR;
 /// Event Pass: up to 8 hours, per language bought (two included).
 const PASS_HOURS_PER_LANGUAGE = 8;
@@ -109,16 +113,20 @@ const obj = (v: unknown): Record<string, unknown> => (typeof v === "object" && v
 /// An expandable Stripe field is either an id or the object itself.
 const idOf = (v: unknown): string | null => str(v) ?? str(obj(v)["id"]);
 
-/// Which of our plans a subscription is, by its price — the price is what was
-/// actually charged, where metadata is only what we wrote at checkout.
+/// Which of our plans a subscription is: by its price, which is what was
+/// actually charged; failing that (a price since replaced in Vercel, for
+/// subscribers still on the old one), by the product we wrote at checkout.
 function planOf(subscription: Record<string, unknown>): "byok" | "managed" | null {
   const items = obj(subscription["items"])["data"];
   const first = Array.isArray(items) ? obj(items[0]) : {};
   const price = idOf(first["price"]);
   if (price && price === process.env.STRIPE_PRICE_BYOK) return "byok";
   if (price && price === process.env.STRIPE_PRICE_MANAGED) return "managed";
-  return null;
+  const product = obj(subscription["metadata"])["product"];
+  return product === "byok" || product === "managed" ? product : null;
 }
+
+const LIVE = new Set(["active", "trialing", "past_due"]);
 
 /// When the current paid period ends. On the subscription in older API
 /// versions, on its items in newer ones.
@@ -129,7 +137,20 @@ function periodEndOf(subscription: Record<string, unknown>): string | null {
   return typeof seconds === "number" ? new Date(seconds * 1000).toISOString() : null;
 }
 
+async function stripePost(env: Env, path: string, params: Record<string, string> = {}, method = "POST"): Promise<void> {
+  const res = await fetch(`https://api.stripe.com/v1/${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${env.stripeKey}`, "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(params).toString(),
+    signal: AbortSignal.timeout(OUTSIDE_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error("stripe_error");
+}
+
 /// Reads the subscription fresh and writes it to the organization it names.
+/// Returns it when it IS that organization's plan (the one on file), null
+/// otherwise — and a live one that lost to the plan already on file is a
+/// duplicate (two checkout tabs), cancelled here so it never bills again.
 async function syncSubscription(env: Env, id: string): Promise<Record<string, unknown> | null> {
   const subscription = await stripeGet(env, `subscriptions/${encodeURIComponent(id)}`);
   const org = str(obj(subscription["metadata"])["org"]);
@@ -137,14 +158,30 @@ async function syncSubscription(env: Env, id: string): Promise<Record<string, un
   if (!org || !UUID.test(org) || !plan) return null;
   const customer = idOf(subscription["customer"]);
   if (customer) await rpc(env, "billing_link_customer", { church: org, customer });
-  await rpc(env, "billing_sync_subscription", {
+  const status = str(subscription["status"]) ?? "unknown";
+  const took = await rpc(env, "billing_sync_subscription", {
     church: org,
     subscription: id,
     new_plan: plan,
-    status: str(subscription["status"]) ?? "unknown",
+    status,
     period_end: periodEndOf(subscription),
+    cancel_at_period_end: subscription["cancel_at_period_end"] === true,
   });
-  return subscription;
+  if (took === true) return subscription;
+  if (LIVE.has(status)) {
+    await stripePost(env, `subscriptions/${encodeURIComponent(id)}`, {}, "DELETE");
+    // Its first payment still needs refunding by hand; say so where the owner
+    // looks (Vercel logs), with what to search for in Stripe.
+    console.error(`[billing] cancelled duplicate subscription ${id} for org ${org}; refund its first invoice in Stripe`);
+  }
+  return null;
+}
+
+/// The Checkout session a payment came from, for taking its grant back.
+async function sessionOfPayment(env: Env, paymentIntent: string): Promise<string | null> {
+  const list = await stripeGet(env, `checkout/sessions?payment_intent=${encodeURIComponent(paymentIntent)}&limit=1`);
+  const data = list["data"];
+  return Array.isArray(data) ? str(obj(data[0])["id"]) : null;
 }
 
 async function handle(env: Env, event: Record<string, unknown>): Promise<void> {
@@ -164,8 +201,10 @@ async function handle(env: Env, event: Record<string, unknown>): Promise<void> {
         return;
       }
       // A bank transfer or similar completes the session unpaid and pays
-      // later (async_payment_succeeded). Nothing is given until it is paid.
-      if (object["mode"] !== "payment" || object["payment_status"] !== "paid") return;
+      // later (async_payment_succeeded). Nothing is given until it is paid —
+      // or needs no payment (a 100% promotion code the owner handed out).
+      const paid = object["payment_status"] === "paid" || object["payment_status"] === "no_payment_required";
+      if (object["mode"] !== "payment" || !paid) return;
       const sessionId = str(object["id"]);
       if (!sessionId) return;
       const metadata = obj(object["metadata"]);
@@ -177,7 +216,6 @@ async function handle(env: Env, event: Record<string, unknown>): Promise<void> {
           grant_key: `checkout:${sessionId}`,
           church: org,
           seconds: n * PASS_HOURS_PER_LANGUAGE * LANGUAGE_HOUR,
-          mode: "add",
           pass_days: PASS_DAYS,
         });
       } else if (product === "hours") {
@@ -185,7 +223,6 @@ async function handle(env: Env, event: Record<string, unknown>): Promise<void> {
           grant_key: `checkout:${sessionId}`,
           church: org,
           seconds: HOURS_PACK_SECONDS,
-          mode: "add",
           pass_days: 0,
         });
       }
@@ -214,13 +251,28 @@ async function handle(env: Env, event: Record<string, unknown>): Promise<void> {
       const subscription = await syncSubscription(env, subscriptionId);
       if (!subscription || planOf(subscription) !== "managed") return;
       const org = str(obj(subscription["metadata"])["org"])!;
+      // Added, not topped up to a ceiling: the balance also holds hours bought
+      // separately, and a ceiling would quietly eat those.
       await rpc(env, "billing_grant", {
         grant_key: `invoice:${invoiceId}`,
         church: org,
         seconds: MANAGED_MONTHLY_SECONDS,
-        mode: "refill",
         pass_days: 0,
       });
+      return;
+    }
+
+    // A one-off purchase refunded in full, or disputed: its hours (as far as
+    // they are unspent) and its Event Pass rooms go. A partial refund is a
+    // goodwill gesture and leaves the grant alone. Subscription refunds are
+    // the owner's call, by hand.
+    case "charge.refunded":
+    case "charge.dispute.created": {
+      if (type === "charge.refunded" && object["refunded"] !== true) return;
+      const paymentIntent = idOf(object["payment_intent"]);
+      if (!paymentIntent) return;
+      const session = await sessionOfPayment(env, paymentIntent);
+      if (session) await rpc(env, "billing_revoke", { grant_key: `checkout:${session}` });
       return;
     }
   }

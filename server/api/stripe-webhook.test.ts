@@ -22,12 +22,24 @@ async function deliver(event: unknown, opts: { header?: string; t?: number } = {
 }
 
 /// Stripe's API (subscriptions read back) and Supabase's RPCs, by URL.
-function world(subscription: Record<string, unknown> = {}, opts: { rpcFails?: boolean } = {}) {
+function world(
+  subscription: Record<string, unknown> = {},
+  opts: { rpcFails?: boolean; syncTakes?: boolean; sessions?: unknown[] } = {},
+) {
   const rpcs: { fn: string; args: Record<string, unknown> }[] = [];
   const stripeCalls: string[] = [];
+  const stripeWrites: { method: string; url: string }[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("https://api.stripe.com/v1/checkout/sessions?")) {
+        stripeCalls.push(url);
+        return new Response(JSON.stringify({ data: opts.sessions ?? [] }));
+      }
+      if (url.startsWith("https://api.stripe.com/") && init?.method && init.method !== "GET") {
+        stripeWrites.push({ method: init.method, url });
+        return new Response("{}");
+      }
       if (url.startsWith("https://api.stripe.com/")) {
         stripeCalls.push(url);
         return new Response(
@@ -43,13 +55,16 @@ function world(subscription: Record<string, unknown> = {}, opts: { rpcFails?: bo
       }
       if (url.includes("/rest/v1/rpc/")) {
         if (opts.rpcFails) return new Response("no", { status: 500 });
-        rpcs.push({ fn: url.split("/").pop()!, args: JSON.parse(String(init?.body)) });
+        const fn = url.split("/").pop()!;
+        rpcs.push({ fn, args: JSON.parse(String(init?.body)) });
+        if (fn === "billing_sync_subscription") return new Response(String(opts.syncTakes ?? true));
+        if (fn === "billing_link_customer") return new Response("");
         return new Response("true");
       }
       return new Response("unexpected", { status: 500 });
     }),
   );
-  return { rpcs, stripeCalls };
+  return { rpcs, stripeCalls, stripeWrites };
 }
 
 beforeEach(() => {
@@ -112,7 +127,6 @@ describe("POST /api/stripe-webhook", () => {
       grant_key: "checkout:cs_1",
       church: ORG,
       seconds: 3 * 8 * 3600,
-      mode: "add",
       pass_days: 30,
     });
   });
@@ -140,16 +154,63 @@ describe("POST /api/stripe-webhook", () => {
       new_plan: "managed",
       status: "past_due",
       period_end: new Date(1_900_000_000 * 1000).toISOString(),
+      cancel_at_period_end: false,
     });
   });
 
   it("ignores a subscription for a price that is none of our plans", async () => {
-    const { rpcs } = world({ items: { data: [{ price: { id: "price_other" } }] } });
+    const { rpcs } = world({ metadata: { org: ORG }, items: { data: [{ price: { id: "price_other" } }] } });
     await deliver({ id: "e", type: "customer.subscription.created", data: { object: { id: "sub_1" } } });
     expect(rpcs).toHaveLength(0);
   });
 
-  it("refills Managed hours on a new subscription and on each renewal, once per invoice", async () => {
+  // A price replaced in Vercel must not orphan the subscribers still on it:
+  // their cancellations and renewals keep arriving.
+  it("knows an old price's subscribers by the product written at checkout", async () => {
+    const { rpcs } = world({ metadata: { org: ORG, product: "managed" }, items: { data: [{ price: { id: "price_old" } }] } });
+    await deliver({ id: "e", type: "customer.subscription.deleted", data: { object: { id: "sub_1" } } });
+    expect(rpcs.find((r) => r.fn === "billing_sync_subscription")!.args["new_plan"]).toBe("managed");
+  });
+
+  // Two checkout tabs make two subscriptions; the one not on file is cancelled
+  // so nobody pays twice, and it grants nothing.
+  it("cancels a second live subscription, and gives its invoice no hours", async () => {
+    const { rpcs, stripeWrites } = world({}, { syncTakes: false });
+    await deliver({
+      id: "e",
+      type: "invoice.paid",
+      data: { object: { id: "in_9", billing_reason: "subscription_create", subscription: "sub_1" } },
+    });
+    expect(stripeWrites).toEqual([{ method: "DELETE", url: "https://api.stripe.com/v1/subscriptions/sub_1" }]);
+    expect(rpcs.some((r) => r.fn === "billing_grant")).toBe(false);
+    // An old one that is already over is simply not on file: nothing to cancel.
+    const old = world({ status: "canceled" }, { syncTakes: false });
+    await deliver({ id: "e", type: "customer.subscription.deleted", data: { object: { id: "sub_1" } } });
+    expect(old.stripeWrites).toHaveLength(0);
+  });
+
+  it("takes back a one-off purchase refunded in full or disputed, and not a partial refund", async () => {
+    let w = world({}, { sessions: [{ id: "cs_1" }] });
+    await deliver({ id: "e", type: "charge.refunded", data: { object: { refunded: true, payment_intent: "pi_1" } } });
+    expect(w.rpcs).toEqual([{ fn: "billing_revoke", args: { grant_key: "checkout:cs_1" } }]);
+    w = world({}, { sessions: [{ id: "cs_1" }] });
+    await deliver({ id: "e", type: "charge.dispute.created", data: { object: { payment_intent: "pi_1" } } });
+    expect(w.rpcs.map((r) => r.fn)).toEqual(["billing_revoke"]);
+    w = world({}, { sessions: [{ id: "cs_1" }] });
+    await deliver({ id: "e", type: "charge.refunded", data: { object: { refunded: false, payment_intent: "pi_1" } } });
+    expect(w.rpcs).toHaveLength(0);
+  });
+
+  // A 100% promotion code the owner handed out is still a purchase.
+  it("grants a checkout that needed no payment", async () => {
+    const { rpcs } = world();
+    const event = paidPass("2");
+    (event.data.object as Record<string, unknown>)["payment_status"] = "no_payment_required";
+    await deliver(event);
+    expect(rpcs.map((r) => r.fn)).toContain("billing_grant");
+  });
+
+  it("adds Managed hours on a new subscription and on each renewal, once per invoice", async () => {
     for (const billing_reason of ["subscription_create", "subscription_cycle"]) {
       const { rpcs } = world();
       await deliver({
@@ -158,7 +219,7 @@ describe("POST /api/stripe-webhook", () => {
         data: { object: { id: "in_1", billing_reason, parent: { subscription_details: { subscription: "sub_1" } } } },
       });
       const grant = rpcs.find((r) => r.fn === "billing_grant")!;
-      expect(grant.args).toEqual({ grant_key: "invoice:in_1", church: ORG, seconds: 50 * 3600, mode: "refill", pass_days: 0 });
+      expect(grant.args).toEqual({ grant_key: "invoice:in_1", church: ORG, seconds: 50 * 3600, pass_days: 0 });
     }
   });
 
