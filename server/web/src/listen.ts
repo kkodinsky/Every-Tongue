@@ -27,7 +27,7 @@ import {
 } from "./lib/signaling";
 import { GEMINI_TARGETS, planReconnect } from "./lib/geminiLive";
 import type { Language } from "./lib/languages";
-import { CAPTION_CHANNEL } from "./channel/listenerBroadcast";
+import { CAPTION_CHANNEL, ROOM_FULL_ANSWER } from "./channel/listenerBroadcast";
 import type { CaptionLine } from "./lib/captionBuffer";
 import {
   baseLanguage,
@@ -142,7 +142,8 @@ type StatusKey =
   | "badCode"
   | "notStarted"
   | "starting"
-  | "noLanguage";
+  | "noLanguage"
+  | "roomFull";
 let statusKey: StatusKey = "notJoined";
 
 type LangNote =
@@ -175,6 +176,7 @@ function setStatus(key: StatusKey): void {
     notStarted: strings.statusNotStarted,
     starting: strings.statusStarting,
     noLanguage: strings.statusNoLanguage,
+    roomFull: strings.statusRoomFull,
   }[key];
 }
 
@@ -855,7 +857,13 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
   stopRoomWatch();
 
   const peer = generatePeerId();
-  const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+  // The relay, when the deployment has one, is what reaches the laptop from
+  // isolated guest wifi or cellular. Asked per attempt (it is one small
+  // request) and never a reason not to try: null means direct only.
+  const relay = await signal.relayServers(room);
+  if (run !== joinRun) return;
+  const pc = new RTCPeerConnection({ iceServers: [...ICE_SERVERS, ...(relay ?? [])] });
+  if (relay) log("relay available");
   receiver = pc;
   pc.ontrack = (e) => {
     if (run !== joinRun) return;
@@ -1008,6 +1016,15 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
       deadline += await waitOutThrottle(e);
       continue;
     }
+    if (answer === ROOM_FULL_ANSWER) {
+      // The console is at its listener limit. Not watched: a seat does not
+      // free itself on a schedule, and re-joining on a timer would hand the
+      // console a refusal to send every few seconds for the rest of the event.
+      if (!reconnecting) offeredRoom = null;
+      pc.close();
+      if (receiver === pc) receiver = null;
+      throw new RoomFull();
+    }
     if (answer) {
       await pc.setRemoteDescription({ type: "answer", sdp: answer });
       log("answer applied");
@@ -1047,6 +1064,13 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
   throw new NobodyAnswered(onDemand);
 }
 
+class RoomFull extends Error {
+  constructor() {
+    super("the console is at its listener limit");
+    this.name = "RoomFull";
+  }
+}
+
 class NobodyAnswered extends Error {
   constructor(readonly wasOnDemand: boolean) {
     super("nobody answered — is the console broadcasting this code?");
@@ -1064,7 +1088,9 @@ function joinFailed(e: unknown): void {
       ? "server has no signalling store yet"
       : String(e);
   setStatus(
-    e instanceof NobodyAnswered
+    e instanceof RoomFull
+      ? "roomFull"
+      : e instanceof NobodyAnswered
       ? e.wasOnDemand
         ? "noLanguage"
         : "notStarted"

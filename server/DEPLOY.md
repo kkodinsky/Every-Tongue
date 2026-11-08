@@ -140,6 +140,30 @@ every environment; nothing else needs a value. Without them the function has
 nowhere to put an offer and no phone can join, which from the room looks like
 a dead QR.
 
+## Phone relay (Cloudflare TURN, optional)
+
+Phones hear the room over a direct connection to the console laptop. Guest
+wifi that isolates clients (most hotels and conference venues) and phones on
+cellular cannot make that connection, and without a relay they time out. With
+these two set, `api/signal.ts` hands a claimed room day-long relay credentials
+(the `ice` action), and both the console and the phones add them to their
+connection config:
+
+```
+CLOUDFLARE_TURN_KEY_ID
+CLOUDFLARE_TURN_API_TOKEN
+```
+
+Create both in the Cloudflare dashboard under Realtime → TURN Server → Create.
+ICE still prefers a direct path, so a network that works without the relay
+never uses it. Pricing at the time of writing: $0.05/GB after the first
+1,000 GB each month, and one listener is roughly 20–30 MB an hour. Unset, the
+action answers `null` and everything behaves exactly as before.
+
+The relay fixes reach, not scale: the console still sends one stream per
+phone and still caps the room at 40 (`MAX_LISTENERS`). Phone 41 is told the
+room is full. Past that needs an SFU.
+
 ## Church accounts (optional)
 
 Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (Production) to

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "./signal";
 
 const ROOM = "ABCDEF";
@@ -14,9 +14,9 @@ const HOST_KEY = `sig:${ROOM}:host`;
 ///
 /// Results are handed out in order, one per command; an empty queue answers
 /// "OK". Every console-side action begins with a look at the room's host key —
-/// GET when no secret is presented, GETEX (renewing) for a pull-offers that
-/// presents one — so those tests queue that answer (`null`: nobody holds the
-/// room) ahead of the result they are really testing. A request with an
+/// GETEX (renewing) for pull-offers, GET otherwise — so those tests queue that
+/// answer (usually `HOST`: this console holds the room) ahead of the result
+/// they are really testing. A request with an
 /// address then spends one INCR (and an EXPIRE when the counter is new) before
 /// its own commands.
 function fakeRedis(results: unknown[] = []) {
@@ -115,10 +115,10 @@ describe("POST /api/signal", () => {
   });
 
   it("hands the role back on pull-offers", async () => {
-    const { fetcher } = fakeRedis([null, [storedOffer({ role: "remote" })]]);
+    const { fetcher } = fakeRedis([HOST, [storedOffer({ role: "remote" })]]);
     vi.stubGlobal("fetch", fetcher);
 
-    const res = await POST(request({ action: "pull-offers", room: ROOM }));
+    const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
 
     expect(await res.json()).toEqual({
       offers: [{ peer: PEER, sdp: "v=0", role: "remote" }],
@@ -128,43 +128,43 @@ describe("POST /api/signal", () => {
   it("re-checks the role on the way out rather than trusting the store", async () => {
     // Same rule the feed list follows: the console switches on this, and what
     // stands behind a stored value is knowledge of a room code.
-    const { fetcher } = fakeRedis([null, [storedOffer({ role: "wheelbarrow" })]]);
+    const { fetcher } = fakeRedis([HOST, [storedOffer({ role: "wheelbarrow" })]]);
     vi.stubGlobal("fetch", fetcher);
 
-    const res = await POST(request({ action: "pull-offers", room: ROOM }));
+    const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
 
     expect(await res.json()).toEqual({ offers: [{ peer: PEER, sdp: "v=0" }] });
   });
 
   it("reads and clears offers in one command so two consoles cannot both claim them", async () => {
-    const { commands, fetcher } = fakeRedis([null, [storedOffer()]]);
+    const { commands, fetcher } = fakeRedis([HOST, [storedOffer()]]);
     vi.stubGlobal("fetch", fetcher);
 
-    const res = await POST(request({ action: "pull-offers", room: ROOM }));
+    const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
 
     expect(await res.json()).toEqual({ offers: [{ peer: PEER, sdp: "v=0" }] });
     // One look at who holds the room, then a single read-and-clear.
-    expect(commands.map((c) => c[0])).toEqual(["GET", "LPOP"]);
+    expect(commands.map((c) => c[0])).toEqual(["GETEX", "LPOP"]);
   });
 
   it("tolerates a single non-array reply from the store", async () => {
-    const { fetcher } = fakeRedis([null, storedOffer()]);
+    const { fetcher } = fakeRedis([HOST, storedOffer()]);
     vi.stubGlobal("fetch", fetcher);
-    const res = await POST(request({ action: "pull-offers", room: ROOM }));
+    const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
     expect(await res.json()).toEqual({ offers: [{ peer: PEER, sdp: "v=0" }] });
   });
 
   it("reports an empty room rather than failing", async () => {
-    const { fetcher } = fakeRedis([null, null]);
+    const { fetcher } = fakeRedis([HOST, null]);
     vi.stubGlobal("fetch", fetcher);
-    const res = await POST(request({ action: "pull-offers", room: ROOM }));
+    const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
     expect(await res.json()).toEqual({ offers: [] });
   });
 
   it("skips corrupt entries instead of rejecting the whole poll", async () => {
-    const { fetcher } = fakeRedis([null, ["not json", storedOffer()]]);
+    const { fetcher } = fakeRedis([HOST, ["not json", storedOffer()]]);
     vi.stubGlobal("fetch", fetcher);
-    const res = await POST(request({ action: "pull-offers", room: ROOM }));
+    const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
     expect(await res.json()).toEqual({ offers: [{ peer: PEER, sdp: "v=0" }] });
   });
 
@@ -176,12 +176,12 @@ describe("POST /api/signal", () => {
     const stale = storedOffer({ peer: "aaaaaaaa", at: Date.now() - 46_000 });
     const fresh = storedOffer({ peer: "bbbbbbbb", at: Date.now() - 20_000 });
     // GET host, LPOP, then one EXISTS for the stale offer's wait mark: 0.
-    const { commands, fetcher } = fakeRedis([null, [stale, fresh], 0]);
+    const { commands, fetcher } = fakeRedis([HOST, [stale, fresh], 0]);
     vi.stubGlobal("fetch", fetcher);
-    const res = await POST(request({ action: "pull-offers", room: ROOM }));
+    const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
     expect(await res.json()).toEqual({ offers: [{ peer: "bbbbbbbb", sdp: "v=0" }] });
     // Only the stale one was asked about; a fresh offer pays nothing for this.
-    expect(commands.map((c) => c[0])).toEqual(["GET", "LPOP", "EXISTS"]);
+    expect(commands.map((c) => c[0])).toEqual(["GETEX", "LPOP", "EXISTS"]);
     expect(commands[2]?.[1]).toBe(`sig:${ROOM}:wait:aaaaaaaa`);
   });
 
@@ -190,25 +190,25 @@ describe("POST /api/signal", () => {
   // phone. Its answer polls leave a mark; the mark keeps the offer.
   it("keeps a stale offer whose phone says it is still waiting", async () => {
     const stale = storedOffer({ peer: "aaaaaaaa", at: Date.now() - 90_000 });
-    const { fetcher } = fakeRedis([null, [stale], 1]);
+    const { fetcher } = fakeRedis([HOST, [stale], 1]);
     vi.stubGlobal("fetch", fetcher);
-    const res = await POST(request({ action: "pull-offers", room: ROOM }));
+    const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
     expect(await res.json()).toEqual({ offers: [{ peer: "aaaaaaaa", sdp: "v=0" }] });
   });
 
   // Pushed by the deploy before stamping existed: it can only be seconds old,
   // and throwing it away would drop a real listener mid-deploy.
   it("keeps an offer that carries no stamp", async () => {
-    const { fetcher } = fakeRedis([null, [JSON.stringify({ peer: PEER, sdp: "v=0" })]]);
+    const { fetcher } = fakeRedis([HOST, [JSON.stringify({ peer: PEER, sdp: "v=0" })]]);
     vi.stubGlobal("fetch", fetcher);
-    const res = await POST(request({ action: "pull-offers", room: ROOM }));
+    const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
     expect(await res.json()).toEqual({ offers: [{ peer: PEER, sdp: "v=0" }] });
   });
 
   it("stores an answer with an expiry", async () => {
-    const { commands, fetcher } = fakeRedis([null]);
+    const { commands, fetcher } = fakeRedis([HOST]);
     vi.stubGlobal("fetch", fetcher);
-    await POST(request({ action: "answer", room: ROOM, peer: PEER, sdp: "v=0" }));
+    await POST(request({ action: "answer", room: ROOM, peer: PEER, sdp: "v=0", host: HOST }));
     expect(commands[1]?.slice(0, 3)).toEqual(["SET", `sig:${ROOM}:ans:${PEER}`, "v=0"]);
     expect(commands[1]?.[3]).toBe("EX");
   });
@@ -294,10 +294,10 @@ describe("POST /api/signal", () => {
     delete process.env.UPSTASH_REDIS_REST_TOKEN;
     process.env.KV_REST_API_URL = "https://kv.example.com";
     process.env.KV_REST_API_TOKEN = "kv-token";
-    const { fetcher } = fakeRedis([null, null]);
+    const { fetcher } = fakeRedis([HOST, null]);
     vi.stubGlobal("fetch", fetcher);
 
-    const res = await POST(request({ action: "pull-offers", room: ROOM }));
+    const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
 
     expect(res.status).toBe(200);
     expect(fetcher.mock.calls[0]?.[0]).toBe("https://kv.example.com");
@@ -309,7 +309,7 @@ describe("POST /api/signal", () => {
     delete process.env.UPSTASH_REDIS_REST_URL;
     const { fetcher } = fakeRedis();
     vi.stubGlobal("fetch", fetcher);
-    const res = await POST(request({ action: "pull-offers", room: ROOM }));
+    const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
     expect(res.status).toBe(501);
     expect(await res.json()).toEqual({ error: "not_configured" });
     expect(fetcher.mock.calls).toHaveLength(0);
@@ -320,7 +320,7 @@ describe("POST /api/signal", () => {
       "fetch",
       vi.fn(async () => new Response("nope", { status: 500 })),
     );
-    const res = await POST(request({ action: "pull-offers", room: ROOM }));
+    const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
     expect(res.status).toBe(502);
     expect(await res.json()).toEqual({ error: "store_error" });
   });
@@ -329,13 +329,13 @@ describe("POST /api/signal", () => {
   // nothing and a room that says something malformed must be distinguishable
   // from a room genuinely broadcasting two languages.
   it("publishes the room's languages with an expiry", async () => {
-    const { commands, fetcher } = fakeRedis([null]);
+    const { commands, fetcher } = fakeRedis([HOST]);
     vi.stubGlobal("fetch", fetcher);
     const feeds = [
       { code: "ru", name: "Russian" },
       { code: "et", name: "Estonian" },
     ];
-    const res = await POST(request({ action: "publish-feeds", room: ROOM, feeds }));
+    const res = await POST(request({ action: "publish-feeds", room: ROOM, feeds, host: HOST }));
     expect(res.status).toBe(200);
     expect(commands[1]?.slice(0, 3)).toEqual(["SET", `sig:${ROOM}:feeds`, JSON.stringify(feeds)]);
     // Expires with the room: a stale list would offer a language nobody speaks.
@@ -405,7 +405,7 @@ describe("POST /api/signal", () => {
       [{ code: "ru", name: "Russian", onDemand: "yes" }],
     ];
     for (const feeds of bad) {
-      const res = await POST(request({ action: "publish-feeds", room: ROOM, feeds }));
+      const res = await POST(request({ action: "publish-feeds", room: ROOM, feeds, host: HOST }));
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({ error: "bad_feeds" });
     }
@@ -417,7 +417,7 @@ describe("POST /api/signal", () => {
       "fetch",
       vi.fn(async () => new Response(JSON.stringify({ error: "WRONGTYPE" }), { status: 200 })),
     );
-    const res = await POST(request({ action: "pull-offers", room: ROOM }));
+    const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
     expect(res.status).toBe(502);
   });
 });
@@ -501,10 +501,7 @@ describe("room claims", () => {
       // A poll that presents a secret renews-or-claims in one command; every
       // other look at the claim is a plain GET.
       [{ action: "pull-offers", room: ROOM, host: OTHER_HOST }, "GETEX"],
-      [{ action: "pull-offers", room: ROOM }, "GET"],
       [{ action: "answer", room: ROOM, peer: PEER, sdp: "v=0", host: OTHER_HOST }, "GET"],
-      [{ action: "answer", room: ROOM, peer: PEER, sdp: "v=0" }, "GET"],
-      [{ action: "publish-feeds", room: ROOM, feeds: [{ code: "ru", name: "Russian" }] }, "GET"],
     ];
     for (const [body, look] of actions) {
       const { commands, fetcher } = fakeRedis([HOST]);
@@ -582,16 +579,22 @@ describe("room claims", () => {
     expect(publish.commands[1]?.[0]).toBe("SET");
   });
 
-  // A console tab from before claims existed sends no secret. Refusing it would
-  // take that church's room down in the middle of a deploy; the protection
-  // arrives with its next restart instead. (Removable after 2026-10-01.)
-  it("allows console actions on a room nobody has claimed when no secret is sent", async () => {
-    const { commands, fetcher } = fakeRedis([null, [storedOffer()]]);
-    vi.stubGlobal("fetch", fetcher);
-    const res = await POST(request({ action: "pull-offers", room: ROOM }));
-    expect(res.status).toBe(200);
-    // Nothing to renew and nothing to claim with: a plain look, then the poll.
-    expect(commands.map((c) => c[0])).toEqual(["GET", "LPOP"]);
+  // The allowance for consoles from before claims expired on 2026-10-01.
+  // Without a secret nobody is the console, whether or not the room is held,
+  // and the store is not even asked.
+  it("refuses console actions that send no secret, without touching the store", async () => {
+    for (const body of [
+      { action: "pull-offers", room: ROOM },
+      { action: "answer", room: ROOM, peer: PEER, sdp: "v=0" },
+      { action: "publish-feeds", room: ROOM, feeds: [{ code: "ru", name: "Russian" }] },
+    ]) {
+      const { commands, fetcher } = fakeRedis();
+      vi.stubGlobal("fetch", fetcher);
+      const res = await POST(request(body));
+      expect(res.status, body.action).toBe(403);
+      expect(await res.json()).toEqual({ error: "not_host" });
+      expect(commands).toHaveLength(0);
+    }
   });
 
   // The office laptop rehearsed on the permanent code and stopped; the booth
@@ -688,13 +691,13 @@ describe("rate limiting", () => {
   // on the church's address could spend the console's bucket by posting
   // "pull-offers" without a secret. Now it spends its own.
   it("counts an unauthenticated console action with the phones", async () => {
-    // No secret at all, on an unclaimed room: allowed, but not as the console.
-    const bare = fakeRedis([null, 1]);
+    // No secret at all: counted with the phones, then refused.
+    const bare = fakeRedis([1]);
     vi.stubGlobal("fetch", bare.fetcher);
-    expect((await POST(request({ action: "pull-offers", room: ROOM }, "203.0.113.7"))).status).toBe(200);
-    expect(bare.commands[1]?.[0]).toBe("INCR");
-    expect(String(bare.commands[1]?.[1])).toContain("sig:rl:203.0.113.7:");
-    expect(String(bare.commands[1]?.[1])).not.toContain(":host:");
+    expect((await POST(request({ action: "pull-offers", room: ROOM }, "203.0.113.7"))).status).toBe(403);
+    expect(bare.commands[0]?.[0]).toBe("INCR");
+    expect(String(bare.commands[0]?.[1])).toContain("sig:rl:203.0.113.7:");
+    expect(String(bare.commands[0]?.[1])).not.toContain(":host:");
 
     // The wrong secret for a held room: counted with the phones, then refused.
     const wrong = fakeRedis([HOST, 1, 1]);
@@ -806,5 +809,96 @@ describe("rate limiting", () => {
     await POST(request(offer));
 
     expect(commands.every((c) => c[0] !== "INCR")).toBe(true);
+  });
+});
+
+/// Relay credentials. Two outside services answer here, so the fetcher routes
+/// by URL: Cloudflare's TURN API, and the store for everything else.
+describe("POST /api/signal — relay", () => {
+  const CF = [
+    { urls: ["stun:stun.cloudflare.com:3478", "stun:stun.cloudflare.com:53"] },
+    {
+      urls: [
+        "turn:turn.cloudflare.com:3478?transport=udp",
+        "turn:turn.cloudflare.com:53?transport=udp",
+        "turns:turn.cloudflare.com:443?transport=tcp",
+      ],
+      username: "user",
+      credential: "pass",
+    },
+  ];
+
+  function routed(store: unknown[], turn: () => Response) {
+    const commands: unknown[][] = [];
+    const turnCalls: { url: string; init?: RequestInit }[] = [];
+    const queue = [...store];
+    const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("rtc.live.cloudflare.com")) {
+        turnCalls.push({ url, init });
+        return turn();
+      }
+      commands.push(JSON.parse(String(init?.body)) as unknown[]);
+      return new Response(JSON.stringify({ result: queue.length > 0 ? queue.shift() : "OK" }));
+    });
+    vi.stubGlobal("fetch", fetcher);
+    return { commands, turnCalls };
+  }
+
+  const ok = () => new Response(JSON.stringify({ iceServers: CF }), { status: 201 });
+
+  beforeEach(() => {
+    process.env.CLOUDFLARE_TURN_KEY_ID = "key-id";
+    process.env.CLOUDFLARE_TURN_API_TOKEN = "key-token";
+  });
+  afterEach(() => {
+    delete process.env.CLOUDFLARE_TURN_KEY_ID;
+    delete process.env.CLOUDFLARE_TURN_API_TOKEN;
+  });
+
+  it("offers nothing, and asks nobody, when no relay is configured", async () => {
+    delete process.env.CLOUDFLARE_TURN_KEY_ID;
+    const { commands, turnCalls } = routed([], ok);
+    const res = await POST(request({ action: "ice", room: ROOM }));
+    expect(await res.json()).toEqual({ iceServers: null });
+    expect(commands).toHaveLength(0);
+    expect(turnCalls).toHaveLength(0);
+  });
+
+  it("mints nothing for a room no console has claimed", async () => {
+    const { commands, turnCalls } = routed([0], ok);
+    const res = await POST(request({ action: "ice", room: ROOM }));
+    expect(await res.json()).toEqual({ iceServers: null });
+    expect(commands).toEqual([["EXISTS", HOST_KEY]]);
+    expect(turnCalls).toHaveLength(0);
+  });
+
+  it("hands an open room day-long credentials, without the port browsers block", async () => {
+    const { turnCalls } = routed([1], ok);
+    const res = await POST(request({ action: "ice", room: ROOM }));
+    expect(await res.json()).toEqual({
+      iceServers: [
+        { urls: ["stun:stun.cloudflare.com:3478"] },
+        {
+          urls: [
+            "turn:turn.cloudflare.com:3478?transport=udp",
+            "turns:turn.cloudflare.com:443?transport=tcp",
+          ],
+          username: "user",
+          credential: "pass",
+        },
+      ],
+    });
+    expect(turnCalls[0]?.url).toBe(
+      "https://rtc.live.cloudflare.com/v1/turn/keys/key-id/credentials/generate-ice-servers",
+    );
+    expect(new Headers(turnCalls[0]?.init?.headers).get("Authorization")).toBe("Bearer key-token");
+    expect(JSON.parse(String(turnCalls[0]?.init?.body))).toEqual({ ttl: 86_400 });
+  });
+
+  it("falls back to direct connections when the relay service fails", async () => {
+    routed([1], () => new Response("nope", { status: 500 }));
+    const res = await POST(request({ action: "ice", room: ROOM }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ iceServers: null });
   });
 });

@@ -49,12 +49,11 @@
 /// draining offers or answering phones with their own audio while the console
 /// reported nothing wrong. A stated denial beats an unstated takeover.
 ///
-/// A room nobody has claimed still accepts console actions without a secret, so
-/// a console tab opened before this deploy keeps working — the protection
-/// arrives with the next console restart, which is every Sunday. That allowance
-/// can be removed after 2026-10-01, by which point every console has restarted
-/// on a build that claims. Removing it means: `checkHost` refuses an absent
-/// host outright, and the "legacy" branches and tests below go.
+/// Console actions always need the secret. Until 2026-10-01 an unclaimed room
+/// also accepted them without one, so console tabs that predated claims kept
+/// working; that allowance was removed on 2026-11-08, after its date, because
+/// it let anyone who had read the printed code act as the console of a room
+/// whose console had not yet gone live.
 ///
 /// The rate limit below is in code rather than a Vercel Firewall rule because
 /// it has to be reasoned about alongside the polling rates it governs — and
@@ -274,11 +273,9 @@ interface HostCheck {
 /// Checks `host` against the room's claim, and — when `renew` is set, which is
 /// pull-offers — keeps the claim alive or takes the room if it is free.
 ///
-/// An UNCLAIMED room says yes to a request with NO secret: refusing would take
-/// down the room of every church whose console tab predates claims, and the
-/// whole point of the listener path is that it never becomes the thing that
-/// silences a service. (Allowance removable after 2026-10-01; see the header.)
-/// A CLAIMED room says yes only to the secret that claimed it.
+/// A request with NO secret is refused outright. An UNCLAIMED room says yes to
+/// any well-formed secret (and, when renewing, takes it). A CLAIMED room says
+/// yes only to the secret that claimed it.
 ///
 /// The renewing path is one command in the steady state: GETEX reads the
 /// claim and pushes its expiry out in the same trip, where the earlier GET +
@@ -289,12 +286,9 @@ interface HostCheck {
 /// for whoever asks next. If that SET loses a race with another console, one
 /// GET settles whose the room is.
 async function checkHost(room: string, host: string | undefined, renew: boolean): Promise<HostCheck> {
-  if (host === undefined) {
-    // Legacy: a console from before claims existed. Allowed while the room is
-    // nobody's; never renewing, never verified.
-    const held = await redis(["GET", hostKey(room)]);
-    return { allowed: typeof held !== "string", verified: false };
-  }
+  // No secret, no console. The allowance for consoles that predated claims
+  // expired on 2026-10-01 (see the header); every console now claims on start.
+  if (host === undefined) return { allowed: false, verified: false };
   let held: unknown;
   if (renew) {
     held = await redis(["GETEX", hostKey(room), "EX", ROOM_TTL_SECONDS]);
@@ -358,6 +352,55 @@ function bad(error: string, status = 400): Response {
   return Response.json({ error }, { status });
 }
 
+/// Cloudflare TURN, configured by two environment variables. Credentials are
+/// minted per request and live for a day — longer than any event, short
+/// enough that a copied one is not a standing tab on our account. Port 53 is
+/// filtered out: Cloudflare documents that browsers block it, and without
+/// trickle ICE (this app gathers fully before answering) it would cost every
+/// join a timeout.
+const TURN_TTL_SECONDS = 86_400;
+
+function turnConfigured(): boolean {
+  return Boolean(process.env.CLOUDFLARE_TURN_KEY_ID && process.env.CLOUDFLARE_TURN_API_TOKEN);
+}
+
+/// Null on any failure: a relay that cannot be reached must leave a phone
+/// exactly where it was without one, never stop it from joining.
+async function turnServers(): Promise<unknown[] | null> {
+  try {
+    const res = await fetch(
+      `https://rtc.live.cloudflare.com/v1/turn/keys/${process.env.CLOUDFLARE_TURN_KEY_ID}/credentials/generate-ice-servers`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${process.env.CLOUDFLARE_TURN_API_TOKEN}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ ttl: TURN_TTL_SECONDS }),
+      },
+    );
+    if (!res.ok) return null;
+    const body = (await res.json()) as { iceServers?: unknown };
+    if (!Array.isArray(body.iceServers)) return null;
+    return body.iceServers.flatMap((server) => {
+      const entry = server as { urls?: unknown; username?: unknown; credential?: unknown };
+      const urls = (Array.isArray(entry.urls) ? entry.urls : [entry.urls]).filter(
+        (u): u is string => typeof u === "string" && !/:53(\?|$)/.test(u),
+      );
+      if (urls.length === 0) return [];
+      return [
+        {
+          urls,
+          ...(typeof entry.username === "string" ? { username: entry.username } : {}),
+          ...(typeof entry.credential === "string" ? { credential: entry.credential } : {}),
+        },
+      ];
+    });
+  } catch {
+    return null;
+  }
+}
+
 export async function POST(request: Request): Promise<Response> {
   let body: Record<string, unknown>;
   try {
@@ -371,8 +414,8 @@ export async function POST(request: Request): Promise<Response> {
   if (typeof room !== "string" || !ROOM_PATTERN.test(room)) return bad("bad_room");
 
   // A malformed secret is refused before the store is touched, on every action
-  // that carries one. An absent secret is a different thing: on the actions
-  // that allow it, it means "a console from before claims" (see checkHost).
+  // that carries one. An absent secret is refused by checkHost, after it has
+  // been counted with the phones.
   const host = body["host"];
   if (host !== undefined && (typeof host !== "string" || !HOST_PATTERN.test(host))) {
     return bad("bad_host");
@@ -598,6 +641,17 @@ export async function POST(request: Request): Promise<Response> {
         // a stale list would offer a phone a language nobody is speaking.
         await redis(["SET", feedsKey(room), JSON.stringify(feeds), "EX", ROOM_TTL_SECONDS]);
         return Response.json({ ok: true });
+      }
+
+      // Relay credentials for a room a console has claimed: what lets a phone
+      // on isolated guest wifi or cellular reach the laptop at all. Null when
+      // this deployment has no relay configured, or the room is not open —
+      // the caller then stays on direct connections (STUN only), as before.
+      case "ice": {
+        if (!turnConfigured()) return Response.json({ iceServers: null });
+        const held = await redis(["EXISTS", hostKey(room)]);
+        if (held !== 1) return Response.json({ iceServers: null });
+        return Response.json({ iceServers: await turnServers() });
       }
 
       case "feeds": {

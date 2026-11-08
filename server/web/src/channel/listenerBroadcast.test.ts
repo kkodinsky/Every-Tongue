@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CAPTION_CHANNEL, ListenerBroadcast, MAX_LISTENERS, type ListenerFeed } from "./listenerBroadcast";
+import {
+  CAPTION_CHANNEL,
+  ListenerBroadcast,
+  MAX_LISTENERS,
+  ROOM_FULL_ANSWER,
+  type ListenerFeed,
+} from "./listenerBroadcast";
 import { SignalError, type PendingOffer, type RoomFeed } from "../lib/signaling";
 import type { CaptionLine } from "../lib/captionBuffer";
 import type { KeyValueStorage } from "../lib/settings";
@@ -353,11 +359,15 @@ describe("ListenerBroadcast", () => {
     const many = Array.from({ length: MAX_LISTENERS + 3 }, (_, i) =>
       offer(i.toString(16).padStart(8, "0")),
     );
-    const { broadcast, errors } = harness({ offers: [many] });
+    const { broadcast, errors, answers } = harness({ offers: [many] });
     broadcast.start();
     await settle();
     expect(broadcast.listenerCount).toBe(MAX_LISTENERS);
     expect(errors.some((e) => e.includes("listener limit reached"))).toBe(true);
+    // The three it could not seat are told so, rather than left to time out
+    // and conclude the event never started.
+    const refused = answers.filter((a) => a.sdp === ROOM_FULL_ANSWER).map((a) => a.peer);
+    expect(refused).toEqual(many.slice(MAX_LISTENERS).map((o) => o.peer));
     broadcast.stop();
   });
 

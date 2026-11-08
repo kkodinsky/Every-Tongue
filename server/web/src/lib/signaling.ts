@@ -285,6 +285,19 @@ export class SignalClient {
     return parsed.length > 0 ? parsed : null;
   }
 
+  /// Relay (TURN) servers for an open room, or null when the deployment has
+  /// none configured or the room is not open. Never throws: without a relay
+  /// the caller simply connects directly, as it always has.
+  async relayServers(room: string): Promise<RTCIceServer[] | null> {
+    try {
+      const result = await this.post({ action: "ice", room });
+      const servers = result["iceServers"];
+      return Array.isArray(servers) && servers.length > 0 ? (servers as RTCIceServer[]) : null;
+    } catch {
+      return null;
+    }
+  }
+
   async sendAnswer(room: string, peer: string, sdp: string, host?: string): Promise<void> {
     await this.post({ action: "answer", room, peer, sdp, ...(host ? { host } : {}) });
   }

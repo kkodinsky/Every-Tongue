@@ -84,8 +84,8 @@ describe("listener strings", () => {
   });
 
   it("builds the language notes around a name or a count", () => {
-    expect(stringsFor("en").langNoteOne("Estonian")).toBe("This service is in Estonian.");
-    expect(stringsFor("en").langNoteMany(3)).toBe("This service is in 3 languages.");
+    expect(stringsFor("en").langNoteOne("Estonian")).toBe("This event is in Estonian.");
+    expect(stringsFor("en").langNoteMany(3)).toBe("This event is in 3 languages.");
     expect(stringsFor("et").langNoteOne("Eesti keel")).toContain("Eesti keel");
     expect(stringsFor("ru").langNoteMany(2)).toContain("2");
   });
