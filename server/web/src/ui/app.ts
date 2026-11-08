@@ -72,7 +72,7 @@ class App {
       // model number gives the revision history, the way a piece of equipment
       // tells you its firmware — no new place in the navigation, and nothing
       // added to a screen the operator reads under time pressure.
-      el("h1", {}, ["Church Live Translate", this.modelTag]),
+      el("h1", {}, ["Every Tongue", this.modelTag]),
       el(
         "nav",
         { class: "nav" },

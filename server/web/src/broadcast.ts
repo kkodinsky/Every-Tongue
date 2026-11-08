@@ -14,7 +14,17 @@
 import "./spike.css";
 import { LISTEN_PATH } from "./lib/joinQr";
 import { blipToneUrl } from "./lib/toneWav";
-import { generateRoomCode, iceGathered, SignalClient, SignalError } from "./lib/signaling";
+import {
+  generateHostSecret,
+  generateRoomCode,
+  iceGathered,
+  SignalClient,
+  SignalError,
+} from "./lib/signaling";
+
+/// Console actions need the room's secret (api/signal.ts); this test page
+/// claims its room with one the same way the real console does.
+const hostSecret = generateHostSecret();
 
 /// Longer than any test run; the tone loops if a service outlasts it.
 const TONE_SECONDS = 300;
@@ -118,7 +128,7 @@ async function answer(peer: string, offerSdp: string): Promise<void> {
   await iceGathered(pc);
   const sdp = pc.localDescription?.sdp;
   if (!sdp) throw new Error("no local description after createAnswer");
-  await signal.sendAnswer(room, peer, sdp);
+  await signal.sendAnswer(room, peer, sdp, hostSecret);
   log(`${peer.slice(0, 8)}: answered`);
   renderPeers();
 }
@@ -126,7 +136,7 @@ async function answer(peer: string, offerSdp: string): Promise<void> {
 async function poll(): Promise<void> {
   while (polling && room) {
     try {
-      const offers = await signal.pullOffers(room);
+      const offers = await signal.pullOffers(room, hostSecret);
       for (const offer of offers) {
         log(`${offer.peer.slice(0, 8)}: offer received`);
         // Per-listener failures must not kill the poll loop; one phone on a bad

@@ -87,7 +87,7 @@ export const SYNCED_KEYS = [
 ///
 /// And the pair is only an opinion when `wifiSsid` is present. Settings writes
 /// "" for a name the operator cleared, so a present-but-empty name means
-/// "this church has no wifi on its sheet" and propagates; an ABSENT name means
+/// "this organization has no wifi on its sheet" and propagates; an ABSENT name means
 /// nobody has ever set or synced it here, and says nothing. That is what keeps
 /// a laptop that never typed the wifi — or a church row written before the
 /// wifi synced at all — from erasing it on the machines that have it.

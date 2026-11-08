@@ -113,7 +113,7 @@ function credentialStep(snapshot: SetupSnapshot): SetupStep {
     return {
       id: "credential",
       stamp: "Account",
-      value: "This church's own API key",
+      value: "Your organization's own API key",
       fix: null,
       state: "done",
     };
@@ -125,7 +125,7 @@ function credentialStep(snapshot: SetupSnapshot): SetupStep {
     id: "credential",
     stamp: "Account",
     value: "No API key",
-    fix: "Translation is paid, and it bills to this church's own Google AI Studio account. Add the key in Settings → API key.",
+    fix: "Translation is paid, and it bills to your organization's own Google AI Studio account. Add the key in Settings → API key.",
     state: "todo",
   };
 }

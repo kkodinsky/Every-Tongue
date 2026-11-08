@@ -264,6 +264,11 @@ export class SettingsScreen implements Screen {
     const templateLink = el("a", { href: "/glossary-template.md", download: "glossary.md" }, [
       "glossary-template.md",
     ]);
+    // Scripture, book names and a reverent register — sent to the translator
+    // for a keynote, those rules would do harm, so the church set is its own file.
+    const churchTemplateLink = el("a", { href: "/glossary-church.md", download: "glossary.md" }, [
+      "the church template",
+    ]);
     // Carrying the church's keys to another laptop, without this deployment
     // being able to read them.
     //
@@ -281,7 +286,7 @@ export class SettingsScreen implements Screen {
     this.keySyncHint = el("p", { class: "section-hint" }, [""]);
     this.keySyncPass = el("input", {
       type: "password",
-      placeholder: "Church passphrase",
+      placeholder: "Key passphrase",
       autocomplete: "off",
       spellcheck: false,
       onkeydown: (e: Event) => {
@@ -369,7 +374,9 @@ export class SettingsScreen implements Screen {
             "sent to the translator at the start of every session. Applies to all feeds; takes " +
             "effect at the next Go Live. Start from the template: ",
           templateLink,
-          " — edit it in any text editor and drop it back here.",
+          " (or ",
+          churchTemplateLink,
+          ", for services) — edit it in any text editor and drop it back here.",
         ]),
       ]),
     ]);
@@ -409,10 +416,10 @@ export class SettingsScreen implements Screen {
     const keyCard = el("div", { class: "chassis-section", "data-tour": "key" }, [
       el("span", { class: "silkscreen" }, ["API key"]),
       el("p", { class: "section-hint" }, [
-        "Translation is paid, and it bills to this church's own Google account. " +
+        "Translation is paid, and it bills to your organization's own Google account. " +
           "The key is kept in this browser and goes straight to Google. Nothing we run " +
           "ever sees it in the clear: the only copy that can reach our servers is the " +
-          "encrypted backup below, sealed under a passphrase that stays with the church.",
+          "encrypted backup below, sealed under a passphrase that stays with your organization.",
       ]),
       this.geminiKeyPicker.element,
       this.keySyncBlock,
@@ -486,7 +493,7 @@ export class SettingsScreen implements Screen {
     this.roomCodeInput = el("input", {
       type: "text",
       maxlength: ROOM_CODE_LENGTH,
-      placeholder: "New code each service",
+      placeholder: "New code each session",
       spellcheck: false,
       autocapitalize: "characters",
       value: s.fixedRoomCode ?? "",
@@ -572,7 +579,7 @@ export class SettingsScreen implements Screen {
         el("label", { class: "hint" }, [
           "Point the device's camera at this code. It opens a page that mirrors " +
             "this console and can control it. Anyone who can read this code can " +
-            "hold or end a service, so show it only at the desk.",
+            "hold or end a session, so show it only at the desk.",
         ]),
         this.remoteQr,
         this.remoteManual,
@@ -610,7 +617,7 @@ export class SettingsScreen implements Screen {
         el("span", { class: "switch-copy" }, [
           el("span", { class: "switch-title" }, ["Listeners on their phones"]),
           el("span", { class: "switch-hint" }, [
-            `Opens a room at Go Live. Congregants scan the QR, or open ${location.host}${LISTEN_PATH} on the church wifi and enter the code shown on the Live screen. Audio goes direct to their phones and never leaves the building.`,
+            `Opens a room at Go Live. Listeners scan the QR, or open ${location.host}${LISTEN_PATH} on the venue wifi and enter the code shown on the Live screen. Audio goes direct to their phones over the local network. When this console is signed in to an organization with the phone relay switched on, a phone that cannot reach the laptop (guest wifi that isolates devices, or cellular) gets its audio through that relay instead — off-site, via Cloudflare.`,
           ]),
         ]),
       ]),
@@ -620,7 +627,7 @@ export class SettingsScreen implements Screen {
         el("span", { class: "switch-copy" }, [
           el("span", { class: "switch-title" }, ["Remote control from another device"]),
           el("span", { class: "switch-hint" }, [
-            `Mirrors this console on a phone or tablet — meter, feeds, captions, event log — and lets it hold, resume, start and end the session. For a booth where this laptop is also running the slides. The device talks straight to this laptop over the church network; nothing about the service passes through our servers.`,
+            `Mirrors this console on a phone or tablet — meter, feeds, captions, event log — and lets it hold, resume, start and end the session. For a booth where this laptop is also running the slides. The device talks straight to this laptop over the local network; nothing about the event passes through our servers.`,
           ]),
         ]),
       ]),
@@ -629,7 +636,7 @@ export class SettingsScreen implements Screen {
         el("label", {}, ["Languages started on request"]),
         this.onDemandInput,
         el("label", { class: "hint" }, [
-          `A visitor whose language nobody configured can pick it on their phone, and this console opens a translation for it — up to this many at once, on top of the feeds above. Each one is another session billed to this church's API key, and each appears on the Live screen while it runs. Feeds are dropped again once nobody is listening. Set 0 to offer phones only the languages you configured.`,
+          `A visitor whose language nobody configured can pick it on their phone, and this console opens a translation for it — up to this many at once, on top of the feeds above. Each one is another session billed to your organization's API key, and each appears on the Live screen while it runs. Feeds are dropped again once nobody is listening. Set 0 to offer phones only the languages you configured.`,
         ]),
       ]),
       el("div", { class: "field" }, [
@@ -650,22 +657,22 @@ export class SettingsScreen implements Screen {
         ]),
         this.roomCodeError,
         el("label", { class: "hint" }, [
-          "Set one and the QR never changes, so it can be printed on the bulletin or a sign by the door. Leave it blank for a fresh code every service.",
+          "Set one and the QR never changes, so it can be printed on an agenda, a program or a sign by the door. Leave it blank for a fresh code every session.",
         ]),
       ]),
       el("div", { class: "field" }, [
-        el("label", {}, ["Church wifi (printed sheet)"]),
+        el("label", {}, ["Venue wifi (printed sheet)"]),
         this.wifiSsidInput,
         this.wifiPasswordInput,
         el("label", { class: "hint" }, [
-          "Adds a second QR to the printed sheet that joins the wifi, so a visitor scans one code then the other. Listener audio never leaves the building, so a phone on cellular hears nothing — this is how they get on the network without asking anyone. Leave the name blank to print the room code alone. When you are signed in, the wifi follows the church's account to any machine you sign in on.",
+          "Adds a second QR to the printed sheet that joins the wifi, so a visitor scans one code then the other. A phone on the same network as this laptop connects directly; without the relay, a phone on cellular hears nothing — this is how they get on the network without asking anyone. Leave the name blank to print the room code alone. When you are signed in, the wifi follows the organization's account to any machine you sign in on.",
         ]),
       ]),
       el("div", { class: "field" }, [
         el("label", {}, ["Output volume"]),
         el("div", { class: "gate-row fader-row" }, [this.volumeInput, this.volumeReadout]),
         el("span", { class: "hint" }, [
-          `The same fader as Volume on the Live screen, and it follows the church's account. ` +
+          `The same fader as Volume on the Live screen, and it follows the organization's account. ` +
             `Speakers and the desk get the translation ${Math.abs(HOUSE_TRIM_DB)} dB below this; phones get it as shown.`,
         ]),
       ]),
@@ -860,13 +867,13 @@ export class SettingsScreen implements Screen {
     this.keySyncOff.style.display = status === "off" ? "none" : "";
     this.keySyncAction.textContent = status === "locked" ? "Unlock" : "Back up keys";
     this.keySyncPass.placeholder =
-      status === "locked" ? "Church passphrase" : "Choose a passphrase";
+      status === "locked" ? "Key passphrase" : "Choose a passphrase";
     this.keySyncHint.textContent = {
-      off: "Keys stay in this browser. Choose a passphrase and this church's keys travel to any machine you sign in on — encrypted here first, so we store them without being able to read them. Forget the passphrase and they cannot be recovered; you would paste the key again, which is where you are now.",
+      off: "Keys stay in this browser. Choose a passphrase and your organization's keys travel to any machine you sign in on — encrypted here first, so we store them without being able to read them. Forget the passphrase and they cannot be recovered; you would paste the key again, which is where you are now.",
       locked:
-        "This church has keys stored. Enter the passphrase to bring them onto this machine. The console works meanwhile with whatever keys this browser already has.",
+        "This organization has keys stored. Enter the passphrase to bring them onto this machine. The console works meanwhile with whatever keys this browser already has.",
       unlocked:
-        "Stored for this church and kept up to date as keys change. Sign in on another machine and enter the passphrase to get them there.",
+        "Stored for this organization and kept up to date as keys change. Sign in on another machine and enter the passphrase to get them there.",
     }[status];
   }
 

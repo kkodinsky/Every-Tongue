@@ -151,7 +151,7 @@ export class KeySync {
     if (sealed === null) {
       this.state = "off";
       this.onChange();
-      return { ok: false, message: "This church has no stored keys." };
+      return { ok: false, message: "This organization has no stored keys." };
     }
     const payload = await openKeys(passphrase, sealed);
     if (payload === null) {

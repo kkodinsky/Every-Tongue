@@ -79,7 +79,7 @@ export class GateScreen {
     this.emailInput = el("input", {
       type: "email",
       autocomplete: "username",
-      placeholder: "you@church.org",
+      placeholder: "you@example.org",
     });
     this.passwordInput = el("input", {
       type: "password",
@@ -100,15 +100,15 @@ export class GateScreen {
 
     this.nameInput = el("input", {
       type: "text",
-      placeholder: "e.g. Example Church Kogudus",
+      placeholder: "e.g. Northwind Summit, or Grace Church",
       onkeydown: (e) => {
         if ((e as KeyboardEvent).key === "Enter") void this.createChurch();
       },
     });
-    this.nameButton = el("button", { onclick: () => void this.createChurch() }, ["Create church"]);
+    this.nameButton = el("button", { onclick: () => void this.createChurch() }, ["Create organization"]);
     this.nameForm = el("div", {}, [
       el("div", { class: "field" }, [
-        el("label", {}, ["Church name"]),
+        el("label", {}, ["Organization name"]),
         this.nameInput,
         el("label", { class: "hint" }, ["What operators see on the console's Setup screen."]),
       ]),
@@ -135,7 +135,7 @@ export class GateScreen {
     this.resetEmailInput = el("input", {
       type: "email",
       autocomplete: "username",
-      placeholder: "you@church.org",
+      placeholder: "you@example.org",
       onkeydown: (e) => {
         if ((e as KeyboardEvent).key === "Enter") void this.sendReset();
       },
@@ -218,7 +218,7 @@ export class GateScreen {
     this.shell = el("div", { class: "gate" }, [
       el("div", { class: "chassis gate-card" }, [
         el("div", { class: "chassis-section" }, [
-          el("span", { class: "silkscreen" }, ["Church Live Translate"]),
+          el("span", { class: "silkscreen" }, ["Every Tongue"]),
           this.title,
           this.blurb,
           this.error,
@@ -323,10 +323,10 @@ export class GateScreen {
         : forgetting
           ? "Reset your password"
           : naming
-            ? "Name your church"
+            ? "Name your organization"
             : busy
               ? "Working…"
-              : "Sign in to your church";
+              : "Sign in to your organization";
     this.blurb.textContent = recovering
       ? `Choose a new password for ${state.email}. You will be signed in once it is set.`
       : sent
@@ -334,10 +334,10 @@ export class GateScreen {
         : forgetting
           ? "Tell us the address you signed up with."
           : naming
-            ? "This is the last step. Your current settings become the church's saved setup."
+            ? "This is the last step. Your current settings become the organization's saved setup."
             : busy
               ? ""
-              : "Your church's setup follows the account, so any laptop at the desk picks up where the last one left off. Free — your church brings its own API key.";
+              : "Your organization's setup follows the account, so any laptop at the desk picks up where the last one left off. Free — you bring your own API key.";
 
     this.error.textContent = state.kind === "error" ? state.message : "";
     this.error.style.display = state.kind === "error" ? "" : "none";

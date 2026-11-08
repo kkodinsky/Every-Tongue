@@ -2,9 +2,12 @@
 /// the console's laptop swap one SDP each through here, then talk directly.
 ///
 /// Only SDP passes through. Once the peer connection is up the audio goes
-/// straight across the church's LAN and never reaches this function — which is
-/// the whole reason listener streaming costs nothing to run, and why this stays
-/// a few hundred bytes per join rather than a media path.
+/// straight across the venue's network and never reaches this function, and
+/// this stays a few hundred bytes per join rather than a media path. The one
+/// exception is a deployment with a TURN relay configured (the `ice` action,
+/// below): there, a phone that cannot reach the laptop directly — isolated
+/// guest wifi, cellular — gets its audio relayed through Cloudflare, billed to
+/// the deployment owner. Direct paths are still preferred whenever they exist.
 ///
 /// UNAUTHENTICATED ON THE PHONE SIDE, deliberately. It is reached by a
 /// congregant's phone that will never hold a credential, so for what a phone
@@ -49,12 +52,13 @@
 /// draining offers or answering phones with their own audio while the console
 /// reported nothing wrong. A stated denial beats an unstated takeover.
 ///
-/// A room nobody has claimed still accepts console actions without a secret, so
-/// a console tab opened before this deploy keeps working — the protection
-/// arrives with the next console restart, which is every Sunday. That allowance
-/// can be removed after 2026-10-01, by which point every console has restarted
-/// on a build that claims. Removing it means: `checkHost` refuses an absent
-/// host outright, and the "legacy" branches and tests below go.
+/// Console actions always need A secret. Until 2026-10-01 an unclaimed room
+/// also accepted them with none, so console tabs that predated claims kept
+/// working; that allowance was removed on 2026-11-08, after its date. What it
+/// closes is narrow: a request with no secret at all is no longer the console.
+/// It does NOT stop someone who has read the printed code from claiming a free
+/// room first with a secret of their own — that is the stated denial trade-off
+/// above, unchanged.
 ///
 /// The rate limit below is in code rather than a Vercel Firewall rule because
 /// it has to be reasoned about alongside the polling rates it governs — and
@@ -181,7 +185,7 @@ const PEER_ROLES = new Set(["listener", "remote"]);
 /// Not `claim-room` or `release-room`: the first is by nature made before there
 /// is a claim to check against, and the second is one request per stop. Both
 /// count with the phones.
-const VERIFIED_HOST_ACTIONS = new Set(["pull-offers", "answer", "publish-feeds"]);
+const VERIFIED_HOST_ACTIONS = new Set(["pull-offers", "answer", "publish-feeds", "ice"]);
 
 /// The Vercel Marketplace integration injects Upstash credentials under either
 /// UPSTASH_* or the older KV_* aliases depending on how the store was created.
@@ -274,11 +278,9 @@ interface HostCheck {
 /// Checks `host` against the room's claim, and — when `renew` is set, which is
 /// pull-offers — keeps the claim alive or takes the room if it is free.
 ///
-/// An UNCLAIMED room says yes to a request with NO secret: refusing would take
-/// down the room of every church whose console tab predates claims, and the
-/// whole point of the listener path is that it never becomes the thing that
-/// silences a service. (Allowance removable after 2026-10-01; see the header.)
-/// A CLAIMED room says yes only to the secret that claimed it.
+/// A request with NO secret is refused outright. An UNCLAIMED room says yes to
+/// any well-formed secret (and, when renewing, takes it). A CLAIMED room says
+/// yes only to the secret that claimed it.
 ///
 /// The renewing path is one command in the steady state: GETEX reads the
 /// claim and pushes its expiry out in the same trip, where the earlier GET +
@@ -289,12 +291,9 @@ interface HostCheck {
 /// for whoever asks next. If that SET loses a race with another console, one
 /// GET settles whose the room is.
 async function checkHost(room: string, host: string | undefined, renew: boolean): Promise<HostCheck> {
-  if (host === undefined) {
-    // Legacy: a console from before claims existed. Allowed while the room is
-    // nobody's; never renewing, never verified.
-    const held = await redis(["GET", hostKey(room)]);
-    return { allowed: typeof held !== "string", verified: false };
-  }
+  // No secret, no console. The allowance for consoles that predated claims
+  // expired on 2026-10-01 (see the header); every console now claims on start.
+  if (host === undefined) return { allowed: false, verified: false };
   let held: unknown;
   if (renew) {
     held = await redis(["GETEX", hostKey(room), "EX", ROOM_TTL_SECONDS]);
@@ -358,6 +357,146 @@ function bad(error: string, status = 400): Response {
   return Response.json({ error }, { status });
 }
 
+/// Cloudflare TURN, configured by two environment variables. The relay is
+/// billed to whoever owns this deployment, so credentials are handed out only
+/// to a console that (a) holds the room it asks for, by its secret, and (b) is
+/// signed in to an organization the owner has switched the relay on for — a
+/// room code on a door sign, a self-minted secret on a free code, or a fresh
+/// free account gets nothing. Phones never ask: one side of a
+/// connection on the relay is enough to reach a phone on isolated wifi or
+/// cellular, so only the console needs credentials.
+///
+/// Bounded three ways on top of that: one credential set per room, reused
+/// until shortly before it expires; six hours of life, longer than an event and
+/// much shorter than a standing tab; and a per-account cap on fresh sets a day.
+/// Port 53 is filtered out: Cloudflare documents that browsers block it, and
+/// without trickle ICE it would cost every join a timeout.
+const TURN_TTL_SECONDS = 6 * 3600;
+/// Reused for less than the credential lives, so a console handed the cached
+/// set still has an hour of margin.
+const TURN_CACHE_SECONDS = 5 * 3600;
+/// Fresh credential sets per account per day. A real console mints one per
+/// room per five hours; this only bounds an account that has been scripted.
+const TURN_MINTS_PER_ACCOUNT_PER_DAY = 20;
+/// Fresh sets per day across the whole deployment: a backstop behind the
+/// entitlement, so even an owner-approved organization whose console is
+/// compromised or misbehaving cannot run up an open-ended bill. Generous for
+/// real use (a busy weekend is a few dozen rooms); past it, consoles connect
+/// directly as they did before the relay existed.
+const TURN_MINTS_PER_DAY = 200;
+/// Outside services get this long. A relay that is slow must cost a console a
+/// few seconds once, never an event.
+const OUTSIDE_TIMEOUT_MS = 3000;
+
+const iceKey = (room: string) => `sig:${room}:ice`;
+const today = () => new Date().toISOString().slice(0, 10);
+const mintKey = (account: string) => `sig:icecap:${account}:${today()}`;
+const globalMintKey = () => `sig:icecap:all:${today()}`;
+
+function turnConfigured(): boolean {
+  return Boolean(process.env.CLOUDFLARE_TURN_KEY_ID && process.env.CLOUDFLARE_TURN_API_TOKEN);
+}
+
+/// The account behind a Supabase access token, when that account belongs to
+/// an organization the owner has switched the relay on for
+/// (`churches.relay_enabled`, writable only with the service role — see
+/// supabase/migrations/20261108150000_relay_entitlement.sql). Signing up is
+/// free and instant, so being signed in proves nothing about who pays; the flag
+/// is the gate.
+///
+/// One request does both jobs: PostgREST checks the token (a bad one is a 401)
+/// and row-level security returns only the caller's own memberships. Null for
+/// no token, a bad one, no organization with the relay on, no Supabase
+/// configured, or Supabase not answering in time.
+async function relayAccount(token: unknown): Promise<string | null> {
+  const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
+  const key = process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+  if (typeof token !== "string" || token.length < 20 || token.length > 4096 || !url || !key) return null;
+  try {
+    const res = await fetch(
+      `${url}/rest/v1/memberships?select=user_id,churches(relay_enabled)&limit=20`,
+      {
+        headers: { apikey: key, Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(OUTSIDE_TIMEOUT_MS),
+      },
+    );
+    if (!res.ok) return null;
+    const rows = (await res.json()) as unknown;
+    if (!Array.isArray(rows)) return null;
+    for (const row of rows) {
+      const r = row as { user_id?: unknown; churches?: { relay_enabled?: unknown } | null };
+      if (typeof r.user_id === "string" && r.churches?.relay_enabled === true) return r.user_id;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/// Null on any failure: a relay that cannot be reached leaves the console
+/// exactly where it was without one.
+async function turnServers(): Promise<unknown[] | null> {
+  try {
+    const res = await fetch(
+      `https://rtc.live.cloudflare.com/v1/turn/keys/${process.env.CLOUDFLARE_TURN_KEY_ID}/credentials/generate-ice-servers`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${process.env.CLOUDFLARE_TURN_API_TOKEN}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ ttl: TURN_TTL_SECONDS }),
+        signal: AbortSignal.timeout(OUTSIDE_TIMEOUT_MS),
+      },
+    );
+    if (!res.ok) return null;
+    const body = (await res.json()) as { iceServers?: unknown };
+    if (!Array.isArray(body.iceServers)) return null;
+    const servers = body.iceServers.flatMap((server) => {
+      const entry = server as { urls?: unknown; username?: unknown; credential?: unknown };
+      const urls = (Array.isArray(entry.urls) ? entry.urls : [entry.urls]).filter(
+        (u): u is string => typeof u === "string" && !/:53(\?|$)/.test(u),
+      );
+      if (urls.length === 0) return [];
+      return [
+        {
+          urls,
+          ...(typeof entry.username === "string" ? { username: entry.username } : {}),
+          ...(typeof entry.credential === "string" ? { credential: entry.credential } : {}),
+        },
+      ];
+    });
+    return servers.length > 0 ? servers : null;
+  } catch {
+    return null;
+  }
+}
+
+/// The relay for `room`, for a console already verified as its holder.
+async function relayFor(room: string, auth: unknown): Promise<unknown[] | null> {
+  if (!turnConfigured()) return null;
+  const account = await relayAccount(auth);
+  if (!account) return null;
+  const cached = await redis(["GET", iceKey(room)]);
+  if (typeof cached === "string") {
+    try {
+      const parsed = JSON.parse(cached) as unknown;
+      if (Array.isArray(parsed)) return parsed;
+    } catch {
+      /* re-mint below */
+    }
+  }
+  const mints = await redis(["INCR", mintKey(account)]);
+  if (mints === 1) await redis(["EXPIRE", mintKey(account), 86_400]);
+  if (typeof mints !== "number" || mints > TURN_MINTS_PER_ACCOUNT_PER_DAY) return null;
+  const all = await redis(["INCR", globalMintKey()]);
+  if (all === 1) await redis(["EXPIRE", globalMintKey(), 86_400]);
+  if (typeof all !== "number" || all > TURN_MINTS_PER_DAY) return null;
+  const servers = await turnServers();
+  if (servers) await redis(["SET", iceKey(room), JSON.stringify(servers), "EX", TURN_CACHE_SECONDS]);
+  return servers;
+}
+
 export async function POST(request: Request): Promise<Response> {
   let body: Record<string, unknown>;
   try {
@@ -371,8 +510,8 @@ export async function POST(request: Request): Promise<Response> {
   if (typeof room !== "string" || !ROOM_PATTERN.test(room)) return bad("bad_room");
 
   // A malformed secret is refused before the store is touched, on every action
-  // that carries one. An absent secret is a different thing: on the actions
-  // that allow it, it means "a console from before claims" (see checkHost).
+  // that carries one. An absent secret is refused by checkHost, after it has
+  // been counted with the phones.
   const host = body["host"];
   if (host !== undefined && (typeof host !== "string" || !HOST_PATTERN.test(host))) {
     return bad("bad_host");
@@ -598,6 +737,15 @@ export async function POST(request: Request): Promise<Response> {
         // a stale list would offer a phone a language nobody is speaking.
         await redis(["SET", feedsKey(room), JSON.stringify(feeds), "EX", ROOM_TTL_SECONDS]);
         return Response.json({ ok: true });
+      }
+
+      // Relay credentials, for the console that holds this room and is
+      // signed in (see relayFor). Null when that is not this request, the
+      // deployment has no relay, or the relay is unreachable — the console
+      // then connects directly, as it always has.
+      case "ice": {
+        if (!check?.verified) return Response.json({ iceServers: null });
+        return Response.json({ iceServers: await relayFor(room, body["auth"]) });
       }
 
       case "feeds": {

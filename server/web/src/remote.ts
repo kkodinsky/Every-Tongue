@@ -977,7 +977,7 @@ if (!window.isSecureContext) {
     true,
     "This page needs a secure address. Pairing uses browser cryptography that " +
       "only works over https:// (or on the laptop itself), so a plain " +
-      "http://<address> on the local network cannot pair. Open the church's " +
+      "http://<address> on the local network cannot pair. Open the console's " +
       "own https address on this device — the same one the console is on.",
   );
   pairLink.hidden = true;

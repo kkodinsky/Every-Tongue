@@ -185,7 +185,7 @@ export class Account {
 
   /// Create an operator account. Whether a session comes back depends on
   /// whether the project requires email confirmation, and the console handles
-  /// both: with a session the operator lands on "name your church", without
+  /// both: with a session the operator lands on "name your organization", without
   /// one they are told to confirm first. Naming the church is a separate step
   /// either way, so a confirmation round trip can never lose the name.
   async signUp(email: string, password: string): Promise<void> {
@@ -268,7 +268,7 @@ export class Account {
     }
     const church = data as { id?: unknown; name?: unknown } | null;
     if (typeof church?.id !== "string" || typeof church.name !== "string") {
-      this.set({ kind: "error", message: "The church was not created." });
+      this.set({ kind: "error", message: "The organization was not created." });
       return;
     }
     // A brand-new church has no saved setup, so this browser's is the seed —

@@ -34,16 +34,28 @@ import type { KeyValueStorage } from "../lib/settings";
 /// did not carry, so a console-created channel would never be negotiated.
 export const CAPTION_CHANNEL = "captions";
 
-/// Public STUN only, deliberately. TURN would relay media through a paid server
-/// and defeat the whole design; a venue that blocks direct connections is a
-/// diagnosis to surface, not a cost to absorb silently.
+/// Direct connections first, always. When the deployment has a relay (TURN)
+/// configured, its servers are added on top once the room is claimed (see
+/// pollLoop): guest wifi that isolates clients, and phones on cellular, cannot
+/// reach the laptop any other way, and those are the norm at hotels and
+/// conference venues. ICE still prefers the direct path where one exists, so a
+/// church network that works today never touches the relay.
 export const LISTENER_ICE_SERVERS: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }];
 
 /// Past this the mesh is the wrong architecture and an SFU is needed. Refused
 /// loudly rather than degrading for everyone already connected.
 export const MAX_LISTENERS = 40;
 
+/// What the console sends in place of an SDP answer to a phone it is refusing
+/// because the room is full. Without it the phone waited out its whole answer
+/// window and then said "this hasn't started yet" in a room that was plainly
+/// running. Not an SDP, so no phone can mistake it for one; the server only
+/// checks that an answer is a non-empty string.
+export const ROOM_FULL_ANSWER = "x-every-tongue:room-full";
+
 const POLL_MS = 1000;
+const RELAY_RETRY_MS = 60_000;
+const RELAY_REFRESH_MS = 4 * 3600_000;
 /// Re-publish the language list this often even when it hasn't changed, so it
 /// outlives the room TTL for as long as the console is actually running.
 const FEED_REPUBLISH_MS = 60_000;
@@ -117,6 +129,9 @@ export interface ListenerBroadcastDeps {
   /// Where the per-room host secret is kept between console restarts. Defaults
   /// to the browser's localStorage; injected by tests.
   storage?: KeyValueStorage | null;
+  /// The signed-in account's access token, when there is one. The relay is
+  /// only handed to a signed-in console; without a token it is not asked for.
+  relayAuth?: () => string | null;
 }
 
 export interface ListenerInfo {
@@ -143,6 +158,11 @@ export class ListenerBroadcast {
   /// The secret this console holds its room with (api/signal.ts, claim-room).
   /// Presented on every console-side call; never handed to a phone.
   private hostSecret: string | null = null;
+  /// Relay servers for this room, when the deployment offers them; null means
+  /// direct connections only.
+  private relay: RTCIceServer[] | null = null;
+  private relayAskedAt = Number.NEGATIVE_INFINITY;
+  private relayAsking = false;
   /// Last language list successfully published, and when — so an unchanged list
   /// costs one request a minute rather than one a second.
   private publishedFeeds: string | null = null;
@@ -262,6 +282,8 @@ export class ListenerBroadcast {
     this.polling = false;
     this.roomCode = null;
     this.hostSecret = null;
+    this.relay = null;
+    this.relayAskedAt = Number.NEGATIVE_INFINITY;
     for (const { pc } of this.peers.values()) {
       try {
         pc.close();
@@ -298,12 +320,45 @@ export class ListenerBroadcast {
     }
   }
 
+  /// Whether phones that cannot reach this laptop directly can be relayed.
+  get hasRelay(): boolean {
+    return this.relay !== null;
+  }
+
+  /// Asks for relay credentials from the poll loop, never blocking it: phones
+  /// that arrive before an answer connect directly. A miss (not signed in yet,
+  /// a blip, the relay down) is asked again a minute later rather than leaving
+  /// the whole event without a relay; a hit is refreshed every four hours, well
+  /// inside the credentials' six, so a console left running for days keeps
+  /// handing out live ones.
+  private refreshRelay(room: string): void {
+    const auth = this.deps.relayAuth?.() ?? null;
+    if (!auth || !this.hostSecret || this.relayAsking) return;
+    const now = this.deps.now?.() ?? Date.now();
+    const every = this.relay ? RELAY_REFRESH_MS : RELAY_RETRY_MS;
+    if (now - this.relayAskedAt < every) return;
+    this.relayAskedAt = now;
+    this.relayAsking = true;
+    void this.deps.signal
+      .relayServers(room, this.hostSecret, auth)
+      .then((servers) => {
+        if (this.roomCode !== room) return;
+        const had = this.relay !== null;
+        if (servers) this.relay = servers;
+        if (had !== (this.relay !== null)) this.deps.onChange();
+      })
+      .finally(() => {
+        this.relayAsking = false;
+      });
+  }
+
   private async pollLoop(): Promise<void> {
     const claimedRoom = this.roomCode;
     if (!claimedRoom || !(await this.claimRoom(claimedRoom))) return;
     while (this.polling) {
       const room = this.roomCode;
       if (!room) break;
+      this.refreshRelay(room);
       await this.publishLanguages(room);
       this.pushCaptions();
       // Contained like everything else here: the sweep decides whether to shut
@@ -406,12 +461,22 @@ export class ListenerBroadcast {
   /// that is still negotiating.
   private acceptOffer(offer: PendingOffer): void {
     if (this.peers.size >= MAX_LISTENERS) {
-      this.deps.onError(`listener limit reached (${MAX_LISTENERS}) — ${offer.peer.slice(0, 8)} refused`);
+      this.deps.onError(`listener limit reached (${MAX_LISTENERS}) — ${offer.peer.slice(0, 8)} told the room is full`);
+      const room = this.roomCode;
+      if (room) {
+        void this.deps.signal
+          .sendAnswer(room, offer.peer, ROOM_FULL_ANSWER, this.hostSecret ?? undefined)
+          .catch(() => {
+            /* the phone falls back to its own timeout */
+          });
+      }
       return;
     }
     if (this.peers.has(offer.peer)) return; // duplicate offer from a retry
 
-    const pc = this.deps.createPeer?.() ?? new RTCPeerConnection({ iceServers: LISTENER_ICE_SERVERS });
+    const pc = this.deps.createPeer?.() ?? new RTCPeerConnection({
+        iceServers: [...LISTENER_ICE_SERVERS, ...(this.relay ?? [])],
+      });
     this.peers.set(offer.peer, { pc, language: offer.lang ?? "…" });
     // The phone opens this if it wants to read along; an older one never does,
     // and then nothing here ever runs.
