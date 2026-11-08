@@ -185,6 +185,37 @@ The relay fixes reach, not scale: the console still sends one stream per
 phone and still caps the room at 40 (`MAX_LISTENERS`). Phone 41 is told the
 room is full. Past that needs an SFU.
 
+## Included translation time (trial, Event Pass, Managed)
+
+An organization without its own Google key can translate on the deployment's
+key, drawing on a balance in `churches.translation_seconds` (seconds of
+one-language translation; an hour in two languages is 7,200). The console asks
+`api/gemini-token.ts` for a one-session token, the server takes up to 15
+minutes from the balance up front and gives back what goes unused when the
+session ends, measured on its own clock. Every new organization gets a 30-minute
+trial on its first session (at most 50 new trials a day across the deployment).
+
+Needs, in Vercel (production):
+
+```
+GEMINI_API_KEY              the owner's PAID Google AI key (free-tier keys train on the audio)
+SUPABASE_SERVICE_ROLE_KEY   writes the balance; never exposed to a browser
+```
+
+plus the `VITE_SUPABASE_*` pair and the Upstash store already used elsewhere,
+and the migration `supabase/migrations/20261108170000_translation_balance.sql`.
+
+Selling time is a SQL statement in the Supabase SQL editor:
+
+```sql
+-- Event Pass: 8 hours in 2 languages
+update public.churches set translation_seconds = translation_seconds + 57600 where name = 'Organization name';
+-- Managed month: 25 hours in 2 languages (50 language-hours)
+update public.churches set translation_seconds = translation_seconds + 180000 where name = 'Organization name';
+```
+
+An organization with its own key selected always uses that key instead.
+
 ## Church accounts (optional)
 
 Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (Production) to

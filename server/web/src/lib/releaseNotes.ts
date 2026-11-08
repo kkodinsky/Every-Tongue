@@ -35,6 +35,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "1.3",
+    date: "2026-11-08",
+    title: "Translate without a key on included time",
+    lines: [
+      "An organization without its own Google key can now go live on included translation time: a 30-minute trial for every new organization, and more with an Event Pass or a Managed plan. Setup shows how much is left.",
+      "If your organization has its own key selected, nothing changes — the console always uses your key first.",
+    ],
+  },
+  {
     version: "1.2",
     date: "2026-11-08",
     title: "Phones off the wifi can listen, a full room says so, and a failed feed retries",

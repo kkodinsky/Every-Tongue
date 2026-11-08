@@ -7,6 +7,7 @@ import {
   floatToPcm16Base64,
   GEMINI_INPUT_RATE,
   GEMINI_OUTPUT_RATE,
+  geminiTokenWsUrl,
   geminiWsUrl,
   parseGeminiMessage,
   pcm16Base64ToFloat,
@@ -50,6 +51,12 @@ export interface GeminiDeps {
   /// the console became bring-your-own-key only on 2026-08-19, so a missing key
   /// means nobody has finished setup, not that a mint failed.
   apiKey: () => string | null;
+  /// Included time: a one-session Gemini token from /api/gemini-token, asked
+  /// for only when there is no own key. Resolves null when the organization
+  /// has no time left; rejects when the server could not be reached.
+  includedToken?: () => Promise<IncludedGrant | null>;
+  /// Gives back what a session did not use. Fire-and-forget.
+  releaseIncluded?: (id: string) => void;
   wsUrl?: string;
   inputDeviceId: string | null;
   inputChannel: number | null;
@@ -198,6 +205,9 @@ export class GeminiChannel implements ChannelHandle {
   /// the model has already refused it. Per-channel and sticky: once refused we
   /// never ask again for the life of the feed.
   private askedToLiftCap = false;
+  /// The included-time grant the current session runs on, if any: given back
+  /// (unused part) whenever that session ends, however it ends.
+  private grantId: string | null = null;
   private capLiftRefused = false;
 
   constructor(private readonly deps: GeminiDeps) {
@@ -233,11 +243,32 @@ export class GeminiChannel implements ChannelHandle {
       this.playbackReadyResolve = resolve;
     });
     try {
+      // The organization's own key, or else a slice of its included time.
       const apiKey = this.deps.apiKey();
+      let grant: IncludedGrant | null = null;
       if (!apiKey) {
-        throw new Error(
-          "No Gemini API key selected — add your organization's key in Settings.",
-        );
+        if (!this.deps.includedToken) {
+          throw new Error("No Gemini API key selected — add your organization's key in Settings.");
+        }
+        try {
+          grant = await this.deps.includedToken();
+        } catch (e) {
+          // A deployment that is not set up for included time is a fact, not a
+          // blip: said once, not retried every few seconds.
+          if (e instanceof Error && (e as { permanent?: boolean }).permanent) throw e;
+          // Our server or the network, not this channel: a drop, retried.
+          throw new SocketNeverOpened("could not reach the included-time service");
+        }
+        if (!grant) {
+          throw new Error(
+            "Included translation time is used up — add your organization's own key in Settings, or ask us for more time.",
+          );
+        }
+        if (this.cancelled(epoch)) {
+          this.deps.releaseIncluded?.(grant.id);
+          return;
+        }
+        this.grantId = grant.id;
       }
       if (this.cancelled(epoch)) return;
 
@@ -280,9 +311,11 @@ export class GeminiChannel implements ChannelHandle {
 
       // Socket first, then audio: setup must be acknowledged before chunks.
       const ws = new WebSocket(
-        this.deps.wsUrl
-          ? `${this.deps.wsUrl}?key=${encodeURIComponent(apiKey)}`
-          : geminiWsUrl(apiKey),
+        grant
+          ? geminiTokenWsUrl(grant.token)
+          : this.deps.wsUrl
+            ? `${this.deps.wsUrl}?key=${encodeURIComponent(apiKey!)}`
+            : geminiWsUrl(apiKey!),
       );
       this.ws = ws;
       // ArrayBuffer rather than Blob: a Blob has to be read asynchronously, and
@@ -372,6 +405,7 @@ export class GeminiChannel implements ChannelHandle {
       // reported failure.
       closeQuietly(this.ws);
       this.ws = null;
+      this.releaseGrant();
       this.releaseEverything();
       const reason = e instanceof Error ? e.message : "Gemini start failed";
       // Except on a feed that is already retrying after an outage: a USB
@@ -420,6 +454,13 @@ export class GeminiChannel implements ChannelHandle {
   private dropSocket(): void {
     closeQuietly(this.ws);
     this.ws = null;
+    this.releaseGrant();
+  }
+
+  private releaseGrant(): void {
+    if (this.grantId === null) return;
+    this.deps.releaseIncluded?.(this.grantId);
+    this.grantId = null;
   }
 
   private clearSetupTimer(): void {
@@ -783,6 +824,7 @@ export class GeminiChannel implements ChannelHandle {
     this.ws = null;
     this.setState({ kind: "idle" }); // before close() so onclose sees idle
     closeQuietly(ws);
+    this.releaseGrant();
     this.releaseEverything();
     this.closePlayback();
   }
@@ -852,6 +894,14 @@ export class GeminiChannel implements ChannelHandle {
 /// The handshake never completed: connection refused, DNS, or the open timed
 /// out. Named so start()'s catch can tell a drop from a local failure.
 class SocketNeverOpened extends Error {}
+
+/// One session's worth of included time: a token for the Constrained
+/// endpoint, the id that returns what goes unused, and how long it lasts.
+export interface IncludedGrant {
+  token: string;
+  id: string;
+  seconds: number;
+}
 
 /// Close a socket without hearing about it: its onclose is what turns a close
 /// into a drop, and this is a close we chose.

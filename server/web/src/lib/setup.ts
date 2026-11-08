@@ -35,7 +35,25 @@ export const SPEECH_LEVEL_DBFS = -40;
 /// so it was always going to be retired; keeping it also meant a church could
 /// reach Go Live without ever facing the one question this product cannot
 /// answer for them, which is whose account pays for the translation.
-export type Credential = "own-key" | null;
+/// Whose translation a session runs on: the organization's own Google key, or
+/// the included time it holds with us (trial, Event Pass, Managed plan).
+export type Credential = "own-key" | "included" | null;
+
+/// Included translation time, as the console knows it from the account. Null
+/// when nobody is signed in — included time belongs to an organization.
+export interface IncludedTime {
+  /// Seconds of one-language translation left.
+  seconds: number;
+  /// The organization has never had its trial; the first session grants it.
+  trialAvailable: boolean;
+}
+
+/// "27 min", "1 h 05 min" — what the console and remote say is left.
+export function formatIncluded(seconds: number): string {
+  const minutes = Math.floor(Math.max(0, seconds) / 60);
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")} min`;
+}
 
 /// `done` and `todo` are the required spine. `optional` is a step the console
 /// runs fine without (listeners on phones) — shown, never blocking, because a
@@ -64,6 +82,9 @@ export interface SetupStep {
 export interface SetupSnapshot {
   /// A named key is saved AND selected for this engine's provider.
   hasOwnKey: boolean;
+  /// Included time with us, when signed in. Optional so snapshots that predate
+  /// it (tests, the remote's mirror) read as "none".
+  included?: IncludedTime | null;
   /// The languages this console will actually speak on Go Live.
   languages: string[];
   /// Whether the browser has let us enumerate audio devices yet. False on a
@@ -94,14 +115,25 @@ export interface SetupSnapshot {
 /// The church's own key is the whole answer: it reaches the provider directly,
 /// which is why a church with its own account needs nothing at all from us to
 /// go live — including on a Sunday when our servers are down.
-export function credentialFor(snapshot: { hasOwnKey: boolean }): Credential {
-  return snapshot.hasOwnKey ? "own-key" : null;
+export function credentialFor(snapshot: {
+  hasOwnKey: boolean;
+  included?: IncludedTime | null;
+}): Credential {
+  // The organization's own key always wins: it is what they chose, and it
+  // never spends included time they may be saving for an event.
+  if (snapshot.hasOwnKey) return "own-key";
+  const included = snapshot.included;
+  if (included && (included.seconds > 0 || included.trialAvailable)) return "included";
+  return null;
 }
 
 /// The one hard gate. Everything else on the checklist can be wrong in a way
 /// the operator can hear and correct; without a credential there is nothing to
 /// hear, so this is what Go Live and the screen guard both ask.
-export function canOperate(snapshot: { hasOwnKey: boolean }): boolean {
+export function canOperate(snapshot: {
+  hasOwnKey: boolean;
+  included?: IncludedTime | null;
+}): boolean {
   return credentialFor(snapshot) !== null;
 }
 
@@ -116,6 +148,28 @@ function credentialStep(snapshot: SetupSnapshot): SetupStep {
       value: "Your organization's own API key",
       fix: null,
       state: "done",
+    };
+  }
+  if (credentialFor(snapshot) === "included") {
+    const included = snapshot.included!;
+    return {
+      id: "credential",
+      stamp: "Account",
+      value:
+        included.seconds > 0
+          ? `Included translation · ${formatIncluded(included.seconds)} left`
+          : "Included translation · 30 min trial",
+      fix: null,
+      state: "done",
+    };
+  }
+  if (snapshot.included && snapshot.included.seconds <= 0) {
+    return {
+      id: "credential",
+      stamp: "Account",
+      value: "Included time used up",
+      fix: "Add your organization's own Google AI key in Settings → API key, or ask us for an Event Pass or a Managed plan.",
+      state: "todo",
     };
   }
   // Names the provider and where to get the key, because "add an API key" sends

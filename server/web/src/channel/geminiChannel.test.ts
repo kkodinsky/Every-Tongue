@@ -70,6 +70,30 @@ describe("GeminiChannel after the reconnect ladder is spent", () => {
     expect(start).toHaveBeenCalledTimes(2);
   });
 
+  // Included time is paid for up front; a session that ends gives back the
+  // rest, however it ends.
+  it("gives back an included-time grant when its session drops or is stopped", async () => {
+    const released: string[] = [];
+    const ch = new GeminiChannel({
+      targetLanguage: "ru",
+      apiKey: () => null,
+      releaseIncluded: (id) => released.push(id),
+      inputDeviceId: null,
+      inputChannel: null,
+      inputChannelCount: 1,
+      outputDeviceId: null,
+    });
+    (ch as unknown as { start: () => Promise<void> }).start = vi.fn(async () => {});
+    const inner = ch as unknown as Internals & { grantId: string | null };
+    inner._state = { kind: "live" };
+    inner.grantId = "grant-1";
+    inner.handleDrop("socket closed 1006");
+    expect(released).toEqual(["grant-1"]);
+    inner.grantId = "grant-2";
+    ch.stop();
+    expect(released).toEqual(["grant-1", "grant-2"]);
+  });
+
   it("does not retry a feed the operator stopped", async () => {
     const { ch, inner, start } = channel();
     inner.handleDrop("socket closed 1006");

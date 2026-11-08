@@ -10,7 +10,7 @@ import { extractInputChannel, type ExtractedInput } from "../channel/channelExtr
 import { ListenerBroadcast, type ListenerFeed } from "../channel/listenerBroadcast";
 import { RemoteControl } from "../channel/remoteControl";
 import { SignalClient, type RoomFeed } from "../lib/signaling";
-import { GeminiChannel } from "../channel/geminiChannel";
+import { GeminiChannel, type IncludedGrant } from "../channel/geminiChannel";
 import { OutputRouter } from "../channel/outputRouter";
 import { GEMINI_TARGETS, geminiTargetName, isGeminiTarget } from "../lib/geminiLive";
 import { withinMs } from "../lib/timing";
@@ -269,7 +269,62 @@ export class AppStore {
   }
 
   private get credentialInputs() {
-    return { hasOwnKey: this.settings.geminiKeys.active() !== null };
+    const account = this.account.state;
+    const church = account.kind === "signed-in" ? account.church : null;
+    return {
+      hasOwnKey: this.settings.geminiKeys.active() !== null,
+      // Known once the account has read its balance; until then (or signed
+      // out) there is no included time to offer.
+      included:
+        church && typeof church.translationSeconds === "number"
+          ? { seconds: church.translationSeconds, trialAvailable: church.trialGranted !== true }
+          : null,
+    };
+  }
+
+  /// Included time for a feed: a one-session token from our server when the
+  /// organization has no key of its own, and the unused part given back when
+  /// the session ends. The balance shown in Setup is re-read after both.
+  private includedDeps(): {
+    includedToken: () => Promise<IncludedGrant | null>;
+    releaseIncluded: (id: string) => void;
+  } {
+    return {
+      includedToken: async () => {
+        const auth = this.account.accessToken;
+        if (!auth) return null;
+        const response = await fetch("/api/gemini-token", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "issue", auth }),
+        });
+        void this.account.refreshIncluded();
+        // No time left, or not an organization: nothing to retry.
+        if (response.status === 402 || response.status === 401) return null;
+        if (response.status === 501) {
+          throw Object.assign(
+            new Error("Included translation is not set up on this deployment — add your organization's own key in Settings."),
+            { permanent: true },
+          );
+        }
+        if (!response.ok) throw new Error(`included time unavailable (${response.status})`);
+        const grant = (await response.json()) as Partial<IncludedGrant>;
+        if (typeof grant.token !== "string" || typeof grant.id !== "string") {
+          throw new Error("included time: malformed grant");
+        }
+        return { token: grant.token, id: grant.id, seconds: Number(grant.seconds) || 0 };
+      },
+      releaseIncluded: (id) => {
+        void fetch("/api/gemini-token", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "release", id }),
+          keepalive: true,
+        })
+          .then(() => this.account.refreshIncluded())
+          .catch(() => {});
+      },
+    };
   }
 
   /// A screen's VU meter reporting what it just measured. Only the peak is
@@ -1157,6 +1212,7 @@ export class AppStore {
     const channel = new GeminiChannel({
       targetLanguage: slot.targetLanguage,
       apiKey: () => this.settings.geminiKeys.active(),
+      ...this.includedDeps(),
       inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []).deviceId,
       inputChannel: this.settings.inputChannel,
       inputChannelCount: this.inputChannelCount,
@@ -1207,6 +1263,7 @@ export class AppStore {
     const channel = new GeminiChannel({
       targetLanguage: language,
       apiKey: () => this.settings.geminiKeys.active(),
+      ...this.includedDeps(),
       inputDeviceId: resolveDevice(this.settings.inputDeviceId, this.devices?.inputs ?? []).deviceId,
       inputChannel: this.settings.inputChannel,
       inputChannelCount: this.inputChannelCount,

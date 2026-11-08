@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   canOperate,
   credentialFor,
+  formatIncluded,
   isReady,
   requiredProgress,
   setupSteps,
@@ -48,6 +49,32 @@ describe("credentials", () => {
   it("cannot operate without a key", () => {
     expect(canOperate({ hasOwnKey: false })).toBe(false);
     expect(credentialFor({ hasOwnKey: false })).toBeNull();
+  });
+
+  // Included time is the only thing besides an own key that can run a feed,
+  // and only while there is time (or a trial) to spend. Signed out: none.
+  it("runs on included time without a key, and only while there is time", () => {
+    expect(credentialFor({ hasOwnKey: false, included: { seconds: 1200, trialAvailable: false } })).toBe("included");
+    expect(credentialFor({ hasOwnKey: false, included: { seconds: 0, trialAvailable: true } })).toBe("included");
+    expect(canOperate({ hasOwnKey: false, included: { seconds: 0, trialAvailable: false } })).toBe(false);
+    expect(canOperate({ hasOwnKey: false, included: null })).toBe(false);
+  });
+
+  // A key the organization chose always wins over time it may be saving.
+  it("prefers the organization's own key to included time", () => {
+    expect(credentialFor({ hasOwnKey: true, included: { seconds: 3600, trialAvailable: false } })).toBe("own-key");
+  });
+
+  it("says how much included time is left, and what to do when it runs out", () => {
+    const left = step(snapshot({ hasOwnKey: false, included: { seconds: 1650, trialAvailable: false } }), "credential");
+    expect(left.state).toBe("done");
+    expect(left.value).toBe("Included translation · 27 min left");
+    const trial = step(snapshot({ hasOwnKey: false, included: { seconds: 0, trialAvailable: true } }), "credential");
+    expect(trial.value).toContain("30 min trial");
+    const out = step(snapshot({ hasOwnKey: false, included: { seconds: 0, trialAvailable: false } }), "credential");
+    expect(out.state).toBe("todo");
+    expect(out.fix).toContain("own Google AI key");
+    expect(formatIncluded(3900)).toBe("1 h 05 min");
   });
 
   // The instruction has to name the account a church actually needs to open.

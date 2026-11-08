@@ -27,16 +27,18 @@ export const GEMINI_WS_URL_CONSTRAINED =
 /// console holds the church's own API key and connects to the regular endpoint
 /// with `key=`.
 ///
-/// The Constrained endpoint above went with the OTHER credential — a
-/// short-lived token minted server-side from a key this deployment owned. That
-/// whole path was removed on 2026-08-19 when the console became
-/// bring-your-own-key only: there is no server key to mint from any more. The
-/// constant stays exported because the mispairing it documents is the kind that
-/// fails at 1008 "Method doesn't allow unregistered callers" in front of a
-/// congregation, and anyone who reintroduces ephemeral tokens needs to find
-/// this note before they find that error.
+/// The Constrained endpoint above goes with the OTHER credential: a one-session
+/// token minted server-side from the deployment's own key (api/gemini-token.ts)
+/// for an organization running on included time. Never mix the two: a token on
+/// the regular endpoint fails at 1008 "Method doesn't allow unregistered
+/// callers" in front of an audience, and a key on the Constrained one is a key
+/// sent where it does not belong.
 export function geminiWsUrl(apiKey: string): string {
   return `${GEMINI_WS_URL}?key=${encodeURIComponent(apiKey)}`;
+}
+
+export function geminiTokenWsUrl(token: string): string {
+  return `${GEMINI_WS_URL_CONSTRAINED}?access_token=${encodeURIComponent(token)}`;
 }
 
 export const GEMINI_INPUT_RATE = 16000;
