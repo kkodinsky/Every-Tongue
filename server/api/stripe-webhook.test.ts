@@ -24,11 +24,11 @@ async function deliver(event: unknown, opts: { header?: string; t?: number } = {
 /// Stripe's API (subscriptions read back) and Supabase's RPCs, by URL.
 function world(
   subscription: Record<string, unknown> = {},
-  opts: { rpcFails?: boolean; syncTakes?: boolean; sessions?: unknown[] } = {},
+  opts: { rpcFails?: boolean; sync?: string; sessions?: unknown[] } = {},
 ) {
   const rpcs: { fn: string; args: Record<string, unknown> }[] = [];
   const stripeCalls: string[] = [];
-  const stripeWrites: { method: string; url: string }[] = [];
+  const stripeWrites: { method: string; url: string; body?: string }[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -37,7 +37,7 @@ function world(
         return new Response(JSON.stringify({ data: opts.sessions ?? [] }));
       }
       if (url.startsWith("https://api.stripe.com/") && init?.method && init.method !== "GET") {
-        stripeWrites.push({ method: init.method, url });
+        stripeWrites.push({ method: init.method, url, ...(init.body ? { body: String(init.body) } : {}) });
         return new Response("{}");
       }
       if (url.startsWith("https://api.stripe.com/")) {
@@ -47,7 +47,7 @@ function world(
             id: "sub_1",
             status: "active",
             customer: "cus_1",
-            metadata: { org: ORG },
+            metadata: { org: ORG, product: "managed" },
             items: { data: [{ price: { id: "price_managed" }, current_period_end: 1_900_000_000 }] },
             ...subscription,
           }),
@@ -57,7 +57,7 @@ function world(
         if (opts.rpcFails) return new Response("no", { status: 500 });
         const fn = url.split("/").pop()!;
         rpcs.push({ fn, args: JSON.parse(String(init?.body)) });
-        if (fn === "billing_sync_subscription") return new Response(String(opts.syncTakes ?? true));
+        if (fn === "billing_sync_subscription") return new Response(JSON.stringify(opts.sync ?? "taken"));
         if (fn === "billing_link_customer") return new Response("");
         return new Response("true");
       }
@@ -148,14 +148,49 @@ describe("POST /api/stripe-webhook", () => {
     });
     expect(stripeCalls[0]).toBe("https://api.stripe.com/v1/subscriptions/sub_1");
     const sync = rpcs.find((r) => r.fn === "billing_sync_subscription")!;
-    expect(sync.args).toEqual({
+    const { read_at, ...rest } = sync.args;
+    expect(rest).toEqual({
       church: ORG,
       subscription: "sub_1",
       new_plan: "managed",
       status: "past_due",
       period_end: new Date(1_900_000_000 * 1000).toISOString(),
       cancel_at_period_end: false,
+      customer: "cus_1",
     });
+    // The moment the data was current, so an older read cannot overwrite it.
+    expect(Date.now() - Date.parse(String(read_at))).toBeLessThan(5000);
+  });
+
+  // Two deliveries handled at once: the database keeps the newer read, and
+  // the older one is not mistaken for a second subscription.
+  it("neither cancels nor withholds hours from a subscription whose read was stale", async () => {
+    const { rpcs, stripeWrites } = world({}, { sync: "stale" });
+    await deliver({
+      id: "e",
+      type: "invoice.paid",
+      data: { object: { id: "in_5", billing_reason: "subscription_cycle", subscription: "sub_1" } },
+    });
+    expect(stripeWrites).toHaveLength(0);
+    expect(rpcs.find((r) => r.fn === "billing_grant")!.args["grant_key"]).toBe("invoice:in_5");
+  });
+
+  // Comp is the owner's word; the webhook neither overwrites it nor cancels
+  // what the organization still pays for. The owner does that in Stripe.
+  it("leaves a comp organization's subscription alone", async () => {
+    const { stripeWrites } = world({}, { sync: "comp" });
+    await deliver({ id: "e", type: "customer.subscription.updated", data: { object: { id: "sub_1" } } });
+    expect(stripeWrites).toHaveLength(0);
+  });
+
+  // A plan switched by hand changes the price, not the product written at
+  // checkout; brought up to date so a later price change cannot misread it.
+  it("updates the recorded product after a switch by price", async () => {
+    const { stripeWrites } = world({ metadata: { org: ORG, product: "byok" } });
+    await deliver({ id: "e", type: "customer.subscription.updated", data: { object: { id: "sub_1" } } });
+    expect(stripeWrites).toEqual([
+      { method: "POST", url: "https://api.stripe.com/v1/subscriptions/sub_1", body: "metadata%5Bproduct%5D=managed" },
+    ]);
   });
 
   it("ignores a subscription for a price that is none of our plans", async () => {
@@ -175,7 +210,7 @@ describe("POST /api/stripe-webhook", () => {
   // Two checkout tabs make two subscriptions; the one not on file is cancelled
   // so nobody pays twice, and it grants nothing.
   it("cancels a second live subscription, and gives its invoice no hours", async () => {
-    const { rpcs, stripeWrites } = world({}, { syncTakes: false });
+    const { rpcs, stripeWrites } = world({}, { sync: "other" });
     await deliver({
       id: "e",
       type: "invoice.paid",
@@ -184,7 +219,7 @@ describe("POST /api/stripe-webhook", () => {
     expect(stripeWrites).toEqual([{ method: "DELETE", url: "https://api.stripe.com/v1/subscriptions/sub_1" }]);
     expect(rpcs.some((r) => r.fn === "billing_grant")).toBe(false);
     // An old one that is already over is simply not on file: nothing to cancel.
-    const old = world({ status: "canceled" }, { syncTakes: false });
+    const old = world({ status: "canceled" }, { sync: "other" });
     await deliver({ id: "e", type: "customer.subscription.deleted", data: { object: { id: "sub_1" } } });
     expect(old.stripeWrites).toHaveLength(0);
   });

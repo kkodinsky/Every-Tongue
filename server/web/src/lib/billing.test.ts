@@ -57,6 +57,26 @@ describe("describePlan", () => {
     expect(v.canSubscribe).toBe(false);
   });
 
+  it("says rooms are closed once the week of grace is over, and how to reopen them", () => {
+    const v = describePlan(
+      { ...none, plan: "byok", status: "past_due", pastDueSince: "2026-10-20T00:00:00Z", roomAccess: false, hasCustomer: true },
+      NOW,
+    );
+    expect(v.line).toMatch(/phone rooms are closed/);
+    expect(v.line).toMatch(/Manage billing/);
+    expect(v.line).not.toMatch(/keep working until/);
+  });
+
+  it("keeps the grace when Stripe cancels before the week is out", () => {
+    const v = describePlan(
+      { ...none, plan: "managed", status: "canceled", pastDueSince: "2026-11-08T00:00:00Z", roomAccess: true },
+      NOW,
+    );
+    expect(v.line).toMatch(/ended after failed payments/);
+    expect(v.line).not.toMatch(/Trial/);
+    expect(v.canSubscribe).toBe(true);
+  });
+
   it("treats a cancelled subscription as no plan, but keeps the portal", () => {
     const v = describePlan({ ...none, plan: "byok", status: "canceled", hasCustomer: true }, NOW);
     expect(v.canSubscribe).toBe(true);

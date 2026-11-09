@@ -59,11 +59,33 @@ export function describePlan(billing: Billing, now = Date.now()): PlanView {
   if (billing.plan === "comp") {
     return { ...base, line: "Complimentary plan · everything included", warn: false };
   }
+  const graceEnd = billing.pastDueSince ? Date.parse(billing.pastDueSince) + PAST_DUE_GRACE_DAYS * 86_400_000 : null;
   if (subscribed && billing.status === "past_due") {
-    const until = billing.pastDueSince
-      ? ` — phones keep working until ${day(new Date(Date.parse(billing.pastDueSince) + PAST_DUE_GRACE_DAYS * 86_400_000).toISOString())}`
-      : "";
-    return { ...base, line: `${name} · the last payment failed, update your card${until}`, warn: true };
+    if (!billing.roomAccess) {
+      return {
+        ...base,
+        line: `${name} · the last payment failed and phone rooms are closed — pay it under Manage billing to reopen them`,
+        warn: true,
+      };
+    }
+    const until = graceEnd !== null && graceEnd > now ? ` — phones keep working until ${day(new Date(graceEnd).toISOString())}` : "";
+    return { ...base, line: `${name} · the last payment failed, update your card under Manage billing${until}`, warn: true };
+  }
+  // Stripe gave up on the card (cancelled or unpaid) inside the week of grace
+  // that started at the first failure: rooms still open, but not for long.
+  if (
+    !subscribed &&
+    billing.roomAccess &&
+    !passOpen &&
+    (billing.plan === "byok" || billing.plan === "managed") &&
+    graceEnd !== null &&
+    graceEnd > now
+  ) {
+    return {
+      ...base,
+      line: `${name} · ended after failed payments — phones keep working until ${day(new Date(graceEnd).toISOString())}; choose a plan to continue`,
+      warn: true,
+    };
   }
   if (subscribed && billing.roomAccess) {
     if (billing.cancelAtPeriodEnd) {

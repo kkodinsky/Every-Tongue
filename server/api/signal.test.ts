@@ -1110,7 +1110,7 @@ describe("plans open rooms", () => {
 
     const renewed = routed([old, "OK", []], rows(true));
     expect((await POST(request({ action: "pull-offers", room: ROOM, host: HOST, auth: TOKEN }))).status).toBe(200);
-    expect(renewed.commands[1]).toEqual(["SET", HOST_KEY, expect.stringMatching(/\.\d+$/), "XX", "KEEPTTL"]);
+    expect(renewed.commands[1]).toEqual(["EVAL", expect.stringContaining("GET"), 1, HOST_KEY, expect.any(String), expect.stringMatching(/\.\d+$/)]);
   });
 
   // A laptop that slept comes back with a stale sign-in; it gets an hour to
@@ -1126,7 +1126,7 @@ describe("plans open rooms", () => {
   it("starts the clock on a claim made before claims were stamped", async () => {
     const { commands, accessCalls } = routed([HOST, "OK", []], rows(false));
     expect((await POST(request({ action: "pull-offers", room: ROOM, host: HOST }))).status).toBe(200);
-    expect(commands[1]).toEqual(["SET", HOST_KEY, expect.stringMatching(new RegExp(`^${HOST}\\.\\d+$`)), "XX", "KEEPTTL"]);
+    expect(commands[1]).toEqual(["EVAL", expect.stringContaining("GET"), 1, HOST_KEY, expect.any(String), expect.stringMatching(new RegExp(`^${HOST}\\.\\d+$`))]);
     expect(accessCalls).toHaveLength(0);
   });
 

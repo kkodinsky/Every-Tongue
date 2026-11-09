@@ -354,19 +354,29 @@ const RECHECK_SIGNIN_GRACE_SECONDS = 3600;
 /// asked again — "yes" (or Supabase unreachable) restamps the claim; no plan
 /// refuses; a sign-in that will not verify is tolerated for an hour, then
 /// refused.
+/// Restamps a held claim — only while it is still exactly the claim this
+/// request read. A plain SET (even XX) could land after the console was
+/// stopped and another took the room, and hand the room back to the stale one.
+const RESTAMP_SCRIPT =
+  "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL') end return nil";
+
+async function restamp(room: string, held: string, host: string): Promise<void> {
+  await redis(["EVAL", RESTAMP_SCRIPT, 1, hostKey(room), held, claimValue(host)]);
+}
+
 async function recheckHeld(room: string, host: string, held: string, auth: unknown): Promise<HostCheck> {
   const { checkedAt } = claimOf(held);
   const now = Math.floor(Date.now() / 1000);
   if (checkedAt === null) {
     // Taken before the stamp existed: start its clock now.
-    await redis(["SET", hostKey(room), claimValue(host), "XX", "KEEPTTL"]);
+    await restamp(room, held, host);
     return { allowed: true, verified: true };
   }
   const age = now - checkedAt;
   if (age < RECHECK_SECONDS) return { allowed: true, verified: true };
   const access = await roomAccess(auth);
   if (access === "yes") {
-    await redis(["SET", hostKey(room), claimValue(host), "XX", "KEEPTTL"]);
+    await restamp(room, held, host);
     return { allowed: true, verified: true };
   }
   if (access === "not_signed_in" && age < RECHECK_SECONDS + RECHECK_SIGNIN_GRACE_SECONDS) {

@@ -106,6 +106,8 @@ const IDLE_PATIENCE_MS = 5 * 60_000;
 /// window (remote.ts, ANSWER_TIMEOUT_MS). Past it the device has already moved
 /// to a fresh offer of its own.
 const OFFER_PATIENCE_MS = 20_000;
+/// How often a room whose plan re-check was refused asks again.
+const REFUSED_POLL_MS = 30_000;
 
 /// How eagerly to look for a device, given what the console is doing.
 ///
@@ -210,6 +212,7 @@ export class RemoteControl {
   private readonly deps: RemoteControlDeps;
   private readonly peers = new Map<string, RemotePeer>();
   private polling = false;
+  private planWarned = false;
   private roomCode: string | null = null;
   private hostSecret: string | null = null;
   private snapshotTimer: ReturnType<typeof setInterval> | null = null;
@@ -392,6 +395,7 @@ export class RemoteControl {
           ...this.deferred.splice(0),
           ...(await this.deps.signal.pullOffers(current, this.hostSecret ?? undefined)),
         ];
+        this.planWarned = false;
         for (const offer of offers) this.acceptOffer(offer);
       } catch (e) {
         if (this.roomCode !== current) return; // stopped mid-request; see above
@@ -405,9 +409,20 @@ export class RemoteControl {
           this.roomTaken(current);
           return;
         }
+        // The periodic plan re-check said no. A remote already paired keeps
+        // working (peer-to-peer) for the rest of the event; only pairing a new
+        // one waits for a plan. With none paired, the room is given up.
         if (e instanceof SignalError && e.code === "no_plan") {
-          this.refused(e.code);
-          return;
+          if (this.peers.size === 0) {
+            this.refused(e.code);
+            return;
+          }
+          if (!this.planWarned) {
+            this.planWarned = true;
+            this.deps.onError("remote control: the plan has ended — paired remotes keep working, new ones cannot pair");
+          }
+          await new Promise((r) => setTimeout(r, REFUSED_POLL_MS));
+          continue;
         }
         // A stale sign-in refreshes on its own; a paired remote's channel is
         // peer-to-peer and unaffected meanwhile. Falls through to the quiet

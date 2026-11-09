@@ -147,28 +147,51 @@ async function stripePost(env: Env, path: string, params: Record<string, string>
   if (!res.ok) throw new Error("stripe_error");
 }
 
+type Synced = { subscription: Record<string, unknown>; outcome: string };
+
 /// Reads the subscription fresh and writes it to the organization it names.
-/// Returns it when it IS that organization's plan (the one on file), null
-/// otherwise — and a live one that lost to the plan already on file is a
-/// duplicate (two checkout tabs), cancelled here so it never bills again.
-async function syncSubscription(env: Env, id: string): Promise<Record<string, unknown> | null> {
+/// Returns it with what the database made of it (billing_sync_subscription):
+/// `taken` and `stale` both mean it IS that organization's plan. A live one
+/// that lost to another plan on file (`other`) is a duplicate — two checkout
+/// tabs — and is cancelled here so it never bills again. A comp organization's
+/// subscription is left alone, for the owner to cancel.
+async function syncSubscription(env: Env, id: string): Promise<Synced | null> {
+  // Taken BEFORE the read: a write carries the moment its data was current,
+  // and the database refuses one older than what it already holds.
+  const readAt = new Date().toISOString();
   const subscription = await stripeGet(env, `subscriptions/${encodeURIComponent(id)}`);
-  const org = str(obj(subscription["metadata"])["org"]);
+  const metadata = obj(subscription["metadata"]);
+  const org = str(metadata["org"]);
   const plan = planOf(subscription);
   if (!org || !UUID.test(org) || !plan) return null;
   const customer = idOf(subscription["customer"]);
-  if (customer) await rpc(env, "billing_link_customer", { church: org, customer });
   const status = str(subscription["status"]) ?? "unknown";
-  const took = await rpc(env, "billing_sync_subscription", {
-    church: org,
-    subscription: id,
-    new_plan: plan,
-    status,
-    period_end: periodEndOf(subscription),
-    cancel_at_period_end: subscription["cancel_at_period_end"] === true,
-  });
-  if (took === true) return subscription;
-  if (LIVE.has(status)) {
+  const outcome = String(
+    await rpc(env, "billing_sync_subscription", {
+      church: org,
+      subscription: id,
+      new_plan: plan,
+      status,
+      period_end: periodEndOf(subscription),
+      cancel_at_period_end: subscription["cancel_at_period_end"] === true,
+      customer,
+      read_at: readAt,
+    }),
+  );
+  if (outcome === "taken" || outcome === "stale") {
+    // A plan switched by hand (a new price on the same subscription) leaves
+    // the product written at checkout behind. Brought up to date here, so it
+    // still names the right plan once that price is itself replaced.
+    if (outcome === "taken" && metadata["product"] !== plan) {
+      await stripePost(env, `subscriptions/${encodeURIComponent(id)}`, { "metadata[product]": plan });
+    }
+    return { subscription, outcome };
+  }
+  if (outcome === "comp" && LIVE.has(status)) {
+    console.error(
+      `[billing] org ${org} is complimentary but subscription ${id} is still ${status}; cancel it in Stripe if it should not bill`,
+    );
+  } else if (outcome === "other" && LIVE.has(status)) {
     await stripePost(env, `subscriptions/${encodeURIComponent(id)}`, {}, "DELETE");
     // Its first payment still needs refunding by hand; say so where the owner
     // looks (Vercel logs), with what to search for in Stripe.
@@ -197,13 +220,16 @@ async function handle(env: Env, event: Record<string, unknown>): Promise<void> {
     case "checkout.session.async_payment_succeeded": {
       const org = str(obj(object["metadata"])["org"]) ?? str(object["client_reference_id"]);
       if (!org || !UUID.test(org)) return;
-      const customer = idOf(object["customer"]);
-      if (customer) await rpc(env, "billing_link_customer", { church: org, customer });
+      // A subscription's customer is recorded only if that subscription is
+      // the one the organization keeps (syncSubscription), never from a
+      // second checkout tab's session.
       if (object["mode"] === "subscription") {
         const subscription = idOf(object["subscription"]);
         if (subscription) await syncSubscription(env, subscription);
         return;
       }
+      const customer = idOf(object["customer"]);
+      if (customer) await rpc(env, "billing_link_customer", { church: org, customer });
       // A bank transfer or similar completes the session unpaid and pays
       // later (async_payment_succeeded). Nothing is given until it is paid —
       // or needs no payment (a 100% promotion code the owner handed out).
@@ -252,8 +278,9 @@ async function handle(env: Env, event: Record<string, unknown>): Promise<void> {
         idOf(object["subscription"]) ??
         idOf(obj(obj(object["parent"])["subscription_details"])["subscription"]);
       if (!invoiceId || !subscriptionId) return;
-      const subscription = await syncSubscription(env, subscriptionId);
-      if (!subscription || planOf(subscription) !== "managed") return;
+      const synced = await syncSubscription(env, subscriptionId);
+      if (!synced || planOf(synced.subscription) !== "managed") return;
+      const subscription = synced.subscription;
       const org = str(obj(subscription["metadata"])["org"])!;
       // Added, not topped up to a ceiling: the balance also holds hours bought
       // separately, and a ceiling would quietly eat those.

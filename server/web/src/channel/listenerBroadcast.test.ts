@@ -424,6 +424,31 @@ describe("ListenerBroadcast", () => {
     broadcast.stop();
   });
 
+  // The plan, pass or trial ran out while the console stayed open: the room's
+  // re-check refuses, but billing never ends an event in the middle.
+  it("keeps the phones already listening when the plan re-check refuses", async () => {
+    const { broadcast, errors, peers, signal } = harness({ offers: [[offer("aaaaaaaa"), offer("bbbbbbbb")]] });
+    broadcast.start();
+    await settle();
+    expect(broadcast.listenerCount).toBe(2);
+    signal.pullOffers.mockRejectedValue(new SignalError("no plan", "no_plan"));
+    await settle();
+    expect(broadcast.room).not.toBeNull();
+    expect(broadcast.listenerCount).toBe(2);
+    expect(peers.some((p) => p.closed)).toBe(false);
+    expect(errors.filter((e) => e.includes("plan has ended"))).toHaveLength(1);
+    broadcast.stop();
+  });
+
+  it("gives the room up when the plan re-check refuses and nobody is listening", async () => {
+    const { broadcast, errors, signal } = harness();
+    signal.pullOffers.mockRejectedValue(new SignalError("no plan", "no_plan"));
+    broadcast.start();
+    await settle();
+    expect(broadcast.room).toBeNull();
+    expect(errors.some((e) => e.includes("no active plan"))).toBe(true);
+  });
+
   // The one signalling failure that cannot resolve itself.
   it("stops and explains when the store is not provisioned", async () => {
     const { broadcast, errors, signal } = harness();

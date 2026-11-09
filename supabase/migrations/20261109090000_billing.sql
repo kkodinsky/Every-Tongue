@@ -32,7 +32,11 @@ alter table public.churches
   add column if not exists plan_cancel_at_period_end boolean not null default false,
   add column if not exists pass_until timestamptz,
   add column if not exists stripe_customer_id text unique,
-  add column if not exists stripe_subscription_id text;
+  add column if not exists stripe_subscription_id text,
+  -- When the webhook last READ the subscription on file from Stripe. Two
+  -- deliveries handled at once each read Stripe, then write here; the older
+  -- read must not land on top of the newer one.
+  add column if not exists plan_synced_at timestamptz;
 
 comment on column public.churches.plan is
   'The subscription this organization holds (byok, managed) or comp. Written only by the Stripe webhook (service role) or by hand.';
@@ -47,7 +51,9 @@ grant update (name) on public.churches to authenticated;
 
 -- PAID access: a subscription in good standing, a card that started failing
 -- under a week ago (Stripe retries for days, and an event should not go
--- silent over a retry), an open Event Pass, or comp. This is what the phone
+-- silent over a retry — nor end early because Stripe's retries were set
+-- shorter and it cancelled or marked the subscription unpaid), an open Event
+-- Pass, or comp. This is what the phone
 -- relay needs, because the relay is billed to the owner.
 create or replace function public.paid_access(c public.churches)
 returns boolean
@@ -58,7 +64,8 @@ as $$
   select coalesce(c.plan = 'comp' and c.plan_status = 'active', false)
     or coalesce(c.plan in ('byok', 'managed') and (
          c.plan_status in ('active', 'trialing')
-         or (c.plan_status = 'past_due' and c.plan_past_due_since > now() - interval '7 days')
+         or (c.plan_status in ('past_due', 'unpaid', 'canceled')
+             and c.plan_past_due_since > now() - interval '7 days')
        ), false)
     or coalesce(c.pass_until > now(), false);
 $$;
@@ -107,40 +114,70 @@ as $$
    where id = church and (stripe_customer_id is null or stripe_customer_id = customer);
 $$;
 
--- The subscription as Stripe reports it NOW (the webhook re-reads it rather
--- than trusting the event's copy, so events arriving out of order still end
--- on the latest state). Only the subscription on file is written once one is
--- on file and live: a second one is the webhook's to cancel, and an old one's
--- cancellation must not end the current one. A comp organization is never
--- overwritten. Returns whether the row took this subscription.
+-- The subscription as Stripe reports it as of `read_at` (the webhook
+-- re-reads it rather than trusting the event's copy, so events arriving out
+-- of order still end on the latest state). Returns what happened:
+--   taken  written: this is the organization's subscription
+--   stale  this subscription, but a newer read was already written
+--   other  another subscription is on file and live: this one is a second
+--          (two checkout tabs), the webhook's to cancel
+--   comp   the organization is comp and is never overwritten; any
+--          subscription it still has is the owner's to cancel in Stripe
+--   missing  no such organization
+-- Taking a subscription also makes its customer the organization's, so
+-- Manage billing opens the account that subscription bills.
 create or replace function public.billing_sync_subscription(
   church uuid, subscription text, new_plan text, status text, period_end timestamptz,
-  cancel_at_period_end boolean
+  cancel_at_period_end boolean, customer text default null, read_at timestamptz default now()
 )
-returns boolean
+returns text
 language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  c public.churches;
 begin
+  select * into c from public.churches where id = church for update;
+  if not found then
+    return 'missing';
+  end if;
+  if coalesce(c.plan, '') = 'comp' then
+    return 'comp';
+  end if;
+  if c.stripe_subscription_id is not null
+     and c.stripe_subscription_id <> subscription
+     and coalesce(c.plan_status, '') in ('active', 'trialing', 'past_due') then
+    return 'other';
+  end if;
+  if c.stripe_subscription_id = subscription and c.plan_synced_at > read_at then
+    return 'stale';
+  end if;
   update public.churches
      set plan = new_plan,
          plan_status = status,
          plan_period_end = period_end,
          plan_cancel_at_period_end = coalesce(cancel_at_period_end, false),
+         -- The first failure starts the 7-day grace and is kept through
+         -- Stripe giving up (unpaid, canceled); only a paid subscription, or
+         -- a different one, clears it.
          plan_past_due_since = case
-           when status = 'past_due' then coalesce(plan_past_due_since, now())
-           else null
+           when c.stripe_subscription_id is distinct from subscription then
+             case when status = 'past_due' then now() else null end
+           when status = 'past_due' then coalesce(c.plan_past_due_since, now())
+           when status in ('active', 'trialing') then null
+           else c.plan_past_due_since
          end,
-         stripe_subscription_id = subscription
-   where id = church
-     and coalesce(plan, '') <> 'comp'
-     and (
-       stripe_subscription_id is null
-       or stripe_subscription_id = subscription
-       or coalesce(plan_status, '') not in ('active', 'trialing', 'past_due')
-     );
-  return found;
+         stripe_subscription_id = subscription,
+         stripe_customer_id = case
+           when customer is not null
+                and not exists (select 1 from public.churches o where o.stripe_customer_id = customer and o.id <> church)
+             then customer
+           else stripe_customer_id
+         end,
+         plan_synced_at = read_at
+   where id = church;
+  return 'taken';
 end;
 $$;
 
@@ -173,12 +210,18 @@ begin
 end;
 $$;
 
--- Takes a grant back (a refund or a dispute): its seconds, as far as they are
--- still there, and an Event Pass's rooms from now on. Once per grant. A refund
--- can arrive BEFORE the purchase it refunds (Stripe does not order events):
--- then a revoked, empty row is left under the key, so the late grant finds
--- the key taken and gives nothing.
-create or replace function public.billing_revoke(grant_key text, church uuid)
+-- Takes a grant back (a refund or a dispute): its seconds, as far as the
+-- balance still holds them (hours are one pool, so this can take hours bought
+-- separately once the grant's own are spent), and an Event Pass's days —
+-- only that pass's, so a second pass bought on top keeps its own. Once per
+-- grant.
+--
+-- A refund can arrive BEFORE the purchase it refunds (Stripe does not order
+-- events). The webhook passes the organization, and then a revoked, empty row
+-- is left under the key, so the late grant finds the key taken and gives
+-- nothing. Called by hand without an organization, an unknown key is refused
+-- (returns false) instead, so a mistyped key cannot look like a refund.
+create or replace function public.billing_revoke(grant_key text, church uuid default null)
 returns boolean
 language plpgsql
 security definer
@@ -187,11 +230,13 @@ as $$
 declare
   g public.billing_grants;
 begin
-  insert into public.billing_grants (key, church_id, seconds, pass_days, revoked_at)
-  values (grant_key, church, 0, 0, now())
-  on conflict (key) do nothing;
-  if found then
-    return true;
+  if church is not null then
+    insert into public.billing_grants (key, church_id, seconds, pass_days, revoked_at)
+    values (grant_key, church, 0, 0, now())
+    on conflict (key) do nothing;
+    if found then
+      return true;
+    end if;
   end if;
   update public.billing_grants
      set revoked_at = now()
@@ -202,18 +247,22 @@ begin
   end if;
   update public.churches
      set translation_seconds = greatest(translation_seconds - g.seconds, 0),
-         pass_until = case when g.pass_days > 0 then least(pass_until, now()) else pass_until end
+         pass_until = case
+           when g.pass_days > 0 and pass_until is not null
+             then least(pass_until, greatest(pass_until - make_interval(days => g.pass_days), now()))
+           else pass_until
+         end
    where id = g.church_id;
   return true;
 end;
 $$;
 
 revoke all on function public.billing_link_customer(uuid, text) from public, anon, authenticated;
-revoke all on function public.billing_sync_subscription(uuid, text, text, text, timestamptz, boolean) from public, anon, authenticated;
+revoke all on function public.billing_sync_subscription(uuid, text, text, text, timestamptz, boolean, text, timestamptz) from public, anon, authenticated;
 revoke all on function public.billing_grant(text, uuid, integer, integer) from public, anon, authenticated;
 revoke all on function public.billing_revoke(text, uuid) from public, anon, authenticated;
 grant execute on function public.billing_link_customer(uuid, text) to service_role;
-grant execute on function public.billing_sync_subscription(uuid, text, text, text, timestamptz, boolean) to service_role;
+grant execute on function public.billing_sync_subscription(uuid, text, text, text, timestamptz, boolean, text, timestamptz) to service_role;
 grant execute on function public.billing_grant(text, uuid, integer, integer) to service_role;
 grant execute on function public.billing_revoke(text, uuid) to service_role;
 
