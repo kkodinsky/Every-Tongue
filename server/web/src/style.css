@@ -2172,6 +2172,10 @@ input[type="checkbox"] {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    /* Once, not forever: the caption caret is an infinite loop, and an
+       infinite loop shortened to 0.01 ms is a strobe, not stillness. It ends
+       on its lit state, which is its job — marking the open phrase. */
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }

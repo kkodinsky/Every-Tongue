@@ -203,8 +203,14 @@ export class SetupScreen implements Screen {
     if (!name) return;
     this.saveNameButton.disabled = true;
     try {
-      await this.store.account.renameChurch(name);
-      this.renaming = false;
+      const refused = await this.store.account.renameChurch(name);
+      if (refused === null) {
+        this.renaming = false;
+      } else {
+        // Said in place, with the field still open to try again.
+        this.store.errorLog.record(Date.now(), "error", `organization name not saved: ${refused}`);
+        this.churchSub.textContent = `Not saved: ${refused}`;
+      }
     } finally {
       this.saveNameButton.disabled = false;
     }

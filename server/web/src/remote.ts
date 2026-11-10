@@ -921,7 +921,13 @@ drawMeter(DBFS_FLOOR);
 /// snapshot the console had no reason to send.
 window.setInterval(() => {
   if (!latest) return;
-  if (latest.transport.live) {
+  // Counted only while the console is answering. A clock that keeps running
+  // on a link that has gone says the service is going on, which this device
+  // no longer knows.
+  const linked = authenticated && Date.now() - lastMessageMs <= STALE_MS;
+  if (!linked) {
+    /* the last time shown stands, dimmed with the rest of the surface */
+  } else if (latest.transport.live) {
     const since = latest.transport.elapsedMs + (Date.now() - latest.atMs);
     const total = Math.floor(since / 1000);
     const minutes = String(Math.floor(total / 60)).padStart(2, "0");
@@ -939,6 +945,11 @@ window.setInterval(() => {
     scheduleReconnect();
   } else if (authenticated) {
     surface.classList.remove("stale");
+  } else {
+    // The link closed and is being rebuilt: teardown clears `authenticated`
+    // at once, so the check above never fired and the last tally — ON AIR —
+    // stood undimmed for as long as the console stayed away.
+    surface.classList.add("stale");
   }
 }, 1000);
 

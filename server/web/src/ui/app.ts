@@ -266,7 +266,13 @@ class App {
     // The door comes before the instrument. Nav and footer go with it, so an
     // operator who is not through yet is not looking at a masthead for a
     // console they cannot reach.
-    if (this.gate.blocks) {
+    // Never over a running service. Whatever happened to the account — a
+    // sign-out pressed in Setup, a session that could not be refreshed — the
+    // feeds are still translating, and the operator needs the tally and End
+    // Session more than a sign-in form. The door comes up when the session
+    // ends.
+    const live = this.store.channel?.isActive === true;
+    if (this.gate.blocks && (this.gateShown || !live)) {
       if (!this.gateShown) {
         this.mounted?.screen.unmount();
         this.mounted = null;
