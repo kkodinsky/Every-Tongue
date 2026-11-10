@@ -243,6 +243,8 @@ export class GeminiChannel implements ChannelHandle {
     }
     const epoch = ++this.startEpoch;
     this.setState({ kind: "connecting" });
+    // What the last attempt died of, without the suffixes this channel adds.
+    const previousError = this.lastError?.split(" — ")[0] ?? null;
     this.lastError = null;
     // Close the line, keep the pane. A reconnect every ~10 minutes is ordinary
     // operation here, and wiping the captions each time made a routine event
@@ -260,47 +262,16 @@ export class GeminiChannel implements ChannelHandle {
         if (!this.deps.includedToken) {
           throw new SetupFault("No Gemini API key selected — add your organization's key in Settings.");
         }
-        const spare = this.spareGrant;
-        this.spareGrant = null;
-        let boughtAt = Date.now();
-        if (spare && Date.now() - spare.at < GRANT_REUSE_MS) {
-          grant = spare.grant;
-          boughtAt = spare.at;
-        } else if (
+        // Decided before the microphone is touched, so a paused feed holds
+        // nothing while it waits.
+        const spareLive = this.spareGrant !== null && Date.now() - this.spareGrant.at < GRANT_REUSE_MS;
+        if (
+          !spareLive &&
           this.unpaidSlices >= MAX_UNPAID_SLICES &&
           Date.now() - this.lastSliceAtMs < UNPAID_PROBE_MS
         ) {
           throw new IncludedPaused(
-            `${this.lastError ?? "The translation service is not answering"} — included time is not being spent on retries; trying again every ${UNPAID_PROBE_MS / 60_000} min`,
-          );
-        } else try {
-          grant = await this.deps.includedToken();
-          if (grant) {
-            this.unpaidSlices += 1;
-            this.lastSliceAtMs = boughtAt;
-          }
-        } catch (e) {
-          // A deployment that is not set up for included time is a fact, not a
-          // blip: said once, not retried every few seconds.
-          if (e instanceof Error && (e as { permanent?: boolean }).permanent) throw e;
-          // Our server or the network, not this channel: a drop, retried.
-          throw new SocketNeverOpened("could not reach the included-time service");
-        }
-        if (!grant) {
-          throw new SetupFault(
-            "Included translation time is used up — add your organization's own key in Settings, or ask us for more time.",
-          );
-        }
-        // Held as spare until a socket actually opens with it (below).
-        this.spareGrant = { grant, at: boughtAt };
-        if (this.cancelled(epoch)) return;
-        this.onIncluded = true;
-        if (grant.remaining < INCLUDED_WARN_SECONDS) {
-          this.diag(
-            grant.remaining > 0
-              ? `included time: ${Math.floor(grant.remaining / 60)} min left after this session — top up before it runs out`
-              : `included time: this is the last of it (${Math.round(grant.seconds / 60)} min) — the feed stops when it ends`,
-            true,
+            `${previousError ?? "The translation service is not answering"} — paused so included time is not spent on retries; trying again every ${UNPAID_PROBE_MS / 60_000} min`,
           );
         }
       }
@@ -341,6 +312,51 @@ export class GeminiChannel implements ChannelHandle {
       } catch (e) {
         if (this.cancelled(epoch)) return;
         this.diag(`input gate unavailable, running ungated: ${String(e)}`, true);
+      }
+
+      // Included time is bought HERE — after the microphone and the gate,
+      // immediately before the socket it is for. Bought first, a microphone
+      // that was unplugged or refused cost a ten-minute slice per attempt for
+      // a session that could never have started.
+      if (!apiKey) {
+        const spare = this.spareGrant;
+        this.spareGrant = null;
+        let boughtAt = Date.now();
+        if (spare && Date.now() - spare.at < GRANT_REUSE_MS) {
+          grant = spare.grant;
+          boughtAt = spare.at;
+        } else {
+          try {
+            grant = await this.deps.includedToken!();
+          } catch (e) {
+            // A deployment that is not set up for included time is a fact,
+            // not a blip: said once, not retried every few seconds.
+            if (e instanceof Error && (e as { permanent?: boolean }).permanent) throw e;
+            // Our server or the network, not this channel: a drop, retried.
+            throw new SocketNeverOpened("could not reach the included-time service");
+          }
+          if (grant) {
+            this.unpaidSlices += 1;
+            this.lastSliceAtMs = boughtAt;
+          }
+        }
+        if (!grant) {
+          throw new SetupFault(
+            "Included translation time is used up — add your organization's own key in Settings, or ask us for more time.",
+          );
+        }
+        // Held as spare until a socket actually opens with it (below).
+        this.spareGrant = { grant, at: boughtAt };
+        if (this.cancelled(epoch)) return;
+        this.onIncluded = true;
+        if (grant.remaining < INCLUDED_WARN_SECONDS) {
+          this.diag(
+            grant.remaining > 0
+              ? `included time: ${Math.floor(grant.remaining / 60)} min left after this session — top up before it runs out`
+              : `included time: this is the last of it (${Math.round(grant.seconds / 60)} min) — the feed stops when it ends`,
+            true,
+          );
+        }
       }
 
       // Socket first, then audio: setup must be acknowledged before chunks.
@@ -450,7 +466,7 @@ export class GeminiChannel implements ChannelHandle {
       // once the probe interval has passed.
       if (e instanceof IncludedPaused) {
         this.stalled = true;
-        this.failStalled(reason);
+        this.failStalled(reason, false);
         return;
       }
       // Except on a feed that is already retrying after an outage: a USB
@@ -464,7 +480,12 @@ export class GeminiChannel implements ChannelHandle {
       // every ten minutes — and an interface that was busy for that one
       // moment used to end the feed for the rest of the service. A fault of
       // SETUP (no key, no time left) is still said once: retrying cannot fix it.
-      const permanent = e instanceof SetupFault || (e as { permanent?: boolean } | null)?.permanent === true;
+      const permanent =
+        e instanceof SetupFault ||
+        (e as { permanent?: boolean } | null)?.permanent === true ||
+        // The browser was told not to give this page the microphone. Asking
+        // again gets the same answer until somebody changes the permission.
+        (e as { name?: string } | null)?.name === "NotAllowedError";
       if (this.reconnectAttempt > 0 && !permanent) {
         this.handleDrop(reason);
         return;
@@ -602,13 +623,13 @@ export class GeminiChannel implements ChannelHandle {
   /// for as long as it stays failed, so a network that comes back brings the
   /// feed back — and, because the playback graph is kept, its phones too —
   /// without anyone in the booth. End (stop()) clears the retry.
-  private failStalled(reason: string): void {
-    this.lastError = `${reason} — retrying every ${STALLED_RETRY_MS / 1000} s`;
+  private failStalled(reason: string, sayRetry = true): void {
+    this.lastError = sayRetry ? `${reason} — retrying every ${STALLED_RETRY_MS / 1000} s` : reason;
     this.setState({ kind: "failed", message: this.lastError });
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       if (this._state.kind !== "failed") return;
-      this.diag("retrying a failed feed", true);
+      if (sayRetry) this.diag("retrying a failed feed", true);
       void this.start();
     }, STALLED_RETRY_MS);
   }
@@ -964,7 +985,9 @@ const GRANT_REUSE_MS = 45_000;
 /// Slices a feed may buy without once going live, before it stops buying.
 const MAX_UNPAID_SLICES = 3;
 /// After that, one more is bought this often, to notice the service is back.
-const UNPAID_PROBE_MS = 5 * 60_000;
+/// Longer than a slice (ten minutes), so a dead feed can never spend the
+/// balance faster than a live one would have.
+const UNPAID_PROBE_MS = 15 * 60_000;
 
 /// One session's worth of included time: a token for the Constrained
 /// endpoint, how long it lasts, and what the organization has left after it.

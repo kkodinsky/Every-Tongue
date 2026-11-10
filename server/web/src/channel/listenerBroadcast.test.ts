@@ -174,7 +174,10 @@ describe("ListenerBroadcast", () => {
     broadcast.start();
     await settle();
     expect(broadcast.listenerCount).toBe(2);
-    peers[0]!.connectionState = "connected";
+    // Connected, then riding out a wifi blip at the moment the timer fires:
+    // still a listener. Only the one that never connected is an empty offer.
+    peers[0]!.transitionTo("connected");
+    peers[0]!.transitionTo("disconnected");
 
     await vi.advanceTimersByTimeAsync(45_000);
     expect(broadcast.listenerCount).toBe(1);

@@ -154,6 +154,8 @@ export class ListenerBroadcast {
       language: string;
       captions?: RTCDataChannel;
       sentCaptions?: string;
+      /// Reached `connected` at least once (see CONNECT_TIMEOUT_MS).
+      everConnected?: boolean;
     }
   >();
   private polling = false;
@@ -506,6 +508,10 @@ export class ListenerBroadcast {
       };
     };
     pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "connected") {
+        const entry = this.peers.get(offer.peer);
+        if (entry && entry.pc === pc) entry.everConnected = true;
+      }
       if (pc.connectionState === "failed" || pc.connectionState === "closed") {
         this.dropPeer(offer.peer);
       }
@@ -519,7 +525,9 @@ export class ListenerBroadcast {
     // has not by now gave up on its side long ago (listen.ts waits 25 s).
     setTimeout(() => {
       const entry = this.peers.get(offer.peer);
-      if (!entry || entry.pc !== pc || pc.connectionState === "connected") return;
+      // "Ever", not "now": a phone that connected and is riding out a wifi
+      // blip at this instant is a listener, not an empty offer.
+      if (!entry || entry.pc !== pc || entry.everConnected || pc.connectionState === "connected") return;
       this.dropPeer(offer.peer);
       this.deps.onChange();
     }, CONNECT_TIMEOUT_MS);

@@ -271,8 +271,7 @@ class App {
     // feeds are still translating, and the operator needs the tally and End
     // Session more than a sign-in form. The door comes up when the session
     // ends.
-    const live = this.store.channel?.isActive === true;
-    if (this.gate.blocks && (this.gateShown || !live)) {
+    if (this.gate.blocks && !this.store.sessionOpen) {
       if (!this.gateShown) {
         this.mounted?.screen.unmount();
         this.mounted = null;

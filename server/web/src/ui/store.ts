@@ -228,6 +228,13 @@ export class AppStore {
 
   /// The primary feed. Most UI (status pill, elapsed clock) reflects this one;
   /// kept as a getter so single-channel screens work unchanged.
+  /// A session exists: Go Live was pressed and End Session has not been. True
+  /// through reconnects and through a feed that has FAILED and is retrying —
+  /// the operator still needs the Live screen for all of those.
+  get sessionOpen(): boolean {
+    return this.channels.length > 0;
+  }
+
   get channel(): ChannelHandle | null {
     return this.channels[0] ?? null;
   }

@@ -2,6 +2,37 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GeminiChannel } from "./geminiChannel";
 import { MAX_RECONNECT_ATTEMPTS, STALLED_RETRY_MS } from "../lib/geminiLive";
 
+/// A microphone that works, and a socket the test decides the fate of. With
+/// these a start() gets as far as the capture graph, which this environment
+/// has no AudioContext for — far enough to see what was bought and when.
+class FakeSocket {
+  static mode: "error" | "open" = "error";
+  static made: FakeSocket[] = [];
+  onopen: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  onclose: ((e: { code: number; reason: string }) => void) | null = null;
+  onmessage: ((e: { data: unknown }) => void) | null = null;
+  binaryType = "";
+  sent: string[] = [];
+  constructor(readonly url: string) {
+    FakeSocket.made.push(this);
+    queueMicrotask(() => (FakeSocket.mode === "open" ? this.onopen?.() : this.onerror?.()));
+  }
+  send(data: string): void {
+    this.sent.push(data);
+  }
+  close(): void {}
+}
+
+function stubDesk(mic: () => Promise<unknown> = async () => ({ getTracks: () => [], getAudioTracks: () => [] })): void {
+  FakeSocket.mode = "error";
+  FakeSocket.made = [];
+  vi.stubGlobal("WebSocket", FakeSocket);
+  vi.stubGlobal("navigator", {
+    mediaDevices: { getUserMedia: vi.fn(mic), enumerateDevices: async () => [] },
+  });
+}
+
 /// The drop/give-up path only, driven through the private handleDrop: the rest
 /// of the channel needs a microphone, two AudioContexts and a socket, none of
 /// which this path touches once the ladder is spent.
@@ -29,8 +60,14 @@ function channel(): { ch: GeminiChannel; inner: Internals; start: ReturnType<typ
 }
 
 describe("GeminiChannel after the reconnect ladder is spent", () => {
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => vi.useRealTimers());
+  beforeEach(() => {
+    vi.useFakeTimers();
+    stubDesk();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   it("reads failed, says it is still retrying, and retries on its own", async () => {
     const { ch, inner, start } = channel();
@@ -129,11 +166,16 @@ describe("GeminiChannel after the reconnect ladder is spent", () => {
 });
 // Every start() used to buy a fresh ten-minute slice of included time, and
 // the reconnect ladder never stops — an outage at Google's end spent a whole
-// balance in minutes. In this environment a start gets as far as the
-// microphone and fails there, which is enough to count what was bought.
+// balance in minutes on sessions that never ran.
 describe("GeminiChannel on included time", () => {
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => vi.useRealTimers());
+  beforeEach(() => {
+    vi.useFakeTimers();
+    stubDesk();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   const grant = { token: "auth_tokens/abc", seconds: 600, remaining: 3000 };
   const included = () => {
@@ -149,60 +191,92 @@ describe("GeminiChannel on included time", () => {
     });
     return { ch, includedToken };
   };
+  const MIN = 60_000;
 
-  it("reuses a token no socket ever opened with, instead of buying another", async () => {
+  // Google is not answering: every socket fails to open.
+  it("reuses a token no socket ever opened with, through the retries that follow", async () => {
     const { ch, includedToken } = included();
     await ch.start();
-    await ch.start();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(FakeSocket.made.length).toBeGreaterThan(1);
     expect(includedToken).toHaveBeenCalledTimes(1);
     ch.stop();
   });
 
-  it("buys again once Google would no longer open a session with the old one", async () => {
+  it("stops buying after three slices that never went live, then probes no faster than a slice lasts", async () => {
     const { ch, includedToken } = included();
     await ch.start();
-    await vi.advanceTimersByTimeAsync(46_000);
-    await ch.start();
-    expect(includedToken).toHaveBeenCalledTimes(2);
-    ch.stop();
-  });
-
-  it("stops buying after three slices that never went live, and probes every five minutes", async () => {
-    const { ch, includedToken } = included();
-    for (let i = 0; i < 3; i++) {
-      await ch.start();
-      await vi.advanceTimersByTimeAsync(46_000);
-    }
+    await vi.advanceTimersByTimeAsync(14 * MIN);
     expect(includedToken).toHaveBeenCalledTimes(3);
+    expect(ch.state.kind === "failed" && ch.state.message).toContain("paused");
+    // Said once, not with the stalled feed's "retrying every 30 s" on top.
+    expect(ch.state.kind === "failed" && ch.state.message).not.toContain("every 30 s");
 
-    await ch.start();
-    expect(includedToken).toHaveBeenCalledTimes(3);
-    expect(ch.state.kind === "failed" && ch.state.message).toContain("not being spent");
-
-    // The slow retry keeps asking, and buys nothing until the probe is due.
-    await vi.advanceTimersByTimeAsync(STALLED_RETRY_MS * 2);
-    expect(includedToken).toHaveBeenCalledTimes(3);
-    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    await vi.advanceTimersByTimeAsync(4 * MIN);
+    expect(includedToken).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(9 * MIN);
     expect(includedToken).toHaveBeenCalledTimes(4);
     ch.stop();
   });
 
   it("starts the count again for the next service", async () => {
     const { ch, includedToken } = included();
-    for (let i = 0; i < 3; i++) {
-      await ch.start();
-      await vi.advanceTimersByTimeAsync(46_000);
-    }
+    await ch.start();
+    await vi.advanceTimersByTimeAsync(14 * MIN);
+    expect(includedToken).toHaveBeenCalledTimes(3);
     ch.stop();
     await ch.start();
     expect(includedToken).toHaveBeenCalledTimes(4);
     ch.stop();
   });
+
+  // A token a socket opened with is spent, whatever happened next.
+  it("does not reuse a token once a socket has opened with it", async () => {
+    const { ch, includedToken } = included();
+    FakeSocket.mode = "open";
+    await ch.start(); // opens, then fails building the capture graph
+    expect(FakeSocket.made[0]?.url).toContain("auth_tokens");
+    expect(ch.state.kind).toBe("failed");
+    await ch.start();
+    expect(includedToken).toHaveBeenCalledTimes(2);
+    ch.stop();
+  });
+
+  // Bought after the microphone, not before: a desk with no input cannot
+  // spend included time on a session that could never have started.
+  it("buys nothing when the microphone cannot be opened", async () => {
+    stubDesk(async () => {
+      throw new Error("no microphone");
+    });
+    const { ch, includedToken } = included();
+    await ch.start();
+    expect(ch.state.kind).toBe("failed");
+    expect(includedToken).not.toHaveBeenCalled();
+  });
+
+  // A healthy feed reconnects every ten minutes for hours; each time it goes
+  // live the count starts over, so the cap can never trip on a good service.
+  it("forgets the unpaid slices once a session goes live", () => {
+    const { ch } = included();
+    const inner = ch as unknown as { unpaidSlices: number; goLive(): void };
+    inner.unpaidSlices = 3;
+    inner.goLive();
+    expect(inner.unpaidSlices).toBe(0);
+    ch.stop();
+  });
 });
 
 describe("GeminiChannel coming back from a routine drop", () => {
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => vi.useRealTimers());
+  beforeEach(() => {
+    vi.useFakeTimers();
+    stubDesk(async () => {
+      throw new Error("interface busy");
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   const own = () =>
     new GeminiChannel({
@@ -218,15 +292,24 @@ describe("GeminiChannel coming back from a routine drop", () => {
   // that moment used to end the feed for the rest of the service.
   it("retries a local failure instead of failing for good", async () => {
     const ch = own();
-    const inner = ch as unknown as Internals;
-    inner.reconnectAttempt = 1;
-    await ch.start(); // no microphone here: a local failure
+    (ch as unknown as Internals).reconnectAttempt = 1;
+    await ch.start();
     expect(ch.state.kind).toBe("reconnecting");
     ch.stop();
   });
 
   it("still fails at once on a first Go Live with no microphone", async () => {
     const ch = own();
+    await ch.start();
+    expect(ch.state.kind).toBe("failed");
+  });
+
+  it("says a refused microphone once: asking again gets the same answer", async () => {
+    stubDesk(async () => {
+      throw Object.assign(new Error("Permission denied"), { name: "NotAllowedError" });
+    });
+    const ch = own();
+    (ch as unknown as Internals).reconnectAttempt = 1;
     await ch.start();
     expect(ch.state.kind).toBe("failed");
   });
