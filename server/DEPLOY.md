@@ -293,10 +293,11 @@ shows that it happened.
    a phone. Check the sender, that it did not land in spam, and that the button
    works — the link is the one thing a template cannot be wrong about quietly.
 
-Signup confirmations stay **off** (`enable_confirmations = false`), and the
-reasoning is next to the switch in `config.toml`: it puts an email round trip
-between a volunteer and a console they may be setting up an hour before a
-service. Flip it on if public signup starts attracting junk accounts.
+Signup confirmations are **on** (`enable_confirmations = true`) since
+2026-11-08, and must stay on: every new organization gets 30 minutes of
+translation on the owner's Gemini key, and a confirmed email is the barrier
+against farming trials with throwaway accounts. The reasoning is next to the
+switch in `config.toml`.
 
 ### Two things to know before touching this
 
@@ -319,10 +320,11 @@ sender. On 2026-09-03 the hosted project was found in exactly that state —
 stock recovery email, 6-character minimum, no custom SMTP — so the templates in
 this repo had never been applied.
 
-**The reset email is reachable; the other three are not.** "Forgot your
-password?" on the sign-in door sends `recovery.html` (added 2026-08-20), so that
-one is a live path an operator can walk. The other three are still unreachable
-from the console: signup confirmations are off, and there is no invite or
+**The reset and confirmation emails are reachable; the other two are not.**
+"Forgot your password?" on the sign-in door sends `recovery.html` (added
+2026-08-20), and creating an account sends `confirmation.html` (confirmations
+are on since 2026-11-08). The other two are unreachable from the console:
+there is no invite or
 change-email flow in the UI. An admin can still send an invite or a reset from
 the Supabase dashboard, and those use these templates.
 

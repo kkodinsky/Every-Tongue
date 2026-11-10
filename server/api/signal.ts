@@ -44,13 +44,20 @@
 /// code up at once, rather than making the next console wait out the TTL.
 ///
 /// The trade-off this accepts, on purpose: anyone who has read the printed code
-/// can claim it FIRST, before the church's console goes live, and hold it. What
-/// they get for that is not the room — no phone hears them — it is a denial, and
-/// a loud one: the console's event log names the code, says another console
-/// holds it, and states the fix (Settings, a different code, reprint the sign).
-/// The alternative this replaced, on main, was the same person silently
-/// draining offers or answering phones with their own audio while the console
-/// reported nothing wrong. A stated denial beats an unstated takeover.
+/// can claim it FIRST, before the church's console goes live (or in any gap
+/// longer than the TTL while it is offline), and hold it. The church's console
+/// is told so, loudly: its event log names the code, says another console holds
+/// it, and states the fix (Settings, a different code, reprint the sign).
+///
+/// CORRECTED 2026-11-11: this comment used to say the squatter gets "not the
+/// room — no phone hears them". That is wrong. Whoever holds the claim IS the
+/// console as far as this server can tell: they can publish a language menu
+/// and answer phones that scan the sign in that window with their own audio.
+/// What the claim buys is that it cannot happen SILENTLY while the church's
+/// console is running, and that the church's console says so when it is locked
+/// out. Closing it properly means binding a permanent code to an organization
+/// (the console is signed in since 2026-11-08, so the claim can carry its
+/// token) — not done yet.
 ///
 /// Console actions always need A secret. Until 2026-10-01 an unclaimed room
 /// also accepted them with none, so console tabs that predated claims kept
@@ -77,6 +84,11 @@ const MAX_OFFERS_PER_PULL = 25;
 /// An SDP with a full candidate set runs a few KB. This is generous enough for
 /// any real one and small enough that the store cannot be used as free storage.
 const MAX_SDP_BYTES = 64 * 1024;
+/// Offers a room may hold unpulled. A console takes 25 a second and a room
+/// seats 40 phones, so a real queue never comes near this; without it the
+/// list was the one key anyone could grow without limit — 64 KB a push, to
+/// any room code, claimed or not (found in review, 2026-11-11).
+const MAX_QUEUED_OFFERS = 100;
 /// How long an offer may sit unanswered before pull-offers discards it.
 ///
 /// A phone polls for its answer for 25 seconds (listen.ts ANSWER_TIMEOUT_MS)
@@ -575,6 +587,13 @@ export async function POST(request: Request): Promise<Response> {
         const role = body["role"];
         if (role !== undefined && (typeof role !== "string" || !PEER_ROLES.has(role))) {
           return bad("bad_role");
+        }
+        // A full queue is told to wait, the way a busy minute is: the phone
+        // treats 429 as "not yet" and asks again, by which time a running
+        // console has drained the list.
+        const queued = await redis(["LLEN", offersKey(room)]);
+        if (typeof queued === "number" && queued >= MAX_QUEUED_OFFERS) {
+          return Response.json({ error: "rate_limited" }, { status: 429, headers: { "Retry-After": "2" } });
         }
         // Stamped HERE, not by the phone: a phone's clock is whatever its owner
         // set, and this stamp decides whether a console throws the offer away.

@@ -53,6 +53,19 @@ beforeEach(() => {
 });
 
 describe("POST /api/signal", () => {
+  // The offer list was the one key anyone could grow without limit, to any
+  // room code. A full queue is told to wait, which a phone already understands.
+  it("refuses an offer to a room whose queue is full, and stores nothing", async () => {
+    const { commands, fetcher } = fakeRedis([100]);
+    vi.stubGlobal("fetch", fetcher);
+
+    const res = await POST(request({ action: "offer", room: ROOM, peer: PEER, sdp: "v=0" }));
+
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toBe("2");
+    expect(commands.map((c) => c[0])).toEqual(["LLEN"]);
+  });
+
   it("stores an offer, stamped with the server's clock, and refreshes the room's expiry", async () => {
     const { commands, fetcher } = fakeRedis();
     vi.stubGlobal("fetch", fetcher);
@@ -61,16 +74,17 @@ describe("POST /api/signal", () => {
     const res = await POST(request({ action: "offer", room: ROOM, peer: PEER, sdp: "v=0" }));
 
     expect(res.status).toBe(200);
-    expect(commands[0]?.slice(0, 2)).toEqual(["RPUSH", `sig:${ROOM}:offers`]);
-    const stored = JSON.parse(String(commands[0]?.[2])) as Record<string, unknown>;
+    // The queue's length is read first (see MAX_QUEUED_OFFERS), then the push.
+    expect(commands.map((c) => c[0])).toEqual(["LLEN", "RPUSH", "EXPIRE"]);
+    expect(commands[1]?.slice(0, 2)).toEqual(["RPUSH", `sig:${ROOM}:offers`]);
+    const stored = JSON.parse(String(commands[1]?.[2])) as Record<string, unknown>;
     expect(stored).toMatchObject({ peer: PEER, sdp: "v=0" });
     // The server's stamp, not the phone's: it decides whether a console later
     // throws this offer away, and a phone's clock is whatever its owner set.
     expect(stored["at"]).toBeGreaterThanOrEqual(before);
     expect(stored["at"]).toBeLessThanOrEqual(Date.now());
-    expect(commands[1]?.[0]).toBe("EXPIRE");
     // An abandoned room has to disappear on its own; there is no sweeper.
-    expect(commands[1]?.[2]).toBeGreaterThan(0);
+    expect(commands[2]?.[2]).toBeGreaterThan(0);
   });
 
   it("carries a peer's role through to the console", async () => {
@@ -85,7 +99,7 @@ describe("POST /api/signal", () => {
     );
 
     expect(res.status).toBe(200);
-    const stored = JSON.parse(String(commands[0]?.[2])) as Record<string, unknown>;
+    const stored = JSON.parse(String(commands.find((c) => c[0] === "RPUSH")?.[2])) as Record<string, unknown>;
     expect(stored["role"]).toBe("remote");
   });
 
@@ -98,7 +112,7 @@ describe("POST /api/signal", () => {
       request({ action: "offer", room: ROOM, peer: PEER, sdp: "v=0", role: "listener" }),
     );
 
-    const stored = JSON.parse(String(commands[0]?.[2])) as Record<string, unknown>;
+    const stored = JSON.parse(String(commands.find((c) => c[0] === "RPUSH")?.[2])) as Record<string, unknown>;
     expect(stored).not.toHaveProperty("role");
   });
 
