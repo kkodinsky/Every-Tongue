@@ -82,6 +82,8 @@ export interface ChannelHandle {
   start(): void;
   stop(): void;
   toggleHold(): void;
+  /// Hold as an intent. Optional so hand-rolled test fakes keep compiling.
+  setHold?(held: boolean): void;
   setVolume(volume: number): void;
   /// A stream carrying exactly what this feed plays, for listeners' phones —
   /// null when the feed can't provide one (yet). Optional so hand-rolled test
@@ -300,6 +302,9 @@ export class AppStore {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action: "issue", auth }),
+          // A request that hangs would leave the feed "connecting" for good:
+          // the channel's own watchdog is not armed until the socket is up.
+          signal: AbortSignal.timeout(15_000),
         });
         void this.account.refreshIncluded();
         if (response.status === 401) {
@@ -1181,6 +1186,11 @@ export class AppStore {
         // asked for would keep billing with nobody able to reach it.
         if (this.broadcast && this.broadcast.room === null) {
           this.stopOnDemandFeeds("the listener room closed");
+          // And let go of it. A broadcast that stopped itself was still held
+          // here, so startListeners() returned early ever after: the room
+          // could not be reopened — from the desk or the remote, which was
+          // told it had worked — without ending the service.
+          this.broadcast = null;
         }
         this.emit();
       },
@@ -1195,9 +1205,12 @@ export class AppStore {
   }
 
   stopListeners(): void {
-    if (!this.broadcast) return;
-    this.broadcast.stop();
+    const broadcast = this.broadcast;
+    if (!broadcast) return;
+    // Cleared first: stop() reports the closed room through onChange, which
+    // clears it too.
     this.broadcast = null;
+    broadcast.stop();
     // The only reason these feeds exist is the phones that asked for them, and
     // the room they asked through has just closed.
     this.stopOnDemandFeeds("the listener room closed");
@@ -1343,14 +1356,17 @@ export class AppStore {
   /// create between two feeds, where one holding and one live meant a press
   /// inverted both into the opposite disagreement.
   ///
-  /// A feed that STARTS during a hold is not caught: GeminiChannel only holds
-  /// from `live`, and a channel three seconds into its handshake is not there
-  /// yet. Left alone rather than solved with a state watcher — a hold is brief,
-  /// deliberate, and rare, and the window is the few seconds of one join.
+  /// A feed that is connecting or reconnecting takes the intent too, and
+  /// comes up in the state asked for (GeminiChannel.setHold). An on-demand
+  /// feed STARTED during a hold is not caught — a hold is brief, deliberate,
+  /// and rare, and the window is the few seconds of one join.
   setHold(held: boolean): void {
     for (const channel of [...this.channels, ...this.onDemandChannels]) {
-      const holding = channel.state.kind === "holding";
-      if (holding !== held) channel.toggleHold();
+      // The channel takes the intent itself where it can: a feed that is
+      // mid-reconnect is not "holding" yet, and deciding from its state here
+      // left it in whichever state the last flip happened to produce.
+      if (channel.setHold) channel.setHold(held);
+      else if ((channel.state.kind === "holding") !== held) channel.toggleHold();
     }
   }
 
@@ -1609,9 +1625,12 @@ export class AppStore {
       // What a remote may ask this console to start, which is the same menu the
       // phones are offered minus what is already running. Empty while idle,
       // because a feed cannot exist without a session to hang off.
-      startable: this.listenerLanguages()
-        .filter((feed) => feed.onDemand === true)
-        .map((feed) => ({ code: feed.code, name: feed.name })),
+      startable:
+        this.broadcast && this.broadcast.room !== null
+          ? this.listenerLanguages()
+              .filter((feed) => feed.onDemand === true)
+              .map((feed) => ({ code: feed.code, name: feed.name }))
+          : [],
     };
   }
 
@@ -1665,6 +1684,12 @@ export class AppStore {
         return null;
       case "startFeed": {
         if (this.channels.length === 0) return "not live";
+        // An extra feed plays to phones only. With the room closed it would
+        // bill until End Session with nobody able to hear it, and nothing
+        // would ever reap it: the sweep runs on the room's own tick.
+        if (!this.broadcast || this.broadcast.room === null) {
+          return "phones are off — turn listeners on first";
+        }
         if (!isGeminiTarget(cmd.lang)) return "this build does not speak that language";
         if (this.onDemand.has(cmd.lang)) return "already running";
         if (this.channels.some((c) => c.targetLanguage === cmd.lang)) {

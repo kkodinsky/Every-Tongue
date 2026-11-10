@@ -53,6 +53,9 @@ export const MAX_LISTENERS = 40;
 /// checks that an answer is a non-empty string.
 export const ROOM_FULL_ANSWER = "x-every-tongue:room-full";
 
+/// How long a joining phone may hold a listener slot without connecting.
+const CONNECT_TIMEOUT_MS = 45_000;
+
 const POLL_MS = 1000;
 const RELAY_RETRY_MS = 60_000;
 const RELAY_REFRESH_MS = 4 * 3600_000;
@@ -508,6 +511,18 @@ export class ListenerBroadcast {
       }
       this.deps.onChange();
     };
+
+    // A slot is for a phone that connects. An offer with valid-looking SDP and
+    // nobody behind it held one until ICE gave up, if it ever did — forty of
+    // those, re-sent, kept a room full with only the door code (found in
+    // review, 2026-11-11). A real phone connects in a few seconds; one that
+    // has not by now gave up on its side long ago (listen.ts waits 25 s).
+    setTimeout(() => {
+      const entry = this.peers.get(offer.peer);
+      if (!entry || entry.pc !== pc || pc.connectionState === "connected") return;
+      this.dropPeer(offer.peer);
+      this.deps.onChange();
+    }, CONNECT_TIMEOUT_MS);
 
     void this.answer(offer, pc).catch((e: unknown) => {
       this.dropPeer(offer.peer);

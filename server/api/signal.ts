@@ -84,10 +84,11 @@ const MAX_OFFERS_PER_PULL = 25;
 /// An SDP with a full candidate set runs a few KB. This is generous enough for
 /// any real one and small enough that the store cannot be used as free storage.
 const MAX_SDP_BYTES = 64 * 1024;
-/// Offers a room may hold unpulled. A console takes 25 a second and a room
-/// seats 40 phones, so a real queue never comes near this; without it the
-/// list was the one key anyone could grow without limit — 64 KB a push, to
-/// any room code, claimed or not (found in review, 2026-11-11).
+/// Offers a room may hold unpulled; older ones are trimmed away. A console
+/// takes 25 a second and a room seats 40 phones, so a real queue never comes
+/// near this; without it the list was the one key anyone could grow without
+/// limit — 64 KB a push, to any room code, claimed or not (found in review,
+/// 2026-11-11).
 const MAX_QUEUED_OFFERS = 100;
 /// How long an offer may sit unanswered before pull-offers discards it.
 ///
@@ -588,13 +589,6 @@ export async function POST(request: Request): Promise<Response> {
         if (role !== undefined && (typeof role !== "string" || !PEER_ROLES.has(role))) {
           return bad("bad_role");
         }
-        // A full queue is told to wait, the way a busy minute is: the phone
-        // treats 429 as "not yet" and asks again, by which time a running
-        // console has drained the list.
-        const queued = await redis(["LLEN", offersKey(room)]);
-        if (typeof queued === "number" && queued >= MAX_QUEUED_OFFERS) {
-          return Response.json({ error: "rate_limited" }, { status: 429, headers: { "Retry-After": "2" } });
-        }
         // Stamped HERE, not by the phone: a phone's clock is whatever its owner
         // set, and this stamp decides whether a console throws the offer away.
         await redis([
@@ -611,6 +605,11 @@ export async function POST(request: Request): Promise<Response> {
             ...(role === undefined || role === "listener" ? {} : { role }),
           }),
         ]);
+        // Bounded by dropping the OLDEST, never by refusing the newest: a
+        // refusal would let anyone with the door code keep the queue full and
+        // every real phone out, where a trim only costs offers that have
+        // waited longest (and a phone whose offer is lost simply asks again).
+        await redis(["LTRIM", offersKey(room), -MAX_QUEUED_OFFERS, -1]);
         // Refreshed on every push so a busy room stays alive, and an abandoned
         // one disappears on its own without a sweeper.
         await redis(["EXPIRE", offersKey(room), ROOM_TTL_SECONDS]);

@@ -127,3 +127,134 @@ describe("GeminiChannel after the reconnect ladder is spent", () => {
     expect(start).not.toHaveBeenCalled();
   });
 });
+// Every start() used to buy a fresh ten-minute slice of included time, and
+// the reconnect ladder never stops — an outage at Google's end spent a whole
+// balance in minutes. In this environment a start gets as far as the
+// microphone and fails there, which is enough to count what was bought.
+describe("GeminiChannel on included time", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const grant = { token: "auth_tokens/abc", seconds: 600, remaining: 3000 };
+  const included = () => {
+    const includedToken = vi.fn(async () => grant);
+    const ch = new GeminiChannel({
+      targetLanguage: "ru",
+      apiKey: () => null,
+      includedToken,
+      inputDeviceId: null,
+      inputChannel: null,
+      inputChannelCount: 1,
+      outputDeviceId: null,
+    });
+    return { ch, includedToken };
+  };
+
+  it("reuses a token no socket ever opened with, instead of buying another", async () => {
+    const { ch, includedToken } = included();
+    await ch.start();
+    await ch.start();
+    expect(includedToken).toHaveBeenCalledTimes(1);
+    ch.stop();
+  });
+
+  it("buys again once Google would no longer open a session with the old one", async () => {
+    const { ch, includedToken } = included();
+    await ch.start();
+    await vi.advanceTimersByTimeAsync(46_000);
+    await ch.start();
+    expect(includedToken).toHaveBeenCalledTimes(2);
+    ch.stop();
+  });
+
+  it("stops buying after three slices that never went live, and probes every five minutes", async () => {
+    const { ch, includedToken } = included();
+    for (let i = 0; i < 3; i++) {
+      await ch.start();
+      await vi.advanceTimersByTimeAsync(46_000);
+    }
+    expect(includedToken).toHaveBeenCalledTimes(3);
+
+    await ch.start();
+    expect(includedToken).toHaveBeenCalledTimes(3);
+    expect(ch.state.kind === "failed" && ch.state.message).toContain("not being spent");
+
+    // The slow retry keeps asking, and buys nothing until the probe is due.
+    await vi.advanceTimersByTimeAsync(STALLED_RETRY_MS * 2);
+    expect(includedToken).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(includedToken).toHaveBeenCalledTimes(4);
+    ch.stop();
+  });
+
+  it("starts the count again for the next service", async () => {
+    const { ch, includedToken } = included();
+    for (let i = 0; i < 3; i++) {
+      await ch.start();
+      await vi.advanceTimersByTimeAsync(46_000);
+    }
+    ch.stop();
+    await ch.start();
+    expect(includedToken).toHaveBeenCalledTimes(4);
+    ch.stop();
+  });
+});
+
+describe("GeminiChannel coming back from a routine drop", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const own = () =>
+    new GeminiChannel({
+      targetLanguage: "ru",
+      apiKey: () => "AIzaTest",
+      inputDeviceId: null,
+      inputChannel: null,
+      inputChannelCount: 1,
+      outputDeviceId: null,
+    });
+
+  // The microphone is re-acquired on every reconnect. One that was busy for
+  // that moment used to end the feed for the rest of the service.
+  it("retries a local failure instead of failing for good", async () => {
+    const ch = own();
+    const inner = ch as unknown as Internals;
+    inner.reconnectAttempt = 1;
+    await ch.start(); // no microphone here: a local failure
+    expect(ch.state.kind).toBe("reconnecting");
+    ch.stop();
+  });
+
+  it("still fails at once on a first Go Live with no microphone", async () => {
+    const ch = own();
+    await ch.start();
+    expect(ch.state.kind).toBe("failed");
+  });
+
+  it("still says a missing key once, however it got there", async () => {
+    const ch = new GeminiChannel({
+      targetLanguage: "ru",
+      apiKey: () => null,
+      inputDeviceId: null,
+      inputChannel: null,
+      inputChannelCount: 1,
+      outputDeviceId: null,
+    });
+    (ch as unknown as Internals).reconnectAttempt = 1;
+    await ch.start();
+    expect(ch.state.kind).toBe("failed");
+  });
+
+  // Hold is an intent. Decided from the state, a feed mid-reconnect was
+  // skipped by Resume and came back held; asked twice, it flipped back off.
+  it("takes hold as an intent while reconnecting", () => {
+    const ch = own();
+    const inner = ch as unknown as Internals & { holdRequested: boolean };
+    inner._state = { kind: "reconnecting" };
+    ch.setHold(true);
+    ch.setHold(true);
+    expect(inner.holdRequested).toBe(true);
+    ch.setHold(false);
+    expect(inner.holdRequested).toBe(false);
+  });
+});

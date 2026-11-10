@@ -158,6 +158,9 @@ const boundFetch: Fetcher = (input, init) => fetch(input, init);
 /// Longer than the server's own outside-call budget (3 s each for Supabase and
 /// Cloudflare), short enough that a slow relay never holds anything up.
 const RELAY_TIMEOUT_MS = 8000;
+/// Longer than any healthy reply (the function's own store calls are
+/// sub-second), shorter than a phone's patience.
+const POST_TIMEOUT_MS = 10_000;
 
 export class SignalClient {
   constructor(
@@ -170,6 +173,9 @@ export class SignalClient {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      // A request that never settles would stall whichever loop awaits it —
+      // the console's poll (no joins, no sweep, no error) or a phone's.
+      signal: AbortSignal.timeout(POST_TIMEOUT_MS),
     });
     let payload: unknown = null;
     try {
