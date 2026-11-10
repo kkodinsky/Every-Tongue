@@ -327,6 +327,11 @@ export class GeminiChannel implements ChannelHandle {
             // A deployment that is not set up for included time is a fact,
             // not a blip: said once, not retried every few seconds.
             if (e instanceof Error && (e as { permanent?: boolean }).permanent) throw e;
+            // Something the operator can put right while the session runs
+            // (signed out): FAILED, and asked again on the slow timer.
+            if (e instanceof Error && (e as { retryLater?: boolean }).retryLater) {
+              throw new OperatorFault(e.message);
+            }
             // Our server or the network, not this channel: a drop, retried.
             throw new SocketNeverOpened("could not reach the included-time service");
           }
@@ -464,6 +469,11 @@ export class GeminiChannel implements ChannelHandle {
         this.failStalled(reason, false);
         return;
       }
+      if (e instanceof OperatorFault) {
+        this.stalled = true;
+        this.failStalled(reason);
+        return;
+      }
       // Except on a feed that is already retrying after an outage: a USB
       // interface that blinked during one retry must not end the retries.
       if (this.stalled) {
@@ -505,7 +515,7 @@ export class GeminiChannel implements ChannelHandle {
 
   private pausedFault(previousError: string | null): IncludedPaused {
     return new IncludedPaused(
-      `${previousError ?? "The translation service is not answering"} — waiting before spending more included time; retrying within ${UNPAID_GAP_MAX_MS / 60_000} min`,
+      `${previousError ?? "The translation service is not answering"} — waiting before spending more included time; trying again within a few minutes`,
     );
   }
 
@@ -1000,6 +1010,8 @@ class SocketNeverOpened extends Error {}
 class SetupFault extends Error {}
 /// Included time would be spent on a retry that has not worked several times.
 class IncludedPaused extends Error {}
+/// The operator can fix this without ending the session (sign in again).
+class OperatorFault extends Error {}
 
 /// How long an unpresented token is reused. Google opens a session with it
 /// for 60 s after it is minted (OPEN_WINDOW_SECONDS in api/gemini-token.ts).
@@ -1008,9 +1020,17 @@ const GRANT_REUSE_MS = 45_000;
 /// has to wait.
 const FREE_UNPAID_SLICES = 3;
 /// The wait before the next, doubling each time (30 s, 1 min, 2 min) up to the
-/// maximum. Over an hour's outage that is about two dozen slices where main
-/// spent well over a hundred — and at most three minutes of extra silence
-/// once the service answers again.
+/// maximum. A waiting feed is asked again on the 30 s stalled timer, so the
+/// longest a language stays dark after the service answers again is the
+/// maximum plus one tick: about three and a half minutes.
+///
+/// THE TRADE, stated: this is silence against spend, and it leans to silence
+/// being worse. A feed that keeps failing AFTER our server has sold it a
+/// token (Google down or refusing; a firewall that passes HTTPS and blocks
+/// the socket) buys about two dozen slices an hour — four times what a live
+/// feed uses, where main bought well over a hundred. A longer maximum spends
+/// less and stays dark longer. A venue whose network is simply down buys
+/// nothing: the token request fails too.
 const UNPAID_GAP_BASE_MS = 30_000;
 const UNPAID_GAP_MAX_MS = 3 * 60_000;
 

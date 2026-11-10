@@ -349,7 +349,14 @@ export class Account {
     let lookup: { data: unknown; error: { message: string } | null } | typeof TIMED_OUT;
     try {
       lookup = await withinMs(
-        this.client!.from("memberships").select("church_id, churches(id, name)").limit(1),
+        // Oldest first, the same order api/gemini-token.ts asks for: a user
+        // with a second membership (added by hand) must see the organization
+        // that is billed.
+        this.client!
+          .from("memberships")
+          .select("church_id, churches(id, name)")
+          .order("created_at", { ascending: true })
+          .limit(1),
         LOOKUP_TIMEOUT_MS,
         TIMED_OUT,
       );

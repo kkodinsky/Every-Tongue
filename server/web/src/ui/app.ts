@@ -1,3 +1,4 @@
+import { doorView } from "./door";
 import { Settings } from "../lib/settings";
 import { shouldOfferTour } from "../lib/tour";
 import { el, holdInert } from "./dom";
@@ -292,11 +293,14 @@ class App {
     // feeds are translating, the operator keeps the tally and End Session,
     // with a banner that opens the door when THEY choose to — and a way back
     // from it. With no session, the door simply comes up.
-    const live = this.store.sessionOpen;
     if (!this.gate.blocks) this.gateRequested = false;
-    const door = this.gate.blocks && (!live || this.gateRequested);
-    this.signedOutBanner.style.display = this.gate.blocks && !door ? "" : "none";
-    this.backToSession.style.display = door && live ? "" : "none";
+    const { door, banner, back } = doorView({
+      blocks: this.gate.blocks,
+      sessionOpen: this.store.sessionOpen,
+      requested: this.gateRequested,
+    });
+    this.signedOutBanner.style.display = banner ? "" : "none";
+    this.backToSession.style.display = back ? "" : "none";
     if (door) {
       if (!this.gateShown) {
         this.mounted?.screen.unmount();

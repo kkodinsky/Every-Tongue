@@ -646,9 +646,11 @@ export class LiveScreen implements Screen {
       el("span", {}, [`targets `, el("b", {}, [this.describeTargets()])]),
     );
 
-    this.holdButton.textContent = this.store.channels.some((c) => c.state.kind === "holding")
-      ? "Resume"
-      : "Hold";
+    // The same reading the press acts on (store.toggleHold) and the remote
+    // shows: the hold that was ASKED for. Read from the socket's state, the
+    // label said "Hold" on a held feed that was mid-reconnect, and pressing
+    // it resumed.
+    this.holdButton.textContent = this.store.isHolding ? "Resume" : "Hold";
 
     this.updateListeners(settings.listenersEnabled, active);
 

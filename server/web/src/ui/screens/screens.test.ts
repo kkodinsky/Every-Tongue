@@ -27,6 +27,11 @@ class FakeChannel implements ChannelHandle {
     this.state = { kind: "idle" };
   }
   toggleHold() {}
+  /// The hold that was asked for; a real channel keeps it through reconnects.
+  holdWanted = false;
+  setHold(held: boolean) {
+    this.holdWanted = held;
+  }
   setVolume() {}
 }
 
@@ -50,6 +55,27 @@ describe("LiveScreen render stability", () => {
   beforeEach(() => {
     host = document.createElement("div");
     document.body.replaceChildren(host);
+  });
+
+  // The label and the press must read the same thing. Read from the socket's
+  // state, the button said "Hold" on a held feed that was mid-reconnect —
+  // and pressing it resumed, translating what the operator meant to hold.
+  it("says Resume for a held session whose feed is mid-reconnect, and the press resumes", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    const button = () => [...host.querySelectorAll("button")].find((b) => /^(Hold|Resume)$/.test(b.textContent ?? ""))!;
+
+    store.setHold(true);
+    channel.state = { kind: "reconnecting", attempt: 1 };
+    screen.update();
+    expect(button().textContent).toBe("Resume");
+
+    button().click();
+    expect(channel.holdWanted).toBe(false);
+    screen.update();
+    expect(button().textContent).toBe("Hold");
   });
 
   it("appends caption lines incrementally without rebuilding earlier nodes", () => {

@@ -49,6 +49,9 @@ class Query implements PromiseLike<{ data: unknown; error: { message: string; co
   select(): this {
     return this;
   }
+  order(): this {
+    return this;
+  }
   limit(): this {
     return this;
   }

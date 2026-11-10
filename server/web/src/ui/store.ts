@@ -303,10 +303,15 @@ export class AppStore {
   /// Setup is re-read after each.
   private includedDeps(): { includedToken: () => Promise<IncludedGrant | null> } {
     const permanent = (message: string) => Object.assign(new Error(message), { permanent: true });
+    // Not ours to fix, but the operator's — and fixable mid-service: the feed
+    // reads FAILED and asks again every 30 s, so signing back in brings it
+    // back without ending the session. Said as `permanent`, a feed that had
+    // already failed stayed dead after the sign-in.
+    const needsSignIn = (message: string) => Object.assign(new Error(message), { retryLater: true });
     return {
       includedToken: async () => {
         const auth = this.account.accessToken;
-        if (!auth) throw permanent("Signed out — sign in again to use included translation time.");
+        if (!auth) throw needsSignIn("Signed out — sign in again to use included translation time");
         const response = await fetch("/api/gemini-token", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -317,7 +322,7 @@ export class AppStore {
         });
         void this.account.refreshIncluded();
         if (response.status === 401) {
-          throw permanent("The sign-in has expired — sign in again to use included translation time.");
+          throw needsSignIn("The sign-in has expired — sign in again to use included translation time");
         }
         if (response.status === 402) {
           const error = ((await response.json().catch(() => ({}))) as { error?: string }).error;
@@ -1382,6 +1387,9 @@ export class AppStore {
       if (channel.setHold) channel.setHold(held);
       else if ((channel.state.kind === "holding") !== held) channel.toggleHold();
     }
+    // A feed that is reconnecting or failed takes the intent without changing
+    // state, so nothing else would redraw the button.
+    this.emit();
   }
 
   setVolume(volume: number): void {

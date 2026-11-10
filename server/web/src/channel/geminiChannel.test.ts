@@ -140,6 +140,28 @@ describe("GeminiChannel after the reconnect ladder is spent", () => {
     expect(ch.state.kind).toBe("failed");
   });
 
+  // Signed out is the operator's to fix, and fixable mid-service: the feed
+  // reads FAILED and keeps asking, so signing back in brings it back. Said
+  // once and left, a feed that had already failed stayed dead after sign-in.
+  it("keeps asking while signed out, and comes back for the token once signed in", async () => {
+    let signedIn = false;
+    const includedToken = vi.fn(async () => {
+      if (!signedIn) throw Object.assign(new Error("Signed out — sign in again"), { retryLater: true });
+      return null;
+    });
+    const ch = includedChannel(includedToken as never);
+    await ch.start();
+    expect(ch.state.kind === "failed" && ch.state.message).toContain("Signed out");
+    expect(ch.state.kind === "failed" && ch.state.message).toContain("retrying every 30 s");
+
+    signedIn = true;
+    await vi.advanceTimersByTimeAsync(STALLED_RETRY_MS);
+    expect(includedToken).toHaveBeenCalledTimes(2);
+    // Asked again with the account back: the answer now is about the balance.
+    expect(ch.state.kind === "failed" && ch.state.message).toContain("used up");
+    ch.stop();
+  });
+
   it("says the time is used up when there is none left", async () => {
     const ch = includedChannel(async () => null);
     await ch.start();

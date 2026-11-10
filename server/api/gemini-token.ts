@@ -105,7 +105,7 @@ async function organizationOf(
 ): Promise<{ id: string; trialGranted: boolean; seconds: number } | null> {
   if (typeof token !== "string" || token.length < 20 || token.length > 4096) return null;
   const res = await fetch(
-    `${sb.url}/rest/v1/memberships?select=church_id,churches(trial_granted,translation_seconds)&limit=1`,
+    `${sb.url}/rest/v1/memberships?select=church_id,churches(trial_granted,translation_seconds)&order=created_at.asc&limit=1`,
     {
       headers: { apikey: sb.anon, Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(OUTSIDE_TIMEOUT_MS),
