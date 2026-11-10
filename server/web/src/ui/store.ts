@@ -84,6 +84,8 @@ export interface ChannelHandle {
   toggleHold(): void;
   /// Hold as an intent. Optional so hand-rolled test fakes keep compiling.
   setHold?(held: boolean): void;
+  /// The hold that was asked for, whatever the socket is doing.
+  readonly holdWanted?: boolean;
   setVolume(volume: number): void;
   /// A stream carrying exactly what this feed plays, for listeners' phones —
   /// null when the feed can't provide one (yet). Optional so hand-rolled test
@@ -1340,7 +1342,12 @@ export class AppStore {
   /// Whether the session is being held. True when any running feed is — the
   /// same reading the Live screen's Hold/Resume button has always used.
   get isHolding(): boolean {
-    return [...this.channels, ...this.onDemandChannels].some((c) => c.state.kind === "holding");
+    // The intent where a channel reports one: a single feed mid-reconnect is
+    // not "holding", and a button that read the state then said Hold on a
+    // held session and did nothing when pressed.
+    return [...this.channels, ...this.onDemandChannels].some(
+      (c) => c.holdWanted ?? c.state.kind === "holding",
+    );
   }
 
   /// The button at the desk: flip whatever the session is currently doing.

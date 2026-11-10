@@ -265,15 +265,7 @@ export class GeminiChannel implements ChannelHandle {
         // Decided before the microphone is touched, so a paused feed holds
         // nothing while it waits.
         const spareLive = this.spareGrant !== null && Date.now() - this.spareGrant.at < GRANT_REUSE_MS;
-        if (
-          !spareLive &&
-          this.unpaidSlices >= MAX_UNPAID_SLICES &&
-          Date.now() - this.lastSliceAtMs < UNPAID_PROBE_MS
-        ) {
-          throw new IncludedPaused(
-            `${previousError ?? "The translation service is not answering"} — paused so included time is not spent on retries; trying again every ${UNPAID_PROBE_MS / 60_000} min`,
-          );
-        }
+        if (!spareLive && this.mustWaitToBuy()) throw this.pausedFault(previousError);
       }
       if (this.cancelled(epoch)) return;
 
@@ -326,6 +318,9 @@ export class GeminiChannel implements ChannelHandle {
           grant = spare.grant;
           boughtAt = spare.at;
         } else {
+          // Asked again, now that the microphone has taken its time: a spare
+          // that expired meanwhile must not slip a purchase past the wait.
+          if (this.mustWaitToBuy()) throw this.pausedFault(previousError);
           try {
             grant = await this.deps.includedToken!();
           } catch (e) {
@@ -493,6 +488,25 @@ export class GeminiChannel implements ChannelHandle {
       this.lastError = reason;
       this.setState({ kind: "failed", message: this.lastError });
     }
+  }
+
+  /// Whether the next slice has to wait. The first few are bought as fast as
+  /// the reconnect ladder asks; after that each waits a little longer than
+  /// the last, up to UNPAID_GAP_MAX_MS. Silence is the failure this product
+  /// exists to prevent, so the wait is kept SHORT: it bounds what an outage
+  /// at Google's end can spend without leaving a language dark for long
+  /// after the service is back.
+  private mustWaitToBuy(): boolean {
+    const over = this.unpaidSlices - FREE_UNPAID_SLICES;
+    if (over < 0) return false;
+    const gap = Math.min(UNPAID_GAP_BASE_MS * 2 ** over, UNPAID_GAP_MAX_MS);
+    return Date.now() - this.lastSliceAtMs < gap;
+  }
+
+  private pausedFault(previousError: string | null): IncludedPaused {
+    return new IncludedPaused(
+      `${previousError ?? "The translation service is not answering"} — waiting before spending more included time; retrying within ${UNPAID_GAP_MAX_MS / 60_000} min`,
+    );
   }
 
   /// The server accepted the setup: this socket is now a session.
@@ -936,13 +950,21 @@ export class GeminiChannel implements ChannelHandle {
     this.setHold(!this.holdRequested);
   }
 
+  /// What was asked for, whatever the socket is doing right now.
+  get holdWanted(): boolean {
+    return this.holdRequested;
+  }
+
   /// Hold as the state wanted, not a flip. The store used to decide whether to
   /// toggle from `state.kind === "holding"`, which a feed mid-reconnect never
   /// is: Hold then Resume during one feed's ten-minute reconnect left that
   /// language held — silent in the room — and a remote's repeated "hold"
   /// flipped it back off (found in review, 2026-11-11).
+  ///
+  /// Recorded on a FAILED feed too: one that is retrying comes back in the
+  /// state asked for, rather than in whatever was asked before it failed.
   setHold(held: boolean): void {
-    if (this._state.kind === "idle" || this._state.kind === "failed") return;
+    if (this._state.kind === "idle") return;
     this.holdRequested = held;
     if (this._state.kind === "live" && held) this.setState({ kind: "holding" });
     else if (this._state.kind === "holding" && !held) this.setState({ kind: "live" });
@@ -982,12 +1004,15 @@ class IncludedPaused extends Error {}
 /// How long an unpresented token is reused. Google opens a session with it
 /// for 60 s after it is minted (OPEN_WINDOW_SECONDS in api/gemini-token.ts).
 const GRANT_REUSE_MS = 45_000;
-/// Slices a feed may buy without once going live, before it stops buying.
-const MAX_UNPAID_SLICES = 3;
-/// After that, one more is bought this often, to notice the service is back.
-/// Longer than a slice (ten minutes), so a dead feed can never spend the
-/// balance faster than a live one would have.
-const UNPAID_PROBE_MS = 15 * 60_000;
+/// Slices a feed may buy without once going live before each further one
+/// has to wait.
+const FREE_UNPAID_SLICES = 3;
+/// The wait before the next, doubling each time (30 s, 1 min, 2 min) up to the
+/// maximum. Over an hour's outage that is about two dozen slices where main
+/// spent well over a hundred — and at most three minutes of extra silence
+/// once the service answers again.
+const UNPAID_GAP_BASE_MS = 30_000;
+const UNPAID_GAP_MAX_MS = 3 * 60_000;
 
 /// One session's worth of included time: a token for the Constrained
 /// endpoint, how long it lasts, and what the organization has left after it.

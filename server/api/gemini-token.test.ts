@@ -180,6 +180,18 @@ describe("POST /api/gemini-token", () => {
     expect(state.store.get(day)).toBe(50);
   });
 
+  // The race itself: three first requests land together with one place left.
+  // Reading the count and adding to it afterwards let all three through to
+  // the grant; taking a place first lets exactly one.
+  it("lets one of several simultaneous requests through to the last place", async () => {
+    const state = world({ trialGranted: false, balance: 0 });
+    const day = `gt:trials:${new Date().toISOString().slice(0, 10)}`;
+    state.store.set(day, 49);
+    await Promise.all([1, 2, 3].map(() => post({ action: "issue", auth: AUTH })));
+    expect(state.rpcs.filter((r) => r.fn === "grant_translation_trial")).toHaveLength(1);
+    expect(state.store.get(day)).toBe(50);
+  });
+
   it("grants the last trial of the day and no more", async () => {
     const state = world({ trialGranted: false, balance: 0 });
     const day = `gt:trials:${new Date().toISOString().slice(0, 10)}`;

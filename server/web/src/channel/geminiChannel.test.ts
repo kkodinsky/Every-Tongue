@@ -203,30 +203,56 @@ describe("GeminiChannel on included time", () => {
     ch.stop();
   });
 
-  it("stops buying after three slices that never went live, then probes no faster than a slice lasts", async () => {
+  it("slows its buying after three slices that never went live, instead of buying on every retry", async () => {
     const { ch, includedToken } = included();
     await ch.start();
-    await vi.advanceTimersByTimeAsync(14 * MIN);
-    expect(includedToken).toHaveBeenCalledTimes(3);
-    expect(ch.state.kind === "failed" && ch.state.message).toContain("paused");
-    // Said once, not with the stalled feed's "retrying every 30 s" on top.
-    expect(ch.state.kind === "failed" && ch.state.message).not.toContain("every 30 s");
+    await vi.advanceTimersByTimeAsync(60 * MIN);
+    // An hour of outage: main bought on every attempt — well over a hundred
+    // slices. Three at once, then one after 30 s, 1 min, 2 min, then every
+    // 3 min at most.
+    const bought = includedToken.mock.calls.length;
+    expect(bought).toBeGreaterThan(3);
+    expect(bought).toBeLessThanOrEqual(26);
+    ch.stop();
+  });
 
+  // Silence is the failure this product exists to prevent: however long the
+  // outage has run, the next real attempt is never more than three minutes off.
+  it("never waits longer than three minutes to try the service again", async () => {
+    const { ch } = included();
+    await ch.start();
+    await vi.advanceTimersByTimeAsync(40 * MIN);
+    const before = FakeSocket.made.length;
+    await vi.advanceTimersByTimeAsync(3.6 * MIN);
+    expect(FakeSocket.made.length).toBeGreaterThan(before);
+    ch.stop();
+  });
+
+  it("says it is waiting, without the stalled feed's own retry line on top", async () => {
+    const { ch } = included();
+    await ch.start();
+    // Past the three free slices and the tokens they bought, inside a wait.
     await vi.advanceTimersByTimeAsync(4 * MIN);
-    expect(includedToken).toHaveBeenCalledTimes(4);
-    await vi.advanceTimersByTimeAsync(9 * MIN);
-    expect(includedToken).toHaveBeenCalledTimes(4);
+    let waiting: string | null = null;
+    for (let i = 0; i < 12 && waiting === null; i++) {
+      await vi.advanceTimersByTimeAsync(10_000);
+      if (ch.state.kind === "failed" && ch.state.message.includes("waiting before spending")) {
+        waiting = ch.state.message;
+      }
+    }
+    expect(waiting).not.toBeNull();
+    expect(waiting).not.toContain("every 30 s");
     ch.stop();
   });
 
   it("starts the count again for the next service", async () => {
     const { ch, includedToken } = included();
     await ch.start();
-    await vi.advanceTimersByTimeAsync(14 * MIN);
-    expect(includedToken).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(5 * MIN);
+    const bought = includedToken.mock.calls.length;
     ch.stop();
     await ch.start();
-    expect(includedToken).toHaveBeenCalledTimes(4);
+    expect(includedToken).toHaveBeenCalledTimes(bought + 1);
     ch.stop();
   });
 
@@ -339,5 +365,16 @@ describe("GeminiChannel coming back from a routine drop", () => {
     expect(inner.holdRequested).toBe(true);
     ch.setHold(false);
     expect(inner.holdRequested).toBe(false);
+  });
+
+  // A feed that is FAILED and retrying comes back in the state asked for:
+  // Resume pressed while it was down must not be lost.
+  it("records the intent on a failed feed too", () => {
+    const ch = own();
+    const inner = ch as unknown as Internals & { holdRequested: boolean };
+    inner._state = { kind: "failed" };
+    inner.holdRequested = true;
+    ch.setHold(false);
+    expect(ch.holdWanted).toBe(false);
   });
 });

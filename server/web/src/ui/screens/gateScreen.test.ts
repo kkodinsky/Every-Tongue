@@ -171,6 +171,6 @@ describe("the sign-in form", () => {
     (host.querySelector('input[type="password"]') as HTMLInputElement).value = "short";
     button(host, /create an account/i)!.click();
     expect(signUp).not.toHaveBeenCalled();
-    expect(text(host)).toContain("at least 8 characters");
+    expect(text(host)).toContain("at least 12 characters");
   });
 });
