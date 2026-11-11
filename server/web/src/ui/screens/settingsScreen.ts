@@ -435,7 +435,7 @@ export class SettingsScreen implements Screen {
           el("span", { class: "switch-title" }, ["Someone also interprets out loud in the room"]),
           el("span", { class: "switch-hint" }, [
             "Turn this on if a person translates the sermon aloud (a stage interpreter) " +
-              "and their voice can reach this input. The translator then skips sentences " +
+              "and their voice can reach this input. The translator is then asked to skip sentences " +
               "that are already in the listeners' language, so they don't hear them twice. " +
               "Takes effect at the next Go Live. It only helps — it can't remove the " +
               "interpreter's voice. The real fix is to send this console the speaker's mic " +
@@ -1141,9 +1141,13 @@ export class SettingsScreen implements Screen {
         `The browser sees ${count} input and ${outCount} output channel${outCount === 1 ? "" : "s"}.` +
         (atLimit
           ? ` That may be fewer than the interface has: Chrome opens at most ${BROWSER_INPUT_CHANNELS} ` +
-            `inputs and ${BROWSER_OUTPUT_CHANNELS} outputs of one device. On a Dante Virtual ` +
-            `Soundcard, patch the speaker's mic to input 1 or 2 and the headset feeds to outputs ` +
-            `1–${BROWSER_OUTPUT_CHANNELS}.`
+            `inputs and ${BROWSER_OUTPUT_CHANNELS} outputs of one device.` +
+            // Two inputs is also every ordinary stereo interface, which needs
+            // no patching advice; thirty-two outputs is a large one.
+            (outCount >= BROWSER_OUTPUT_CHANNELS
+              ? ` On a Dante Virtual Soundcard, patch the speaker's mic to input 1 or 2 and the ` +
+                `headset feeds to outputs 1–${BROWSER_OUTPUT_CHANNELS}.`
+              : "")
           : "");
     }
 

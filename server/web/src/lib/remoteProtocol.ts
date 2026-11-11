@@ -206,6 +206,9 @@ export interface RemoteSetup {
   inputChannelCount: number;
   outputChannelCount: number;
   slots: { enabled: boolean; language: string; output: string }[];
+  /// False when the console could not list its devices at all (microphone
+  /// access not granted), so an empty list is not read as "unplugged".
+  devicesKnown?: boolean;
 }
 
 /// The outcome of one command, keyed to the id the remote sent.

@@ -600,7 +600,7 @@ body {
 /* MARK: - Setup */
 
 .setup > summary {
-  min-height: 44px;
+  min-height: 56px;
   display: flex;
   align-items: center;
   cursor: pointer;
@@ -617,6 +617,18 @@ body {
 
 .setup .feed-select {
   width: 100%;
+}
+
+.setup .feed-select,
+.setup .subtle {
+  min-height: 56px;
+}
+
+/* Refused while live: the controls say so themselves, not only the note. */
+.setup select:disabled,
+.setup button:disabled,
+.setup .switch-row:has(input:disabled) {
+  opacity: 0.45;
 }
 
 /* MARK: - Output */

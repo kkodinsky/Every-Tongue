@@ -1176,6 +1176,28 @@ describe("AppStore — the paired remote", () => {
         "end the session first — setup applies at the next Go Live",
       );
       expect(settings.channelSlots[0]!.targetLanguage).toBe("en");
+      // Refresh too: it re-opens the devices the service is running on.
+      expect(store.applyRemoteCommand({ do: "refreshDevices" })).toBe(
+        "end the session first — setup applies at the next Go Live",
+      );
+    });
+
+    it("holds further setup until a device change has finished re-counting channels", async () => {
+      expect(store.applyRemoteCommand({ do: "refreshDevices" })).toBeNull();
+      // Checked against the previous device's channels otherwise.
+      expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru" })).toBe(
+        "the console is still checking the last change — try again in a moment",
+      );
+      await vi.waitFor(() =>
+        expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru" })).toBeNull(),
+      );
+      expect(settings.channelSlots[0]!.targetLanguage).toBe("ru");
+    });
+
+    it("tells the remote when the console could not list its devices", async () => {
+      // No microphone access in this environment: an empty list, said as such.
+      await store.loadDevices();
+      expect(store.remoteSnapshot().setup).toMatchObject({ devicesKnown: false, inputs: [] });
     });
   });
 

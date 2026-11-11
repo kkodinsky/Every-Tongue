@@ -22,7 +22,6 @@ import "./remote.css";
 import { DBFS_FLOOR, faderLabel } from "./lib/audioMath";
 import { holdInert, pointerHeld } from "./ui/dom";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "./lib/noiseGate";
-import { SliderHold } from "./lib/sliderHold";
 import { outputChannelOptions } from "./lib/outputChannels";
 import { channelOptions } from "./channel/audioDevices";
 import { GEMINI_TARGETS, geminiTargetName, isGeminiTarget } from "./lib/geminiLive";
@@ -122,6 +121,9 @@ const volumeHeld = pointerHeld(volume);
 /// A released volume not yet echoed by the desk (see the change handler).
 let volumePending: { v: number; until: number } | null = null;
 const VOLUME_PENDING_MS = 2_000;
+const gateHeld = pointerHeld(gate);
+/// A released gate floor not yet echoed by the desk, as for volume.
+let gatePending: { v: number; until: number } | null = null;
 const volumeRow = need("volumeRow");
 const listenerBlock = need("listenerBlock");
 const listenerCount = need("listenerCount");
@@ -553,15 +555,10 @@ endButton.addEventListener("click", () => askConfirm());
 // the gate's readout follows the thumb locally so the operator still sees the
 // number they are choosing.
 //
-// The gate is HELD from the first touch until the console reports the value it
-// was let go at (see lib/sliderHold.ts): snapshots keep arriving mid-drag, and
-// on a phone a touched range input is never focused, so a focus check let them
-// snap the thumb back under the operator's finger. Volume has the same rule,
-// written out below (volumeHeld, volumePending).
-const gateHold = new SliderHold();
-gate.addEventListener("pointerdown", () => gateHold.grab());
-gate.addEventListener("pointerup", () => gateHold.cancel());
-gate.addEventListener("pointercancel", () => gateHold.cancel());
+// Neither slider is written under while a finger is on it, or while a released
+// value has not come back from the desk yet. "Focused" is the wrong test for
+// that: on a phone a touched range input is never focused, so snapshots used
+// to snap the thumb back mid-drag (church tech team, 2026-10-28).
 volume.addEventListener("input", () => {
   volumeReadout.textContent = faderLabel(Number(volume.value));
 });
@@ -574,33 +571,38 @@ volume.addEventListener("change", () => {
   send({ do: "volume", v });
 });
 gate.addEventListener("input", () => {
-  gateHold.grab();
   const v = Number(gate.value);
   gateReadout.textContent = v <= GATE_FLOOR_MIN_DB ? "off" : `${v} dBFS`;
 });
 gate.addEventListener("change", () => {
   const v = Number(gate.value);
-  gateHold.release(v);
+  gatePending = { v, until: Date.now() + VOLUME_PENDING_MS };
   send({ do: "gate", db: v <= GATE_FLOOR_MIN_DB ? null : v });
 });
 // Setup. Every pick names the value it wants; the console checks it, refuses
 // while live, and the next snapshot shows what it actually took.
-setupInput.addEventListener("change", () =>
-  send({ do: "inputDevice", id: setupInput.value || null }),
-);
-setupInputChannel.addEventListener("change", () =>
-  send({ do: "inputChannel", ch: setupInputChannel.value === "" ? null : Number(setupInputChannel.value) }),
-);
-setupOutput.addEventListener("change", () =>
-  send({ do: "outputDevice", id: setupOutput.value || null }),
-);
-setupOn1.addEventListener("change", () => send({ do: "feed", slot: 1, enabled: setupOn1.checked }));
-setupLang.forEach((select, slot) =>
-  select.addEventListener("change", () => send({ do: "feed", slot, lang: select.value })),
-);
-setupOut.forEach((select, slot) =>
-  select.addEventListener("change", () => send({ do: "feed", slot, output: select.value })),
-);
+//
+// Each picker gives up focus once its pick is sent: a phone leaves a select
+// focused after its sheet closes, and a focused select is not repainted, so a
+// refused pick would keep showing as chosen.
+const pick = (select: HTMLSelectElement, command: () => RemoteCommand): void => {
+  select.addEventListener("change", () => {
+    send(command());
+    select.blur();
+  });
+};
+pick(setupInput, () => ({ do: "inputDevice", id: setupInput.value || null }));
+pick(setupInputChannel, () => ({
+  do: "inputChannel",
+  ch: setupInputChannel.value === "" ? null : Number(setupInputChannel.value),
+}));
+pick(setupOutput, () => ({ do: "outputDevice", id: setupOutput.value || null }));
+setupOn1.addEventListener("change", () => {
+  send({ do: "feed", slot: 1, enabled: setupOn1.checked });
+  setupOn1.blur();
+});
+setupLang.forEach((select, slot) => pick(select, () => ({ do: "feed", slot, lang: select.value })));
+setupOut.forEach((select, slot) => pick(select, () => ({ do: "feed", slot, output: select.value })));
 setupRefresh.addEventListener("click", () => send({ do: "refreshDevices" }));
 listenerSwitch.addEventListener("change", () =>
   send({ do: "listeners", on: listenerSwitch.checked }),
@@ -692,7 +694,10 @@ function render(snapshot: RemoteSnapshot): void {
   }
 
   const floor = snapshot.input.floorDb ?? GATE_FLOOR_MIN_DB;
-  if (gateHold.shouldApply(floor)) {
+  if (gatePending && (floor === gatePending.v || Date.now() > gatePending.until)) {
+    gatePending = null;
+  }
+  if (!gateHeld() && !gatePending) {
     gate.value = String(floor);
     gateReadout.textContent =
       snapshot.input.floorDb === null ? "off" : `${snapshot.input.floorDb} dBFS`;
@@ -727,7 +732,13 @@ function render(snapshot: RemoteSnapshot): void {
   outDetail.textContent = snapshot.output.detail;
 
   renderFeeds(snapshot);
-  renderSetup(snapshot);
+  // A setup block this build cannot read (a later console's shape) must not
+  // take the captions and the log below it down with it.
+  try {
+    renderSetup(snapshot);
+  } catch {
+    setupBlock.hidden = true;
+  }
   renderListeners(snapshot);
   renderCaptions(snapshot);
   renderLog(snapshot.log);
@@ -741,7 +752,8 @@ function fillSelect(
   value: string,
 ): void {
   const key = options.map((o) => `${o.value}\u0000${o.label}`).join("|");
-  if (select.dataset["options"] !== key) {
+  const replaced = select.dataset["options"] !== key;
+  if (replaced) {
     select.dataset["options"] = key;
     select.replaceChildren(
       ...options.map((o) => {
@@ -752,7 +764,8 @@ function fillSelect(
       }),
     );
   }
-  if (document.activeElement !== select) select.value = value;
+  // Replacing the options drops the selection, so it is put back even then.
+  if (replaced || document.activeElement !== select) select.value = value;
 }
 
 function renderSetup(snapshot: RemoteSnapshot): void {
@@ -760,9 +773,14 @@ function renderSetup(snapshot: RemoteSnapshot): void {
   setupBlock.hidden = !setup;
   if (!setup) return;
   const live = snapshot.transport.live;
+  // False when the console could not list its devices (the microphone prompt
+  // on the laptop was never answered). Absent on a console that predates it.
+  const known = setup.devicesKnown !== false;
   setupLiveNote.textContent = live
     ? "Live — end the session to change these. They apply at the next Go Live."
-    : "";
+    : known
+      ? ""
+      : "The console has not listed its audio devices. Allow the microphone on the laptop, then tap Refresh devices.";
 
   const devices = (list: { id: string; label: string }[], saved: string | null) => {
     const options = [
@@ -772,7 +790,10 @@ function renderSetup(snapshot: RemoteSnapshot): void {
     // A saved device the console can no longer see (the unplugged cable) is
     // shown as itself rather than silently reading as the default.
     if (saved !== null && !list.some((d) => d.id === saved)) {
-      options.push({ value: saved, label: "Not connected — previously chosen" });
+      options.push({
+        value: saved,
+        label: known ? "Not connected — previously chosen" : "Previously chosen",
+      });
     }
     return options;
   };
@@ -801,15 +822,18 @@ function renderSetup(snapshot: RemoteSnapshot): void {
   if (document.activeElement !== setupOn1) setupOn1.checked = second?.enabled ?? false;
   setupFeed1.hidden = !(second?.enabled ?? false);
 
-  setupChannels.textContent =
-    `The console's browser sees ${setup.inputChannelCount} input and ` +
-    `${setup.outputChannelCount} output channels.`;
+  const plural = (n: number, word: string) => `${n} ${word} channel${n === 1 ? "" : "s"}`;
+  setupChannels.textContent = known
+    ? `The console's browser sees ${plural(setup.inputChannelCount, "input")} and ` +
+      `${plural(setup.outputChannelCount, "output")}.`
+    : "";
 
   for (const control of [
     setupInput,
     setupInputChannel,
     setupOutput,
     setupOn1,
+    setupRefresh,
     ...setupLang,
     ...setupOut,
   ]) {

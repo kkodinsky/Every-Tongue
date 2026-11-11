@@ -305,7 +305,13 @@ column at listener-page touch sizes (≥56px on anything pressable):
 4. **The rail, unrolled** — INPUT (meter over the printed dBFS ruler, gate
    fader) · ENGINE (feed tiles, and what may be started on request) · OUTPUT ·
    LISTENERS, each a chassis block with its silkscreen stamp.
-5. **Event log** — the console's last twenty lines.
+5. **Setup** — a closed disclosure under the rail: re-pick the input, its
+   channel, the output, and each feed's language and output, for when the
+   laptop is busy with slides and a cable drops. Closed by default so the
+   operating controls above stay uncluttered, and refused by the console while
+   live exactly as its own Settings is; the controls dim to say so. Hidden when
+   the console is too old to send its setup.
+6. **Event log** — the console's last twenty lines.
 
 **It does not follow the phone's colour scheme, unlike the listener page.** This
 is the console, and the console's state language *is* light against neutral —

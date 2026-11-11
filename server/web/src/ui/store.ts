@@ -1823,6 +1823,9 @@ export class AppStore {
     };
   }
 
+  /// Device changes a remote asked for that are still re-counting channels.
+  private remoteSetupBusy = 0;
+
   /// The Settings → Audio and feed choices, for the remote's Setup block.
   private remoteSetup(): RemoteSetup {
     const devices = (list: { deviceId: string; label: string }[] | undefined) =>
@@ -1840,6 +1843,7 @@ export class AppStore {
         language: slot.targetLanguage,
         output: slot.output,
       })),
+      devicesKnown: this.devices !== null,
     };
   }
 
@@ -1852,11 +1856,25 @@ export class AppStore {
       { do: "inputDevice" | "inputChannel" | "outputDevice" | "feed" | "refreshDevices" }
     >,
   ): string | null {
+    // Refresh included: it re-opens the input and the output to count their
+    // channels, which is not something a phone should do to the devices a
+    // service is running on.
+    if (this.channels.length > 0) return "end the session first — setup applies at the next Go Live";
+    // A device change re-counts channels in the background. A channel picked
+    // before that finishes would be checked against the previous device.
+    if (this.remoteSetupBusy > 0) return "the console is still checking the last change — try again in a moment";
+    const settle = (work: Promise<void>): void => {
+      this.remoteSetupBusy += 1;
+      void work
+        .catch(() => undefined)
+        .finally(() => {
+          this.remoteSetupBusy -= 1;
+        });
+    };
     if (cmd.do === "refreshDevices") {
-      void this.loadDevices();
+      settle(this.loadDevices());
       return null;
     }
-    if (this.channels.length > 0) return "end the session first — setup applies at the next Go Live";
     switch (cmd.do) {
       case "inputDevice":
       case "outputDevice": {
@@ -1864,7 +1882,7 @@ export class AppStore {
         if (cmd.id !== null && !list?.some((d) => d.deviceId === cmd.id)) {
           return "that device is not connected to the console — try Refresh";
         }
-        void (cmd.do === "inputDevice" ? this.setInputDevice(cmd.id) : this.setOutputDevice(cmd.id));
+        settle(cmd.do === "inputDevice" ? this.setInputDevice(cmd.id) : this.setOutputDevice(cmd.id));
         return null;
       }
       case "inputChannel":
