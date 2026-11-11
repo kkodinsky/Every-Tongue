@@ -215,6 +215,68 @@ describe("GeminiChannel on included time", () => {
   };
   const MIN = 60_000;
 
+  /// What lets the console run an empty on-request feed to the end of a
+  /// slice it already paid for, and no further.
+  it("reports when the slice it bought runs out, and forgets it when stopped", async () => {
+    const { ch } = included();
+    expect(ch.paidUntilMs).toBeNull();
+    const before = Date.now();
+    await ch.start();
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(ch.paidUntilMs).toBeGreaterThanOrEqual(before + 600_000);
+    expect(ch.paidUntilMs).toBeLessThanOrEqual(before + 600_000 + 1000);
+
+    ch.stop();
+    expect(ch.paidUntilMs).toBeNull();
+  });
+
+  /// A reconnect buys a slice. With nobody on the feed that is a slice for
+  /// nobody, so an unattended feed that drops ends instead.
+  it("ends at a drop, without reconnecting or buying, once told nobody is listening", async () => {
+    const drop = async (unattended: boolean) => {
+      const { ch, includedToken } = included();
+      const inner = ch as unknown as {
+        _state: { kind: string };
+        handleDrop(message: string, code?: number): void;
+      };
+      inner._state = { kind: "live" }; // a feed that has been translating
+      ch.setUnattended(unattended);
+      inner.handleDrop("Gemini socket closed (1006)", 1006);
+      await vi.advanceTimersByTimeAsync(5 * MIN);
+      const result = { bought: includedToken.mock.calls.length, state: ch.state.kind };
+      ch.stop();
+      return result;
+    };
+
+    // With a listener on it, a drop is retried, and the retry buys.
+    expect((await drop(false)).bought).toBeGreaterThan(0);
+    // With nobody on it, it ends there.
+    expect(await drop(true)).toEqual({ bought: 0, state: "idle" });
+  });
+
+  /// Billed by use from then on: nothing is prepaid to run out.
+  it("forgets the slice once the feed is on the organization's own key", async () => {
+    let key: string | null = null;
+    const ch = new GeminiChannel({
+      targetLanguage: "ru",
+      apiKey: () => key,
+      includedToken: async () => grant,
+      inputDeviceId: null,
+      inputChannel: null,
+      inputChannelCount: 1,
+      outputDeviceId: null,
+    });
+    await ch.start();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(ch.paidUntilMs).not.toBeNull();
+
+    key = "AIza-own";
+    await vi.advanceTimersByTimeAsync(30_000); // the retries that follow use the key
+    expect(ch.paidUntilMs).toBeNull();
+    ch.stop();
+  });
+
   // Google is not answering: every socket fails to open.
   it("reuses a token no socket ever opened with, through the retries that follow", async () => {
     const { ch, includedToken } = included();
@@ -398,5 +460,60 @@ describe("GeminiChannel coming back from a routine drop", () => {
     inner.holdRequested = true;
     ch.setHold(false);
     expect(ch.holdWanted).toBe(false);
+  });
+});
+
+// The channel's own playback path — the one every on-request phone feed uses.
+describe("GeminiChannel when its output stops playing", () => {
+  const playing = () => {
+    const started: number[] = [];
+    const context = {
+      state: "running",
+      currentTime: 0,
+      resume: async () => {},
+      createBuffer: (_c: number, length: number, rate: number) => ({
+        duration: length / rate,
+        getChannelData: () => new Float32Array(length),
+      }),
+      createBufferSource: () => ({
+        buffer: null as unknown,
+        connect() {},
+        start: (at: number) => void started.push(at),
+      }),
+    };
+    const ch = new GeminiChannel({
+      targetLanguage: "ru",
+      apiKey: () => "AIza-own",
+      inputDeviceId: null,
+      inputChannel: null,
+      inputChannelCount: 1,
+      outputDeviceId: null,
+    });
+    const inner = ch as unknown as {
+      playContext: unknown;
+      playGain: unknown;
+      schedule(samples: Float32Array): void;
+    };
+    inner.playContext = context;
+    inner.playGain = {};
+    const chunk = () => inner.schedule(new Float32Array(6000)); // 250 ms at 24 kHz
+    return { ch, context, started, chunk };
+  };
+
+  it("drops audio while the device is suspended, and resumes on time", () => {
+    const { ch, context, started, chunk } = playing();
+    chunk();
+    expect(started).toHaveLength(1);
+
+    context.state = "suspended";
+    for (let i = 0; i < 40; i += 1) chunk(); // ten seconds that never played
+    expect(started).toHaveLength(1);
+    expect(ch.utterancesSpoken ?? 0).toBeLessThanOrEqual(1); // not counted as spoken
+
+    context.state = "running";
+    context.currentTime = 12;
+    chunk();
+    expect(started).toHaveLength(2);
+    expect(started[1]! - context.currentTime).toBeLessThan(1); // at the clock, not behind it
   });
 });

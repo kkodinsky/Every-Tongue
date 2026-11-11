@@ -1,7 +1,7 @@
 import { doorView } from "./door";
 import { Settings } from "../lib/settings";
 import { shouldOfferTour } from "../lib/tour";
-import { el, holdInert } from "./dom";
+import { el, holdInert, linkFieldLabels } from "./dom";
 import { appVersion, hasUnreadNotes, latestNoteDate, RELEASE_NOTES } from "../lib/releaseNotes";
 import type { ScreenId } from "./router";
 import type { Screen } from "./screens/screen";
@@ -306,6 +306,7 @@ class App {
         this.mounted?.screen.unmount();
         this.mounted = null;
         this.gate.mount(this.screenHost);
+        linkFieldLabels(this.screenHost);
         this.gateShown = true;
       } else {
         this.gate.update();
@@ -326,6 +327,7 @@ class App {
       this.mounted?.screen.unmount();
       const screen = this.screens[target];
       screen.mount(this.screenHost);
+      linkFieldLabels(this.screenHost);
       this.mounted = { id: target, screen };
     } else {
       this.mounted.screen.update();

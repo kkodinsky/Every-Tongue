@@ -55,6 +55,31 @@ export function formatIncluded(seconds: number): string {
   return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")} min`;
 }
 
+/// The Live screen's KEY line: which account this session bills to, and — on
+/// included time — how much of it is left.
+///
+/// The balance was only ever on the Setup screen, which nobody is looking at
+/// during a service; the operator's first question once they are live on the
+/// trial is "how long have I got", and the answer was two taps away.
+///
+/// Included time is paid for ten minutes at a time, up front, so a running
+/// session can honestly read "0 min left": it is translating on the slice it
+/// already took, and there is no more behind it.
+export function keyLine(opts: {
+  /// The selected key's name, or null when none is selected.
+  ownKeyName: string | null;
+  included?: IncludedTime | null;
+  active: boolean;
+}): string {
+  if (opts.ownKeyName !== null) return `KEY · ${opts.ownKeyName}`;
+  const included = opts.included;
+  if (included && (included.seconds > 0 || opts.active)) {
+    return `KEY · Included time · ${formatIncluded(included.seconds)} left`;
+  }
+  if (included?.trialAvailable) return "KEY · Included time · 30 min trial";
+  return opts.active ? "KEY · Included time" : "KEY · No key";
+}
+
 /// `done` and `todo` are the required spine. `optional` is a step the console
 /// runs fine without (listeners on phones) — shown, never blocking, because a
 /// step that nags is a step an operator learns to read past.

@@ -130,6 +130,13 @@ line says what a new organization gets: 30 minutes of translation to try it.
 an empty form with "Anonymous sign-ins are disabled", which tells an operator
 nothing.
 
+No step of the door is a dead end. Both "Check your email" notices — after a
+reset link, and after signing up on a deployment that confirms addresses —
+carry "Back to sign in"; the confirmation is a notice in the card's own voice,
+not the red error line; and an organization that could not be created says why
+on the naming step, where the operator still is, rather than dropping them at
+a sign-in form they have already passed.
+
 **One exception: the wall never comes up on its own over a running session**
 (since 2026-11-11, `src/ui/door.ts`). If the account is lost while feeds are
 translating — a sign-in the service refuses to refresh, a sign-out in another

@@ -1,4 +1,4 @@
-import { dbToGain, faderToGain, HOUSE_TRIM_DB } from "../lib/audioMath";
+import { ClockWatch, dbToGain, faderToGain, HOUSE_TRIM_DB } from "../lib/audioMath";
 import { CaptionBuffer } from "../lib/captionBuffer";
 import {
   buildAudioChunk,
@@ -218,6 +218,21 @@ export class GeminiChannel implements ChannelHandle {
   /// in minutes on sessions that never ran (found in review, 2026-11-11).
   private unpaidSlices = 0;
   private lastSliceAtMs = 0;
+  /// When the slice of included time this feed last bought runs out; null on
+  /// the organization's own key and before the first purchase.
+  private paidUntil: number | null = null;
+
+  /// Set by the console while no phone is on this (on-request) feed.
+  private unattended = false;
+  setUnattended(unattended: boolean): void {
+    this.unattended = unattended;
+  }
+
+  /// See ChannelHandle.paidUntilMs: what lets the console run an empty
+  /// on-request feed to the end of a slice it has already paid for.
+  get paidUntilMs(): number | null {
+    return this.paidUntil;
+  }
 
   constructor(private readonly deps: GeminiDeps) {
     this.targetLanguage = deps.targetLanguage;
@@ -258,6 +273,9 @@ export class GeminiChannel implements ChannelHandle {
       const apiKey = this.deps.apiKey();
       let grant: IncludedGrant | null = null;
       this.onIncluded = false;
+      // On its own key from here on (billed by use): whatever slice an
+      // earlier socket bought is no longer what this feed is running on.
+      if (apiKey) this.paidUntil = null;
       if (!apiKey) {
         if (!this.deps.includedToken) {
           throw new SetupFault("No Gemini API key selected — add your organization's key in Settings.");
@@ -338,6 +356,7 @@ export class GeminiChannel implements ChannelHandle {
           if (grant) {
             this.unpaidSlices += 1;
             this.lastSliceAtMs = boughtAt;
+            this.paidUntil = boughtAt + grant.seconds * 1000;
           }
         }
         if (!grant) {
@@ -587,6 +606,15 @@ export class GeminiChannel implements ChannelHandle {
   /// stream and two AudioContexts — an hour of service is six leaks.
   private handleDrop(message: string, code?: number): void {
     if (this.reconnectTimer !== null) return; // one restart per drop
+    // Nobody is on this feed (see setUnattended): a reconnect would buy
+    // another slice of included time, or open another billed session, for no
+    // listener. It ends here; the console removes it, and a phone that asks
+    // for the language again starts it fresh.
+    if (this.unattended) {
+      this.diag(`${message} — nobody listening, not reconnecting`, true);
+      this.stop();
+      return;
+    }
     this.clearSetupTimer();
     this.lastError = message;
 
@@ -855,6 +883,10 @@ export class GeminiChannel implements ChannelHandle {
     }
   }
 
+  private clockWatch = new ClockWatch();
+  /// One log line per stalled-output episode, not one per dropped chunk.
+  private outputStalled = false;
+
   private schedule(samples: Float32Array): void {
     const { router, output } = this.deps;
     if (router && output) {
@@ -868,6 +900,28 @@ export class GeminiChannel implements ChannelHandle {
     const context = this.playContext;
     const gain = this.playGain;
     if (!context || !gain || samples.length === 0) return;
+    // Not playing: dropped rather than piled up to play minutes late when the
+    // device returns. Judged on evidence that the clock has stopped (see
+    // ClockWatch), never on how long the queue is.
+    const playState = context.state as string;
+    if (
+      playState === "suspended" ||
+      playState === "interrupted" ||
+      this.clockWatch.stalled(context.currentTime, Date.now())
+    ) {
+      void context.resume().catch(() => {});
+      if (!this.outputStalled) {
+        this.outputStalled = true;
+        this.diag(
+          `output is not playing (audio device ${context.state}) — translated audio is being ` +
+            "dropped until it resumes. Click this window if it has not been clicked since it " +
+            "loaded, and check the audio device.",
+          true,
+        );
+      }
+      return;
+    }
+    this.outputStalled = false;
     const buffer = context.createBuffer(1, samples.length, GEMINI_OUTPUT_RATE);
     buffer.getChannelData(0).set(samples);
     const node = context.createBufferSource();
@@ -908,6 +962,7 @@ export class GeminiChannel implements ChannelHandle {
     this.holdRequested = false;
     this.spareGrant = null;
     this.unpaidSlices = 0;
+    this.paidUntil = null;
     this.captions.reset();
     // Per-session totals: a reconnect keeps counting, ending the service does not.
     this.spoken = NO_SPOKEN_AUDIO;

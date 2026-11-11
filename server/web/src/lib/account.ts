@@ -63,6 +63,9 @@ export type AccountState =
   /// A reset email has been sent. Terminal until they open it — the console has
   /// nothing further to do, and says so rather than looking like it is working.
   | { kind: "reset-sent"; email: string }
+  /// Signed up on a project that confirms addresses: nothing failed, the
+  /// operator just has a link to open before they can sign in.
+  | { kind: "confirm-sent"; email: string }
   /// Arrived on a recovery link and owes us a new password.
   ///
   /// A state of its own, and this is the point of the whole flow: a recovery
@@ -209,11 +212,15 @@ export class Account {
     }
     // No session means the project wants the address confirmed. Say so as an
     // instruction, not as a failure — nothing went wrong.
-    if (!data.session) {
-      this.set({
-        kind: "error",
-        message: "Account created. Confirm the email we sent, then sign in.",
-      });
+    if (!data.session) this.set({ kind: "confirm-sent", email });
+  }
+
+  /// Leave a "check your email" notice for the sign-in form. Neither notice
+  /// had a way back: someone who mistyped their address, or who had already
+  /// opened the link in another tab, could only reload the page.
+  backToSignIn(): void {
+    if (this.state.kind === "reset-sent" || this.state.kind === "confirm-sent") {
+      this.set({ kind: "signed-out" });
     }
   }
 
@@ -268,25 +275,30 @@ export class Account {
   /// Name this church, for an account that has signed in and belongs to none.
   /// The server decides whether the caller may: the console cannot write these
   /// tables directly, and this is the one function that can.
-  async createChurch(name: string): Promise<void> {
-    if (!this.client || this.state.kind !== "no-church") return;
+  async createChurch(name: string): Promise<string | null> {
+    if (!this.client || this.state.kind !== "no-church") return null;
     const email = this.state.email;
     this.set({ kind: "loading" });
-    const { data, error } = await this.client.rpc("create_church", { church_name: name });
-    if (error) {
-      this.set({ kind: "error", message: error.message });
-      return;
+    let result: { data: unknown; error: { message: string } | null };
+    try {
+      result = await this.client.rpc("create_church", { church_name: name });
+    } catch (e) {
+      result = { data: null, error: { message: e instanceof Error ? e.message : String(e) } };
     }
-    const church = data as { id?: unknown; name?: unknown } | null;
-    if (typeof church?.id !== "string" || typeof church.name !== "string") {
-      this.set({ kind: "error", message: "The organization was not created." });
-      return;
+    const church = result.data as { id?: unknown; name?: unknown } | null;
+    if (result.error || typeof church?.id !== "string" || typeof church.name !== "string") {
+      // Back to the naming step, not to `error`: that state shows the sign-in
+      // form, and this operator IS signed in — signing in again could only
+      // land them here once more, with the reason gone.
+      this.set({ kind: "no-church", email });
+      return result.error?.message ?? "The organization was not created. Try again.";
     }
     // A brand-new church has no saved setup, so this browser's is the seed —
     // the same contract as an existing church's first sign-in.
     this.pushed = null;
     this.set({ kind: "signed-in", church: { id: church.id, name: church.name }, email });
     this.scheduleSync();
+    return null;
   }
 
   /// Correct the church's name. Display only — nothing about access hangs off

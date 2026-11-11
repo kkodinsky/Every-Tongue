@@ -454,12 +454,17 @@ export class SettingsScreen implements Screen {
     });
     // Setup, not an operating control: switching listener streaming off mid
     // service would cut every phone at once, so it lives here rather than on
-    // the Live screen. Takes effect at the next Go Live.
+    // the Live screen, and switching it OFF takes effect at the next Go Live.
+    // Switching it ON opens the room straight away: an operator who notices
+    // mid-service that phones were never enabled should not have to end the
+    // session to fix it, and until 2026-11-11 the Live screen answered that
+    // click with "opening…" for the rest of the service.
     this.listenersInput = el("input", {
       type: "checkbox",
       ...(s.listenersEnabled ? { checked: true } : {}),
       onchange: (e) => {
         s.listenersEnabled = (e.target as HTMLInputElement).checked;
+        if (s.listenersEnabled && this.store.sessionOpen) this.store.startListeners();
         this.store.emit();
       },
     });
@@ -531,6 +536,9 @@ export class SettingsScreen implements Screen {
     // standing at the sound desk.
     this.wifiPasswordInput = el("input", {
       type: "text",
+      // The field's label goes to the network name beside it (linkFieldLabels
+      // ties a label to the first control), so this one names itself.
+      "aria-label": "Venue wifi password",
       placeholder: "Open network",
       spellcheck: false,
       autocapitalize: "none",
@@ -618,7 +626,7 @@ export class SettingsScreen implements Screen {
         el("span", { class: "switch-copy" }, [
           el("span", { class: "switch-title" }, ["Listeners on their phones"]),
           el("span", { class: "switch-hint" }, [
-            `Opens a room at Go Live. Listeners scan the QR, or open ${location.host}${LISTEN_PATH} on the venue wifi and enter the code shown on the Live screen. Audio goes direct to their phones over the local network. When this console is signed in to an organization with the phone relay switched on, a phone that cannot reach the laptop (guest wifi that isolates devices, or cellular) gets its audio through that relay instead — off-site, via Cloudflare.`,
+            `Opens a room at Go Live — or straight away if a session is already running. Listeners scan the QR, or open ${location.host}${LISTEN_PATH} on the venue wifi and enter the code shown on the Live screen. Audio goes direct to their phones over the local network. When this console is signed in to an organization with the phone relay switched on, a phone that cannot reach the laptop (guest wifi that isolates devices, or cellular) gets its audio through that relay instead — off-site, via Cloudflare.`,
           ]),
         ]),
       ]),
