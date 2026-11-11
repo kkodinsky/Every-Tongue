@@ -315,7 +315,8 @@ export class ListenerBroadcast {
     this.deps.onError(
       this.permanent
         ? `room code ${room} belongs to another organization, so the phone room cannot open — ` +
-            "choose a different permanent room code (Settings → Preferences) and reprint anything that shows the old one"
+            "choose a different permanent room code (Settings → Preferences) and reprint anything that shows the old one, " +
+            "or write to hello@every-tongue.com if the code is already on your signs"
         : `room code ${room} belongs to another organization — switch phones off and on again for a new code`,
     );
     this.stop();

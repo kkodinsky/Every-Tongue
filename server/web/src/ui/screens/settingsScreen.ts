@@ -125,17 +125,29 @@ export class SettingsScreen implements Screen {
       settle(`Not a usable code — ${ROOM_CODE_LENGTH} characters, no I O S Z U or V.`);
       return;
     }
-    if (code !== null && code !== s.fixedRoomCode && this.store.account.state.kind === "signed-in") {
+    let unchecked = false;
+    // Asked even for the code already saved: binding one's own code again is
+    // free, and it is how a save that could not be checked gets checked.
+    if (code !== null && this.store.account.state.kind === "signed-in") {
       this.roomCodeError.textContent = "";
       const answer = await this.store.account.bindRoomCode(code);
       if (attempt !== this.roomCodeAttempt) return;
       if (answer === "taken") {
-        settle(`${code} belongs to another organization — choose a different code.`);
+        settle(
+          `${code} belongs to another organization — choose a different code. If it is already on your signs, write to hello@every-tongue.com.`,
+        );
         return;
       }
+      unchecked = answer === "unknown";
     }
     s.fixedRoomCode = code;
-    settle("");
+    // Saved either way — being offline must not block Settings — but said:
+    // this is the moment before a sign gets printed.
+    settle(
+      unchecked
+        ? `Saved, but could not check that no other organization uses ${code}. Enter it again when you are online, before printing it.`
+        : "",
+    );
   }
 
   mount(root: HTMLElement): void {

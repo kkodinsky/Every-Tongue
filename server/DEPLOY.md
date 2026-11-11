@@ -145,29 +145,42 @@ a dead QR.
 A permanent room code (Settings → Preferences) is printed on a sign, so it is
 not a secret. It is recorded against the organization that set it, in
 `room_codes` (`supabase/migrations/20261111110000_room_code_binding.sql`), and
-`/api/signal` asks whose a code is before any console takes its room:
+`/api/signal` asks whose a code is before any console takes a free room:
 
 - A code bound to another organization is refused (`room_bound`). The console
   says so in Settings when the code is typed, and in the event log if a
   session tries to open it.
 - A code nobody has bound — every random per-session code — opens as before.
-- An organization that finds its own code held by a console that is not its
-  own takes the room back when it opens phones.
-- An organization keeps up to three codes; binding a fourth drops the one used
-  longest ago.
+- **A binding never displaces a room that is already open.** Anyone signed in
+  can bind an unbound code, so being bound to a code is never a way to take a
+  room another console holds. A second console on a held room waits, as it
+  always has, whoever it belongs to.
+- An organization keeps up to three codes. Past three, codes that were only
+  typed into Settings go before codes a session has actually opened.
 
 The migration also binds every permanent code already saved in an
 organization's settings, so a stranger cannot bind a printed code first. Where
 two organizations had saved the same code, the older organization keeps it.
 
-Order: the code is safe to deploy before the migration (a database without the
-function reads as "nobody's code", which is how things stood), but nothing is
-protected until the migration is applied. To move a code from one organization
-to another by hand: `delete from room_codes where code = '…';` in the SQL
-editor, then the new organization sets it in Settings.
+**Order: apply the migration and deploy the code close together.** Either
+order works — a database without the function reads as "cannot say", the room
+opens, and the server asks again every two minutes — but nothing is protected
+until both are live. In the gap after the migration and before the new
+console, a code newly typed into Settings is not bound until a session next
+opens it.
 
-The check fails open when Supabase cannot be reached, like the plan check: an
-outage on our side must not close a church's room.
+The check fails open when Supabase cannot answer, like the plan check: an
+outage on our side must not close a church's room. A room opened that way is
+asked about again every two minutes, and given up if the code turns out to
+have been another organization's.
+
+By hand. An organization locked out of a code that is on its signs (another
+organization bound it first — by coincidence, or on purpose) writes to
+hello@. To move a code: `delete from room_codes where code = '…';` in the SQL
+editor, then the rightful organization enters it in Settings.
+
+Not covered: a console that was already holding a code before its owner bound
+it keeps the room for as long as it keeps polling.
 
 ## Phone relay (Cloudflare TURN, optional)
 

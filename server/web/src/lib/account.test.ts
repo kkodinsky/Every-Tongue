@@ -825,7 +825,10 @@ describe("the steps around creating an account", () => {
 
     answer = { data: "bound", error: null };
     expect(await account.bindRoomCode("J4K7PQ")).toBe("bound");
-    expect(calls[0]).toEqual(["bind_room_code", { room_code: "J4K7PQ", church: "c1" }]);
+    expect(calls[0]).toEqual(["bind_room_code", { room_code: "J4K7PQ", church: "c1", in_use: false }]);
+    // Opening a room on it says so: codes in use are the last an organization gives up.
+    await account.bindRoomCode("J4K7PQ", true);
+    expect(calls[1]).toEqual(["bind_room_code", { room_code: "J4K7PQ", church: "c1", in_use: true }]);
     answer = { data: "taken", error: null };
     expect(await account.bindRoomCode("J4K7PQ")).toBe("taken");
     // A database without the function, a refusal, or no network: not "taken".

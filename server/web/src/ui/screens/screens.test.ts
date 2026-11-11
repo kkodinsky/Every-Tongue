@@ -683,15 +683,24 @@ describe("SettingsScreen permanent room code", () => {
     expect(error()).toBe("");
   });
 
-  it("saves the code when nobody can say whose it is", async () => {
-    const { store, type } = mount(async () => "unknown");
+  // Offline must not block Settings, but this is the moment before a sign is
+  // printed: the operator is told the code was not checked, and entering it
+  // again once online checks it.
+  it("saves a code nobody could check, says so, and checks it when entered again", async () => {
+    let online = false;
+    const { store, type, error, asked } = mount(async () => (online ? "bound" : "unknown"));
     await type("J4K7PQ");
     expect(store.settings.fixedRoomCode).toBe("J4K7PQ");
+    expect(error()).toContain("could not check");
+    expect(error()).toContain("before printing");
+    online = true;
+    await type("J4K7PQ");
+    expect(asked).toEqual(["J4K7PQ", "J4K7PQ"]);
+    expect(error()).toBe("");
   });
 
-  it("asks nothing to clear the code, re-enter the same one, or reject a typo", async () => {
+  it("asks nothing to clear the code or reject a typo", async () => {
     const { store, type, error, asked } = mount(async () => "bound");
-    await type("J4K7PQ");
     await type("J4K7PQ");
     await type("J4K7O0");
     expect(error()).toContain("Not a usable code");
