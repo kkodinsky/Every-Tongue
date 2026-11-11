@@ -103,6 +103,8 @@ function harness(
     /// The signed-in token, and what the relay endpoint answers.
     relayAuth?: () => string | null;
     relay?: () => RTCIceServer[] | null;
+    /// Records a permanent code as the organization's (account.bindRoomCode).
+    bindCode?: (room: string) => Promise<unknown>;
   } = {},
 ) {
   const peers: FakePeer[] = [];
@@ -133,6 +135,7 @@ function harness(
     captions: options.captions ?? (() => []),
     ...(options.startFeed ? { startFeed: options.startFeed } : {}),
     ...(options.onTick ? { onTick: options.onTick } : {}),
+    ...(options.bindCode ? { bindCode: options.bindCode } : {}),
     ...(options.relayAuth ? { relayAuth: options.relayAuth } : {}),
     // No browser here, so a test that does not care gets no storage at all —
     // the console then mints a fresh secret per start, which is the fallback
@@ -792,6 +795,79 @@ describe("room claims", () => {
     expect(errors.join(" ")).toContain("another console");
     expect(signal.pullOffers).not.toHaveBeenCalled();
     expect(signal.publishFeeds).not.toHaveBeenCalled();
+  });
+
+  // The code is another organization's for good, so "wait a few minutes" would
+  // be the wrong advice: the operator is told to choose another and reprint.
+  it("says the code belongs to another organization, at the claim and mid-service", async () => {
+    const atClaim = harness({
+      claim: async () => {
+        throw new SignalError("bound", "room_bound");
+      },
+    });
+    atClaim.broadcast.start("J4K7PQ");
+    await settle();
+    expect(atClaim.broadcast.room).toBeNull();
+    expect(atClaim.errors.join(" ")).toContain("J4K7PQ belongs to another organization");
+    expect(atClaim.errors.join(" ")).toContain("reprint");
+    expect(atClaim.signal.pullOffers).not.toHaveBeenCalled();
+
+    const later = harness();
+    later.signal.pullOffers.mockRejectedValue(new SignalError("bound", "room_bound"));
+    later.broadcast.start("J4K7PQ");
+    await settle();
+    expect(later.broadcast.room).toBeNull();
+    expect(later.errors.join(" ")).toContain("belongs to another organization");
+  });
+
+  it("records a permanent code as the organization's before claiming it, and never a random one", async () => {
+    const order: string[] = [];
+    const bindCode = vi.fn(async (room: string) => {
+      order.push(`bind ${room}`);
+      return "bound";
+    });
+    const fixed = harness({ bindCode, claim: async () => void order.push("claim") });
+    fixed.broadcast.start("J4K7PQ");
+    await settle();
+    expect(order).toEqual(["bind J4K7PQ", "claim"]);
+    fixed.broadcast.stop();
+
+    bindCode.mockClear();
+    const random = harness({ bindCode });
+    random.broadcast.start();
+    await settle();
+    expect(bindCode).not.toHaveBeenCalled();
+    expect(random.signal.claimRoom).toHaveBeenCalledOnce();
+    random.broadcast.stop();
+  });
+
+  // The account service being down, or saying the code is taken, is not what
+  // decides: the claim still goes to the server, whose answer is the one that
+  // counts.
+  it("claims the room whatever recording the code answered", async () => {
+    for (const bindCode of [
+      async () => "taken",
+      async () => {
+        throw new Error("offline");
+      },
+    ]) {
+      const { broadcast, signal } = harness({ bindCode });
+      broadcast.start("J4K7PQ");
+      await settle();
+      expect(signal.claimRoom).toHaveBeenCalledOnce();
+      broadcast.stop();
+    }
+  });
+
+  it("does not claim a room that was closed while the code was being recorded", async () => {
+    let answer!: () => void;
+    const { broadcast, signal } = harness({ bindCode: () => new Promise<void>((r) => (answer = r)) });
+    broadcast.start("J4K7PQ");
+    await settle();
+    broadcast.stop();
+    answer();
+    await settle();
+    expect(signal.claimRoom).not.toHaveBeenCalled();
   });
 
   // A server from before claims existed answers bad_action, and a store blip

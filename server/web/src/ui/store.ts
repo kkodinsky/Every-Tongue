@@ -1301,6 +1301,7 @@ export class AppStore {
       captions: (language) => this.listenerCaptions(language),
       onTick: () => this.sweepOnDemandFeeds(),
       relayAuth: () => this.account.accessToken,
+      bindCode: (room) => this.account.bindRoomCode(room),
       onChange: () => {
         // The broadcast can stop ITSELF — a signalling store that has gone away
         // takes the room down from inside the poll loop. No tick ever arrives

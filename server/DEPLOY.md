@@ -140,6 +140,35 @@ every environment; nothing else needs a value. Without them the function has
 nowhere to put an offer and no phone can join, which from the room looks like
 a dead QR.
 
+## Permanent room codes belong to an organization
+
+A permanent room code (Settings → Preferences) is printed on a sign, so it is
+not a secret. It is recorded against the organization that set it, in
+`room_codes` (`supabase/migrations/20261111110000_room_code_binding.sql`), and
+`/api/signal` asks whose a code is before any console takes its room:
+
+- A code bound to another organization is refused (`room_bound`). The console
+  says so in Settings when the code is typed, and in the event log if a
+  session tries to open it.
+- A code nobody has bound — every random per-session code — opens as before.
+- An organization that finds its own code held by a console that is not its
+  own takes the room back when it opens phones.
+- An organization keeps up to three codes; binding a fourth drops the one used
+  longest ago.
+
+The migration also binds every permanent code already saved in an
+organization's settings, so a stranger cannot bind a printed code first. Where
+two organizations had saved the same code, the older organization keeps it.
+
+Order: the code is safe to deploy before the migration (a database without the
+function reads as "nobody's code", which is how things stood), but nothing is
+protected until the migration is applied. To move a code from one organization
+to another by hand: `delete from room_codes where code = '…';` in the SQL
+editor, then the new organization sets it in Settings.
+
+The check fails open when Supabase cannot be reached, like the plan check: an
+outage on our side must not close a church's room.
+
 ## Phone relay (Cloudflare TURN, optional)
 
 Phones hear the room over a direct connection to the console laptop. Guest

@@ -627,3 +627,98 @@ describe("SetupScreen billing during a session", () => {
     root.remove();
   });
 });
+
+describe("SettingsScreen permanent room code", () => {
+  const mount = (answer?: (code: string) => Promise<"bound" | "taken" | "unknown">) => {
+    const store = new AppStore({
+      settings: new Settings(fakeStorage()),
+      audioElement: document.createElement("audio"),
+      signal: offlineSignal(),
+    });
+    const asked: string[] = [];
+    if (answer) {
+      (store.account as unknown as { state: unknown }).state = {
+        kind: "signed-in",
+        church: { id: "c1", name: "Test" },
+        email: "a@b.c",
+      };
+      store.account.bindRoomCode = async (code) => {
+        asked.push(code);
+        return answer(code);
+      };
+    }
+    const screen = new SettingsScreen(store);
+    const root = document.createElement("div");
+    document.body.append(root);
+    screen.mount(root);
+    screen.update();
+    const input = root.querySelector<HTMLInputElement>(".room-code-row input")!;
+    const error = () => root.querySelector<HTMLElement>(".room-code-row + .hint-warn")!.textContent;
+    const type = async (value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event("change"));
+      await new Promise((r) => setTimeout(r, 0));
+    };
+    return { store, input, error, type, asked };
+  };
+
+  it("saves a code this organization now holds", async () => {
+    const { store, type, error, asked } = mount(async () => "bound");
+    await type("j4k7pq");
+    expect(asked).toEqual(["J4K7PQ"]);
+    expect(store.settings.fixedRoomCode).toBe("J4K7PQ");
+    expect(error()).toBe("");
+  });
+
+  // Before anyone prints a sign with it, not at the first service.
+  it("refuses a code another organization holds, and keeps the one already saved", async () => {
+    const { store, input, type, error } = mount(async (code) => (code === "J4K7PQ" ? "taken" : "bound"));
+    await type("ABCDEF");
+    await type("J4K7PQ");
+    expect(store.settings.fixedRoomCode).toBe("ABCDEF");
+    expect(input.value).toBe("ABCDEF");
+    expect(error()).toContain("J4K7PQ belongs to another organization");
+    // And the message goes once a usable code is chosen.
+    await type("ABCDEF");
+    expect(error()).toBe("");
+  });
+
+  it("saves the code when nobody can say whose it is", async () => {
+    const { store, type } = mount(async () => "unknown");
+    await type("J4K7PQ");
+    expect(store.settings.fixedRoomCode).toBe("J4K7PQ");
+  });
+
+  it("asks nothing to clear the code, re-enter the same one, or reject a typo", async () => {
+    const { store, type, error, asked } = mount(async () => "bound");
+    await type("J4K7PQ");
+    await type("J4K7PQ");
+    await type("J4K7O0");
+    expect(error()).toContain("Not a usable code");
+    expect(store.settings.fixedRoomCode).toBe("J4K7PQ");
+    await type("");
+    expect(store.settings.fixedRoomCode).toBeNull();
+    expect(asked).toEqual(["J4K7PQ"]);
+  });
+
+  it("drops a slow answer about a code that has since been typed over", async () => {
+    const pending: ((a: "taken") => void)[] = [];
+    const { store, input, type, error } = mount((code) =>
+      code === "J4K7PQ" ? new Promise((r) => pending.push(r)) : Promise.resolve("bound"),
+    );
+    await type("J4K7PQ");
+    await type("ABCDEF");
+    pending[0]!("taken");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(store.settings.fixedRoomCode).toBe("ABCDEF");
+    expect(input.value).toBe("ABCDEF");
+    expect(error()).toBe("");
+  });
+
+  it("saves at once on a console with no account", async () => {
+    const { store, input } = mount();
+    input.value = "J4K7PQ";
+    input.dispatchEvent(new Event("change"));
+    expect(store.settings.fixedRoomCode).toBe("J4K7PQ");
+  });
+});

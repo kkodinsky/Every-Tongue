@@ -102,6 +102,42 @@ export class SettingsScreen implements Screen {
 
   constructor(private readonly store: AppStore) {}
 
+  /// Bumped by every change to the permanent-code field, so a slow answer
+  /// about a code the operator has since typed over is dropped.
+  private roomCodeAttempt = 0;
+
+  /// Saves the permanent room code — after recording it as this
+  /// organization's, when there is an organization to record it against. A
+  /// code another organization holds is refused HERE, before anyone prints a
+  /// sign with it, rather than at the first service that tries to open it.
+  private async saveRoomCode(typed: string): Promise<void> {
+    const s = this.store.settings;
+    const attempt = ++this.roomCodeAttempt;
+    const code = typed === "" ? null : normalizeRoomCode(typed);
+    const settle = (error: string): void => {
+      this.roomCodeInput.value = s.fixedRoomCode ?? "";
+      this.roomCodeError.textContent = error;
+      this.store.emit();
+    };
+    // A typo must not quietly un-set a code the church has already printed
+    // — the saved code stands and the field snaps back to it.
+    if (typed !== "" && code === null) {
+      settle(`Not a usable code — ${ROOM_CODE_LENGTH} characters, no I O S Z U or V.`);
+      return;
+    }
+    if (code !== null && code !== s.fixedRoomCode && this.store.account.state.kind === "signed-in") {
+      this.roomCodeError.textContent = "";
+      const answer = await this.store.account.bindRoomCode(code);
+      if (attempt !== this.roomCodeAttempt) return;
+      if (answer === "taken") {
+        settle(`${code} belongs to another organization — choose a different code.`);
+        return;
+      }
+    }
+    s.fixedRoomCode = code;
+    settle("");
+  }
+
   mount(root: HTMLElement): void {
     this.root = root;
     const s = this.store.settings;
@@ -503,18 +539,7 @@ export class SettingsScreen implements Screen {
       spellcheck: false,
       autocapitalize: "characters",
       value: s.fixedRoomCode ?? "",
-      onchange: (e) => {
-        const typed = (e.target as HTMLInputElement).value.trim();
-        const usable = typed === "" || normalizeRoomCode(typed) !== null;
-        // A typo must not quietly un-set a code the church has already printed
-        // — the saved code stands and the field snaps back to it.
-        if (usable) s.fixedRoomCode = typed === "" ? null : typed;
-        this.roomCodeInput.value = s.fixedRoomCode ?? "";
-        this.roomCodeError.textContent = usable
-          ? ""
-          : `Not a usable code — ${ROOM_CODE_LENGTH} characters, no I O S Z U or V.`;
-        this.store.emit();
-      },
+      onchange: (e) => void this.saveRoomCode((e.target as HTMLInputElement).value.trim()),
     });
     this.roomCodeError = el("div", { class: "hint hint-warn" });
     // The church wifi, for the second QR on the printed sheet. Optional in

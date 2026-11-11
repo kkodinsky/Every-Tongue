@@ -60,6 +60,9 @@ const POLL_MS = 1000;
 /// How often a room whose plan re-check was refused asks again (each ask is a
 /// plan lookup): slow, since it only matters once someone buys a plan.
 const REFUSED_POLL_MS = 30_000;
+/// How long opening the room waits for the permanent code to be recorded as
+/// the organization's. Past it the room opens anyway.
+const BIND_TIMEOUT_MS = 3000;
 const RELAY_RETRY_MS = 60_000;
 const RELAY_REFRESH_MS = 4 * 3600_000;
 /// Re-publish the language list this often even when it hasn't changed, so it
@@ -138,6 +141,12 @@ export interface ListenerBroadcastDeps {
   /// The signed-in account's access token, when there is one. The relay is
   /// only handed to a signed-in console; without a token it is not asked for.
   relayAuth?: () => string | null;
+  /// Records a PERMANENT code as this organization's before the room is
+  /// claimed (lib/account.ts, bindRoomCode), so the server knows whose it is
+  /// from the first session that uses it. Never asked for a random code.
+  /// Best-effort: whatever it answers — or if it never does — the claim goes
+  /// ahead, and the server's answer to the claim is the one that counts.
+  bindCode?: (room: string) => Promise<unknown>;
 }
 
 export interface ListenerInfo {
@@ -210,6 +219,7 @@ export class ListenerBroadcast {
     // random code is never reopened, so a secret kept for it would be one more
     // localStorage entry per service, forever — minted here and forgotten.
     this.hostSecret = permanent ? this.hostSecretFor(permanent) : generateHostSecret();
+    this.permanent = permanent !== null;
     this.polling = true;
     void this.pollLoop();
     this.deps.onChange();
@@ -257,6 +267,9 @@ export class ListenerBroadcast {
   /// refreshing, so a long refresh is one line rather than one per poll.
   private signInWarned = false;
   private planWarned = false;
+  /// Whether the open room is the organization's permanent code (as opposed
+  /// to a random one for this session only).
+  private permanent = false;
 
   private async claimRoom(room: string): Promise<boolean> {
     if (!this.hostSecret) return true;
@@ -266,6 +279,10 @@ export class ListenerBroadcast {
     } catch (e) {
       if (e instanceof SignalError && e.code === "room_taken") {
         this.roomTaken(room);
+        return false;
+      }
+      if (e instanceof SignalError && e.code === "room_bound") {
+        this.roomBound(room);
         return false;
       }
       if (e instanceof SignalError && (e.code === "no_plan" || e.code === "not_signed_in")) {
@@ -287,6 +304,19 @@ export class ListenerBroadcast {
     this.deps.onError(
       `room ${room} is held by another console — pick a different permanent room code ` +
         `(Settings → Preferences), or wait a few minutes for the other console's claim to lapse`,
+    );
+    this.stop();
+  }
+
+  /// The code is another organization's permanent code (api/signal.ts,
+  /// `room_bound`). Unlike a room another console merely holds, waiting will
+  /// not free it, so the operator is told the one thing that will.
+  private roomBound(room: string): void {
+    this.deps.onError(
+      this.permanent
+        ? `room code ${room} belongs to another organization, so the phone room cannot open — ` +
+            "choose a different permanent room code (Settings → Preferences) and reprint anything that shows the old one"
+        : `room code ${room} belongs to another organization — switch phones off and on again for a new code`,
     );
     this.stop();
   }
@@ -384,7 +414,18 @@ export class ListenerBroadcast {
 
   private async pollLoop(): Promise<void> {
     const claimedRoom = this.roomCode;
-    if (!claimedRoom || !(await this.claimRoom(claimedRoom))) return;
+    if (!claimedRoom) return;
+    if (this.permanent && this.deps.bindCode) {
+      // Bounded, and its outcome ignored: a slow or failing account service
+      // must not be what keeps the room from opening.
+      await Promise.race([
+        this.deps.bindCode(claimedRoom).catch(() => undefined),
+        new Promise((r) => setTimeout(r, BIND_TIMEOUT_MS)),
+      ]);
+      // Stopped (or stopped and reopened) while that was asked.
+      if (!this.polling || this.roomCode !== claimedRoom) return;
+    }
+    if (!(await this.claimRoom(claimedRoom))) return;
     while (this.polling) {
       const room = this.roomCode;
       if (!room) break;
@@ -414,6 +455,10 @@ export class ListenerBroadcast {
         }
         if (e instanceof SignalError && e.code === "not_host") {
           this.roomTaken(room);
+          return;
+        }
+        if (e instanceof SignalError && e.code === "room_bound") {
+          this.roomBound(room);
           return;
         }
         // The room's periodic plan re-check said no (the plan, pass or trial

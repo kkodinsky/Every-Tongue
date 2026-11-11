@@ -1119,7 +1119,7 @@ describe("plans open rooms", () => {
     const lapsed = routed([old], rows(false));
     const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST, auth: TOKEN }));
     expect(res.status).toBe(402);
-    expect(lapsed.accessCalls).toHaveLength(1);
+    expect(lapsed.accessCalls.filter((u) => u.includes("room_access"))).toHaveLength(1);
 
     const renewed = routed([old, "OK", []], rows(true));
     expect((await POST(request({ action: "pull-offers", room: ROOM, host: HOST, auth: TOKEN }))).status).toBe(200);
@@ -1158,6 +1158,214 @@ describe("plans open rooms", () => {
       throw new Error("timeout");
     });
     expect((await POST(request({ action: "claim-room", room: ROOM, host: HOST, auth: TOKEN }))).status).toBe(200);
+    expect(commands.map((c) => c[0])).toEqual(["GETEX", "SET"]);
+  });
+});
+
+/// A permanent code belongs to the organization that bound it
+/// (supabase/migrations/20261111110000_room_code_binding.sql). The server asks
+/// `room_code_status` with the caller's own token before anyone TAKES a room.
+describe("bound room codes", () => {
+  const TOKEN = "header.payload.signature-of-a-real-session";
+  const OTHER = "o".repeat(32);
+  /// Supabase answers the plan question with `plan` and the ownership
+  /// question with `status` (a Response factory, or the bare answer).
+  function routed(store: unknown[], status: string | (() => Response), plan = true) {
+    const commands: unknown[][] = [];
+    const statusCalls: { url: string; init?: RequestInit }[] = [];
+    const queue = [...store];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.includes("/rpc/room_code_status")) {
+          statusCalls.push({ url, init });
+          return typeof status === "string" ? new Response(JSON.stringify(status)) : status();
+        }
+        if (url.includes("supabase.example.com")) {
+          return new Response(JSON.stringify([{ churches: { room_access: plan } }]));
+        }
+        commands.push(JSON.parse(String(init?.body)) as unknown[]);
+        return new Response(JSON.stringify({ result: queue.length > 0 ? queue.shift() : "OK" }));
+      }),
+    );
+    return { commands, statusCalls };
+  }
+  const claim = (extra: Record<string, unknown> = {}) =>
+    POST(request({ action: "claim-room", room: ROOM, host: HOST, auth: TOKEN, ...extra }));
+  const stamp = () => Math.floor(Date.now() / 1000);
+
+  beforeEach(() => {
+    process.env.VITE_SUPABASE_URL = "https://supabase.example.com";
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY = "publishable";
+  });
+  afterEach(() => {
+    delete process.env.VITE_SUPABASE_URL;
+    delete process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+  });
+
+  // The finding: a stranger who read the sign opens the room while the
+  // church's console is offline.
+  it("refuses a free room whose code is bound to another organization", async () => {
+    const { commands, statusCalls } = routed([null], "taken");
+    const res = await claim();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "room_bound" });
+    // Nothing was written: the room is still free for its owner.
+    expect(commands.map((c) => c[0])).toEqual(["GETEX"]);
+    // Asked about THIS code, as THIS caller.
+    expect(JSON.parse(String(statusCalls[0]?.init?.body))).toEqual({ room_code: ROOM });
+    expect((statusCalls[0]?.init?.headers as Record<string, string>)["Authorization"]).toBe(`Bearer ${TOKEN}`);
+  });
+
+  // The poll takes a free room too, so skipping claim-room must not be a way in.
+  it("refuses to let the poll take a code bound to another organization", async () => {
+    const { commands } = routed([null], "taken");
+    const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST, auth: TOKEN }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "room_bound" });
+    expect(commands.map((c) => c[0])).toEqual(["GETEX"]);
+  });
+
+  it("opens a bound code for its own organization, and marks the claim as the owner's", async () => {
+    const { commands } = routed([null, "OK"], "yours");
+    expect((await claim()).status).toBe(200);
+    expect(commands[1]).toEqual(["SET", HOST_KEY, expect.stringMatching(new RegExp(`^${HOST}\\.\\d+\\.o$`)), "NX", "EX", 180]);
+
+    const poll = routed([null, "OK", []], "yours");
+    expect((await POST(request({ action: "pull-offers", room: ROOM, host: HOST, auth: TOKEN }))).status).toBe(200);
+    expect(poll.commands[1]?.[2]).toMatch(/\.o$/);
+  });
+
+  // Every random per-session code: no record, no owner, exactly as before.
+  it("opens a code nobody has bound, with no owner mark", async () => {
+    const { commands } = routed([null, "OK"], "free");
+    expect((await claim()).status).toBe(200);
+    expect(commands[1]).toEqual(["SET", HOST_KEY, expect.stringMatching(new RegExp(`^${HOST}\\.\\d+$`)), "NX", "EX", 180]);
+  });
+
+  it("still needs a plan for a code that is the caller's own", async () => {
+    const { commands } = routed([null], "yours", false);
+    const res = await claim();
+    expect(res.status).toBe(402);
+    expect(commands.map((c) => c[0])).toEqual(["GETEX"]);
+  });
+
+  // A stranger got in first (before the code was bound, or during an outage).
+  // The organization does not have to reprint its sign: it takes the room.
+  it("lets the owning organization take its code back from a console that is not its own", async () => {
+    const squatter = `${OTHER}.${stamp()}`;
+    const { commands } = routed([squatter, "OK", 3], "yours");
+    expect((await claim()).status).toBe(200);
+    expect(commands[1]).toEqual([
+      "EVAL",
+      expect.stringContaining("'EX'"),
+      1,
+      HOST_KEY,
+      squatter,
+      expect.stringMatching(new RegExp(`^${HOST}\\.\\d+\\.o$`)),
+      180,
+    ]);
+    // The other console's menu, relay credentials and unpulled offers go too.
+    expect(commands[2]).toEqual(["DEL", `sig:${ROOM}:feeds`, `sig:${ROOM}:ice`, `sig:${ROOM}:offers`]);
+  });
+
+  it("reports the room as taken when the take-over loses a race", async () => {
+    const { commands } = routed([`${OTHER}.${stamp()}`, null], "yours");
+    const res = await claim();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "room_taken" });
+    expect(commands.map((c) => c[0])).toEqual(["GETEX", "EVAL"]);
+  });
+
+  // The office laptop and the booth laptop: both the organization's, and the
+  // second one waits, as it always has.
+  it("does not take the room from another console of the same organization", async () => {
+    const { commands, statusCalls } = routed([`${OTHER}.${stamp()}.o`], "yours");
+    const res = await claim();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "room_taken" });
+    expect(commands.map((c) => c[0])).toEqual(["GETEX"]);
+    expect(statusCalls).toHaveLength(0);
+  });
+
+  it("does not let a caller who does not own the code take a held room", async () => {
+    for (const [status, error] of [
+      ["free", "room_taken"],
+      ["taken", "room_bound"],
+    ] as const) {
+      const { commands } = routed([`${OTHER}.${stamp()}`], status);
+      const res = await claim();
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error });
+      expect(commands.map((c) => c[0])).toEqual(["GETEX"]);
+    }
+    // Nor an owner whose plan has ended, nor one who is not signed in.
+    const noPlan = routed([`${OTHER}.${stamp()}`], "yours", false);
+    expect((await claim()).status).toBe(409);
+    expect(noPlan.commands.map((c) => c[0])).toEqual(["GETEX"]);
+    const anon = routed([`${OTHER}.${stamp()}`], "yours");
+    expect((await claim({ auth: undefined })).status).toBe(409);
+    expect(anon.commands.map((c) => c[0])).toEqual(["GETEX"]);
+  });
+
+  // A console that was sitting on a code before its owner bound it keeps
+  // renewing its own claim, so the periodic re-check is what ends that.
+  it("refuses a held room at the re-check once the code is another organization's", async () => {
+    const old = `${HOST}.${stamp() - 13 * 3600}`;
+    routed([old], "taken");
+    const poll = await POST(request({ action: "pull-offers", room: ROOM, host: HOST, auth: TOKEN }));
+    expect(poll.status).toBe(409);
+    expect(await poll.json()).toEqual({ error: "room_bound" });
+    routed([old], "taken");
+    const again = await claim();
+    expect(again.status).toBe(409);
+    expect(await again.json()).toEqual({ error: "room_bound" });
+  });
+
+  it("keeps the owner mark current at the re-check", async () => {
+    const old = `${HOST}.${stamp() - 13 * 3600}`;
+    const { commands } = routed([old, "OK", []], "yours");
+    expect((await POST(request({ action: "pull-offers", room: ROOM, host: HOST, auth: TOKEN }))).status).toBe(200);
+    expect(commands[1]?.[5]).toMatch(/\.o$/);
+  });
+
+  it("reads an owner's claim as the same console's, and does not ask again inside twelve hours", async () => {
+    const { statusCalls } = routed([`${HOST}.${stamp()}.o`, []], "taken");
+    expect((await POST(request({ action: "pull-offers", room: ROOM, host: HOST }))).status).toBe(200);
+    expect(statusCalls).toHaveLength(0);
+  });
+
+  // Our outage — or a database that does not have the function yet, because
+  // this code deployed before its migration — must not close a church's room.
+  it("opens the room when the ownership question cannot be answered", async () => {
+    for (const down of [
+      () => new Response("down", { status: 503 }),
+      () => new Response(JSON.stringify({ code: "PGRST202" }), { status: 404 }),
+      () => new Response("not json"),
+      () => {
+        throw new Error("timeout");
+      },
+    ]) {
+      const { commands } = routed([null, "OK"], down);
+      expect((await claim()).status).toBe(200);
+      expect(commands[1]?.[2]).not.toMatch(/\.o$/);
+    }
+  });
+
+  it("does not give the benefit of the doubt to a sign-in Supabase rejects", async () => {
+    routed([null], () => new Response("{}", { status: 401 }));
+    expect((await claim()).status).toBe(401);
+    routed([null], () => new Response("{}", { status: 403 }));
+    const res = await claim();
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "room_bound" });
+  });
+
+  it("asks nothing on a deployment with no accounts", async () => {
+    delete process.env.VITE_SUPABASE_URL;
+    const { commands, statusCalls } = routed([null, "OK"], "taken");
+    expect((await POST(request({ action: "claim-room", room: ROOM, host: HOST }))).status).toBe(200);
+    expect(statusCalls).toHaveLength(0);
     expect(commands.map((c) => c[0])).toEqual(["GETEX", "SET"]);
   });
 });
