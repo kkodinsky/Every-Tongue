@@ -1,6 +1,6 @@
 import { createContextForDevice, type SinkAwareContext } from "../lib/outputChannels";
 import type { OutputSpec } from "../lib/outputChannels";
-import { dbToGain, faderToGain, HOUSE_TRIM_DB, scheduleStart } from "../lib/audioMath";
+import { ClockWatch, dbToGain, faderToGain, HOUSE_TRIM_DB } from "../lib/audioMath";
 import { Resampler } from "../lib/resample";
 
 /// Routes each translation channel's audio to specific output channels of one
@@ -214,9 +214,7 @@ export class OutputRouter {
     // never in the past: after any gap the cursor is pulled up to "now", so a
     // hiccup can't build a backlog that plays minutes late.
     const now = context.currentTime;
-    const startAt = scheduleStart(now, this.nextStart.get(key) ?? 0, 0.02);
-    if (startAt === null) return this.reportBacklog(key);
-    this.backlogReported.delete(key);
+    const startAt = Math.max(now + 0.02, this.nextStart.get(key) ?? 0);
     source.start(startAt);
     this.nextStart.set(key, startAt + buffer.duration);
     source.onended = () => source.disconnect();
@@ -270,9 +268,19 @@ export class OutputRouter {
           return;
         }
         if (context.state !== "running") await context.resume().catch(() => {});
-        // Still not running: nothing scheduled now can be heard on time, and
-        // whatever is queued would all play at once when the device returns.
-        if ((context.state as string) === "suspended") return this.reportBacklog(key);
+        // Not playing: nothing scheduled now can be heard on time, and
+        // whatever was queued would all play at once when the device returns.
+        // Judged on evidence that the clock has stopped (see ClockWatch),
+        // never on how long the queue is.
+        const state = context.state as string;
+        if (
+          state === "suspended" ||
+          state === "interrupted" ||
+          this.clockWatch.stalled(context.currentTime, Date.now())
+        ) {
+          return this.reportStalled(key);
+        }
+        this.stalledKeys.delete(key);
         // Per channel, and stateful: the filter carries history across chunks,
         // so the queue's ordering is what keeps a feed's audio continuous.
         const converted = this.resamplerFor(key, sampleRate, context.sampleRate).process(samples);
@@ -285,28 +293,33 @@ export class OutputRouter {
         source.buffer = buffer;
         source.connect(this.gainFor(spec, key));
         const now = context.currentTime;
-        const startAt = scheduleStart(now, this.nextStart.get(key) ?? 0, 0.05);
-        if (startAt === null) return this.reportBacklog(key);
-        this.backlogReported.delete(key);
+        const startAt = Math.max(now + 0.05, this.nextStart.get(key) ?? 0);
         source.start(startAt);
         this.nextStart.set(key, startAt + buffer.duration);
         source.onended = () => source.disconnect();
       })
       .catch((e) => this.report(`pcm playback failed on ${key}: ${String(e)}`));
     this.queues.set(key, next);
-    return true;
+    // Not counted as spoken while this channel is known to be dropping: the
+    // chunk is still queued above, because that is what notices the device
+    // coming back, but "Flowing" over a silent output is the exact lie the
+    // readout exists to prevent.
+    return !this.stalledKeys.has(key);
   }
 
-  /// Channels whose backlog has been reported and not yet cleared — one line
-  /// per episode, not one per dropped chunk.
-  private backlogReported = new Set<string>();
+  private clockWatch = new ClockWatch();
+  /// Channels whose output is not playing right now. One log line per
+  /// episode, not one per dropped chunk; and while a channel is in here
+  /// schedulePcm answers false, so its feed is not reported as Flowing.
+  private stalledKeys = new Set<string>();
 
-  private reportBacklog(key: string): void {
-    if (this.backlogReported.has(key)) return;
-    this.backlogReported.add(key);
+  private reportStalled(key: string): void {
+    if (this.stalledKeys.has(key)) return;
+    this.stalledKeys.add(key);
     this.report(
-      `output on ${key} has stopped playing (audio device ${this.state}) — ` +
-        "dropping translated audio until it resumes",
+      `output on ${key} is not playing (audio device ${this.state}) — translated audio is ` +
+        "being dropped until it resumes. Click this window if it has not been clicked since " +
+        "it loaded, and check the audio interface.",
     );
   }
 

@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   listenerMenu,
   ON_DEMAND_GRACE_MS,
-  ON_DEMAND_START_WINDOW_MS,
-  ON_DEMAND_STARTS_PER_WINDOW,
-  onDemandStartAllowed,
+  ON_DEMAND_PAID_MARGIN_MS,
   sweepOnDemand,
 } from "./onDemand";
 import type { Language } from "./languages";
@@ -105,23 +103,36 @@ describe("the listener menu", () => {
   });
 });
 
-describe("the on-demand start budget", () => {
-  const starts = (n: number, atMs = 0) => Array.from({ length: n }, () => atMs);
-
-  it("lets a real room start its languages", () => {
-    expect(onDemandStartAllowed([], 0)).toBe(true);
-    expect(onDemandStartAllowed(starts(ON_DEMAND_STARTS_PER_WINDOW - 1), 1000)).toBe(true);
-  });
+describe("an empty feed on included time", () => {
+  const SLICE = 10 * 60_000;
+  const idle = (paidUntilMs: number | null) => [{ language: "ko", idleSinceMs: 0, paidUntilMs }];
 
   /// The loop the 2026-11-11 review found: ask, leave, wait out the grace
-  /// period, ask again — a ten-minute slice of included time per lap.
-  it("refuses once the window is full", () => {
-    expect(onDemandStartAllowed(starts(ON_DEMAND_STARTS_PER_WINDOW), 1000)).toBe(false);
+  /// period, ask again — a ten-minute slice per lap, because the feed was
+  /// stopped with eight of its paid minutes unused and the next ask bought more.
+  it("runs out the slice it has already paid for", () => {
+    const { stop, idleSinceMs } = sweepOnDemand(idle(SLICE), new Set(), ON_DEMAND_GRACE_MS * 3);
+    expect(stop).toEqual([]);
+    // Still marked idle from when it emptied, so it goes the moment it may.
+    expect(idleSinceMs.get("ko")).toBe(0);
   });
 
-  it("forgets starts older than the window", () => {
-    const old = starts(ON_DEMAND_STARTS_PER_WINDOW, 0);
-    expect(onDemandStartAllowed(old, ON_DEMAND_START_WINDOW_MS - 1)).toBe(false);
-    expect(onDemandStartAllowed(old, ON_DEMAND_START_WINDOW_MS)).toBe(true);
+  /// Before the slice ends, not at it: the engine reconnects just short of
+  /// the ten-minute mark, and that reconnect is what buys the next slice.
+  it("is stopped before the reconnect that would buy another", () => {
+    const justBefore = SLICE - ON_DEMAND_PAID_MARGIN_MS - 1;
+    expect(sweepOnDemand(idle(SLICE), new Set(), justBefore).stop).toEqual([]);
+    expect(sweepOnDemand(idle(SLICE), new Set(), justBefore + 1).stop).toEqual(["ko"]);
+  });
+
+  it("still waits out the grace period near the end of a slice", () => {
+    const feeds = [{ language: "ko", idleSinceMs: SLICE - 30_000, paidUntilMs: SLICE }];
+    expect(sweepOnDemand(feeds, new Set(), SLICE - 10_000).stop).toEqual([]);
+  });
+
+  /// The organization's own key is billed by use: nothing is prepaid, so an
+  /// empty feed is money running for nobody and goes after the grace period.
+  it("does not hold a feed on the organization's own key", () => {
+    expect(sweepOnDemand(idle(null), new Set(), ON_DEMAND_GRACE_MS).stop).toEqual(["ko"]);
   });
 });

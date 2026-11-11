@@ -87,30 +87,39 @@ export function faderToLinearVolume(position: number): number {
   return faderToGain(position);
 }
 
-/// The furthest ahead of the audio clock a chunk may be scheduled.
+/// Notices an audio clock that has stopped advancing.
 ///
-/// Chunks are butt-joined on a cursor that only ever moves forward. If the
-/// clock stops — the output context suspends when a USB interface is pulled,
-/// or the browser throttles it — the cursor keeps running away from it for as
-/// long as audio arrives, and when the clock comes back the whole pile plays:
-/// a translation minutes behind the speaker, and no way to catch up short of
-/// ending the session (2026-11-11 review). Past this lead the chunk is dropped
-/// instead, so what resumes is at worst this far behind and catches up within
-/// one pause.
+/// Translated audio is butt-joined on a cursor that only ever moves forward.
+/// If the output clock stops — the context suspends when a USB interface is
+/// pulled, or the browser parks it — the cursor keeps running away from it for
+/// as long as audio arrives, and when the clock comes back the whole pile
+/// plays: a translation minutes behind the speaker, with no way to catch up
+/// short of ending the session (2026-11-11 review). So while the clock is
+/// stopped, chunks are dropped instead of queued.
 ///
-/// Thirty seconds is far above anything a working session reaches — the
-/// translator streams close to real time, a few seconds ahead at most.
-export const MAX_SCHEDULE_LEAD_S = 30;
+/// "Stopped" is judged on evidence, never on how far ahead the queue is: a
+/// running clock with a long queue is the translator delivering a passage
+/// faster than real time, and dropping any of that would put holes in a
+/// sentence. A context that reports itself suspended is one kind of evidence;
+/// this is the other — the clock reading the same value across two seconds of
+/// wall time, which a running context never does.
+export class ClockWatch {
+  private clockS = -1;
+  private sinceMs = 0;
 
-/// When a chunk should start: butt-joined to the cursor, never in the past —
-/// or null when the cursor has run so far ahead of the clock that the chunk
-/// should be dropped (see MAX_SCHEDULE_LEAD_S).
-export function scheduleStart(
-  nowS: number,
-  cursorS: number,
-  slackS: number,
-  maxLeadS: number = MAX_SCHEDULE_LEAD_S,
-): number | null {
-  if (cursorS - nowS > maxLeadS) return null;
-  return Math.max(nowS + slackS, cursorS);
+  /// Feed it the audio clock and the wall clock each time a chunk arrives.
+  /// True once the audio clock has not moved for `afterMs` of wall time.
+  stalled(clockS: number, wallMs: number, afterMs: number = CLOCK_STALL_MS): boolean {
+    if (clockS !== this.clockS) {
+      this.clockS = clockS;
+      this.sinceMs = wallMs;
+      return false;
+    }
+    return wallMs - this.sinceMs >= afterMs;
+  }
 }
+
+/// How long an unmoving audio clock is tolerated before it counts as stopped.
+/// Chunks arrive several times a second and a running clock advances between
+/// any two of them, so two seconds cannot be a healthy device.
+export const CLOCK_STALL_MS = 2000;

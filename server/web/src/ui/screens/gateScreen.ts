@@ -197,9 +197,18 @@ export class GateScreen {
 
     // The one way out of either "check your email" notice.
     this.backRow = el("div", { class: "row" }, [
-      el("button", { class: "subtle", onclick: () => this.store.account.backToSignIn() }, [
-        "Back to sign in",
-      ]),
+      el(
+        "button",
+        {
+          class: "subtle",
+          onclick: () => {
+            // Or the door reopens on the reset form it was left on.
+            this.forgetting = false;
+            this.store.account.backToSignIn();
+          },
+        },
+        ["Back to sign in"],
+      ),
     ]);
 
     this.error = el("div", { class: "gate-error", role: "alert" });

@@ -97,3 +97,109 @@ describe("OutputRouter gain staging", () => {
     expect(second.gain.value).toBeCloseTo(faderToGain(0.5), 10);
   });
 });
+
+/// The PCM path, with enough of a context to schedule on: a clock the test
+/// moves, and a record of every buffer that was actually started.
+class PlayingContext extends FakeContext {
+  currentTime = 0;
+  sampleRate = 48_000;
+  readonly started: number[] = [];
+  createBuffer(_channels: number, length: number, rate: number) {
+    return { duration: length / rate, getChannelData: () => new Float32Array(length) };
+  }
+  createBufferSource() {
+    const started = this.started;
+    return Object.assign(new FakeNode("source"), {
+      buffer: null as unknown,
+      onended: null as unknown,
+      start: (at: number) => void started.push(at),
+      disconnect() {},
+    });
+  }
+}
+
+describe("OutputRouter when the output stops playing", () => {
+  const spec = { mode: "mono" as const, base: 0 };
+  const chunk = () => new Float32Array(48_000 / 4).fill(0.1); // 250 ms
+  const flush = async () => {
+    for (let i = 0; i < 80; i += 1) await Promise.resolve();
+  };
+
+  let router: OutputRouter;
+  let ctx: PlayingContext;
+  let errors: string[];
+  let wall: number;
+
+  beforeEach(async () => {
+    vi.stubGlobal("AudioContext", PlayingContext);
+    wall = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => wall);
+    router = new OutputRouter();
+    errors = [];
+    router.onError = (m) => errors.push(m);
+    await router.init(null, 4, [spec]);
+    ctx = FakeContext.last as PlayingContext;
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  /// One chunk every 250 ms of wall time; the audio clock moves only if told to.
+  const play = async (chunks: number, clockRuns: boolean) => {
+    const counted: boolean[] = [];
+    for (let i = 0; i < chunks; i += 1) {
+      wall += 250;
+      if (clockRuns) ctx.currentTime += 0.25;
+      counted.push(router.schedulePcm(chunk(), 48_000, spec));
+      await flush();
+    }
+    return counted;
+  };
+
+  it("plays everything while the clock runs, however far ahead the queue is", async () => {
+    // Four chunks a tick against a clock moving at real time: the queue runs
+    // well ahead, and that is the translator being fast, not a fault.
+    for (let i = 0; i < 40; i += 1) {
+      wall += 250;
+      ctx.currentTime += 0.25;
+      for (let n = 0; n < 4; n += 1) router.schedulePcm(chunk(), 48_000, spec);
+      await flush();
+    }
+    expect(ctx.started).toHaveLength(160);
+    expect(errors).toEqual([]);
+  });
+
+  /// THE ONE THAT MATTERS. A suspended device used to take every chunk onto a
+  /// queue that all played, minutes late, when it came back.
+  it("drops audio while the device is suspended, and says so once", async () => {
+    ctx.state = "suspended";
+    const counted = await play(12, false);
+
+    expect(ctx.started).toEqual([]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("not playing");
+    // Not reported as spoken once the router knows: no "Flowing" over silence.
+    expect(counted.slice(1).every((c) => c === false)).toBe(true);
+  });
+
+  it("drops audio when the clock stops without the device saying so", async () => {
+    await play(4, true);
+    const before = ctx.started.length;
+    await play(20, false); // five seconds of wall time, clock frozen
+
+    // The first two seconds are indistinguishable from a healthy device.
+    expect(ctx.started.length).toBeLessThan(before + 12);
+    expect(errors).toHaveLength(1);
+  });
+
+  it("picks up again on time when the device comes back", async () => {
+    ctx.state = "suspended";
+    await play(40, false); // ten seconds of audio that never played
+    ctx.state = "running";
+    const counted = await play(4, true);
+
+    expect(ctx.started.length).toBeGreaterThan(0);
+    // Scheduled at the clock, not ten seconds behind it.
+    expect(Math.max(...ctx.started) - ctx.currentTime).toBeLessThan(1);
+    expect(counted[counted.length - 1]).toBe(true);
+    expect(errors).toHaveLength(1);
+  });
+});

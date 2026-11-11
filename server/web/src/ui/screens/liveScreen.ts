@@ -65,6 +65,7 @@ export class LiveScreen implements Screen {
   private listenerCode!: HTMLElement;
   private listenerCount!: HTMLElement;
   private listenerHint!: HTMLElement;
+  private listenerReopen!: HTMLButtonElement;
   private listenerExtra!: HTMLElement;
   private listenerQr!: HTMLElement;
   private listenerEnlarge!: HTMLButtonElement;
@@ -240,6 +241,14 @@ export class LiveScreen implements Screen {
     this.listenerCode = el("div", { class: "listener-code" }, ["------"]);
     this.listenerCount = el("div", { class: "listener-count" }, ["—"]);
     this.listenerHint = el("div", { class: "hint" }, [""]);
+    // Only while live with the room closed: the room took itself down (the
+    // signalling store went away) and can be reopened without ending the
+    // service. Without this the only path the screen showed was a restart.
+    this.listenerReopen = el(
+      "button",
+      { class: "subtle", onclick: () => this.store.startListeners() },
+      ["Reopen the room"],
+    );
     // Languages a congregant asked this console to start, which nobody in the
     // booth chose and which each cost another billed session. The feed tiles in
     // ENGINE carry their state; this line is here because it is where the
@@ -263,6 +272,7 @@ export class LiveScreen implements Screen {
         el("div", {}, [
           this.listenerCode,
           this.listenerHint,
+          this.listenerReopen,
           this.listenerExtra,
           this.listenerEnlarge,
         ]),
@@ -500,10 +510,12 @@ export class LiveScreen implements Screen {
       : active
         ? // Live with no room: it closed itself (the signalling store went
           // away). "opening…" sat here for the rest of the service.
-          "The room is closed. It reopens at the next Go Live."
+          "The room closed, so phones cannot join. The session is still running."
         : fixed
           ? `Permanent code — the QR keeps working. The room opens when you go live.`
           : "The room opens when you go live.";
+
+    this.listenerReopen.style.display = !room && active ? "" : "none";
 
     // Named, counted, and against the ceiling — the three things somebody
     // paying for these needs. Absent entirely when nobody has asked for one,

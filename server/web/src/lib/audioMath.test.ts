@@ -7,9 +7,9 @@ import {
   faderToGain,
   HOUSE_TRIM_DB,
   litSegments,
-  MAX_SCHEDULE_LEAD_S,
+  ClockWatch,
+  CLOCK_STALL_MS,
   rmsToDbfs,
-  scheduleStart,
 } from "./audioMath";
 
 describe("litSegments", () => {
@@ -93,20 +93,25 @@ describe("faderToGain", () => {
   });
 });
 
-describe("scheduleStart", () => {
-  it("butt-joins to the cursor while the queue is ahead of the clock", () => {
-    expect(scheduleStart(10, 12.5, 0.05)).toBe(12.5);
+describe("ClockWatch", () => {
+  it("is quiet while the audio clock advances, however full the queue", () => {
+    const watch = new ClockWatch();
+    for (let t = 0; t < 60; t += 1) expect(watch.stalled(t * 0.25, t * 250)).toBe(false);
   });
 
-  it("never schedules in the past once the queue has drained", () => {
-    expect(scheduleStart(10, 3, 0.05)).toBeCloseTo(10.05);
+  /// A suspended or parked output stops its clock while audio keeps arriving.
+  /// Everything queued then used to play at once when the device came back.
+  it("calls a clock that has not moved for two seconds stopped", () => {
+    const watch = new ClockWatch();
+    expect(watch.stalled(5, 0)).toBe(false);
+    expect(watch.stalled(5, CLOCK_STALL_MS - 1)).toBe(false);
+    expect(watch.stalled(5, CLOCK_STALL_MS)).toBe(true);
   });
 
-  /// A suspended output context stops its clock while audio keeps arriving.
-  /// Without the cap the pile played in full when the device came back —
-  /// a translation minutes behind the speaker for the rest of the service.
-  it("drops the chunk once the cursor has run away from a stopped clock", () => {
-    expect(scheduleStart(10, 10 + MAX_SCHEDULE_LEAD_S + 0.1, 0.05)).toBeNull();
-    expect(scheduleStart(10, 10 + MAX_SCHEDULE_LEAD_S, 0.05)).toBe(10 + MAX_SCHEDULE_LEAD_S);
+  it("recovers the moment the clock moves again", () => {
+    const watch = new ClockWatch();
+    watch.stalled(5, 0);
+    expect(watch.stalled(5, 5000)).toBe(true);
+    expect(watch.stalled(5.1, 5100)).toBe(false);
   });
 });

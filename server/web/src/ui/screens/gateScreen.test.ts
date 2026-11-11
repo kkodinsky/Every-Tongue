@@ -184,6 +184,20 @@ describe("the ways back out of a notice", () => {
     expect(inputs(host).some((i) => i.type === "password")).toBe(true);
   });
 
+  /// The real path: Forgot → Send → Back. The door remembered it was on the
+  /// reset form, so "Back to sign in" reopened "Reset your password".
+  it("lands on the sign-in form after the whole forgot-password flow", () => {
+    const { host, store } = mount({ kind: "signed-out" });
+    button(host, /forgot/i)!.click();
+    store.account.state = { kind: "reset-sent", email: "operator@example.org" };
+    store.emit();
+
+    button(host, /back to sign in/i)!.click();
+
+    expect(text(host)).toContain("Sign in to your organization");
+    expect(inputs(host).some((i) => i.type === "password")).toBe(true);
+  });
+
   it("tells a new account to confirm, without the sign-in form or an error", () => {
     const { host } = mount({ kind: "confirm-sent", email: "new@church.org" });
     expect(text(host)).toContain("Check your email");

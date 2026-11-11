@@ -1,4 +1,4 @@
-import { dbToGain, faderToGain, HOUSE_TRIM_DB, scheduleStart } from "../lib/audioMath";
+import { ClockWatch, dbToGain, faderToGain, HOUSE_TRIM_DB } from "../lib/audioMath";
 import { CaptionBuffer } from "../lib/captionBuffer";
 import {
   buildAudioChunk,
@@ -218,6 +218,15 @@ export class GeminiChannel implements ChannelHandle {
   /// in minutes on sessions that never ran (found in review, 2026-11-11).
   private unpaidSlices = 0;
   private lastSliceAtMs = 0;
+  /// When the slice of included time this feed last bought runs out; null on
+  /// the organization's own key and before the first purchase.
+  private paidUntil: number | null = null;
+
+  /// See ChannelHandle.paidUntilMs: what lets the console run an empty
+  /// on-request feed to the end of a slice it has already paid for.
+  get paidUntilMs(): number | null {
+    return this.paidUntil;
+  }
 
   constructor(private readonly deps: GeminiDeps) {
     this.targetLanguage = deps.targetLanguage;
@@ -338,6 +347,7 @@ export class GeminiChannel implements ChannelHandle {
           if (grant) {
             this.unpaidSlices += 1;
             this.lastSliceAtMs = boughtAt;
+            this.paidUntil = boughtAt + grant.seconds * 1000;
           }
         }
         if (!grant) {
@@ -855,8 +865,9 @@ export class GeminiChannel implements ChannelHandle {
     }
   }
 
+  private clockWatch = new ClockWatch();
   /// One log line per stalled-output episode, not one per dropped chunk.
-  private backlogReported = false;
+  private outputStalled = false;
 
   private schedule(samples: Float32Array): void {
     const { router, output } = this.deps;
@@ -871,29 +882,36 @@ export class GeminiChannel implements ChannelHandle {
     const context = this.playContext;
     const gain = this.playGain;
     if (!context || !gain || samples.length === 0) return;
-    // 50 ms of slack when the queue has drained, else butt-joined to the
-    // previous chunk — unless the output clock has stopped and the queue has
-    // run away from it, in which case the chunk is dropped rather than piled
-    // up to play minutes late.
-    const startAt =
-      context.state === "suspended" ? null : scheduleStart(context.currentTime, this.playHead, 0.05);
-    if (startAt === null) {
-      if (!this.backlogReported) {
-        this.backlogReported = true;
+    // Not playing: dropped rather than piled up to play minutes late when the
+    // device returns. Judged on evidence that the clock has stopped (see
+    // ClockWatch), never on how long the queue is.
+    const playState = context.state as string;
+    if (
+      playState === "suspended" ||
+      playState === "interrupted" ||
+      this.clockWatch.stalled(context.currentTime, Date.now())
+    ) {
+      void context.resume().catch(() => {});
+      if (!this.outputStalled) {
+        this.outputStalled = true;
         this.diag(
-          `output has stopped playing (audio device ${context.state}) — dropping translated audio until it resumes`,
+          `output is not playing (audio device ${context.state}) — translated audio is being ` +
+            "dropped until it resumes. Click this window if it has not been clicked since it " +
+            "loaded, and check the audio device.",
           true,
         );
       }
       return;
     }
-    this.backlogReported = false;
+    this.outputStalled = false;
     const buffer = context.createBuffer(1, samples.length, GEMINI_OUTPUT_RATE);
     buffer.getChannelData(0).set(samples);
     const node = context.createBufferSource();
     node.buffer = buffer;
     node.connect(gain);
-    this.playHead = startAt;
+    // 50 ms of slack when the queue has drained, else butt-joined to the
+    // previous chunk.
+    this.playHead = Math.max(this.playHead, context.currentTime + 0.05);
     node.start(this.playHead);
     this.playHead += buffer.duration;
     this.noteSpoken(samples.length);
@@ -926,6 +944,7 @@ export class GeminiChannel implements ChannelHandle {
     this.holdRequested = false;
     this.spareGrant = null;
     this.unpaidSlices = 0;
+    this.paidUntil = null;
     this.captions.reset();
     // Per-session totals: a reconnect keeps counting, ending the service does not.
     this.spoken = NO_SPOKEN_AUDIO;

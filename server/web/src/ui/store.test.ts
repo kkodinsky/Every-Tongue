@@ -410,25 +410,23 @@ describe("on-demand feeds", () => {
   });
 
   // The loop the 2026-11-11 review found: ask for a language, leave, wait out
-  // the grace period, ask again. The ceiling never trips, because only one
-  // feed runs at a time — and on included time every lap is a ten-minute
-  // slice paid for a minute and a half of nobody listening.
-  it("stops restarting feeds for a door code that keeps asking and leaving", async () => {
-    const lap = async () => {
-      const feed = await store.startOnDemandFeed("ko");
-      clock += 91_000; // past the grace period with nobody on it
-      store.sweepOnDemandFeeds();
-      return feed;
-    };
-    for (let i = 0; i < 6; i += 1) expect(await lap()).not.toBeNull();
+  // the grace period, ask again — on included time a ten-minute slice per lap,
+  // because the feed was stopped with most of its paid slice unused.
+  it("lets an empty feed run out the included time it already paid for", async () => {
+    await store.startOnDemandFeed("ko");
+    (extras[0] as unknown as { paidUntilMs: number }).paidUntilMs = 10 * 60_000;
 
-    expect(await lap()).toBeNull();
-    expect(extras).toHaveLength(6);
-    expect(store.onDemandHeadroom).toBe(0); // and the phones' menu stops offering it
-    expect(store.errorLog.entries.map((e) => e.message).join(" ")).toContain("started on request");
+    clock = 91_000; // past the grace period with nobody on it
+    store.sweepOnDemandFeeds();
+    expect(extras[0]?.stopped).toBe(false);
 
-    clock += 30 * 60_000;
-    expect(await lap()).not.toBeNull();
+    // The phone that asks again lands on the running feed: nothing new starts.
+    await store.startOnDemandFeed("ko");
+    expect(extras).toHaveLength(1);
+
+    clock = 10 * 60_000 - 90_000; // before the reconnect that would buy another
+    store.sweepOnDemandFeeds();
+    expect(extras[0]?.stopped).toBe(true);
   });
 
   // A ceiling of zero is a church that has decided phones get exactly the
