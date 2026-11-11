@@ -83,11 +83,14 @@ export const ON_DEMAND_PAID_MARGIN_MS = 90_000;
 /// buys a slice. The limit is a count over a window rather than a gap between
 /// evictions, because a real room arrives in bursts — two families through the
 /// door together must both be served — while the loop is steady. Three in a
-/// quarter of an hour serves the burst and holds what the loop can add to one
-/// slice per five minutes. A visitor is refused only when a fourth new
-/// language is asked for inside fifteen minutes with every place held by a
-/// feed nobody is on; silence outranks spend, and that is as far as spend is
-/// allowed to push it.
+/// quarter of an hour serves the burst and holds what the loop can add to an
+/// average of one slice per five minutes (three at once, then none until the
+/// window moves on). A visitor is refused only when a fourth eviction is
+/// needed inside fifteen minutes with every place held by a feed nobody is on,
+/// and then for about eight and a half minutes at the very worst: the feeds
+/// in the way were started by those evictions, and each runs out its slice by
+/// then. Silence outranks spend, and that is as far as spend is allowed to
+/// push it.
 export const ON_DEMAND_EVICTIONS_PER_WINDOW = 3;
 export const ON_DEMAND_EVICT_WINDOW_MS = 15 * 60_000;
 

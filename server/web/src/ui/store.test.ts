@@ -630,9 +630,23 @@ describe("on-demand feeds", () => {
     expect(outcomes).toEqual([true, true, true, false]);
     expect(store.onDemandHeadroom).toBe(0);
 
-    clock += 15 * 60_000;
-    store.sweepOnDemandFeeds(); // the held feed has run out its slice by now
+    // Keep the feed in the way held well past the window, so what lets the
+    // next language in is the window moving on and not its slice running out.
+    const held = extras[extras.length - 1] as FakeChannel & { paidUntilMs: number | null };
+    (store.onDemand.get(held.targetLanguage) as { heldUntilMs?: number | null }).heldUntilMs =
+      clock + 60 * 60_000;
+    held.paidUntilMs = clock + 60 * 60_000;
+
+    // The first eviction was three 91 s laps ago; stop a second short of it
+    // ageing out of the fifteen-minute window.
+    clock += 15 * 60_000 - 91_000 * 3 - 1000;
+    store.sweepOnDemandFeeds();
+    expect(await store.startOnDemandFeed("fr")).toBeNull();
+
+    clock += 1000;
+    store.sweepOnDemandFeeds();
     expect(await store.startOnDemandFeed("fr")).not.toBeNull();
+    expect(held.stopped).toBe(true); // it gave way: an eviction, not an expiry
   });
 
   // A ceiling of zero is a church that has decided phones get exactly the
