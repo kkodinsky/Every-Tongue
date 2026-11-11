@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   listenerMenu,
   ON_DEMAND_GRACE_MS,
-  ON_DEMAND_EVICT_GAP_MS,
+  ON_DEMAND_EVICT_WINDOW_MS,
+  ON_DEMAND_EVICTIONS_PER_WINDOW,
   ON_DEMAND_PAID_MARGIN_MS,
   pickEviction,
   sweepOnDemand,
@@ -141,12 +142,12 @@ describe("an empty feed on included time", () => {
 
 describe("making room at the ceiling", () => {
   const empty = (language: string, since: number) => ({ language, idleSinceMs: since });
-  const NOW = 10 * 60_000;
+  const NOW = 20 * 60_000;
 
   /// Held empty feeds keep their place under the operator's ceiling. Without
   /// this a visitor's language was refused for minutes by feeds nobody was on.
   it("puts out the feed that has been empty longest", () => {
-    expect(pickEviction([empty("es", 120_000), empty("pt", 60_000)], NOW, null)).toBe("pt");
+    expect(pickEviction([empty("es", 120_000), empty("pt", 60_000)], NOW, [])).toBe("pt");
   });
 
   it("never touches a feed somebody is on, or one inside its grace period", () => {
@@ -154,14 +155,23 @@ describe("making room at the ceiling", () => {
       { language: "es", idleSinceMs: null },
       empty("pt", NOW - ON_DEMAND_GRACE_MS + 1),
     ];
-    expect(pickEviction(feeds, NOW, null)).toBeNull();
+    expect(pickEviction(feeds, NOW, [])).toBeNull();
+  });
+
+  /// A real room arrives in bursts: two families through the door together
+  /// must both be served, so the limit is a count, not a gap.
+  it("serves a burst of new languages", () => {
+    const feeds = [empty("es", 0)];
+    const recent = Array.from({ length: ON_DEMAND_EVICTIONS_PER_WINDOW - 1 }, () => NOW - 1000);
+    expect(pickEviction(feeds, NOW, recent)).toBe("es");
   });
 
   /// Or the loop the hold closed is open again: every new language evicts an
   /// old one and buys a slice.
-  it("makes room once per gap, not on every request", () => {
+  it("stops once the window's evictions are spent, until the oldest ages out", () => {
     const feeds = [empty("es", 0)];
-    expect(pickEviction(feeds, NOW, NOW - ON_DEMAND_EVICT_GAP_MS + 1)).toBeNull();
-    expect(pickEviction(feeds, NOW, NOW - ON_DEMAND_EVICT_GAP_MS)).toBe("es");
+    const spent = Array.from({ length: ON_DEMAND_EVICTIONS_PER_WINDOW }, () => 0);
+    expect(pickEviction(feeds, ON_DEMAND_EVICT_WINDOW_MS - 1, spent)).toBeNull();
+    expect(pickEviction(feeds, ON_DEMAND_EVICT_WINDOW_MS, spent)).toBe("es");
   });
 });

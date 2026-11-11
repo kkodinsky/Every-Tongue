@@ -68,8 +68,8 @@ export const ON_DEMAND_START_TIMEOUT_MS = 20_000;
 /// is what would buy the next one.
 export const ON_DEMAND_PAID_MARGIN_MS = 90_000;
 
-/// How often an empty, held feed may be put out to make room for a language
-/// somebody is asking for now.
+/// How many empty, held feeds may be put out, inside the window below, to
+/// make room for a language somebody is asking for now.
 ///
 /// Holding empty feeds to the end of their slice has a cost of its own: they
 /// keep their place under the operator's ceiling, and a visitor whose language
@@ -80,24 +80,31 @@ export const ON_DEMAND_PAID_MARGIN_MS = 90_000;
 ///
 /// But not without limit, or the loop the hold closed is open again: ask for
 /// two languages, leave, and then every new language evicts an old one and
-/// buys a slice. One eviction per this gap keeps a real room moving — a
-/// visitor waits a few minutes at the very worst — and holds what that loop
-/// can spend to one extra slice per gap.
-export const ON_DEMAND_EVICT_GAP_MS = 5 * 60_000;
+/// buys a slice. The limit is a count over a window rather than a gap between
+/// evictions, because a real room arrives in bursts — two families through the
+/// door together must both be served — while the loop is steady. Three in a
+/// quarter of an hour serves the burst and holds what the loop can add to one
+/// slice per five minutes. A visitor is refused only when a fourth new
+/// language is asked for inside fifteen minutes with every place held by a
+/// feed nobody is on; silence outranks spend, and that is as far as spend is
+/// allowed to push it.
+export const ON_DEMAND_EVICTIONS_PER_WINDOW = 3;
+export const ON_DEMAND_EVICT_WINDOW_MS = 15 * 60_000;
 
 /// Which empty feed should give way to a new request, or null when none may.
 ///
 /// Only a feed that has been empty past the grace period — one that is still
-/// up purely because its slice is paid for — and only if the last eviction was
-/// long enough ago. The one empty longest goes first.
+/// up purely because its slice is paid for — and only while this session has
+/// evictions left in the window. The one empty longest goes first.
 export function pickEviction(
   feeds: readonly OnDemandFeedState[],
   nowMs: number,
-  lastEvictionMs: number | null,
+  evictionsMs: readonly number[],
   graceMs: number = ON_DEMAND_GRACE_MS,
-  gapMs: number = ON_DEMAND_EVICT_GAP_MS,
+  max: number = ON_DEMAND_EVICTIONS_PER_WINDOW,
+  windowMs: number = ON_DEMAND_EVICT_WINDOW_MS,
 ): string | null {
-  if (lastEvictionMs !== null && nowMs - lastEvictionMs < gapMs) return null;
+  if (evictionsMs.filter((at) => nowMs - at < windowMs).length >= max) return null;
   let pick: OnDemandFeedState | null = null;
   for (const feed of feeds) {
     if (feed.idleSinceMs === null || nowMs - feed.idleSinceMs < graceMs) continue;

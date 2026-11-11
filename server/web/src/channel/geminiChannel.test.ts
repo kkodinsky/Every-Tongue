@@ -233,7 +233,7 @@ describe("GeminiChannel on included time", () => {
 
   /// A reconnect buys a slice. With nobody on the feed that is a slice for
   /// nobody, so an unattended feed that drops ends instead.
-  it("does not reconnect, or buy again, when it drops with nobody listening", async () => {
+  it("ends at a drop, without reconnecting or buying, once told nobody is listening", async () => {
     const drop = async (unattended: boolean) => {
       const { ch, includedToken } = included();
       const inner = ch as unknown as {

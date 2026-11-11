@@ -608,26 +608,31 @@ describe("on-demand feeds", () => {
     expect(extras.map((c) => c.targetLanguage)).toEqual(["ko", "ja"]);
   });
 
-  // Or every new language evicts an old one and buys a slice.
-  it("makes room once every few minutes, not for every request", async () => {
+  // Two families through the door together must both be served; a door code
+  // rotating languages must not get a slice per ask.
+  it("makes room for a burst, then stops until the window moves on", async () => {
     build(1);
     await paidFeed();
-    clock = 91_000;
-    store.sweepOnDemandFeeds();
-    await store.startOnDemandFeed("ja"); // ko gives way
-    const ja = extras[1] as FakeChannel & { paidUntilMs: number | null };
-    ja.state = { kind: "live" };
-    ja.paidUntilMs = 12 * 60_000;
-
-    clock = 91_000 + 91_000; // ja is empty past its grace period too
-    store.sweepOnDemandFeeds();
+    const languages = ["ja", "es", "de", "fr"];
+    const outcomes: boolean[] = [];
+    for (const language of languages) {
+      clock += 91_000; // the feed before it is empty past its grace period
+      store.sweepOnDemandFeeds();
+      const started = (await store.startOnDemandFeed(language)) !== null;
+      outcomes.push(started);
+      if (started) {
+        const feed = extras[extras.length - 1] as FakeChannel & { paidUntilMs: number | null };
+        feed.state = { kind: "live" };
+        feed.paidUntilMs = clock + 10 * 60_000;
+      }
+    }
+    // Three give way inside the quarter hour; the fourth ask is refused.
+    expect(outcomes).toEqual([true, true, true, false]);
     expect(store.onDemandHeadroom).toBe(0);
-    expect(await store.startOnDemandFeed("es")).toBeNull();
-    expect(ja.stopped).toBe(false);
 
-    clock = 91_000 + 5 * 60_000;
-    expect(await store.startOnDemandFeed("es")).not.toBeNull();
-    expect(ja.stopped).toBe(true);
+    clock += 15 * 60_000;
+    store.sweepOnDemandFeeds(); // the held feed has run out its slice by now
+    expect(await store.startOnDemandFeed("fr")).not.toBeNull();
   });
 
   // A ceiling of zero is a church that has decided phones get exactly the

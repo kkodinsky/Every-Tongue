@@ -174,9 +174,9 @@ export class AppStore {
       heldUntilMs?: number | null;
     }
   >();
-  /// When an empty held feed was last put out to make room (lib/onDemand.ts
+  /// When empty held feeds were put out to make room (lib/onDemand.ts
   /// pickEviction). Cleared when the session ends.
-  private lastEvictionMs: number | null = null;
+  private evictionsMs: number[] = [];
   devices: AudioDeviceList | null = null;
   deviceError: string | null = null;
   /// Channels the selected input device exposes; drives the channel picker.
@@ -1084,7 +1084,7 @@ export class AppStore {
         .filter(([language]) => !demanded.has(language))
         .map(([language, entry]) => ({ language, idleSinceMs: entry.idleSinceMs })),
       this.now(),
-      this.lastEvictionMs,
+      this.evictionsMs,
     );
   }
 
@@ -1149,7 +1149,7 @@ export class AppStore {
       const evict = this.evictableFeed();
       if (evict !== null) {
         this.dropOnDemandFeed(evict, `nobody listening, making room for ${geminiTargetName(language)}`);
-        this.lastEvictionMs = this.now();
+        this.evictionsMs.push(this.now());
       }
     }
 
@@ -1437,7 +1437,7 @@ export class AppStore {
     // start. Nothing here may survive the transport going idle — a socket left
     // open after the service is a bill with no service attached to it.
     this.stopOnDemandFeeds("session ended");
-    this.lastEvictionMs = null;
+    this.evictionsMs = [];
     for (const channel of this.channels) channel.stop();
     this.channels = [];
     this.gates.clear(); // each channel closed its own gate in stop()
