@@ -236,9 +236,18 @@ export class SignalClient {
   /// Throws SignalError: "room_bound" when the code is another
   /// organization's, "room_taken" when another console is using it right now
   /// or was within the last half day.
-  async bindRoom(room: string, host: string, church: string, inUse: boolean): Promise<"bound" | "unknown"> {
+  ///
+  /// "disputed": more than one organization had saved this code before codes
+  /// were recorded, so it is nobody's until that is settled by hand. It opens
+  /// as it always has, unprotected.
+  async bindRoom(
+    room: string,
+    host: string,
+    church: string,
+    inUse: boolean,
+  ): Promise<"bound" | "disputed" | "unknown"> {
     const answer = await this.post({ action: "bind-room", room, host, church, inUse, ...this.authField() });
-    return answer["bound"] === true ? "bound" : "unknown";
+    return answer["bound"] === true ? "bound" : answer["disputed"] === true ? "disputed" : "unknown";
   }
 
   async releaseRoom(room: string, host: string): Promise<void> {

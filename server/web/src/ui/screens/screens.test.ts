@@ -630,7 +630,7 @@ describe("SetupScreen billing during a session", () => {
 });
 
 describe("SettingsScreen permanent room code", () => {
-  type Answer = "bound" | "taken" | "in_use" | "unknown";
+  type Answer = "bound" | "taken" | "in_use" | "disputed" | "unknown";
   const mount = (answer?: (code: string) => Promise<Answer>) => {
     const store = new AppStore({
       settings: new Settings(fakeStorage()),
@@ -691,6 +691,19 @@ describe("SettingsScreen permanent room code", () => {
     await type("J4K7PQ");
     expect(store.settings.fixedRoomCode).toBeNull();
     expect(error()).toContain("J4K7PQ is in use by another console");
+    // Not "right now" alone: the server also refuses a code used earlier today.
+    expect(error()).toContain("earlier today");
+  });
+
+  // A code several organizations had saved before codes were recorded. It
+  // works as it always did, so it is saved — and the operator is told it is
+  // not theirs alone yet, rather than that it "belongs to another organization".
+  it("saves a disputed code and says it is not reserved yet", async () => {
+    const { store, type, error } = mount(async () => "disputed");
+    await type("J4K7PQ");
+    expect(store.settings.fixedRoomCode).toBe("J4K7PQ");
+    expect(error()).toContain("not reserved for yours yet");
+    expect(error()).toContain("hello@every-tongue.com");
   });
 
   // Offline must not block Settings, but this is the moment before a sign is
@@ -767,7 +780,14 @@ describe("AppStore.bindRoomCode", () => {
       },
       () => "header.payload.signature",
     );
-    const store = new AppStore({ settings: new Settings(fakeStorage()), audioElement: document.createElement("audio"), signal });
+    const settings = new Settings(fakeStorage());
+    settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
+    const store = new AppStore({
+      settings,
+      audioElement: document.createElement("audio"),
+      signal,
+      createChannel: () => new FakeChannel(),
+    });
     const signIn = () =>
       ((store.account as unknown as { state: unknown }).state = {
         kind: "signed-in",
@@ -789,9 +809,12 @@ describe("AppStore.bindRoomCode", () => {
     expect(await store.bindRoomCode("J4K7PQ", true)).toBe("bound");
     expect(sent[0]).toMatchObject({ action: "bind-room", room: "J4K7PQ", church: "c1", inUse: true, auth: "header.payload.signature" });
     expect(String(sent[0]!["host"])).toMatch(/^[A-Za-z0-9_-]{22,128}$/);
-    // The same secret every time for the same code: the server must see one console.
+    // Settings does not keep a secret for a code it only asked about...
+    expect(localStorage.getItem("clt.roomHost.J4K7PQ")).toBeNull();
+    // ...but presents the one a session kept, so the server sees one console.
+    localStorage.setItem("clt.roomHost.J4K7PQ", "k".repeat(32));
     await store.bindRoomCode("J4K7PQ", false);
-    expect(sent[1]!["host"]).toBe(sent[0]!["host"]);
+    expect(sent[1]!["host"]).toBe("k".repeat(32));
     // And a running session's own secret when it is the one asking.
     await store.bindRoomCode("J4K7PQ", true, "s".repeat(32));
     expect(sent[2]!["host"]).toBe("s".repeat(32));
@@ -799,6 +822,8 @@ describe("AppStore.bindRoomCode", () => {
 
     answer = { status: 200, body: { bound: false } };
     expect(await store.bindRoomCode("J4K7PQ", false)).toBe("unknown");
+    answer = { status: 200, body: { bound: false, disputed: true } };
+    expect(await store.bindRoomCode("J4K7PQ", false)).toBe("disputed");
     answer = { status: 409, body: { error: "room_bound" } };
     expect(await store.bindRoomCode("J4K7PQ", false)).toBe("taken");
     answer = { status: 409, body: { error: "room_taken" } };
@@ -812,5 +837,42 @@ describe("AppStore.bindRoomCode", () => {
       answer = other;
       expect(await store.bindRoomCode("J4K7PQ", false)).toBe("unknown");
     }
+  });
+
+  // The session records its permanent code once it holds the room, and the
+  // answer is the only way an operator learns the code on their sign is not
+  // reserved for them — so it is said in the event log, not thrown away.
+  it("says in the event log when a session's code could not be reserved, and nothing when it was", async () => {
+    const open = async (bindAnswer: { status: number; body: unknown }) => {
+      const { store, sent, signIn } = make((body) =>
+        body["action"] === "bind-room"
+          ? bindAnswer
+          : { status: 200, body: body["action"] === "pull-offers" ? { offers: [] } : { ok: true } },
+      );
+      signIn();
+      store.settings.fixedRoomCode = "J4K7PQ";
+      store.goLive();
+      store.startListeners();
+      await new Promise((r) => setTimeout(r, 20));
+      const log = store.errorLog.entries.map((e) => e.message).join(" | ");
+      store.stopListeners();
+      return { log, sent };
+    };
+
+    const disputed = await open({ status: 200, body: { bound: false, disputed: true } });
+    expect(disputed.log).toContain("room code J4K7PQ is not reserved for this organization");
+    expect(disputed.log).toContain("hello@every-tongue.com");
+    // Asked after the claim, as in use, with the secret the claim used.
+    const actions = disputed.sent.map((b) => b["action"]);
+    expect(actions.indexOf("claim-room")).toBeLessThan(actions.indexOf("bind-room"));
+    const claimed = disputed.sent.find((b) => b["action"] === "claim-room")!;
+    const bound = disputed.sent.find((b) => b["action"] === "bind-room")!;
+    expect(bound).toMatchObject({ room: "J4K7PQ", inUse: true, church: "c1", host: claimed["host"] });
+
+    const unknown = await open({ status: 200, body: { bound: false } });
+    expect(unknown.log).toContain("could not confirm that room code J4K7PQ is reserved");
+
+    const fine = await open({ status: 200, body: { bound: true } });
+    expect(fine.log).not.toContain("reserved");
   });
 });

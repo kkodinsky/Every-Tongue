@@ -388,8 +388,16 @@ function claimValue(host: string, askSoon = false): string {
 }
 
 /// Notes which console took the room, for `bind-room` (see lastHostKey).
+///
+/// Never over ANOTHER console's note. A console that grabs a room while its
+/// usual console is away (the old race, still possible on an unbound code)
+/// must not thereby become "the console that was using it" and so be allowed
+/// to bind the code: the note stays the first console's until it expires.
+const REMEMBER_SCRIPT =
+  "local was = redis.call('GET', KEYS[1]) if was == false or was == ARGV[1] then return redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2]) end return nil";
+
 async function rememberHost(room: string, host: string): Promise<void> {
-  await redis(["SET", lastHostKey(room), host, "EX", RECHECK_SECONDS + RECHECK_SIGNIN_GRACE_SECONDS]);
+  await redis(["EVAL", REMEMBER_SCRIPT, 1, lastHostKey(room), host, RECHECK_SECONDS + RECHECK_SIGNIN_GRACE_SECONDS]);
 }
 function claimOf(value: string): { secret: string; checkedAt: number | null } {
   const dot = value.lastIndexOf(".");
@@ -676,7 +684,7 @@ async function bindCode(
   church: string,
   member: string,
   inUse: boolean,
-): Promise<"bound" | "taken" | "unknown"> {
+): Promise<"bound" | "taken" | "disputed" | "unknown"> {
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
   const service = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !service) return "unknown";
@@ -697,7 +705,7 @@ async function bindCode(
     if (answer === "bound") return "bound";
     // "disputed" is a code two organizations had both saved before bindings
     // existed: nobody's to bind until it is settled by hand.
-    if (answer === "taken" || answer === "disputed") return "taken";
+    if (answer === "taken" || answer === "disputed") return answer;
     console.warn(`[signal] bind_room_code gave no usable answer (HTTP ${res.status})`);
     return "unknown";
   } catch (e) {
@@ -991,6 +999,15 @@ export async function POST(request: Request): Promise<Response> {
         const church = body["church"];
         if (typeof church !== "string" || !UUID_PATTERN.test(church)) return bad("bad_church");
         const auth = body["auth"];
+        // Nothing to bind to, or no way to: said before anything is asked. In
+        // particular codeStatus answers "free" WITHOUT asking on a deployment
+        // with no accounts, and nothing may be bound in the name of a token
+        // nobody verified.
+        const configured =
+          (process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL) &&
+          (process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY) &&
+          process.env.SUPABASE_SERVICE_ROLE_KEY;
+        if (!configured) return Response.json({ bound: false });
         // Asked with the caller's own token: this is also what proves the
         // token is a real sign-in before anything is done in its name.
         const status = await codeStatus(room, auth);
@@ -1010,8 +1027,19 @@ export async function POST(request: Request): Promise<Response> {
         }
         const member = typeof auth === "string" ? subjectOf(auth) : null;
         if (!member) return Response.json({ bound: false });
-        const answer = await bindCode(room, church, member, body["inUse"] === true);
+        // "In use" is only taken from a console that holds the room: it is
+        // what keeps a code from being pruned, so it must not be claimable
+        // for a code the caller never opened.
+        let inUse = false;
+        if (body["inUse"] === true) {
+          const holder = await redis(["GET", hostKey(room)]);
+          inUse = typeof holder === "string" && sameSecret(claimOf(holder).secret, host);
+        }
+        const answer = await bindCode(room, church, member, inUse);
         if (answer === "taken") return bad("room_bound", 409);
+        // Not an error for the console: the code works as it always has. It
+        // is just nobody's yet, and the operator should know that.
+        if (answer === "disputed") return Response.json({ bound: false, disputed: true });
         return Response.json({ bound: answer === "bound" });
       }
 

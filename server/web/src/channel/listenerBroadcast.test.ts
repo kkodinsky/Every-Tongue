@@ -809,7 +809,7 @@ describe("room claims", () => {
     await settle();
     expect(atClaim.broadcast.room).toBeNull();
     expect(atClaim.errors.join(" ")).toContain("J4K7PQ belongs to another organization");
-    expect(atClaim.errors.join(" ")).toContain("reprint");
+    expect(atClaim.errors.join(" ")).toContain("hello@every-tongue.com");
     expect(atClaim.signal.pullOffers).not.toHaveBeenCalled();
 
     // Mid-service with nobody listening: the room is given up.

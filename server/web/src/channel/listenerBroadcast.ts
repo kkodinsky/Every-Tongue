@@ -294,8 +294,8 @@ export class ListenerBroadcast {
     this.deps.onError(
       this.permanent
         ? `room code ${room} belongs to another organization, so the phone room cannot open — ` +
-            "choose a different permanent room code (Settings → Preferences) and reprint anything that shows the old one, " +
-            "or write to hello@every-tongue.com if the code is already on your signs"
+            "if it is your organization's own code (already on your signs, or set up under a different account), " +
+            "write to hello@every-tongue.com; otherwise choose a different permanent room code (Settings → Preferences)"
         : `room code ${room} belongs to another organization — switch phones off and on again for a new code`,
     );
     this.stop();
@@ -718,7 +718,11 @@ export class ListenerBroadcast {
 /// whether the room is being opened (ListenerBroadcast) or the code is being
 /// recorded as the organization's from Settings (store.bindRoomCode), so the
 /// server sees one console, not two.
-export function roomHostSecret(room: string, injected?: KeyValueStorage | null): string {
+///
+/// `remember: false` (Settings) uses the kept secret if there is one but does
+/// not keep a new one: trying codes there must not leave a localStorage entry
+/// per code tried, forever.
+export function roomHostSecret(room: string, injected?: KeyValueStorage | null, remember = true): string {
   const storage = injected === undefined ? browserStorage() : injected;
   const key = HOST_SECRET_PREFIX + room;
   try {
@@ -730,6 +734,7 @@ export function roomHostSecret(room: string, injected?: KeyValueStorage | null):
     /* unreadable storage — mint below */
   }
   const secret = generateHostSecret();
+  if (!remember) return secret;
   try {
     storage?.setItem(key, secret);
   } catch {

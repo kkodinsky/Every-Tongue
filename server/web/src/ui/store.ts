@@ -1301,7 +1301,23 @@ export class AppStore {
       captions: (language) => this.listenerCaptions(language),
       onTick: () => this.sweepOnDemandFeeds(),
       relayAuth: () => this.account.accessToken,
-      bindCode: (room, host) => this.bindRoomCode(room, true, host),
+      // The answer is said in the event log, once per session: it is the only
+      // place an operator can learn that the code on their sign is not
+      // reserved for them.
+      bindCode: async (room, host) => {
+        const answer = await this.bindRoomCode(room, true, host);
+        const said =
+          answer === "disputed"
+            ? `room code ${room} is not reserved for this organization: more than one organization has used it. ` +
+              "It works as before, but write to hello@every-tongue.com to settle it"
+            : answer === "in_use" || answer === "unknown"
+              ? `could not confirm that room code ${room} is reserved for this organization — it will be asked again next session`
+              : null;
+        if (said) {
+          this.errorLog.record(this.now(), "state", `listeners: ${said}`);
+          this.emit();
+        }
+      },
       onChange: () => {
         // The broadcast can stop ITSELF — a signalling store that has gone away
         // takes the room down from inside the poll loop. No tick ever arrives
@@ -1333,7 +1349,8 @@ export class AppStore {
   /// the room (`inUse`).
   ///
   /// "taken": another organization holds the code. "in_use": another console
-  /// is using it right now, or was within the last half day. "unknown": not
+  /// is using it right now, or was within the last half day. "disputed": more
+  /// than one organization had saved it, so it is nobody's yet. "unknown": not
   /// signed in, offline, or the server could not say — the code is used as it
   /// always was, and asked about again when a session next opens it.
   ///
@@ -1343,8 +1360,8 @@ export class AppStore {
   async bindRoomCode(
     code: string,
     inUse: boolean,
-    host = roomHostSecret(code),
-  ): Promise<"bound" | "taken" | "in_use" | "unknown"> {
+    host = roomHostSecret(code, undefined, false),
+  ): Promise<"bound" | "taken" | "in_use" | "disputed" | "unknown"> {
     const state = this.account.state;
     if (state.kind !== "signed-in") return "unknown";
     try {

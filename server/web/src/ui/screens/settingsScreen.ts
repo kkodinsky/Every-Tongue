@@ -134,12 +134,23 @@ export class SettingsScreen implements Screen {
       if (attempt !== this.roomCodeAttempt) return;
       if (answer === "taken") {
         settle(
-          `${code} belongs to another organization — choose a different code. If it is already on your signs, write to hello@every-tongue.com.`,
+          `${code} belongs to another organization — choose a different code. If it is your own (already on your signs, or set up under a different account), write to hello@every-tongue.com.`,
         );
         return;
       }
       if (answer === "in_use") {
-        settle(`${code} is in use by another console right now — choose a different code.`);
+        settle(
+          `${code} is in use by another console, now or earlier today — choose a different code, or enter it again tomorrow if that console was yours.`,
+        );
+        return;
+      }
+      if (answer === "disputed") {
+        // Saved: it works as it always has. But it is not protected, and
+        // only somebody who knows whose sign it is can settle that.
+        s.fixedRoomCode = code;
+        settle(
+          `Saved. More than one organization has used ${code}, so it is not reserved for yours yet — write to hello@every-tongue.com to settle it.`,
+        );
         return;
       }
       unchecked = answer === "unknown";

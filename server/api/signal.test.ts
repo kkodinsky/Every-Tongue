@@ -455,7 +455,9 @@ describe("room claims", () => {
     expect(commands[0]).toEqual(["GETEX", HOST_KEY, "EX", expect.any(Number)]);
     expect(commands[1]).toEqual(["SET", HOST_KEY, expect.stringMatching(new RegExp(`^${HOST}\\.\\d+$`)), "NX", "EX", expect.any(Number)]);
     // And a longer-lived note of which console took it (see bind-room).
-    expect(commands[2]).toEqual(["SET", `sig:${ROOM}:was`, HOST, "EX", 13 * 3600]);
+    // Written only if no OTHER console's note is there: grabbing a room
+    // while its console is away must not make the grabber "its console".
+    expect(commands[2]).toEqual(["EVAL", expect.stringMatching(/was == false or was == ARGV\[1\]/), 1, `sig:${ROOM}:was`, HOST, 13 * 3600]);
     expect(commands).toHaveLength(3);
   });
 
@@ -562,7 +564,7 @@ describe("room claims", () => {
     const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
 
     expect(res.status).toBe(200);
-    expect(commands.map((c) => c[0])).toEqual(["GETEX", "SET", "SET", "LPOP"]);
+    expect(commands.map((c) => c[0])).toEqual(["GETEX", "SET", "EVAL", "LPOP"]);
     expect(((await res.json()) as { offers: unknown[] }).offers).toHaveLength(1);
     // The same NX-with-expiry claim-room would have made.
     expect(commands[1]).toEqual(["SET", HOST_KEY, expect.stringMatching(new RegExp(`^${HOST}\\.\\d+$`)), "NX", "EX", expect.any(Number)]);
@@ -1065,7 +1067,7 @@ describe("plans open rooms", () => {
     const res = await POST(request({ action: "claim-room", room: ROOM, host: HOST, auth: TOKEN }));
     expect(res.status).toBe(200);
     expect(accessCalls.some((u) => u.includes("room_access"))).toBe(true);
-    expect(commands.map((c) => c[0])).toEqual(["GETEX", "SET", "SET"]);
+    expect(commands.map((c) => c[0])).toEqual(["GETEX", "SET", "EVAL"]);
   });
 
   it("refuses a free room to an organization without one, and to no sign-in at all", async () => {
@@ -1161,7 +1163,7 @@ describe("plans open rooms", () => {
       throw new Error("timeout");
     });
     expect((await POST(request({ action: "claim-room", room: ROOM, host: HOST, auth: TOKEN }))).status).toBe(200);
-    expect(commands.map((c) => c[0])).toEqual(["GETEX", "SET", "SET"]);
+    expect(commands.map((c) => c[0])).toEqual(["GETEX", "SET", "EVAL"]);
   });
 });
 
@@ -1384,7 +1386,7 @@ describe("bound room codes", () => {
         expect(commands[1]).toEqual(["EVAL", expect.stringContaining("KEEPTTL"), 1, HOST_KEY, held, expect.any(String)]);
         expect(dueIn(commands[1]?.[5])).toBeGreaterThan(12 * 3600 - 5);
         // And the note of who holds it is kept fresh.
-        expect(commands[2]).toEqual(["SET", WAS_KEY, HOST, "EX", 13 * 3600]);
+        expect(commands[2]).toEqual(["EVAL", expect.stringContaining("was == ARGV[1]"), 1, WAS_KEY, HOST, 13 * 3600]);
       }
     });
 
@@ -1417,13 +1419,15 @@ describe("bound room codes", () => {
   // cannot see: a code some other console is using.
   describe("bind-room", () => {
     it("binds a free code nobody is using, as the service role, for the member the token names", async () => {
-      const { commands, bindCalls, statusCalls } = routed([null, null], "free");
+      const held = `${HOST}.${stamp()}`;
+      const { commands, bindCalls, statusCalls } = routed([held, null, held], "free");
       const res = await bind({ inUse: true });
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ bound: true });
       expect(commands).toEqual([
         ["GET", HOST_KEY],
         ["GET", WAS_KEY],
+        ["GET", HOST_KEY],
       ]);
       expect(statusCalls[0]?.headers["Authorization"]).toBe(`Bearer ${TOKEN}`);
       expect(bindCalls[0]?.body).toEqual({ room_code: ROOM, church: CHURCH, member: MEMBER, in_use: true });
@@ -1480,17 +1484,76 @@ describe("bound room codes", () => {
     // the room last does not matter.
     it("refreshes a code that is already the caller's without asking who used the room", async () => {
       const { bindCalls, commands } = routed([`${OTHER}.${stamp()}`, OTHER], "yours");
-      expect(await (await bind({ inUse: true })).json()).toEqual({ bound: true });
+      expect(await (await bind()).json()).toEqual({ bound: true });
       expect(commands).toHaveLength(0);
       expect(bindCalls).toHaveLength(1);
     });
 
-    it("reports a code the database will not bind as another organization's", async () => {
-      for (const answer of ["taken", "disputed"]) {
-        routed([null, null], "free", { bind: answer });
-        const res = await bind();
-        expect(res.status).toBe(409);
-        expect(await res.json()).toEqual({ error: "room_bound" });
+    // "In use" protects a code from being pruned, so it is only believed from
+    // the console that actually holds the room.
+    it("records a code as in use only for the console holding its room", async () => {
+      for (const [held, expected] of [
+        [`${HOST}.${stamp()}`, true],
+        [`${OTHER}.${stamp()}`, false],
+        [null, false],
+      ] as const) {
+        const { bindCalls } = routed([held], "yours");
+        await bind({ inUse: true });
+        expect(bindCalls[0]?.body["in_use"]).toBe(expected);
+      }
+    });
+
+    it("reports a code the database says is another organization's", async () => {
+      routed([null, null], "free", { bind: "taken" });
+      const res = await bind();
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: "room_bound" });
+    });
+
+    // Not an error: the code opens as it always has. It is nobody's yet.
+    it("reports a disputed code as not bound, and says why", async () => {
+      routed([null, null], "free", { bind: "disputed" });
+      const res = await bind();
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ bound: false, disputed: true });
+    });
+
+    // The whole point of the note of who used a room: a console that grabs
+    // the room while its usual console is away (uplink down past the TTL, or
+    // Stop pressed) must not thereby be allowed to bind the code.
+    it("does not let a console that grabbed the room become the one that was using it", async () => {
+      // The grab itself: the note is written only if absent or already ours.
+      const grab = routed([null, "OK", null], "free");
+      expect((await claim()).status).toBe(200);
+      expect(grab.commands[2]).toEqual([
+        "EVAL",
+        expect.stringMatching(/was == false or was == ARGV\[1\]/),
+        1,
+        WAS_KEY,
+        HOST,
+        13 * 3600,
+      ]);
+      // So the note still names the church's console, and the bind is refused
+      // even though the grabber holds the room.
+      const { bindCalls } = routed([`${HOST}.${stamp()}`, OTHER], "free");
+      const res = await bind();
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: "room_taken" });
+      expect(bindCalls).toHaveLength(0);
+    });
+
+    // codeStatus says "free" without asking when there are no accounts; the
+    // member id would then come from a token nobody verified.
+    it("binds nothing unless accounts, the publishable key and the service key are all configured", async () => {
+      for (const missing of ["VITE_SUPABASE_URL", "VITE_SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SERVICE_ROLE_KEY"]) {
+        const kept = process.env[missing];
+        delete process.env[missing];
+        const { bindCalls, statusCalls, commands } = routed([null, null], "free");
+        expect(await (await bind()).json()).toEqual({ bound: false });
+        expect(bindCalls).toHaveLength(0);
+        expect(statusCalls).toHaveLength(0);
+        expect(commands).toHaveLength(0);
+        process.env[missing] = kept;
       }
     });
 
@@ -1525,7 +1588,7 @@ describe("bound room codes", () => {
       expect(bindCalls).toHaveLength(0);
     });
 
-    it("says it could not, rather than failing, when the bind itself gets no answer or there is no service key", async () => {
+    it("says it could not, rather than failing, when the bind itself gets no answer", async () => {
       for (const down of noAnswer) {
         routed([null, null], "free", { bind: down });
         const res = await bind();
@@ -1533,10 +1596,6 @@ describe("bound room codes", () => {
         expect(await res.json()).toEqual({ bound: false });
       }
       expect(warn).toHaveBeenCalledWith(expect.stringContaining("bind_room_code"));
-      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-      const { bindCalls } = routed([null, null], "free");
-      expect(await (await bind()).json()).toEqual({ bound: false });
-      expect(bindCalls).toHaveLength(0);
     });
 
     it("refuses a malformed organization or a missing secret before asking anything", async () => {

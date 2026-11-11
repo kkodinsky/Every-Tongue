@@ -179,10 +179,20 @@ and have that organization enter the code in Settings again. The same two
 steps move a code that the wrong organization bound first (an organization
 locked out of the code on its own signs is told to write to hello@).
 
-**Order: apply the migration first, then merge.** The migration alone changes
-nothing for the code already running. The other order also works — a database
-without the function reads as "cannot say", the room opens and the server asks
-again every two minutes — but nothing is protected until both are live.
+**Order: apply the migration first, then merge. Not the other way round.** The
+migration alone changes nothing for the code already running. With the code
+live and no migration, rooms still open (a database without the function
+reads as "cannot say"), but nothing is protected, and every open room is
+re-asked every two minutes — plan included, so a trial or pass that runs out
+mid-service closes the room to new phones within minutes instead of at the
+twelve-hour mark.
+
+**One organization per church.** A code belongs to an organization, and there
+is no invite flow: a church whose volunteers signed up separately is several
+organizations, and only one of them owns the code. The others are told it
+belongs to another organization and to write to hello@. The fix is by hand:
+add the second account to the first organization
+(`insert into memberships (user_id, church_id) …`) or move the code as below.
 
 **Check it after deploying.** Nothing on a console distinguishes "checked"
 from "could not check", so:
