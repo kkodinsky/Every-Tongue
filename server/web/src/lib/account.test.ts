@@ -49,6 +49,9 @@ class Query implements PromiseLike<{ data: unknown; error: { message: string; co
   select(): this {
     return this;
   }
+  order(): this {
+    return this;
+  }
   limit(): this {
     return this;
   }
@@ -431,7 +434,46 @@ describe("the door", () => {
     await vi.advanceTimersByTimeAsync(8100);
 
     expect(account.state.kind).toBe("error");
-    expect((account.state as { message: string }).message).toContain("works without it");
+    expect((account.state as { message: string }).message).toContain("Could not reach the account service");
+  });
+
+  /// The library refreshes the token about hourly and fires an event each
+  /// time, which re-runs the lookup. One that fails mid-service used to drop
+  /// the account to `error` — a state the door blocks on — and put the
+  /// sign-in wall over a running console.
+  it("stays signed in when a re-check on a token refresh cannot reach the service", async () => {
+    const fake = fakeClient(new Db(), {
+      auth: { getSession: async () => ({ data: { session: sessionFor("operator@example.org") } }) },
+    });
+    const account = new Account({ storage: storage(), client: fake.client as never });
+    await account.init();
+    expect(account.state.kind).toBe("signed-in");
+
+    fake.client.from = (table: string) => {
+      const query = new Query(fake.db, table);
+      if (table === "memberships") query.then = () => new Promise(() => {});
+      return query;
+    };
+    fake.fire("TOKEN_REFRESHED", "operator@example.org");
+    await vi.advanceTimersByTimeAsync(8100);
+
+    expect(account.state.kind).toBe("signed-in");
+  });
+
+  /// A refused password leaves the state at `error`; the door reads this to
+  /// keep the new-password form up instead of the sign-in one.
+  it("still owes a new password after one is refused", async () => {
+    const fake = fakeClient(new Db(), {
+      auth: { updateUser: async () => ({ error: { message: "Password should be at least 12 characters" } }) },
+    });
+    const account = new Account({ storage: storage(), client: fake.client as never });
+    await account.init();
+    fake.fire("PASSWORD_RECOVERY", "operator@example.org");
+    await settle();
+    await account.updatePassword("short");
+
+    expect(account.state.kind).toBe("error");
+    expect(account.recoveryPending).toBe(true);
   });
 
   /// Signing out here must not sign out the booth laptop across town.

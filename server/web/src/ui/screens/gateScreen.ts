@@ -1,6 +1,10 @@
 import { el } from "../dom";
 import type { AppStore } from "../store";
 
+/// What the auth service requires (supabase/config.toml,
+/// minimum_password_length). Said before the request rather than after it.
+const MIN_PASSWORD = 12;
+
 /// The door. Sign in, create an account, or name a church — whichever of those
 /// the operator's situation calls for — shown instead of the console until
 /// identity is settled.
@@ -183,7 +187,7 @@ export class GateScreen {
       el("div", { class: "field" }, [
         el("label", {}, ["New password"]),
         this.newPasswordInput,
-        el("label", { class: "hint" }, ["At least six characters."]),
+        el("label", { class: "hint" }, [`At least ${MIN_PASSWORD} characters.`]),
       ]),
       el("div", { class: "row" }, [this.newPasswordButton]),
     ]);
@@ -235,6 +239,13 @@ export class GateScreen {
   }
 
   private async setNewPassword(): Promise<void> {
+    if (this.newPasswordInput.value.length < MIN_PASSWORD) {
+      this.formError = `Choose a password of at least ${MIN_PASSWORD} characters.`;
+      this.update();
+      this.newPasswordInput.focus();
+      return;
+    }
+    this.formError = null;
     this.newPasswordButton.disabled = true;
     try {
       await this.store.account.updatePassword(this.newPasswordInput.value);
@@ -252,9 +263,9 @@ export class GateScreen {
       ? action === "signUp"
         ? "To create an account, enter your email and choose a password first."
         : "Enter the email you signed up with."
-      : password.length < (action === "signUp" ? 8 : 1)
+      : password.length < (action === "signUp" ? MIN_PASSWORD : 1)
         ? action === "signUp"
-          ? "Choose a password of at least 8 characters."
+          ? `Choose a password of at least ${MIN_PASSWORD} characters.`
           : "Enter your password."
         : null;
     if (this.formError) {
@@ -291,7 +302,11 @@ export class GateScreen {
     const naming = state.kind === "no-church";
     const busy = state.kind === "loading";
     /// Arrived on a recovery link. Takes over the door completely.
-    const recovering = state.kind === "recovering";
+    /// Still owed after a refused password, which leaves the state at
+    /// `error`: showing the sign-in form there stranded the operator, since
+    /// the held recovery made every later sign-in a no-op.
+    const recovering =
+      state.kind === "recovering" || (state.kind === "error" && this.store.account.recoveryPending);
     const sent = state.kind === "reset-sent";
     /// Asked for the reset form but nothing has been sent yet.
     const forgetting = this.forgetting && !recovering && !sent && !naming;
@@ -318,7 +333,7 @@ export class GateScreen {
               ? "Working…"
               : "Sign in to your organization";
     this.blurb.textContent = recovering
-      ? `Choose a new password for ${state.email}. You will be signed in once it is set.`
+      ? `Choose a new password${state.kind === "recovering" ? ` for ${state.email}` : ""}. You will be signed in once it is set.`
       : sent
         ? `If ${state.email} has an account, a link is on its way. It works once, and it expires in an hour.`
         : forgetting
@@ -329,7 +344,8 @@ export class GateScreen {
               ? ""
               : "Sign in to run the console. Your organization's setup follows the account, so any laptop at the desk picks up where the last one left off. New here? Enter an email and a password, then press Create an account.";
 
-    const message = signingIn && this.formError ? this.formError : state.kind === "error" ? state.message : "";
+    const message =
+      (signingIn || recovering) && this.formError ? this.formError : state.kind === "error" ? state.message : "";
     this.error.textContent = message;
     this.error.style.display = message ? "" : "none";
   }

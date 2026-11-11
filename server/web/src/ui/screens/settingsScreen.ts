@@ -140,7 +140,7 @@ export class SettingsScreen implements Screen {
       this.audioTestTargetSelect,
     ]);
     this.liveNote = el("div", { class: "banner warn" }, [
-      "A session is live — device changes apply after you Stop and go live again.",
+      "A session is live — device changes apply after you End Session and go live again.",
     ]);
     this.canvas = el("canvas", { class: "vu", width: 600, height: 44 });
 
@@ -416,7 +416,8 @@ export class SettingsScreen implements Screen {
     const keyCard = el("div", { class: "chassis-section", "data-tour": "key" }, [
       el("span", { class: "silkscreen" }, ["API key"]),
       el("p", { class: "section-hint" }, [
-        "Translation is paid, and it bills to your organization's own Google account. " +
+        "Translation is paid. With a key of your own it bills to your organization's Google " +
+          "account; with none selected, the console runs on your included time. " +
           "The key is kept in this browser and goes straight to Google. Nothing we run " +
           "ever sees it in the clear: the only copy that can reach our servers is the " +
           "encrypted backup below, sealed under a passphrase that stays with your organization.",

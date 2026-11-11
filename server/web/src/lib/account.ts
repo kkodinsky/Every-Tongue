@@ -173,6 +173,13 @@ export class Account {
     await this.adopt(data.session);
   }
 
+  /// A recovery link's session is still held: the operator owes a new
+  /// password, whatever `state` says — a refused password leaves it at
+  /// `error`, and the door must keep showing the new-password form.
+  get recoveryPending(): boolean {
+    return this.recoverySession !== null;
+  }
+
   private holdForRecovery(session: Session): void {
     this.recoverySession = session;
     this.set({ kind: "recovering", email: session.user.email ?? "" });
@@ -284,29 +291,29 @@ export class Account {
 
   /// Correct the church's name. Display only — nothing about access hangs off
   /// it — so the console writes it directly rather than through a function.
-  async renameChurch(name: string): Promise<void> {
-    if (!this.client || this.state.kind !== "signed-in") return;
+  ///
+  /// Resolves to null when saved, or to why not. A failure does NOT move the
+  /// account off `signed-in`: it used to set `error`, which is a state the
+  /// door blocks on — a rename that failed mid-service put the sign-in wall
+  /// over the console.
+  async renameChurch(name: string): Promise<string | null> {
+    if (!this.client || this.state.kind !== "signed-in") return null;
     const { church, email } = this.state;
     const trimmed = name.trim();
-    if (!trimmed || trimmed === church.name) return;
+    if (!trimmed || trimmed === church.name) return null;
     const { data, error } = await this.client
       .from("churches")
       .update({ name: trimmed })
       .eq("id", church.id)
       .select("name")
       .maybeSingle();
-    if (error) {
-      this.set({ kind: "error", message: error.message });
-      return;
-    }
+    if (error) return error.message;
     // An update the policy silently filtered returns no row. Reporting success
     // there would leave the console showing a name the database never took.
     const saved = (data as { name?: unknown } | null)?.name;
-    if (typeof saved !== "string") {
-      this.set({ kind: "error", message: "The name was not saved." });
-      return;
-    }
+    if (typeof saved !== "string") return "The name was not saved.";
     this.set({ kind: "signed-in", church: { ...church, name: saved }, email });
+    return null;
   }
 
   async signOut(): Promise<void> {
@@ -342,17 +349,30 @@ export class Account {
     let lookup: { data: unknown; error: { message: string } | null } | typeof TIMED_OUT;
     try {
       lookup = await withinMs(
-        this.client!.from("memberships").select("church_id, churches(id, name)").limit(1),
+        // Oldest first, the same order api/gemini-token.ts asks for: a user
+        // with a second membership (added by hand) must see the organization
+        // that is billed.
+        this.client!
+          .from("memberships")
+          .select("church_id, churches(id, name)")
+          .order("created_at", { ascending: true })
+          .limit(1),
         LOOKUP_TIMEOUT_MS,
         TIMED_OUT,
       );
     } catch (e) {
       lookup = { data: null, error: { message: e instanceof Error ? e.message : String(e) } };
     }
+    // Already through the door as this user: the lookup that failed was a
+    // re-check on a token refresh (the library fires one about hourly), not a
+    // sign-in. Dropping to `error` here raised the sign-in wall over a
+    // running service — feeds still translating, no tally, no End Session.
+    const already = this.state.kind === "signed-in" && this.state.email === email;
     if (lookup === TIMED_OUT) {
+      if (already) return;
       this.settle({
         kind: "error",
-        message: "Could not reach the account service. The console works without it.",
+        message: "Could not reach the account service. Check the connection and sign in again.",
       });
       return;
     }
@@ -360,6 +380,7 @@ export class Account {
     const data = rows as { churches?: { id?: unknown; name?: unknown } }[] | null;
 
     if (error) {
+      if (already) return;
       this.settle({ kind: "error", message: error.message });
       return;
     }

@@ -839,6 +839,7 @@ describe("AppStore — the paired remote", () => {
 
     it("refuses a language this build cannot speak", () => {
       store.goLive();
+      store.startListeners();
       expect(store.applyRemoteCommand({ do: "startFeed", lang: "xx" })).toBe(
         "this build does not speak that language",
       );
@@ -848,6 +849,7 @@ describe("AppStore — the paired remote", () => {
       // Opening a second session for it would pay twice for one sermon AND
       // hide a broken headset feed behind a working phone one.
       store.goLive();
+      store.startListeners();
       expect(store.applyRemoteCommand({ do: "startFeed", lang: "en" })).toBe(
         "a configured feed already speaks it",
       );
@@ -856,9 +858,20 @@ describe("AppStore — the paired remote", () => {
     it("refuses a language past the church's own ceiling", () => {
       settings.onDemandFeedLimit = 0;
       store.goLive();
+      store.startListeners();
       expect(store.applyRemoteCommand({ do: "startFeed", lang: "ko" })).toBe(
         "the extra-feed limit (0) is reached",
       );
+    });
+
+    // An extra feed plays to phones only, and only the room's own tick ever
+    // reaps one. Started with the room closed it billed until End Session.
+    it("refuses an extra language while phones are off", () => {
+      store.goLive();
+      expect(store.applyRemoteCommand({ do: "startFeed", lang: "ko" })).toBe(
+        "phones are off — turn listeners on first",
+      );
+      expect(store.remoteSnapshot().startable).toEqual([]);
     });
 
     it("starts a language on request", () => {
@@ -880,6 +893,7 @@ describe("AppStore — the paired remote", () => {
         },
       });
       store.goLive();
+      store.startListeners();
       expect(store.applyRemoteCommand({ do: "startFeed", lang: "ko" })).toBeNull();
       expect(extra.started).toBe(true);
       // Not awaited, so a second ask lands on the feed already starting.
@@ -946,6 +960,7 @@ describe("AppStore — the paired remote", () => {
 
     it("offers only languages it would actually start", () => {
       store.goLive();
+      store.startListeners();
       const startable = store.remoteSnapshot().startable.map((s) => s.code);
       expect(startable.length).toBeGreaterThan(0);
       // Never a language already running, and never one on a configured slot.

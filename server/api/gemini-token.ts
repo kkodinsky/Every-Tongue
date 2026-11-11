@@ -37,12 +37,18 @@ const TRIAL_SECONDS = 30 * 60;
 /// so the per-organization "once" alone would let a scripted signup loop
 /// translate on the owner's key indefinitely; this bounds that whatever the
 /// number of accounts (at about $1.10 per trial-language, ~$55/day at worst).
-/// Counted only when a trial is actually granted, so requests that are
-/// refused, repeated or concurrent cannot use the day's trials up.
+/// Counted only when a trial is actually granted (a place is taken first and
+/// handed back otherwise), so requests that are refused or repeated cannot use
+/// the day's trials up, and concurrent ones cannot exceed it.
 const TRIALS_PER_DAY = 50;
 /// A session needs a moment to open with the token (newSessionExpireTime).
 const OPEN_WINDOW_SECONDS = 60;
 const OUTSIDE_TIMEOUT_MS = 5000;
+/// Requests one address may make a minute. A console asks once per feed per
+/// ten-minute slice, plus retries; a building of consoles behind one address
+/// is nowhere near this. It bounds what an unauthenticated caller can make
+/// this function spend on Supabase round trips.
+const RATE_LIMIT_MAX = 120;
 const GEMINI_LIVE_MODEL = "models/gemini-3.5-live-translate-preview";
 
 function bad(error: string, status = 400): Response {
@@ -72,6 +78,25 @@ async function redis(command: unknown[]): Promise<unknown> {
   return body.result;
 }
 
+/// Fixed-window counter per address, as in api/signal.ts. Fails OPEN: a
+/// counter that cannot be reached must not stop a service's translation.
+async function rateLimitWait(request: Request): Promise<number | null> {
+  const forwarded = request.headers.get("x-forwarded-for");
+  const address = forwarded ? forwarded.split(",")[0]?.trim() : request.headers.get("x-real-ip");
+  if (!address) return null;
+  const now = Date.now();
+  const window = Math.floor(now / 60_000);
+  const key = `gt:rl:${address}:${window}`;
+  try {
+    const count = await redis(["INCR", key]);
+    if (count === 1) await redis(["EXPIRE", key, 120]);
+    if (typeof count !== "number" || count <= RATE_LIMIT_MAX) return null;
+    return Math.max(1, Math.ceil(((window + 1) * 60_000 - now) / 1000));
+  } catch {
+    return null;
+  }
+}
+
 /// The caller's organization, read with THEIR token: PostgREST rejects a bad
 /// token, and row-level security returns only their own memberships.
 async function organizationOf(
@@ -80,7 +105,7 @@ async function organizationOf(
 ): Promise<{ id: string; trialGranted: boolean; seconds: number } | null> {
   if (typeof token !== "string" || token.length < 20 || token.length > 4096) return null;
   const res = await fetch(
-    `${sb.url}/rest/v1/memberships?select=church_id,churches(trial_granted,translation_seconds)&limit=1`,
+    `${sb.url}/rest/v1/memberships?select=church_id,churches(trial_granted,translation_seconds)&order=created_at.asc&limit=1`,
     {
       headers: { apikey: sb.anon, Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(OUTSIDE_TIMEOUT_MS),
@@ -159,25 +184,41 @@ export async function POST(request: Request): Promise<Response> {
 
   try {
     if (body["action"] !== "issue") return bad("bad_action");
+    const wait = await rateLimitWait(request);
+    if (wait !== null) {
+      return Response.json({ error: "rate_limited" }, { status: 429, headers: { "Retry-After": String(wait) } });
+    }
     const org = await organizationOf(sb, body["auth"]);
     if (!org) return bad("not_signed_in", 401);
     // Read on the caller's own token, so it is what they could see anyway.
     let balance = org.seconds;
 
     if (!org.trialGranted) {
+      // The day's place is TAKEN before the grant and handed back if no trial
+      // was given. Reading the count and adding to it afterwards let any
+      // number of simultaneous first requests all see room under the cap and
+      // all be granted (found in review, 2026-11-11).
       const day = `gt:trials:${new Date().toISOString().slice(0, 10)}`;
-      const given = Number(await redis(["GET", day])) || 0;
-      if (given < TRIALS_PER_DAY) {
-        if ((await rpc(sb, "grant_translation_trial", { church: org.id, seconds: TRIAL_SECONDS })) === true) {
-          balance += TRIAL_SECONDS;
-          const n = await redis(["INCR", day]);
-          if (n === 1) await redis(["EXPIRE", day, 86_400]);
+      const place = Number(await redis(["INCR", day]));
+      if (place === 1) await redis(["EXPIRE", day, 86_400]);
+      let grantedTrial = false;
+      if (place <= TRIALS_PER_DAY) {
+        try {
+          grantedTrial =
+            (await rpc(sb, "grant_translation_trial", { church: org.id, seconds: TRIAL_SECONDS })) === true;
+        } catch (e) {
+          await redis(["DECR", day]).catch(() => {});
+          throw e;
         }
+      }
+      if (grantedTrial) {
+        balance += TRIAL_SECONDS;
       } else {
+        await redis(["DECR", day]).catch(() => {});
         // Nothing to spend yet, and nothing granted today: say so, so the
         // console can tell a new organization to come back tomorrow rather
         // than that it has used up time it never had.
-        if (!(org.seconds > 0)) return bad("trials_full", 402);
+        if (place > TRIALS_PER_DAY && !(org.seconds > 0)) return bad("trials_full", 402);
       }
     }
 

@@ -925,6 +925,16 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
     if (pc.connectionState === "failed") {
       log("FAILED — no route to the console: not on the same wifi, and no relay");
       log("(the console must be signed in for the relay; some networks block it)");
+      // A FIRST join that fails here never reached the live panel, so nothing
+      // above rebuilds it — and the button was disabled when the join began
+      // and is re-enabled only by a join that throws. This one did not throw:
+      // the answer arrived, the connection then failed. Without this the page
+      // said "failed" over a dead button until it was reloaded.
+      if (livePanel.hidden) {
+        joinBtn.disabled = false;
+        pc.close();
+        if (receiver === pc) receiver = null;
+      }
     }
   };
   pc.oniceconnectionstatechange = () => log(`ice ${pc.iceConnectionState}`);

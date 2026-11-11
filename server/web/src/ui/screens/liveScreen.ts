@@ -633,7 +633,12 @@ export class LiveScreen implements Screen {
     // reading a diagnostic wants to see which engine they are on stated, not
     // inferred from its absence.
     this.engineLine.textContent = "Gemini Live";
-    this.keyLine.textContent = `KEY · ${settings.geminiKeys.activeName()}`;
+    // With no key selected a session runs on included time, and "No key" on
+    // a console that is plainly translating read as a fault.
+    this.keyLine.textContent =
+      settings.geminiKeys.selectedId === null && active
+        ? "KEY · Included time"
+        : `KEY · ${settings.geminiKeys.activeName()}`;
 
     this.routeSummary.replaceChildren(
       el("span", {}, [`source `, el("b", {}, [this.sourceLabel()])]),
@@ -641,9 +646,11 @@ export class LiveScreen implements Screen {
       el("span", {}, [`targets `, el("b", {}, [this.describeTargets()])]),
     );
 
-    this.holdButton.textContent = this.store.channels.some((c) => c.state.kind === "holding")
-      ? "Resume"
-      : "Hold";
+    // The same reading the press acts on (store.toggleHold) and the remote
+    // shows: the hold that was ASKED for. Read from the socket's state, the
+    // label said "Hold" on a held feed that was mid-reconnect, and pressing
+    // it resumed.
+    this.holdButton.textContent = this.store.isHolding ? "Resume" : "Hold";
 
     this.updateListeners(settings.listenersEnabled, active);
 

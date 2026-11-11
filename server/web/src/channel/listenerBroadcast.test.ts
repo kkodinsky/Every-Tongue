@@ -167,6 +167,24 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe("ListenerBroadcast", () => {
+  // A slot is for a phone that connects. An offer with nobody behind it used
+  // to hold one for as long as ICE took to give up — if it ever did.
+  it("gives back the slot of a phone that never connects", async () => {
+    const { broadcast, peers } = harness({ offers: [[offer("aaaaaaaa"), offer("bbbbbbbb")]] });
+    broadcast.start();
+    await settle();
+    expect(broadcast.listenerCount).toBe(2);
+    // Connected, then riding out a wifi blip at the moment the timer fires:
+    // still a listener. Only the one that never connected is an empty offer.
+    peers[0]!.transitionTo("connected");
+    peers[0]!.transitionTo("disconnected");
+
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(broadcast.listenerCount).toBe(1);
+    expect(broadcast.listeners[0]?.peer).toBe("aaaaaaaa");
+    broadcast.stop();
+  });
+
   it("opens a room with a code and reports no listeners yet", () => {
     const { broadcast } = harness();
     const room = broadcast.start();

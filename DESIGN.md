@@ -130,6 +130,18 @@ line says what a new organization gets: 30 minutes of translation to try it.
 an empty form with "Anonymous sign-ins are disabled", which tells an operator
 nothing.
 
+**One exception: the wall never comes up on its own over a running session**
+(since 2026-11-11, `src/ui/door.ts`). If the account is lost while feeds are
+translating — a sign-in the service refuses to refresh, a sign-out in another
+tab — the console keeps the tally and End Session on screen and shows a warn
+banner above the instrument: what stopped working (included time, the phone
+relay), and a "Sign in" button that opens the door when the operator chooses
+to. Under the door, "← Back to the live session" returns. It is not a way
+around the door: no session can be STARTED without an account, Sign out is
+disabled while one is open, and a session already running on included time
+stops at its next reconnect until someone signs in. The banner is the existing
+`.banner.warn`; no new component, colour or motion.
+
 ## The walkthrough (`src/ui/tour.ts`, Learn)
 
 The first hour, for someone who has never seen this. It dims the console, cuts
@@ -412,3 +424,4 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-11-08 | Landing speaks to any live event, not only churches | A corporate-event lead came through the church's AV team. The page said "sermon" and "Set up your church" in every headline, so a conference organizer would bounce in the first viewport. Same anatomy and tokens; copy now leads with "One speaker", names conferences, corporate events and churches, and the masthead uses the domain's name, Every Tongue. Phones joined the route table as their own output |
 | 2026-11-08 | Phones may be relayed, so nothing promises audio stays in the building | The 2026-08-30 row's premise (listener audio never leaves the building) stopped being true when the console gained an optional TURN relay for phones on isolated guest wifi or cellular. Settings says plainly when audio can go off-site via Cloudflare. The relay is console-only and only for a signed-in console, because it bills the deployment owner |
 | 2026-11-08 | The gate becomes a wall | Self-serve is paid and the trial spends the owner's key, so the local no-account path was a free way around both. Accepted cost: a console cannot open while Supabase is unreachable |
+| 2026-11-11 | The wall does not rise over a running session | It did: a failed account re-check on a token refresh, a failed rename, or Sign out in Setup put the sign-in form over a service that was still translating, with no tally and no End Session. The operator now keeps the session, with a banner to sign in again. Approved by Kyler 2026-11-11 (PR #63) |

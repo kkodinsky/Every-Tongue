@@ -69,9 +69,10 @@ function world(
       // The store.
       const [cmd, key, value] = JSON.parse(String(init?.body)) as [string, string, string];
       if (cmd === "INCR") state.store.set(key, Number(state.store.get(key) ?? 0) + 1);
+      if (cmd === "DECR") state.store.set(key, Number(state.store.get(key) ?? 0) - 1);
       if (cmd === "SET") state.store.set(key, value);
       const result =
-        cmd === "INCR" || cmd === "GET" ? (state.store.get(key) ?? null) : cmd === "GETDEL" ? (() => { const v = state.store.get(key) ?? null; state.store.delete(key); return v; })() : "OK";
+        cmd === "INCR" || cmd === "DECR" || cmd === "GET" ? (state.store.get(key) ?? null) : cmd === "GETDEL" ? (() => { const v = state.store.get(key) ?? null; state.store.delete(key); return v; })() : "OK";
       return new Response(JSON.stringify({ result }));
     }),
   );
@@ -166,6 +167,54 @@ describe("POST /api/gemini-token", () => {
     expect(res.status).toBe(402);
     expect(await res.json()).toEqual({ error: "trials_full" });
     expect(state.rpcs.map((r) => r.fn)).not.toContain("grant_translation_trial");
+  });
+
+  // The place is taken before the grant, so simultaneous first requests
+  // cannot all read "room left" and all be granted; a refused one hands its
+  // place back, so the count stays at what was really given.
+  it("does not let a refused request keep a place in the day's trials", async () => {
+    const state = world({ trialGranted: false, balance: 0 });
+    const day = `gt:trials:${new Date().toISOString().slice(0, 10)}`;
+    state.store.set(day, 50);
+    await post({ action: "issue", auth: AUTH });
+    expect(state.store.get(day)).toBe(50);
+  });
+
+  // The race itself: three first requests land together with one place left.
+  // Reading the count and adding to it afterwards let all three through to
+  // the grant; taking a place first lets exactly one.
+  it("lets one of several simultaneous requests through to the last place", async () => {
+    const state = world({ trialGranted: false, balance: 0 });
+    const day = `gt:trials:${new Date().toISOString().slice(0, 10)}`;
+    state.store.set(day, 49);
+    await Promise.all([1, 2, 3].map(() => post({ action: "issue", auth: AUTH })));
+    expect(state.rpcs.filter((r) => r.fn === "grant_translation_trial")).toHaveLength(1);
+    expect(state.store.get(day)).toBe(50);
+  });
+
+  it("grants the last trial of the day and no more", async () => {
+    const state = world({ trialGranted: false, balance: 0 });
+    const day = `gt:trials:${new Date().toISOString().slice(0, 10)}`;
+    state.store.set(day, 49);
+    const res = await post({ action: "issue", auth: AUTH });
+    expect(res.status).toBe(200);
+    expect(state.store.get(day)).toBe(50);
+  });
+
+  it("tells an address that asks too often to wait", async () => {
+    const state = world({ trialGranted: true, balance: 3600 });
+    const window = Math.floor(Date.now() / 60_000);
+    state.store.set(`gt:rl:203.0.113.9:${window}`, 120);
+    const res = await POST(
+      new Request("https://x/api/gemini-token", {
+        method: "POST",
+        headers: { "x-forwarded-for": "203.0.113.9" },
+        body: JSON.stringify({ action: "issue", auth: AUTH }),
+      }),
+    );
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toMatch(/^\d+$/);
+    expect(state.rpcs).toHaveLength(0);
   });
 
   it("gives nothing to a caller who is not signed in to an organization", async () => {

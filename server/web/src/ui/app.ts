@@ -1,3 +1,4 @@
+import { doorView } from "./door";
 import { Settings } from "../lib/settings";
 import { shouldOfferTour } from "../lib/tour";
 import { el, holdInert } from "./dom";
@@ -37,6 +38,23 @@ class App {
   private mounted: { id: ScreenId; screen: Screen } | null = null;
   private readonly gate: GateScreen;
   private gateShown = false;
+  /// The operator asked for the sign-in door while a session is running (see
+  /// `signedOutBanner`). Cleared as soon as the account is back.
+  private gateRequested = false;
+  /// Shown over a running session whose account has gone: the session stays
+  /// on screen, and this is the way back in. Without it the console said
+  /// "sign in again" with nowhere to do it until the service was ended —
+  /// and included-time feeds stop at their next reconnect without a sign-in.
+  private readonly signedOutBanner = el("div", { class: "banner warn signed-out-banner" }, [
+    "Signed out. The session keeps running, but included translation time and the phone relay need the account — sign in again before the next reconnect. ",
+    el("button", { onclick: () => this.requestGate(true) }, ["Sign in"]),
+  ]);
+  /// The way back from the door to a session that is still running.
+  private readonly backToSession = el(
+    "button",
+    { class: "subtle back-to-session", onclick: () => this.requestGate(false) },
+    ["← Back to the live session"],
+  );
   private readonly tour: Tour;
   private wakeLock: WakeLockSentinel | null = null;
   /// The nameplate: model number, then the firmware revision it is running.
@@ -91,7 +109,7 @@ class App {
     this.footer = el("p", { class: "footer-note" }, [
       "Runs in Chrome or Edge · audio is never recorded or stored",
     ]);
-    this.root.replaceChildren(header, this.screenHost, this.footer);
+    this.root.replaceChildren(header, this.signedOutBanner, this.screenHost, this.backToSession, this.footer);
 
     this.notesButton.addEventListener("click", () => this.showNotes());
     this.markNotes();
@@ -262,11 +280,28 @@ class App {
     this.markNotes();
   }
 
+  private requestGate(open: boolean): void {
+    this.gateRequested = open;
+    this.render();
+  }
+
   private render(): void {
     // The door comes before the instrument. Nav and footer go with it, so an
     // operator who is not through yet is not looking at a masthead for a
     // console they cannot reach.
-    if (this.gate.blocks) {
+    // Never ON ITS OWN over a running service. If the account goes while
+    // feeds are translating, the operator keeps the tally and End Session,
+    // with a banner that opens the door when THEY choose to — and a way back
+    // from it. With no session, the door simply comes up.
+    if (!this.gate.blocks) this.gateRequested = false;
+    const { door, banner, back } = doorView({
+      blocks: this.gate.blocks,
+      sessionOpen: this.store.sessionOpen,
+      requested: this.gateRequested,
+    });
+    this.signedOutBanner.style.display = banner ? "" : "none";
+    this.backToSession.style.display = back ? "" : "none";
+    if (door) {
       if (!this.gateShown) {
         this.mounted?.screen.unmount();
         this.mounted = null;
