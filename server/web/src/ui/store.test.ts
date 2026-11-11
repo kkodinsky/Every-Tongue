@@ -412,13 +412,22 @@ describe("on-demand feeds", () => {
   // The loop the 2026-11-11 review found: ask for a language, leave, wait out
   // the grace period, ask again — on included time a ten-minute slice per lap,
   // because the feed was stopped with most of its paid slice unused.
-  it("lets an empty feed run out the included time it already paid for", async () => {
+  /// An on-request feed on included time: live, and holding a slice that
+  /// runs out ten minutes after it started.
+  const paidFeed = async () => {
     await store.startOnDemandFeed("ko");
-    (extras[0] as unknown as { paidUntilMs: number }).paidUntilMs = 10 * 60_000;
+    const feed = extras[0] as FakeChannel & { paidUntilMs: number | null };
+    feed.state = { kind: "live" };
+    feed.paidUntilMs = 10 * 60_000;
+    return feed;
+  };
+
+  it("lets an empty feed run out the included time it already paid for", async () => {
+    const feed = await paidFeed();
 
     clock = 91_000; // past the grace period with nobody on it
     store.sweepOnDemandFeeds();
-    expect(extras[0]?.stopped).toBe(false);
+    expect(feed.stopped).toBe(false);
 
     // The phone that asks again lands on the running feed: nothing new starts.
     await store.startOnDemandFeed("ko");
@@ -426,7 +435,49 @@ describe("on-demand feeds", () => {
 
     clock = 10 * 60_000 - 90_000; // before the reconnect that would buy another
     store.sweepOnDemandFeeds();
-    expect(extras[0]?.stopped).toBe(true);
+    expect(feed.stopped).toBe(true);
+  });
+
+  // THE ONE THAT MATTERS. Every reconnect buys a slice, and during an outage
+  // a feed keeps reconnecting. If each purchase pushed the hold out, a feed
+  // nobody is on would buy its way through the outage a slice at a time.
+  it("does not let a slice bought while empty keep the feed alive", async () => {
+    const feed = await paidFeed();
+    clock = 91_000;
+    store.sweepOnDemandFeeds();
+
+    feed.paidUntilMs = 30 * 60_000; // a reconnect bought another, later, slice
+    clock = 10 * 60_000 - 90_000;
+    store.sweepOnDemandFeeds();
+
+    expect(feed.stopped).toBe(true);
+  });
+
+  it("stops an empty feed that has dropped, rather than let it reconnect for nobody", async () => {
+    const feed = await paidFeed();
+    feed.state = { kind: "reconnecting", attempt: 1 } as ChannelHandle["state"];
+
+    clock = 91_000;
+    store.sweepOnDemandFeeds();
+
+    expect(feed.stopped).toBe(true);
+  });
+
+  it("starts the hold afresh once somebody has been on the feed", async () => {
+    const feed = await paidFeed();
+    clock = 91_000;
+    store.sweepOnDemandFeeds(); // held to the first slice
+
+    // A listener joins, the feed reconnects onto a new slice, and they leave.
+    store.onDemand.get("ko")!.heldUntilMs = null; // what the sweep does while someone is on it
+    store.onDemand.get("ko")!.idleSinceMs = null;
+    feed.paidUntilMs = 20 * 60_000;
+    clock = 12 * 60_000;
+    store.sweepOnDemandFeeds();
+    clock = 14 * 60_000;
+    store.sweepOnDemandFeeds();
+
+    expect(feed.stopped).toBe(false); // running out the slice it emptied on
   });
 
   // A ceiling of zero is a church that has decided phones get exactly the

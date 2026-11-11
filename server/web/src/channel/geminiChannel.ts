@@ -267,6 +267,9 @@ export class GeminiChannel implements ChannelHandle {
       const apiKey = this.deps.apiKey();
       let grant: IncludedGrant | null = null;
       this.onIncluded = false;
+      // On its own key from here on (billed by use): whatever slice an
+      // earlier socket bought is no longer what this feed is running on.
+      if (apiKey) this.paidUntil = null;
       if (!apiKey) {
         if (!this.deps.includedToken) {
           throw new SetupFault("No Gemini API key selected — add your organization's key in Settings.");

@@ -26,6 +26,10 @@ const specKey = (spec: OutputSpec) => `${spec.mode}:${spec.base}`;
 const stateKey = (spec: OutputSpec, owner?: string) =>
   owner ? `${owner}|${specKey(spec)}` : specKey(spec);
 
+/// How long one chunk waits for a suspended context to resume before it is
+/// dropped. A context that can resume does so within a frame or two.
+const RESUME_WAIT_MS = 250;
+
 export class OutputRouter {
   private context: AudioContext | null = null;
   private merger: ChannelMergerNode | null = null;
@@ -267,7 +271,18 @@ export class OutputRouter {
           this.reportDropped();
           return;
         }
-        if (context.state !== "running") await context.resume().catch(() => {});
+        if (context.state !== "running") {
+          // Asked, but not waited on without limit. A context that is not
+          // allowed to start yet (nobody has clicked this window) leaves
+          // resume() pending until it is, and every chunk queued behind that
+          // await would then be scheduled in one burst the moment it settled —
+          // the pile-up this path exists to prevent. A channel already known
+          // to be stalled does not wait at all.
+          const resumed = context.resume().catch(() => {});
+          if (!this.stalledKeys.has(key)) {
+            await Promise.race([resumed, new Promise((r) => setTimeout(r, RESUME_WAIT_MS))]);
+          }
+        }
         // Not playing: nothing scheduled now can be heard on time, and
         // whatever was queued would all play at once when the device returns.
         // Judged on evidence that the clock has stopped (see ClockWatch),

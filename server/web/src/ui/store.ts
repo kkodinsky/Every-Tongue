@@ -156,7 +156,19 @@ export class AppStore {
   /// Empty on every console where nobody asks for anything, which is the
   /// promise this feature ships under: a church that never uses it cannot tell
   /// it exists.
-  readonly onDemand = new Map<string, { channel: ChannelHandle; idleSinceMs: number | null }>();
+  readonly onDemand = new Map<
+    string,
+    {
+      channel: ChannelHandle;
+      idleSinceMs: number | null;
+      /// The end of the slice this feed was running on when it emptied — how
+      /// long it may run on with nobody listening. Fixed while it stays empty:
+      /// a slice bought by a reconnect in that time must not extend it, or a
+      /// feed nobody is on would buy its way through an outage, a slice at a
+      /// time, for as long as the outage lasted. Null while somebody is on it.
+      heldUntilMs?: number | null;
+    }
+  >();
   devices: AudioDeviceList | null = null;
   deviceError: string | null = null;
   /// Channels the selected input device exposes; drives the channel picker.
@@ -1150,13 +1162,22 @@ export class AppStore {
     // not be reaped in the seconds between being started and its listener
     // arriving on it.
     const demanded = new Set((this.broadcast?.listeners ?? []).map((l) => l.language));
-    const feeds: OnDemandFeedState[] = [...this.onDemand.entries()].map(([language, entry]) => ({
-      language,
-      idleSinceMs: entry.idleSinceMs,
+    const feeds: OnDemandFeedState[] = [...this.onDemand.entries()].map(([language, entry]) => {
       // On included time the slice is already spent: let an empty feed run it
       // out, so a phone that asks again lands on it instead of buying another.
-      paidUntilMs: entry.channel.paidUntilMs ?? null,
-    }));
+      // Only the slice it emptied on (see heldUntilMs), and only while it is
+      // actually translating — an empty feed that has dropped is stopped on
+      // the ordinary grace period rather than left to reconnect for nobody.
+      if (demanded.has(language)) entry.heldUntilMs = null;
+      else entry.heldUntilMs ??= entry.channel.paidUntilMs ?? null;
+      const translating =
+        entry.channel.state.kind === "live" || entry.channel.state.kind === "holding";
+      return {
+        language,
+        idleSinceMs: entry.idleSinceMs,
+        paidUntilMs: translating ? entry.heldUntilMs : null,
+      };
+    });
     const { idleSinceMs, stop } = sweepOnDemand(feeds, demanded, this.now());
     for (const [language, mark] of idleSinceMs) {
       const entry = this.onDemand.get(language);

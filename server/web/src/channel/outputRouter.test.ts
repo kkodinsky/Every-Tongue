@@ -180,6 +180,42 @@ describe("OutputRouter when the output stops playing", () => {
     expect(counted.slice(1).every((c) => c === false)).toBe(true);
   });
 
+  /// A window nobody has clicked: the browser leaves resume() pending until
+  /// somebody does. Every chunk used to queue behind that one await and be
+  /// scheduled in a single burst when it settled.
+  it("does not queue behind a resume the browser will not grant yet", async () => {
+    vi.useFakeTimers();
+    try {
+      let allow: () => void = () => {};
+      ctx.state = "suspended";
+      ctx.resume = () =>
+        new Promise<void>((resolve) => {
+          allow = () => {
+            ctx.state = "running";
+            resolve();
+          };
+        });
+      for (let i = 0; i < 40; i += 1) {
+        wall += 250;
+        router.schedulePcm(chunk(), 48_000, spec);
+        await vi.advanceTimersByTimeAsync(250);
+      }
+      expect(ctx.started).toEqual([]);
+      expect(errors).toHaveLength(1);
+
+      allow(); // somebody clicks the window
+      ctx.currentTime += 0.25;
+      wall += 250;
+      router.schedulePcm(chunk(), 48_000, spec);
+      await vi.advanceTimersByTimeAsync(250);
+
+      // One chunk, on time — not the ten seconds that arrived while it waited.
+      expect(ctx.started).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("drops audio when the clock stops without the device saying so", async () => {
     await play(4, true);
     const before = ctx.started.length;

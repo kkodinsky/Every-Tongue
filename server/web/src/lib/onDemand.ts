@@ -60,8 +60,8 @@ export const ON_DEMAND_START_TIMEOUT_MS = 20_000;
 ///
 /// So an empty feed on included time now runs out the slice it has already
 /// paid for. A phone that asks again inside it lands on the running feed and
-/// costs nothing, and the loop is held to a slice every ten minutes — what one
-/// real listener costs. It is stopped this long BEFORE the slice ends, because
+/// costs nothing, and the loop is held to about a slice every eight and a half
+/// minutes — close to what one real listener costs. It is stopped this long BEFORE the slice ends, because
 /// the engine reconnects just short of the ten-minute mark and that reconnect
 /// is what would buy the next one.
 export const ON_DEMAND_PAID_MARGIN_MS = 90_000;
