@@ -1136,18 +1136,17 @@ export class SettingsScreen implements Screen {
       this.channelSelect.disabled = active;
 
       const outCount = this.store.outputChannelCount;
-      const atLimit = count === BROWSER_INPUT_CHANNELS || outCount >= BROWSER_OUTPUT_CHANNELS;
+      // Thirty-two outputs is the ceiling being hit. Two inputs is also every
+      // ordinary stereo interface, which needs no warning, and a large Dante
+      // device shows as 2 in / 32 out, so the outputs tell the two apart.
+      const atLimit = outCount >= BROWSER_OUTPUT_CHANNELS;
       this.channelLimitHint.textContent =
         `The browser sees ${count} input and ${outCount} output channel${outCount === 1 ? "" : "s"}.` +
         (atLimit
           ? ` That may be fewer than the interface has: Chrome opens at most ${BROWSER_INPUT_CHANNELS} ` +
-            `inputs and ${BROWSER_OUTPUT_CHANNELS} outputs of one device.` +
-            // Two inputs is also every ordinary stereo interface, which needs
-            // no patching advice; thirty-two outputs is a large one.
-            (outCount >= BROWSER_OUTPUT_CHANNELS
-              ? ` On a Dante Virtual Soundcard, patch the speaker's mic to input 1 or 2 and the ` +
-                `headset feeds to outputs 1–${BROWSER_OUTPUT_CHANNELS}.`
-              : "")
+            `inputs and ${BROWSER_OUTPUT_CHANNELS} outputs of one device. On a Dante Virtual ` +
+            `Soundcard, patch the speaker's mic to input 1 or 2 and the headset feeds to outputs ` +
+            `1–${BROWSER_OUTPUT_CHANNELS}.`
           : "");
     }
 

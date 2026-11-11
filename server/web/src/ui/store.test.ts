@@ -1194,6 +1194,24 @@ describe("AppStore — the paired remote", () => {
       expect(settings.channelSlots[0]!.targetLanguage).toBe("ru");
     });
 
+    it("does not go live from the remote on a device still being counted, and never waits for good", () => {
+      vi.useFakeTimers();
+      try {
+        // A probe that never answers: a wedged driver, an open permission prompt.
+        vi.spyOn(store as unknown as { listDevices(): Promise<void> }, "listDevices").mockReturnValue(
+          new Promise(() => undefined),
+        );
+        expect(store.applyRemoteCommand({ do: "refreshDevices" })).toBeNull();
+        expect(store.applyRemoteCommand({ do: "arm" })).toBe(
+          "the console is still checking a device change — try again in a moment",
+        );
+        vi.advanceTimersByTime(10_001);
+        expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru" })).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("tells the remote when the console could not list its devices", async () => {
       // No microphone access in this environment: an empty list, said as such.
       await store.loadDevices();

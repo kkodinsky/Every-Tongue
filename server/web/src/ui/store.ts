@@ -142,6 +142,9 @@ export interface StoreDeps {
 /// App-level state that outlives any single screen. Crucially the channel and
 /// the <audio> sink live here, not in a screen, so navigating between Live /
 /// Settings / Diagnostics during a service never tears down translation.
+/// How long a device change may hold the remote off before it is presumed stuck.
+const DEVICE_SETTLE_MS = 10_000;
+
 export class AppStore {
   readonly settings: Settings;
   readonly account: Account;
@@ -757,7 +760,33 @@ export class AppStore {
 
   // MARK: - Devices
 
-  async loadDevices(): Promise<void> {
+  /// Device changes still listing devices or re-counting channels. Until they
+  /// finish, the channel counts belong to the PREVIOUS device, so a remote may
+  /// neither pick a channel nor go live against them (devicesSettling).
+  private deviceWork = 0;
+  private deviceWorkDeadline = 0;
+
+  /// Never for good: a wedged driver or an unanswered microphone prompt can
+  /// leave a probe pending, and that must not lock the remote out of Setup.
+  private get devicesSettling(): boolean {
+    return this.deviceWork > 0 && Date.now() < this.deviceWorkDeadline;
+  }
+
+  private async whileSettling(work: () => Promise<void>): Promise<void> {
+    this.deviceWork += 1;
+    this.deviceWorkDeadline = Date.now() + DEVICE_SETTLE_MS;
+    try {
+      await work();
+    } finally {
+      this.deviceWork -= 1;
+    }
+  }
+
+  loadDevices(): Promise<void> {
+    return this.whileSettling(() => this.listDevices());
+  }
+
+  private async listDevices(): Promise<void> {
     this.deviceError = null;
     try {
       this.devices = await primeAndEnumerate();
@@ -801,14 +830,16 @@ export class AppStore {
   /// Called from Settings when the operator picks a different input device.
   /// The channel choice resets (channels are device-specific) and the count
   /// is re-probed so the picker reflects the new device.
-  async setInputDevice(deviceId: string | null): Promise<void> {
-    this.settings.inputDeviceId = deviceId;
-    this.settings.inputChannel = null;
-    // Evidence belongs to the device that produced it.
-    this.inputPeakDbfs = null;
-    await this.refreshChannelCount();
-    await this.startPreview();
-    this.emit();
+  setInputDevice(deviceId: string | null): Promise<void> {
+    return this.whileSettling(async () => {
+      this.settings.inputDeviceId = deviceId;
+      this.settings.inputChannel = null;
+      // Evidence belongs to the device that produced it.
+      this.inputPeakDbfs = null;
+      await this.refreshChannelCount();
+      await this.startPreview();
+      this.emit();
+    });
   }
 
   setInputChannel(index: number | null): void {
@@ -822,10 +853,12 @@ export class AppStore {
   /// Called from Settings when the operator picks a different output device —
   /// re-probes how many channels it exposes so the per-feed output picker
   /// (mono channel vs stereo pair) matches the new device.
-  async setOutputDevice(deviceId: string | null): Promise<void> {
-    this.settings.outputDeviceId = deviceId;
-    await this.refreshChannelCount();
-    this.emit();
+  setOutputDevice(deviceId: string | null): Promise<void> {
+    return this.whileSettling(async () => {
+      this.settings.outputDeviceId = deviceId;
+      await this.refreshChannelCount();
+      this.emit();
+    });
   }
 
   private async refreshChannelCount(): Promise<void> {
@@ -1823,9 +1856,6 @@ export class AppStore {
     };
   }
 
-  /// Device changes a remote asked for that are still re-counting channels.
-  private remoteSetupBusy = 0;
-
   /// The Settings → Audio and feed choices, for the remote's Setup block.
   private remoteSetup(): RemoteSetup {
     const devices = (list: { deviceId: string; label: string }[] | undefined) =>
@@ -1843,7 +1873,9 @@ export class AppStore {
         language: slot.targetLanguage,
         output: slot.output,
       })),
-      devicesKnown: this.devices !== null,
+      // Only a refusal counts: before the first listing finishes there is
+      // nothing to blame the microphone prompt for.
+      devicesKnown: !(this.devices === null && this.deviceError !== null),
     };
   }
 
@@ -1862,17 +1894,9 @@ export class AppStore {
     if (this.channels.length > 0) return "end the session first — setup applies at the next Go Live";
     // A device change re-counts channels in the background. A channel picked
     // before that finishes would be checked against the previous device.
-    if (this.remoteSetupBusy > 0) return "the console is still checking the last change — try again in a moment";
-    const settle = (work: Promise<void>): void => {
-      this.remoteSetupBusy += 1;
-      void work
-        .catch(() => undefined)
-        .finally(() => {
-          this.remoteSetupBusy -= 1;
-        });
-    };
+    if (this.devicesSettling) return "the console is still checking the last change — try again in a moment";
     if (cmd.do === "refreshDevices") {
-      settle(this.loadDevices());
+      void this.loadDevices().catch(() => undefined);
       return null;
     }
     switch (cmd.do) {
@@ -1882,7 +1906,9 @@ export class AppStore {
         if (cmd.id !== null && !list?.some((d) => d.deviceId === cmd.id)) {
           return "that device is not connected to the console — try Refresh";
         }
-        settle(cmd.do === "inputDevice" ? this.setInputDevice(cmd.id) : this.setOutputDevice(cmd.id));
+        void (cmd.do === "inputDevice" ? this.setInputDevice(cmd.id) : this.setOutputDevice(cmd.id)).catch(
+          () => undefined,
+        );
         return null;
       }
       case "inputChannel":
@@ -1931,6 +1957,8 @@ export class AppStore {
       case "arm":
         if (!this.canOperate) return "this console has no API key selected";
         if (this.channels.length > 0) return "already live";
+        // The outputs would open on the new device with the old one's channels.
+        if (this.devicesSettling) return "the console is still checking a device change — try again in a moment";
         this.goLive();
         // goLive refuses in one more case it does not report as a throw: every
         // enabled slot naming a language this build cannot speak. It logs each
