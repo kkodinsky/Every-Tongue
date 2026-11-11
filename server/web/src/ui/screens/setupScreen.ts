@@ -5,6 +5,7 @@ import {
   setupSteps,
   type SetupStep,
 } from "../../lib/setup";
+import { describePlan, type BillingProduct } from "../../lib/billing";
 import { el } from "../dom";
 import type { AppStore } from "../store";
 import { VuMeter } from "../vuMeter";
@@ -43,6 +44,18 @@ export class SetupScreen implements Screen {
   private churchSection!: HTMLElement;
   private churchName!: HTMLElement;
   private churchSub!: HTMLElement;
+  private planLine!: HTMLElement;
+  private planActions!: HTMLElement;
+  private planChooser!: HTMLElement;
+  private choosePlanButton!: HTMLButtonElement;
+  private manageBillingButton!: HTMLButtonElement;
+  private buyHoursButton!: HTMLButtonElement;
+  private choosing = false;
+  private subscriptionChoices: HTMLElement[] = [];
+  private passLanguages!: HTMLSelectElement;
+  private passPrice!: HTMLElement;
+  private passNote!: HTMLElement;
+  private billingBusy = false;
   private signOutButton!: HTMLButtonElement;
   private churchNameForm!: HTMLElement;
   private churchNameInput!: HTMLInputElement;
@@ -122,6 +135,65 @@ export class SetupScreen implements Screen {
       ["Sign out"],
     );
 
+    // The plan: what this organization has paid for, in one line, and the way
+    // to pay or change it. Payment itself happens on Stripe's pages; nothing
+    // here grants anything (api/stripe-webhook.ts does, once Stripe says so).
+    this.planLine = el("div", { class: "church-plan" });
+    this.choosePlanButton = el("button", { class: "subtle", onclick: () => this.setChoosing(!this.choosing) }, [
+      "Choose a plan",
+    ]);
+    this.manageBillingButton = el("button", { class: "subtle", onclick: () => void this.goToBilling({ action: "portal" }) }, [
+      "Manage billing",
+    ]);
+    this.buyHoursButton = el(
+      "button",
+      { class: "subtle", onclick: () => void this.goToBilling({ action: "checkout", product: "hours" }) },
+      ["Add 10 language-hours · $50"],
+    );
+    this.planActions = el("div", { class: "row church-actions" }, [
+      this.choosePlanButton,
+      this.buyHoursButton,
+      this.manageBillingButton,
+    ]);
+    const choice = (product: BillingProduct, title: string, price: string, note: string) =>
+      el("button", { class: "plan-choice", onclick: () => void this.goToBilling({ action: "checkout", product }) }, [
+        el("span", { class: "plan-choice-title" }, [title]),
+        el("span", { class: "plan-choice-price mono" }, [price]),
+        el("span", { class: "plan-choice-note" }, [note]),
+      ]);
+    this.subscriptionChoices = [
+      choice("byok", "Self-serve", "$29 / month", "Your own Google key. Phones, relay, remote, sync."),
+      choice("managed", "Managed", "$149 / month", "No key: 50 language-hours a month on our account."),
+    ];
+    // The Event Pass is priced by how many languages the event needs: two
+    // included, $79 for each one beyond. Chosen here, so the price on the card
+    // is the price on Stripe's page.
+    this.passLanguages = el(
+      "select",
+      { "aria-label": "Languages for the event", onchange: () => this.updatePassPrice() },
+      [2, 3, 4, 5, 6, 7, 8].map((n) => el("option", { value: String(n) }, [`${n} languages`])),
+    ) as HTMLSelectElement;
+    this.passPrice = el("span", { class: "plan-choice-price mono" });
+    this.passNote = el("span", { class: "plan-choice-note" });
+    const passCard = el("div", { class: "plan-choice" }, [
+      el("span", { class: "plan-choice-title" }, ["Event Pass"]),
+      this.passPrice,
+      this.passNote,
+      el("div", { class: "row" }, [
+        this.passLanguages,
+        el(
+          "button",
+          {
+            onclick: () =>
+              void this.goToBilling({ action: "checkout", product: "pass", languages: Number(this.passLanguages.value) }),
+          },
+          ["Buy"],
+        ),
+      ]),
+    ]);
+    this.updatePassPrice();
+    this.planChooser = el("div", { class: "plan-chooser" }, [...this.subscriptionChoices, passCard]);
+
     this.churchSection = el("div", { class: "chassis-section" }, [
       el("span", { class: "silkscreen" }, ["Organization"]),
       el("div", { class: "church-plate" }, [
@@ -129,6 +201,8 @@ export class SetupScreen implements Screen {
         el("div", { class: "row church-actions" }, [this.renameButton, this.signOutButton]),
       ]),
       this.churchNameForm,
+      el("div", { class: "church-plate church-billing" }, [this.planLine, this.planActions]),
+      this.planChooser,
     ]);
 
     // MARK: Steps + meter
@@ -246,6 +320,77 @@ export class SetupScreen implements Screen {
     // relay away from feeds that are on air, at their next reconnect.
     this.signOutButton.disabled = this.store.sessionOpen;
     this.signOutButton.title = this.store.sessionOpen ? "End the session to sign out" : "";
+
+    const billing = signedIn ? state.church.billing : undefined;
+    const view = billing ? describePlan(billing) : null;
+    this.planLine.parentElement!.style.display = view ? "" : "none";
+    if (!view) {
+      this.planChooser.style.display = "none";
+      return;
+    }
+    if (!this.billingBusy) this.planLine.textContent = view.line;
+    this.planLine.classList.toggle("warn", view.warn);
+    // Subscribed: the chooser still sells an Event Pass (a bigger event than
+    // the plan covers), just not a second subscription.
+    this.choosePlanButton.style.display = view.canBuyOnce ? "" : "none";
+    this.choosePlanButton.textContent = this.choosing ? "Close" : view.canSubscribe ? "Choose a plan" : "Event Pass";
+    this.manageBillingButton.style.display = view.canManage ? "" : "none";
+    this.buyHoursButton.style.display = view.canBuyOnce ? "" : "none";
+    for (const card of this.subscriptionChoices) card.style.display = view.canSubscribe ? "" : "none";
+    // Not during a session, like Sign out above: paying happens on Stripe's
+    // pages, which takes this tab — and with it every feed, phone and the
+    // remote — away from a service that is still running.
+    const open = this.store.sessionOpen;
+    for (const button of [this.choosePlanButton, this.manageBillingButton, this.buyHoursButton]) {
+      button.disabled = open;
+      button.title = open ? "End the session to open billing" : "";
+    }
+    this.planChooser.style.display = view.canBuyOnce && this.choosing && !open ? "" : "none";
+  }
+
+  private updatePassPrice(): void {
+    const n = Number(this.passLanguages.value) || 2;
+    this.passPrice.textContent = `$${349 + 79 * (n - 2)} once`;
+    this.passNote.textContent = `One event: 8 hours in each of ${n} languages, phones for 30 days.`;
+  }
+
+  private setChoosing(choosing: boolean): void {
+    this.choosing = choosing;
+    this.updateChurch();
+  }
+
+  /// Off to Stripe. The page is left, so there is nothing to undo on success;
+  /// a refusal is said on the plan line in words, and the line comes back on
+  /// the next update.
+  private async goToBilling(
+    request: { action: "checkout"; product: BillingProduct; languages?: number } | { action: "portal" },
+  ): Promise<void> {
+    if (this.billingBusy || this.store.sessionOpen) return;
+    this.billingBusy = true;
+    this.planLine.textContent = "Opening Stripe…";
+    const result = await this.store.account.billingPage(request);
+    if ("url" in result) {
+      // If the browser keeps the page after all (a "Leave site?" the operator
+      // answered Stay to), the line and the buttons must come back.
+      window.setTimeout(() => {
+        this.billingBusy = false;
+        this.updateChurch();
+      }, 4000);
+      window.location.assign(result.url);
+      return;
+    }
+    this.billingBusy = false;
+    const messages: Record<string, string> = {
+      already_subscribed:
+        "This organization already has a plan. To switch plans mid-month, write to hello@every-tongue.com; to stop, use Manage billing.",
+      complimentary: "This organization's plan is complimentary — nothing to buy.",
+      not_signed_in: "Signed out — sign in again to choose a plan.",
+      not_configured: "Billing is not set up on this deployment yet.",
+      no_customer: "No billing account yet — choose a plan first.",
+      offline: "Could not reach the server — check the connection and try again.",
+    };
+    this.planLine.textContent = messages[result.error] ?? "Stripe did not answer — try again in a minute.";
+    this.planLine.classList.add("warn");
   }
 
   update(): void {

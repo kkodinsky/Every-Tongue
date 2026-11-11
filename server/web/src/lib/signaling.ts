@@ -166,7 +166,16 @@ export class SignalClient {
   constructor(
     private readonly endpoint = "/api/signal",
     private readonly fetcher: Fetcher = boundFetch,
+    /// The signed-in account's access token, for the console. Opening a room
+    /// is what a plan pays for (api/signal.ts, roomAccess), so the two calls
+    /// that can open one carry it. Phones and test pages have none.
+    private readonly auth: () => string | null = () => null,
   ) {}
+
+  private authField(): { auth?: string } {
+    const token = this.auth();
+    return token ? { auth: token } : {};
+  }
 
   private async post(body: Record<string, unknown>): Promise<Record<string, unknown>> {
     const response = await this.fetcher(this.endpoint, {
@@ -209,7 +218,7 @@ export class SignalClient {
   /// answer its phones, or publish its languages. Throws SignalError
   /// "room_taken" when another console already holds this code.
   async claimRoom(room: string, host: string): Promise<void> {
-    await this.post({ action: "claim-room", room, host });
+    await this.post({ action: "claim-room", room, host, ...this.authField() });
   }
 
   /// Console → room, on stop. Lets go of the claim at once so the next console
@@ -243,7 +252,12 @@ export class SignalClient {
   /// server ignores the field anyway) still type-checks; the server refuses a
   /// claimed room without it.
   async pullOffers(room: string, host?: string): Promise<PendingOffer[]> {
-    const result = await this.post({ action: "pull-offers", room, ...(host ? { host } : {}) });
+    const result = await this.post({
+      action: "pull-offers",
+      room,
+      ...(host ? { host } : {}),
+      ...this.authField(),
+    });
     const offers = result["offers"];
     if (!Array.isArray(offers)) return [];
     return offers.flatMap((entry) => {

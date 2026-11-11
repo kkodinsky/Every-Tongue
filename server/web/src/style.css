@@ -551,6 +551,7 @@ header.console h1 {
 }
 
 .field select,
+div.plan-choice select,
 .field input[type="password"],
 .field input[type="text"],
 /* email arrived with the church sign-in form; without it here the field fell
@@ -576,6 +577,7 @@ input[type="number"] {
 }
 
 .field select:focus-visible,
+div.plan-choice select:focus-visible,
 .field input:focus-visible,
 button:focus-visible,
 input[type="range"]:focus-visible {
@@ -1900,6 +1902,72 @@ input[type="checkbox"] {
 
 .church-actions {
   margin: 0;
+}
+
+/* The plan: one prose line under the nameplate, its controls beside it. */
+.church-billing {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+.church-plan {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.church-plan.warn {
+  color: var(--warn);
+}
+
+.plan-chooser {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.plan-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px;
+  text-align: left;
+  white-space: normal;
+  height: auto;
+}
+
+.plan-choice-title {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.plan-choice-price {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.plan-choice-note {
+  font-size: 12px;
+  color: var(--dim);
+}
+
+/* The Event Pass card is not itself a button: it holds the language count
+   and its own Buy. */
+div.plan-choice {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+}
+
+div.plan-choice .row {
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+
+div.plan-choice select {
+  width: auto;
+  flex: 1 1 120px;
 }
 
 /* Credential and name fields stay narrow: this is a form on an instrument,

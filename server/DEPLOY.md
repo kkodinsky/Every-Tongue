@@ -234,6 +234,146 @@ update public.churches set translation_seconds = translation_seconds + 180000 wh
 
 An organization with its own key selected always uses that key instead.
 
+Normally Stripe does this (next section); the SQL above is for a sale made
+by hand, such as an invoice paid by bank transfer.
+
+## Billing (Stripe)
+
+What each plan gives, and how it is enforced:
+
+| Product | Price | Gives |
+|---|---|---|
+| Self-serve (`byok`) | $29/month | Phone rooms, relay, remote. Translation on the organization's own key |
+| Managed (`managed`) | $149/month | The same, plus 50 language-hours added on each paid invoice (unused hours stay) |
+| Event Pass (`pass`) | $349 once, +$79 per language beyond two | Phone rooms and relay for 30 days, plus 8 hours per language |
+| Language-hours (`hours`) | $50 once | 10 more language-hours, for anyone |
+| Trial | free | Phone rooms (direct only, no relay) for 14 days from signup while the 30 included minutes last |
+| `comp` | set by hand | Everything. The migration comps our own church by id; nobody else |
+
+**Opening a phone room is what a plan pays for.** Translation on an
+organization's own key goes from the browser straight to Google and never
+through this server, so the room (`api/signal.ts`, `roomAccess`) is where it
+is enforced: taking a free room needs `room_access`, and the relay needs
+`paid_access` (the trial does not get it: the relay bills the owner and
+accounts are free to make). Both are Postgres functions in
+`supabase/migrations/20261111100000_billing.sql`, read by the console too.
+
+A room already held is checked again only after 12 hours, so billing never
+interrupts an event, but a console left polling cannot take new phones past
+its plan. A
+Supabase outage lets a well-formed sign-in open a room rather than refusing an
+event. Translation to the desk outputs needs no plan; that is the honest limit
+of enforcing anything in a browser.
+
+`api/billing.ts` starts Stripe Checkout (or the customer portal) for the
+signed-in organization. `api/stripe-webhook.ts` is the only thing that grants
+anything, on Stripe's signed word:
+- it re-reads each subscription from Stripe;
+- every grant is keyed (Checkout session, invoice), so a repeated delivery
+  changes nothing;
+- a full refund or a dispute of a pass or hours pack takes the grant back:
+  that pass's own 30 days (a second pass bought on top keeps its days) and its
+  hours, as far as the balance still holds them (hours are one pool);
+- two deliveries handled at once cannot undo each other: each write carries
+  when its read of Stripe was made, and an older one is ignored;
+- a second live subscription for one organization (two checkout tabs) is
+  cancelled at once. Its first payment needs refunding by hand: the Vercel
+  log says `[billing] cancelled duplicate subscription …`. The organization's
+  Stripe customer is always the kept subscription's, so Manage billing opens
+  the right account;
+- a comp organization is never overwritten, and its subscription is never
+  cancelled for it: the log says `[billing] org … is complimentary but
+  subscription … is still active`.
+
+When a held room's 12-hour re-check is refused (the plan, pass or trial ended
+while the console stayed open), new phones cannot join but the phones already
+listening, and a paired remote, stay connected until the console stops.
+
+### Setting it up
+
+1. In Stripe, create the products as **prices** and note each price id
+   (`price_…`): Self-serve $29 monthly, Managed $149 monthly, Event Pass $349
+   one-time, Extra language $79 one-time, 10 language-hours $50 one-time.
+2. Webhook (Developers → Webhooks → Add endpoint):
+   `https://every-tongue.com/api/stripe-webhook`, events
+   `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+   `customer.subscription.created`, `customer.subscription.updated`,
+   `customer.subscription.deleted`, `invoice.paid`, `charge.refunded`,
+   `charge.dispute.created`. Copy its signing secret.
+3. Customer portal (Settings → Billing → Customer portal): allow updating the
+   payment method, viewing invoices, and cancelling **at the end of the
+   period**. Do **not** allow switching plans (see below).
+4. Failed payments (Settings → Billing → Subscriptions and emails → Manage
+   failed payments): after all retries fail, **cancel the subscription**. Phone
+   rooms stay open for 7 days from the first failure either way, even if the
+   retries end sooner; "leave as past due" would leave the plan on file
+   looking alive.
+5. In Vercel (production):
+
+```
+STRIPE_SECRET_KEY            sk_live_… (sk_test_… on a preview to try it first)
+STRIPE_WEBHOOK_SECRET        whsec_… from step 2
+STRIPE_PRICE_BYOK            price_…
+STRIPE_PRICE_MANAGED         price_…
+STRIPE_PRICE_PASS            price_…
+STRIPE_PRICE_PASS_LANGUAGE   price_…
+STRIPE_PRICE_HOURS           price_…
+```
+
+6. Apply the migration (`supabase db push`) **before the code that reads it is
+   deployed** — that is, before the billing pull request is merged, because a
+   merge to `main` deploys. In the other order every console is refused its
+   phone room (`no_plan`) until the migration lands: the server asks for
+   columns the database does not have yet. The migration on its own changes
+   nothing for the code already running.
+
+Changing a price later: create the new price, put its id in Vercel. Existing
+subscribers stay on the old one and are still recognised (by the product
+written at checkout).
+
+### By hand
+
+Find the organization's **id** first (names are not unique):
+
+```sql
+select c.id, c.name, c.plan, c.plan_status, c.translation_seconds, u.email
+  from public.churches c
+  join public.memberships m on m.church_id = c.id
+  join auth.users u on u.id = m.user_id
+ order by c.created_at desc;
+```
+
+An Event Pass or hours sold outside Checkout (a Stripe invoice, a bank
+transfer): grant it with a key you will not reuse, such as the invoice number.
+The function refuses the same key twice.
+
+```sql
+-- Event Pass, 3 languages: 3 x 8 hours, rooms for 30 days
+select public.billing_grant('manual:INV-0001', '<id>', 3 * 8 * 3600, 30);
+-- 10 language-hours
+select public.billing_grant('manual:INV-0002', '<id>', 36000, 0);
+-- take one back (refund). Returns false for a key that was never granted,
+-- so a typo cannot pass for a refund.
+select public.billing_revoke('manual:INV-0001');
+-- take back a refunded or disputed Managed month's 50 hours (the invoice id
+-- from Stripe; the webhook does not, since subscription refunds are your call)
+select public.billing_revoke('invoice:in_…');
+-- comp: cancel any subscription they have in Stripe FIRST (it would keep
+-- billing; the webhook leaves a comp organization's subscription alone)
+update public.churches set plan = 'comp', plan_status = 'active' where id = '<id>';
+```
+
+A dispute you later win stays taken back: grant it again under a new key
+(`manual:won-<dispute id>`).
+
+Switching plan mid-month (the console sends them to hello@): in Stripe, open
+the subscription → Update subscription → change the price, with proration
+(the webhook brings the subscription's recorded `product` up to date). For
+Self-serve → Managed, also grant the rest of the month's hours by hand,
+roughly `50 × days left / 30` hours. Self-serve customers can't do this
+themselves on purpose: a switch back and forth would otherwise collect a
+month's hours each time.
+
 ## Church accounts (optional)
 
 Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (Production) to

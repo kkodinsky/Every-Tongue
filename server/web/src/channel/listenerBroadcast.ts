@@ -57,6 +57,9 @@ export const ROOM_FULL_ANSWER = "x-every-tongue:room-full";
 const CONNECT_TIMEOUT_MS = 45_000;
 
 const POLL_MS = 1000;
+/// How often a room whose plan re-check was refused asks again (each ask is a
+/// plan lookup): slow, since it only matters once someone buys a plan.
+const REFUSED_POLL_MS = 30_000;
 const RELAY_RETRY_MS = 60_000;
 const RELAY_REFRESH_MS = 4 * 3600_000;
 /// Re-publish the language list this often even when it hasn't changed, so it
@@ -250,6 +253,11 @@ export class ListenerBroadcast {
   /// the secret claims an unclaimed room itself (api/signal.ts). The operator
   /// is told once, in the event log, so a claim that keeps failing is a thing
   /// they can see rather than a warning in a devtools pane nobody has open.
+  /// Whether the event log has already been told the sign-in needs
+  /// refreshing, so a long refresh is one line rather than one per poll.
+  private signInWarned = false;
+  private planWarned = false;
+
   private async claimRoom(room: string): Promise<boolean> {
     if (!this.hostSecret) return true;
     try {
@@ -258,6 +266,10 @@ export class ListenerBroadcast {
     } catch (e) {
       if (e instanceof SignalError && e.code === "room_taken") {
         this.roomTaken(room);
+        return false;
+      }
+      if (e instanceof SignalError && (e.code === "no_plan" || e.code === "not_signed_in")) {
+        this.refused(e.code);
         return false;
       }
       this.deps.onError(
@@ -275,6 +287,19 @@ export class ListenerBroadcast {
     this.deps.onError(
       `room ${room} is held by another console — pick a different permanent room code ` +
         `(Settings → Preferences), or wait a few minutes for the other console's claim to lapse`,
+    );
+    this.stop();
+  }
+
+  /// The server will not open a room for this organization: no plan (or the
+  /// trial is over), or the sign-in has lapsed. Stated in words the operator
+  /// can act on, and the room is not retried — it would be refused again.
+  private refused(code: "no_plan" | "not_signed_in"): void {
+    this.deps.onError(
+      code === "no_plan"
+        ? "phones: this organization has no active plan, so the phone room cannot open — " +
+            "choose a plan under Account (translation to the desk outputs still runs)"
+        : "phones: signed out — sign in again to open the phone room",
     );
     this.stop();
   }
@@ -378,6 +403,8 @@ export class ListenerBroadcast {
       }
       try {
         const offers = await this.deps.signal.pullOffers(room, this.hostSecret ?? undefined);
+        this.signInWarned = false;
+        this.planWarned = false;
         for (const offer of offers) this.acceptOffer(offer);
       } catch (e) {
         if (e instanceof SignalError && e.code === "not_configured") {
@@ -388,6 +415,39 @@ export class ListenerBroadcast {
         if (e instanceof SignalError && e.code === "not_host") {
           this.roomTaken(room);
           return;
+        }
+        // The room's periodic plan re-check said no (the plan, pass or trial
+        // ended while the console stayed open). New phones cannot join, but
+        // the phones already listening are connected directly and stay: billing
+        // never ends an event in the middle. Once nobody is listening, the
+        // room is given up like any refused one.
+        if (e instanceof SignalError && e.code === "no_plan") {
+          if (this.peers.size === 0) {
+            this.refused(e.code);
+            return;
+          }
+          if (!this.planWarned) {
+            this.planWarned = true;
+            this.deps.onError(
+              "phones: this organization's plan has ended — phones already listening stay connected, " +
+                "but new phones cannot join until a plan is chosen under Account",
+            );
+          }
+          await new Promise((r) => setTimeout(r, REFUSED_POLL_MS));
+          continue;
+        }
+        // A sign-in gone stale mid-service (a laptop that slept, an uplink
+        // that dropped for longer than the room's claim) is the account's to
+        // refresh, and it does so on its own. The phones already listening
+        // are connected directly and must not be dropped while it does: say
+        // so once and keep polling.
+        if (e instanceof SignalError && e.code === "not_signed_in") {
+          if (!this.signInWarned) {
+            this.signInWarned = true;
+            this.deps.onError("phones: sign-in needs refreshing — new phones cannot join until it does; listening phones are unaffected");
+          }
+          await new Promise((r) => setTimeout(r, POLL_MS));
+          continue;
         }
         // Any other signalling failure is transient by assumption. Retrying
         // beats tearing down listeners who are already connected and fine.

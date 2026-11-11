@@ -585,3 +585,45 @@ describe("SettingsScreen remote control", () => {
     expect(details.open).toBe(false);
   });
 });
+
+describe("SetupScreen billing during a session", () => {
+  const BILLING = {
+    plan: null,
+    status: null,
+    periodEnd: null,
+    cancelAtPeriodEnd: false,
+    passUntil: null,
+    hasCustomer: true,
+    roomAccess: false,
+    paidAccess: false,
+  };
+  const buttons = (root: HTMLElement, label: RegExp) =>
+    [...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => label.test(b.textContent ?? ""));
+
+  /// Paying happens on Stripe's pages, which takes the tab. Sign out is locked
+  /// for the same reason; a 402 mid-service is exactly when an operator would
+  /// reach for these.
+  it("locks the buttons that leave for Stripe while a session is open", async () => {
+    const { store } = makeStore();
+    (store.account as unknown as { state: unknown }).state = {
+      kind: "signed-in",
+      church: { id: "c1", name: "Test", billing: BILLING },
+      email: "a@b.c",
+    };
+    const { SetupScreen } = await import("./setupScreen");
+    const screen = new SetupScreen(store);
+    const root = document.createElement("div");
+    document.body.append(root);
+    screen.mount(root);
+    screen.update();
+    const billing = () => buttons(root, /choose a plan|add hours|manage billing|event pass/i);
+    expect(billing().length).toBeGreaterThan(0);
+    expect(billing().every((b) => !b.disabled)).toBe(true);
+
+    store.goLive();
+    expect(store.sessionOpen).toBe(true);
+    screen.update();
+    expect(billing().every((b) => b.disabled && b.title === "End the session to open billing")).toBe(true);
+    root.remove();
+  });
+});

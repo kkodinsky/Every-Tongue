@@ -35,6 +35,17 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "1.4",
+    date: "2026-11-09",
+    title: "Plans and billing",
+    lines: [
+      "Setup now shows your organization's plan under its name, with Choose a plan and Manage billing. Paying happens on Stripe's own page.",
+      "Opening the phone room needs a plan, an Event Pass, or the trial (14 days from signup, with 30 minutes of included translation; phones connect directly during the trial, without the relay). Billing never closes a room in the middle of an event, and translation to your desk outputs never needs a plan.",
+      "An Event Pass can cover more than two languages: choose how many on the card, and the price follows.",
+      "New accounts need a password of at least 12 characters, matching what the server already required.",
+    ],
+  },
+  {
     version: "1.3",
     date: "2026-11-08",
     title: "Translate without a key on included time",
