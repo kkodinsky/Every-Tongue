@@ -445,7 +445,8 @@ export class ListenerBroadcast {
             this.boundWarned = true;
             this.deps.onError(
               `room code ${room} belongs to another organization — phones already listening stay connected, ` +
-                "but new phones cannot join. Choose a different permanent room code (Settings → Preferences) after the session",
+                "but new phones cannot join. After the session, write to hello@every-tongue.com if the code is your own, " +
+                "or choose a different permanent room code (Settings → Preferences)",
             );
           }
           await new Promise((r) => setTimeout(r, REFUSED_POLL_MS));

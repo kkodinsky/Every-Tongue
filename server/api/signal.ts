@@ -67,7 +67,7 @@
 ///
 /// Binding goes through here too (`bind-room`), and only here: the database
 /// function is the service role's. That is what lets this function refuse to
-/// bind a code ANOTHER CONSOLE IS USING, or used in the last half day — so
+/// bind a code ANOTHER CONSOLE IS USING, or took within the last 13 hours — so
 /// nobody can bind the random code on a church's screen and wait for its
 /// wifi to drop. A held room is never displaced by a binding, and neither is
 /// one whose console went away for a while and comes home.
@@ -680,9 +680,13 @@ async function mayTake(
   auth: unknown,
 ): Promise<{ refused?: "no_plan" | "not_signed_in" | "room_bound"; confirmed: boolean }> {
   const [access, status] = await Promise.all([roomAccess(auth), codeStatus(room, auth)]);
+  // The code first. "Another organization's" must win over "no plan": the
+  // re-check keeps a room whose plan ended (billing never ends an event), and
+  // a console sitting on somebody else's code must not get that kindness by
+  // signing in with an account whose trial has run out.
+  if (status === "taken") return { refused: "room_bound", confirmed: false };
   if (access !== "yes") return { refused: access, confirmed: false };
   if (status === "not_signed_in") return { refused: "not_signed_in", confirmed: false };
-  if (status === "taken") return { refused: "room_bound", confirmed: false };
   return { confirmed: status !== "unknown" };
 }
 

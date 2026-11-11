@@ -153,8 +153,8 @@ not a secret. It is recorded against the organization that set it, in
 - A code nobody has bound — every random per-session code — opens as before.
 - **Only `/api/signal` can bind a code** (`bind-room`, using
   `SUPABASE_SERVICE_ROLE_KEY`, which the function already has for included
-  time). It refuses to bind a code another console is using, or used in the
-  last 13 hours. A browser cannot bind a code by calling the database.
+  time). It refuses to bind a code another console is using, or took within
+  the last 13 hours. A browser cannot bind a code by calling the database.
 - A held room is never taken from its console, whoever the code is bound to.
   A second console waits, as it always has.
 - An organization keeps the three codes its sessions opened most recently and

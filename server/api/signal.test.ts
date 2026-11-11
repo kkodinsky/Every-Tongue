@@ -1294,6 +1294,22 @@ describe("bound room codes", () => {
       expect(warn).not.toHaveBeenCalled();
     });
 
+    // Checked before the plan: an account whose trial has run out must hear
+    // "not yours", and at a re-check must lose the claim (a plan that ended
+    // keeps its room; somebody else's code does not).
+    it("refuses another organization's code as such even to an account with no plan", async () => {
+      const taking = routed([null], "taken", { plan: false });
+      const res = await claim();
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: "room_bound" });
+      expect(taking.commands.map((c) => c[0])).toEqual(["GETEX"]);
+
+      const held = `${HOST}.${(stamp() - 12 * 3600 - 5) | 1}`;
+      const recheck = routed([held, 1], "taken", { plan: false });
+      expect((await poll()).status).toBe(409);
+      expect(recheck.commands[1]).toEqual(["EVAL", expect.stringContaining("'DEL'"), 1, HOST_KEY, held]);
+    });
+
     it("still needs a plan for a code that is the caller's own", async () => {
       const { commands } = routed([null], "yours", { plan: false });
       expect((await claim()).status).toBe(402);
