@@ -20,7 +20,7 @@
 /// service from the truth (see lib/remoteAuth.ts).
 import "./remote.css";
 import { DBFS_FLOOR, faderLabel } from "./lib/audioMath";
-import { pointerHeld } from "./ui/dom";
+import { holdInert, pointerHeld } from "./ui/dom";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "./lib/noiseGate";
 import { tallyFor } from "./lib/consoleView";
 import {
@@ -576,13 +576,30 @@ function askConfirm(): void {
       `phone${latest.listeners.count === 1 ? "" : "s"} listening right now will go silent.`
     : "Every feed stops and the listener room closes.";
   confirm.hidden = false;
+  // A real dialog, not a panel drawn on top: the surface beneath is inert so
+  // a keyboard or switch user cannot Tab to Hold behind it, focus starts on
+  // the safe answer, and it goes back where it came from afterwards.
+  confirmOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  releaseSurface = holdInert(surface);
+  confirmNo.focus();
 }
-confirmNo.addEventListener("click", () => {
+let confirmOpener: HTMLElement | null = null;
+let releaseSurface: (() => void) | null = null;
+function closeConfirm(): void {
+  if (confirm.hidden) return;
   confirm.hidden = true;
-});
+  releaseSurface?.();
+  releaseSurface = null;
+  confirmOpener?.focus();
+  confirmOpener = null;
+}
+confirmNo.addEventListener("click", closeConfirm);
 confirmYes.addEventListener("click", () => {
-  confirm.hidden = true;
+  closeConfirm();
   send({ do: "end" });
+});
+confirm.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeConfirm();
 });
 
 // MARK: - Rendering

@@ -409,6 +409,28 @@ describe("on-demand feeds", () => {
     expect(store.errorLog.entries.map((e) => e.message).join(" ")).toContain("on-demand limit");
   });
 
+  // The loop the 2026-11-11 review found: ask for a language, leave, wait out
+  // the grace period, ask again. The ceiling never trips, because only one
+  // feed runs at a time — and on included time every lap is a ten-minute
+  // slice paid for a minute and a half of nobody listening.
+  it("stops restarting feeds for a door code that keeps asking and leaving", async () => {
+    const lap = async () => {
+      const feed = await store.startOnDemandFeed("ko");
+      clock += 91_000; // past the grace period with nobody on it
+      store.sweepOnDemandFeeds();
+      return feed;
+    };
+    for (let i = 0; i < 6; i += 1) expect(await lap()).not.toBeNull();
+
+    expect(await lap()).toBeNull();
+    expect(extras).toHaveLength(6);
+    expect(store.onDemandHeadroom).toBe(0); // and the phones' menu stops offering it
+    expect(store.errorLog.entries.map((e) => e.message).join(" ")).toContain("started on request");
+
+    clock += 30 * 60_000;
+    expect(await lap()).not.toBeNull();
+  });
+
   // A ceiling of zero is a church that has decided phones get exactly the
   // languages the desk configured. It has to be a real refusal, and the menu
   // has to stop offering what would be refused.

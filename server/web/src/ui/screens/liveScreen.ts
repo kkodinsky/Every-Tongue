@@ -4,6 +4,7 @@ import { feedViews, outputTelemetry, tallyFor, type FeedView } from "../../lib/c
 import { joinUrl, LISTEN_PATH, qrElement, wifiPayload } from "../../lib/joinQr";
 import { DBFS_FLOOR, faderLabel } from "../../lib/audioMath";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "../../lib/noiseGate";
+import { keyLine } from "../../lib/setup";
 import type { TranslationState } from "../../lib/stateMachine";
 import { clockTime, el, formatElapsed, holdInert, pointerHeld } from "../dom";
 import type { AppStore } from "../store";
@@ -497,7 +498,9 @@ export class LiveScreen implements Screen {
     this.listenerHint.textContent = room
       ? `${location.host}${LISTEN_PATH} — or scan, then enter ${room}`
       : active
-        ? "opening…"
+        ? // Live with no room: it closed itself (the signalling store went
+          // away). "opening…" sat here for the rest of the service.
+          "The room is closed. It reopens at the next Go Live."
         : fixed
           ? `Permanent code — the QR keeps working. The room opens when you go live.`
           : "The room opens when you go live.";
@@ -635,10 +638,11 @@ export class LiveScreen implements Screen {
     this.engineLine.textContent = "Gemini Live";
     // With no key selected a session runs on included time, and "No key" on
     // a console that is plainly translating read as a fault.
-    this.keyLine.textContent =
-      settings.geminiKeys.selectedId === null && active
-        ? "KEY · Included time"
-        : `KEY · ${settings.geminiKeys.activeName()}`;
+    this.keyLine.textContent = keyLine({
+      ownKeyName: settings.geminiKeys.selectedId === null ? null : settings.geminiKeys.activeName(),
+      included: this.store.included,
+      active,
+    });
 
     this.routeSummary.replaceChildren(
       el("span", {}, [`source `, el("b", {}, [this.sourceLabel()])]),

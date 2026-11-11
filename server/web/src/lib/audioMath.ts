@@ -86,3 +86,31 @@ export function linearVolumeToFader(gain: number): number {
 export function faderToLinearVolume(position: number): number {
   return faderToGain(position);
 }
+
+/// The furthest ahead of the audio clock a chunk may be scheduled.
+///
+/// Chunks are butt-joined on a cursor that only ever moves forward. If the
+/// clock stops — the output context suspends when a USB interface is pulled,
+/// or the browser throttles it — the cursor keeps running away from it for as
+/// long as audio arrives, and when the clock comes back the whole pile plays:
+/// a translation minutes behind the speaker, and no way to catch up short of
+/// ending the session (2026-11-11 review). Past this lead the chunk is dropped
+/// instead, so what resumes is at worst this far behind and catches up within
+/// one pause.
+///
+/// Thirty seconds is far above anything a working session reaches — the
+/// translator streams close to real time, a few seconds ahead at most.
+export const MAX_SCHEDULE_LEAD_S = 30;
+
+/// When a chunk should start: butt-joined to the cursor, never in the past —
+/// or null when the cursor has run so far ahead of the clock that the chunk
+/// should be dropped (see MAX_SCHEDULE_LEAD_S).
+export function scheduleStart(
+  nowS: number,
+  cursorS: number,
+  slackS: number,
+  maxLeadS: number = MAX_SCHEDULE_LEAD_S,
+): number | null {
+  if (cursorS - nowS > maxLeadS) return null;
+  return Math.max(nowS + slackS, cursorS);
+}

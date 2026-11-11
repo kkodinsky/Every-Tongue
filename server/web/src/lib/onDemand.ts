@@ -49,6 +49,33 @@ export const ON_DEMAND_GRACE_MS = 90_000;
 /// not mistaken for a failure.
 export const ON_DEMAND_START_TIMEOUT_MS = 20_000;
 
+/// How many on-demand feeds one session may START inside the window below.
+///
+/// The ceiling on feeds running at once (the operator's setting) does not
+/// bound what they cost over time. Anyone holding the door code can ask for a
+/// language, leave, wait out the grace period, and ask again — and every start
+/// is a fresh session: on included time, a ten-minute slice paid up front for
+/// about a minute and a half of nobody listening. The 2026-11-11 review found
+/// that loop open.
+///
+/// Six in half an hour is far above what a real room does — a family arriving
+/// is one start, and a phone that drops and returns inside the grace period
+/// lands on the running feed without another — and far below what the loop
+/// needs to hurt.
+export const ON_DEMAND_STARTS_PER_WINDOW = 6;
+export const ON_DEMAND_START_WINDOW_MS = 30 * 60_000;
+
+/// Whether one more on-demand feed may be started now, given when this
+/// session's earlier ones were. Pure, for the same reason the sweep is.
+export function onDemandStartAllowed(
+  startsMs: readonly number[],
+  nowMs: number,
+  max: number = ON_DEMAND_STARTS_PER_WINDOW,
+  windowMs: number = ON_DEMAND_START_WINDOW_MS,
+): boolean {
+  return startsMs.filter((at) => nowMs - at < windowMs).length < max;
+}
+
 /// One extra feed the console started because a phone asked for it.
 export interface OnDemandFeedState {
   language: string;

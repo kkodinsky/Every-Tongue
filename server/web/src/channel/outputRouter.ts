@@ -1,6 +1,6 @@
 import { createContextForDevice, type SinkAwareContext } from "../lib/outputChannels";
 import type { OutputSpec } from "../lib/outputChannels";
-import { dbToGain, faderToGain, HOUSE_TRIM_DB } from "../lib/audioMath";
+import { dbToGain, faderToGain, HOUSE_TRIM_DB, scheduleStart } from "../lib/audioMath";
 import { Resampler } from "../lib/resample";
 
 /// Routes each translation channel's audio to specific output channels of one
@@ -214,7 +214,9 @@ export class OutputRouter {
     // never in the past: after any gap the cursor is pulled up to "now", so a
     // hiccup can't build a backlog that plays minutes late.
     const now = context.currentTime;
-    const startAt = Math.max(now + 0.02, this.nextStart.get(key) ?? 0);
+    const startAt = scheduleStart(now, this.nextStart.get(key) ?? 0, 0.02);
+    if (startAt === null) return this.reportBacklog(key);
+    this.backlogReported.delete(key);
     source.start(startAt);
     this.nextStart.set(key, startAt + buffer.duration);
     source.onended = () => source.disconnect();
@@ -268,6 +270,9 @@ export class OutputRouter {
           return;
         }
         if (context.state !== "running") await context.resume().catch(() => {});
+        // Still not running: nothing scheduled now can be heard on time, and
+        // whatever is queued would all play at once when the device returns.
+        if ((context.state as string) === "suspended") return this.reportBacklog(key);
         // Per channel, and stateful: the filter carries history across chunks,
         // so the queue's ordering is what keeps a feed's audio continuous.
         const converted = this.resamplerFor(key, sampleRate, context.sampleRate).process(samples);
@@ -280,7 +285,9 @@ export class OutputRouter {
         source.buffer = buffer;
         source.connect(this.gainFor(spec, key));
         const now = context.currentTime;
-        const startAt = Math.max(now + 0.05, this.nextStart.get(key) ?? 0);
+        const startAt = scheduleStart(now, this.nextStart.get(key) ?? 0, 0.05);
+        if (startAt === null) return this.reportBacklog(key);
+        this.backlogReported.delete(key);
         source.start(startAt);
         this.nextStart.set(key, startAt + buffer.duration);
         source.onended = () => source.disconnect();
@@ -288,6 +295,19 @@ export class OutputRouter {
       .catch((e) => this.report(`pcm playback failed on ${key}: ${String(e)}`));
     this.queues.set(key, next);
     return true;
+  }
+
+  /// Channels whose backlog has been reported and not yet cleared — one line
+  /// per episode, not one per dropped chunk.
+  private backlogReported = new Set<string>();
+
+  private reportBacklog(key: string): void {
+    if (this.backlogReported.has(key)) return;
+    this.backlogReported.add(key);
+    this.report(
+      `output on ${key} has stopped playing (audio device ${this.state}) — ` +
+        "dropping translated audio until it resumes",
+    );
   }
 
   private reportDropped(): void {

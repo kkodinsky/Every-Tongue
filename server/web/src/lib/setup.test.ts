@@ -4,6 +4,7 @@ import {
   credentialFor,
   formatIncluded,
   isReady,
+  keyLine,
   requiredProgress,
   setupSteps,
   type SetupSnapshot,
@@ -163,5 +164,39 @@ describe("setup steps", () => {
       done: 3,
       total: 4,
     });
+  });
+});
+
+describe("the Live screen's key line", () => {
+  it("names the organization's own key when one is selected", () => {
+    expect(
+      keyLine({ ownKeyName: "Desk", included: { seconds: 900, trialAvailable: false }, active: true }),
+    ).toBe("KEY · Desk");
+  });
+
+  /// The first thing an operator on the trial wants to know once they are
+  /// live, and until 2026-11-11 only the Setup screen said it.
+  it("says how much included time is left", () => {
+    expect(
+      keyLine({ ownKeyName: null, included: { seconds: 27 * 60, trialAvailable: false }, active: true }),
+    ).toBe("KEY · Included time · 27 min left");
+  });
+
+  it("offers the trial before it has been taken", () => {
+    expect(
+      keyLine({ ownKeyName: null, included: { seconds: 0, trialAvailable: true }, active: false }),
+    ).toBe("KEY · Included time · 30 min trial");
+  });
+
+  /// Paid up front: the last slice is still translating at a zero balance.
+  it("reads zero, not 'no key', while the last slice is running", () => {
+    expect(
+      keyLine({ ownKeyName: null, included: { seconds: 0, trialAvailable: false }, active: true }),
+    ).toBe("KEY · Included time · 0 min left");
+  });
+
+  it("falls back to the plain labels when the balance is not known", () => {
+    expect(keyLine({ ownKeyName: null, included: null, active: true })).toBe("KEY · Included time");
+    expect(keyLine({ ownKeyName: null, included: null, active: false })).toBe("KEY · No key");
   });
 });

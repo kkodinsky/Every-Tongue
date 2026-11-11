@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { listenerMenu, ON_DEMAND_GRACE_MS, sweepOnDemand } from "./onDemand";
+import {
+  listenerMenu,
+  ON_DEMAND_GRACE_MS,
+  ON_DEMAND_START_WINDOW_MS,
+  ON_DEMAND_STARTS_PER_WINDOW,
+  onDemandStartAllowed,
+  sweepOnDemand,
+} from "./onDemand";
 import type { Language } from "./languages";
 import type { RoomFeed } from "./signaling";
 
@@ -95,5 +102,26 @@ describe("the listener menu", () => {
   it("keeps the running feeds first, in the order they were given", () => {
     const menu = listenerMenu({ live: live("ru", "en"), speakable: SPEAKABLE, headroom: 1 });
     expect(menu.map((f) => f.code)).toEqual(["ru", "en", "ko"]);
+  });
+});
+
+describe("the on-demand start budget", () => {
+  const starts = (n: number, atMs = 0) => Array.from({ length: n }, () => atMs);
+
+  it("lets a real room start its languages", () => {
+    expect(onDemandStartAllowed([], 0)).toBe(true);
+    expect(onDemandStartAllowed(starts(ON_DEMAND_STARTS_PER_WINDOW - 1), 1000)).toBe(true);
+  });
+
+  /// The loop the 2026-11-11 review found: ask, leave, wait out the grace
+  /// period, ask again — a ten-minute slice of included time per lap.
+  it("refuses once the window is full", () => {
+    expect(onDemandStartAllowed(starts(ON_DEMAND_STARTS_PER_WINDOW), 1000)).toBe(false);
+  });
+
+  it("forgets starts older than the window", () => {
+    const old = starts(ON_DEMAND_STARTS_PER_WINDOW, 0);
+    expect(onDemandStartAllowed(old, ON_DEMAND_START_WINDOW_MS - 1)).toBe(false);
+    expect(onDemandStartAllowed(old, ON_DEMAND_START_WINDOW_MS)).toBe(true);
   });
 });

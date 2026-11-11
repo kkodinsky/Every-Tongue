@@ -174,3 +174,39 @@ describe("the sign-in form", () => {
     expect(text(host)).toContain("at least 12 characters");
   });
 });
+
+describe("the ways back out of a notice", () => {
+  /// Neither "check your email" had one: a mistyped address meant a reload.
+  it("offers Back to sign in after a reset email", () => {
+    const { host, store } = mount({ kind: "reset-sent", email: "operator@example.org" });
+    button(host, /back to sign in/i)!.click();
+    expect(store.account.state.kind).toBe("signed-out");
+    expect(inputs(host).some((i) => i.type === "password")).toBe(true);
+  });
+
+  it("tells a new account to confirm, without the sign-in form or an error", () => {
+    const { host } = mount({ kind: "confirm-sent", email: "new@church.org" });
+    expect(text(host)).toContain("Check your email");
+    expect(text(host)).toContain("new@church.org");
+    expect(inputs(host)).toHaveLength(0);
+    expect(visible(host.querySelector(".gate-error"))).toBe(false);
+    expect(button(host, /back to sign in/i)).toBeTruthy();
+  });
+});
+
+describe("naming the organization", () => {
+  it("says why it was refused, and stays on the naming step", async () => {
+    const { host, store } = mount({ kind: "no-church", email: "new@church.org" });
+    store.account.createChurch = async () => "That name is taken.";
+    const name = inputs(host).find((i) => i.type === "text")!;
+    name.value = "Grace Church";
+
+    button(host, /create organization/i)!.click();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(text(host)).toContain("That name is taken.");
+    expect(button(host, /create organization/i)).toBeTruthy();
+    expect(inputs(host).some((i) => i.type === "password")).toBe(false);
+  });
+});

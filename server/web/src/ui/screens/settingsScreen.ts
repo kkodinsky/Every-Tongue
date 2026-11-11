@@ -454,12 +454,17 @@ export class SettingsScreen implements Screen {
     });
     // Setup, not an operating control: switching listener streaming off mid
     // service would cut every phone at once, so it lives here rather than on
-    // the Live screen. Takes effect at the next Go Live.
+    // the Live screen, and switching it OFF takes effect at the next Go Live.
+    // Switching it ON opens the room straight away: an operator who notices
+    // mid-service that phones were never enabled should not have to end the
+    // session to fix it, and until 2026-11-11 the Live screen answered that
+    // click with "opening…" for the rest of the service.
     this.listenersInput = el("input", {
       type: "checkbox",
       ...(s.listenersEnabled ? { checked: true } : {}),
       onchange: (e) => {
         s.listenersEnabled = (e.target as HTMLInputElement).checked;
+        if (s.listenersEnabled && this.store.sessionOpen) this.store.startListeners();
         this.store.emit();
       },
     });

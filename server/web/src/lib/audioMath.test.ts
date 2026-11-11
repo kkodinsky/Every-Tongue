@@ -7,7 +7,9 @@ import {
   faderToGain,
   HOUSE_TRIM_DB,
   litSegments,
+  MAX_SCHEDULE_LEAD_S,
   rmsToDbfs,
+  scheduleStart,
 } from "./audioMath";
 
 describe("litSegments", () => {
@@ -88,5 +90,23 @@ describe("faderToGain", () => {
 
   it("trims the house by 10 dB", () => {
     expect(dbToGain(HOUSE_TRIM_DB)).toBeCloseTo(0.3162, 4);
+  });
+});
+
+describe("scheduleStart", () => {
+  it("butt-joins to the cursor while the queue is ahead of the clock", () => {
+    expect(scheduleStart(10, 12.5, 0.05)).toBe(12.5);
+  });
+
+  it("never schedules in the past once the queue has drained", () => {
+    expect(scheduleStart(10, 3, 0.05)).toBeCloseTo(10.05);
+  });
+
+  /// A suspended output context stops its clock while audio keeps arriving.
+  /// Without the cap the pile played in full when the device came back —
+  /// a translation minutes behind the speaker for the rest of the service.
+  it("drops the chunk once the cursor has run away from a stopped clock", () => {
+    expect(scheduleStart(10, 10 + MAX_SCHEDULE_LEAD_S + 0.1, 0.05)).toBeNull();
+    expect(scheduleStart(10, 10 + MAX_SCHEDULE_LEAD_S, 0.05)).toBe(10 + MAX_SCHEDULE_LEAD_S);
   });
 });

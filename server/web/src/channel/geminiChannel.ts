@@ -1,4 +1,4 @@
-import { dbToGain, faderToGain, HOUSE_TRIM_DB } from "../lib/audioMath";
+import { dbToGain, faderToGain, HOUSE_TRIM_DB, scheduleStart } from "../lib/audioMath";
 import { CaptionBuffer } from "../lib/captionBuffer";
 import {
   buildAudioChunk,
@@ -855,6 +855,9 @@ export class GeminiChannel implements ChannelHandle {
     }
   }
 
+  /// One log line per stalled-output episode, not one per dropped chunk.
+  private backlogReported = false;
+
   private schedule(samples: Float32Array): void {
     const { router, output } = this.deps;
     if (router && output) {
@@ -868,14 +871,29 @@ export class GeminiChannel implements ChannelHandle {
     const context = this.playContext;
     const gain = this.playGain;
     if (!context || !gain || samples.length === 0) return;
+    // 50 ms of slack when the queue has drained, else butt-joined to the
+    // previous chunk — unless the output clock has stopped and the queue has
+    // run away from it, in which case the chunk is dropped rather than piled
+    // up to play minutes late.
+    const startAt =
+      context.state === "suspended" ? null : scheduleStart(context.currentTime, this.playHead, 0.05);
+    if (startAt === null) {
+      if (!this.backlogReported) {
+        this.backlogReported = true;
+        this.diag(
+          `output has stopped playing (audio device ${context.state}) — dropping translated audio until it resumes`,
+          true,
+        );
+      }
+      return;
+    }
+    this.backlogReported = false;
     const buffer = context.createBuffer(1, samples.length, GEMINI_OUTPUT_RATE);
     buffer.getChannelData(0).set(samples);
     const node = context.createBufferSource();
     node.buffer = buffer;
     node.connect(gain);
-    // 50 ms of slack when the queue has drained, else butt-joined to the
-    // previous chunk.
-    this.playHead = Math.max(this.playHead, context.currentTime + 0.05);
+    this.playHead = startAt;
     node.start(this.playHead);
     this.playHead += buffer.duration;
     this.noteSpoken(samples.length);

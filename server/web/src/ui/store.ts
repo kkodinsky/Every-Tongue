@@ -19,6 +19,9 @@ import { LOG_TAIL, type RemoteCommand, type RemoteFeed, type RemoteSnapshot } fr
 import {
   listenerMenu,
   ON_DEMAND_START_TIMEOUT_MS,
+  ON_DEMAND_START_WINDOW_MS,
+  ON_DEMAND_STARTS_PER_WINDOW,
+  onDemandStartAllowed,
   sweepOnDemand,
   type OnDemandFeedState,
 } from "../lib/onDemand";
@@ -52,6 +55,7 @@ import {
   credentialFor,
   SPEECH_LEVEL_DBFS,
   type Credential,
+  type IncludedTime,
   type SetupSnapshot,
 } from "../lib/setup";
 import type { TranslationState } from "../lib/stateMachine";
@@ -153,6 +157,9 @@ export class AppStore {
   /// promise this feature ships under: a church that never uses it cannot tell
   /// it exists.
   readonly onDemand = new Map<string, { channel: ChannelHandle; idleSinceMs: number | null }>();
+  /// When this session started each on-demand feed — what the start budget
+  /// (lib/onDemand.ts) is counted against. Cleared when the session ends.
+  private onDemandStarts: number[] = [];
   devices: AudioDeviceList | null = null;
   deviceError: string | null = null;
   /// Channels the selected input device exposes; drives the channel picker.
@@ -281,6 +288,12 @@ export class AppStore {
   /// Which account a session bills to, for anywhere the console reports it.
   get credential(): Credential {
     return credentialFor(this.credentialInputs);
+  }
+
+  /// The organization's included time, or null when it is not known (signed
+  /// out, or the balance has not been read yet).
+  get included(): IncludedTime | null {
+    return this.credentialInputs.included;
   }
 
   private get credentialInputs() {
@@ -1035,6 +1048,9 @@ export class AppStore {
   /// nobody has started.
   get onDemandHeadroom(): number {
     if (this.channels.length === 0) return 0;
+    // Spent budget reads as no headroom, so the phones' menu stops offering a
+    // language this console would only refuse.
+    if (!onDemandStartAllowed(this.onDemandStarts, this.now())) return 0;
     return Math.max(0, this.settings.onDemandFeedLimit - this.onDemand.size);
   }
 
@@ -1072,6 +1088,17 @@ export class AppStore {
       this.errorLog.record(this.now(), "error", `listeners: cannot speak ${language}`);
       return null;
     }
+    if (!onDemandStartAllowed(this.onDemandStarts, this.now())) {
+      this.errorLog.record(
+        this.now(),
+        "error",
+        `listeners: ${geminiTargetName(language)} refused — ${ON_DEMAND_STARTS_PER_WINDOW} ` +
+          `languages were started on request in the last ` +
+          `${Math.round(ON_DEMAND_START_WINDOW_MS / 60_000)} minutes`,
+      );
+      this.emit();
+      return null;
+    }
     if (this.onDemandHeadroom <= 0) {
       this.errorLog.record(
         this.now(),
@@ -1089,6 +1116,7 @@ export class AppStore {
     // ordinary schedule instead of leaving a session nobody is paying attention
     // to. A listener that does arrive clears the mark on the next tick.
     this.onDemand.set(language, { channel, idleSinceMs: this.now() });
+    this.onDemandStarts.push(this.now());
     this.errorLog.record(
       this.now(),
       "state",
@@ -1329,6 +1357,7 @@ export class AppStore {
     // start. Nothing here may survive the transport going idle — a socket left
     // open after the service is a bill with no service attached to it.
     this.stopOnDemandFeeds("session ended");
+    this.onDemandStarts = [];
     for (const channel of this.channels) channel.stop();
     this.channels = [];
     this.gates.clear(); // each channel closed its own gate in stop()
