@@ -55,9 +55,37 @@
 /// and answer phones that scan the sign in that window with their own audio.
 /// What the claim buys is that it cannot happen SILENTLY while the church's
 /// console is running, and that the church's console says so when it is locked
-/// out. Closing it properly means binding a permanent code to an organization
-/// (the console is signed in since 2026-11-08, so the claim can carry its
-/// token) — not done yet.
+/// out.
+///
+/// CLOSED 2026-11-11, for a code an organization has BOUND. A permanent code
+/// set in Settings is recorded against the organization
+/// (supabase/migrations/20261111110000_room_code_binding.sql), and before
+/// anyone TAKES a free room this function asks whose the code is, with the
+/// console's own sign-in token (`codeStatus`). A code bound to another
+/// organization is refused with `room_bound`; a code nobody has bound — every
+/// random per-session code — is taken exactly as before.
+///
+/// Binding goes through here too (`bind-room`), and only here: the database
+/// function is the service role's. That is what lets this function refuse to
+/// bind a code ANOTHER CONSOLE IS USING, or took within the last 13 hours — so
+/// nobody can bind the random code on a church's screen and wait for its
+/// wifi to drop. A held room is never displaced by a binding, and neither is
+/// one whose console went away for a while and comes home.
+///
+/// The check FAILS OPEN when Supabase cannot answer (see codeStatus), like the
+/// plan check beside it. A room taken that way is asked about again two
+/// minutes later, and every two minutes until Supabase does answer — so an
+/// outage, or one somebody induced, buys a stranger a bound code for two
+/// minutes after Supabase is back, not for as long as they keep polling: the
+/// re-check drops the claim, whether they present their own sign-in (the code
+/// is another organization's) or none. A deployment with no Supabase has no organizations to bind
+/// to and asks nothing.
+///
+/// Still open, on purpose: a printed code that is NOT bound yet can be bound
+/// by whoever asks first while nobody is using it, and then stays theirs
+/// until it is moved by hand (DEPLOY.md); and on an unclaimed room anyone can
+/// still publish a language menu, though not pull offers, so not answer a
+/// phone.
 ///
 /// Console actions always need A secret. Until 2026-10-01 an unclaimed room
 /// also accepted them with none, so console tabs that predated claims kept
@@ -273,6 +301,10 @@ const offersKey = (room: string) => `sig:${room}:offers`;
 const answerKey = (room: string, peer: string) => `sig:${room}:ans:${peer}`;
 const feedsKey = (room: string) => `sig:${room}:feeds`;
 const hostKey = (room: string) => `sig:${room}:host`;
+/// The secret of the console that last TOOK the room, kept for half a day
+/// after the claim itself has lapsed. Read only by `bind-room`: a code some
+/// other console was using this recently is not free to be bound.
+const lastHostKey = (room: string) => `sig:${room}:was`;
 /// Set by a phone's pull-answer while it is still waiting; read by pull-offers
 /// before it throws a stale offer away (see OFFER_MAX_AGE_S).
 const waitKey = (room: string, peer: string) => `sig:${room}:wait:${peer}`;
@@ -286,9 +318,10 @@ const waitKey = (room: string, peer: string) => `sig:${room}:wait:${peer}`;
 interface HostCheck {
   allowed: boolean;
   verified: boolean;
-  /// Why an unclaimed room was not taken: the caller has no plan, or is not
-  /// signed in at all. Absent for every other outcome.
-  refused?: "no_plan" | "not_signed_in";
+  /// Why an unclaimed room was not taken (or a held one not kept): the caller
+  /// has no plan, is not signed in at all, or the code is bound to another
+  /// organization. Absent for every other outcome.
+  refused?: "no_plan" | "not_signed_in" | "room_bound";
 }
 
 /// Checks `host` against the room's claim, and — when `renew` is set, which is
@@ -319,11 +352,15 @@ async function checkHost(
   if (renew) {
     held = await redis(["GETEX", hostKey(room), "EX", ROOM_TTL_SECONDS]);
     if (held == null) {
-      // TAKING a room is what a plan pays for (see roomAccess).
-      const access = await roomAccess(auth);
-      if (access !== "yes") return { allowed: false, verified: false, refused: access };
-      const set = await redis(["SET", hostKey(room), claimValue(host), "NX", "EX", ROOM_TTL_SECONDS]);
-      if (set === "OK") return { allowed: true, verified: true };
+      // TAKING a room is what a plan pays for (see roomAccess), and a bound
+      // code is only its organization's to take (see codeStatus).
+      const taking = await mayTake(room, auth);
+      if (taking.refused) return { allowed: false, verified: false, refused: taking.refused };
+      const set = await redis(["SET", hostKey(room), claimValue(host, !taking.confirmed), "NX", "EX", ROOM_TTL_SECONDS]);
+      if (set === "OK") {
+        await rememberHost(room, host);
+        return { allowed: true, verified: true };
+      }
       held = await redis(["GET", hostKey(room)]);
     } else if (typeof held === "string" && sameSecret(claimOf(held).secret, host)) {
       return recheckHeld(room, host, held, auth);
@@ -341,8 +378,41 @@ async function checkHost(
 /// A claim is stored as "<secret>.<unix seconds it was last checked against a
 /// plan>". The secret's alphabet (HOST_PATTERN) has no dot, so the split is
 /// unambiguous; a claim written before the stamp existed has none.
-function claimValue(host: string): string {
-  return `${host}.${Math.floor(Date.now() / 1000)}`;
+///
+/// `askSoon` back-dates the stamp so the re-check (recheckHeld) comes due in
+/// two minutes rather than twelve hours: for a room taken while nobody could
+/// say whose its code is. The format is unchanged, so a claim means the same
+/// thing to the code before this and after it.
+///
+/// Such a stamp is also made ODD, and every other stamp EVEN: one second of
+/// precision spent so that the re-check can tell a room nobody has vouched
+/// for from one that has simply been open twelve hours (see `unvouched`)
+/// without a second field the older code would misread.
+function claimValue(host: string, askSoon = false): string {
+  const now = Math.floor(Date.now() / 1000);
+  const stamp = askSoon ? (now - RECHECK_SECONDS + UNCONFIRMED_RECHECK_SECONDS) | 1 : now & ~1;
+  return `${host}.${stamp}`;
+}
+
+/// Whether this claim was written without an answer to whose the code is.
+/// (A claim written by the code before this one has an odd stamp half the
+/// time; the cost of reading it as unvouched is one sign-in grace it does not
+/// get, twelve hours on, and only if its sign-in is stale at that moment.)
+function unvouched(checkedAt: number): boolean {
+  return checkedAt % 2 === 1;
+}
+
+/// Notes which console took the room, for `bind-room` (see lastHostKey).
+///
+/// Never over ANOTHER console's note. A console that grabs a room while its
+/// usual console is away (the old race, still possible on an unbound code)
+/// must not thereby become "the console that was using it" and so be allowed
+/// to bind the code: the note stays the first console's until it expires.
+const REMEMBER_SCRIPT =
+  "local was = redis.call('GET', KEYS[1]) if was == false or was == ARGV[1] then return redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2]) end return nil";
+
+async function rememberHost(room: string, host: string): Promise<void> {
+  await redis(["EVAL", REMEMBER_SCRIPT, 1, lastHostKey(room), host, RECHECK_SECONDS + RECHECK_SIGNIN_GRACE_SECONDS]);
 }
 function claimOf(value: string): { secret: string; checkedAt: number | null } {
   const dot = value.lastIndexOf(".");
@@ -359,6 +429,9 @@ const RECHECK_SECONDS = 12 * 3600;
 /// A stale sign-in at the moment of the re-check (a laptop that slept) is
 /// given this long to refresh before the room is refused.
 const RECHECK_SIGNIN_GRACE_SECONDS = 3600;
+/// How soon a room is asked about again when it was taken, or kept, without
+/// an answer to whose its code is.
+const UNCONFIRMED_RECHECK_SECONDS = 120;
 
 /// The holder of `room` keeping it, called only right after GETEX renewed the
 /// claim (so it cannot lapse mid-check; the restamp's XX never creates one).
@@ -373,9 +446,12 @@ const RECHECK_SIGNIN_GRACE_SECONDS = 3600;
 const RESTAMP_SCRIPT =
   "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL') end return nil";
 
-async function restamp(room: string, held: string, host: string): Promise<void> {
-  await redis(["EVAL", RESTAMP_SCRIPT, 1, hostKey(room), held, claimValue(host)]);
+async function restamp(room: string, held: string, host: string, askSoon = false): Promise<void> {
+  await redis(["EVAL", RESTAMP_SCRIPT, 1, hostKey(room), held, claimValue(host, askSoon)]);
 }
+
+/// Gives a claim up — only while it is still the one this request read.
+const DROP_SCRIPT = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0";
 
 async function recheckHeld(room: string, host: string, held: string, auth: unknown): Promise<HostCheck> {
   const { checkedAt } = claimOf(held);
@@ -387,15 +463,34 @@ async function recheckHeld(room: string, host: string, held: string, auth: unkno
   }
   const age = now - checkedAt;
   if (age < RECHECK_SECONDS) return { allowed: true, verified: true };
-  const access = await roomAccess(auth);
-  if (access === "yes") {
-    await restamp(room, held, host);
+  // The same two questions as taking the room. The second matters for a room
+  // taken while Supabase could not say whose the code is (its stamp was
+  // back-dated, so this comes two minutes later, not twelve hours).
+  const taking = await mayTake(room, auth);
+  if (!taking.refused) {
+    await restamp(room, held, host, !taking.confirmed);
+    if (taking.confirmed) await rememberHost(room, host);
     return { allowed: true, verified: true };
   }
-  if (access === "not_signed_in" && age < RECHECK_SECONDS + RECHECK_SIGNIN_GRACE_SECONDS) {
+  // The hour's grace for a stale sign-in is for a room somebody vouched for:
+  // a laptop that slept through its twelfth hour. A room nobody has vouched
+  // for gets none — otherwise whoever got in while Supabase was down could
+  // drop their token and keep the console's powers for another hour.
+  if (
+    taking.refused === "not_signed_in" &&
+    !unvouched(checkedAt) &&
+    age < RECHECK_SECONDS + RECHECK_SIGNIN_GRACE_SECONDS
+  ) {
     return { allowed: true, verified: true };
   }
-  return { allowed: false, verified: false, refused: access };
+  // Refused for the code or the sign-in: the claim is DROPPED, so the code's
+  // own organization finds its room free instead of "held by another
+  // console" for as long as this one keeps polling (every poll renews a
+  // claim before it is checked). A console whose sign-in had merely gone
+  // stale takes the room again on its first poll with a fresh one. Not for
+  // `no_plan`: a plan that ended mid-event keeps its room and its phones.
+  if (taking.refused !== "no_plan") await redis(["EVAL", DROP_SCRIPT, 1, hostKey(room), held]);
+  return { allowed: false, verified: false, refused: taking.refused };
 }
 
 /// Constant-time over equal lengths, so a comparison cannot leak how much of a
@@ -523,6 +618,130 @@ async function roomAccess(token: unknown): Promise<"yes" | "no_plan" | "not_sign
   return rows.some((r) => (r as { churches?: { room_access?: unknown } | null }).churches?.room_access === true)
     ? "yes"
     : "no_plan";
+}
+
+/// Whose is this room code, as far as the signed-in caller is concerned?
+/// (`room_code_status`, supabase/migrations/20261111110000_room_code_binding.sql.)
+///
+///   "free"     nobody has bound it: every random per-session code
+///   "yours"    bound to an organization the caller belongs to
+///   "taken"    bound to an organization the caller does not belong to
+///   "unknown"  nobody could say
+///
+/// "unknown" is the FAIL-OPEN answer, given exactly where roomAccess gives
+/// its own and for the same reason: Supabase unreachable, slow, or answering
+/// anything but a result or a rejected sign-in — including a database that
+/// does not have the function yet (404) and one that will not let the caller
+/// run it (403: a grant gone wrong must not close every room, random codes
+/// included). An outage must not close a church's room. The caller is let in
+/// and asked again soon (claimValue, recheckHeld), and the failure is logged:
+/// nothing on a console's screen distinguishes "checked" from "could not
+/// check", so the function log is where a protection that is silently off
+/// shows up.
+///
+/// A caller cannot choose that branch with its token: one that is not shaped
+/// like a sign-in never reaches a request, one Supabase rejects is
+/// "not_signed_in", and one it accepts gets the real answer.
+type CodeStatus = "free" | "yours" | "taken" | "unknown" | "not_signed_in";
+
+async function codeStatus(room: string, token: unknown): Promise<CodeStatus> {
+  const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
+  const key = process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+  // No accounts on this deployment: nothing is bound, and there is nothing
+  // to ask again later.
+  if (!url || !key) return "free";
+  if (typeof token !== "string" || token.length > 4096 || !JWT_PATTERN.test(token)) return "not_signed_in";
+  let res: Response;
+  try {
+    res = await fetch(`${url}/rest/v1/rpc/room_code_status`, {
+      method: "POST",
+      headers: { apikey: key, Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ room_code: room }),
+      signal: AbortSignal.timeout(OUTSIDE_TIMEOUT_MS),
+    });
+  } catch (e) {
+    console.warn(`[signal] room_code_status did not answer: ${e instanceof Error ? e.name : "error"}`);
+    return "unknown";
+  }
+  if (res.status === 401) return "not_signed_in";
+  const answer = res.ok ? ((await res.json().catch(() => null)) as unknown) : null;
+  if (answer === "free" || answer === "yours" || answer === "taken") return answer;
+  console.warn(`[signal] room_code_status gave no usable answer (HTTP ${res.status})`);
+  return "unknown";
+}
+
+/// May the signed-in caller TAKE this room, or keep it at a re-check: a plan
+/// (roomAccess), and a code that is not another organization's (codeStatus).
+/// Asked together, so a claim waits on Supabase once rather than twice.
+/// `confirmed` is whether the second question was actually answered; a room
+/// held without an answer is asked about again soon.
+async function mayTake(
+  room: string,
+  auth: unknown,
+): Promise<{ refused?: "no_plan" | "not_signed_in" | "room_bound"; confirmed: boolean }> {
+  const [access, status] = await Promise.all([roomAccess(auth), codeStatus(room, auth)]);
+  // The code first. "Another organization's" must win over "no plan": the
+  // re-check keeps a room whose plan ended (billing never ends an event), and
+  // a console sitting on somebody else's code must not get that kindness by
+  // signing in with an account whose trial has run out.
+  if (status === "taken") return { refused: "room_bound", confirmed: false };
+  if (access !== "yes") return { refused: access, confirmed: false };
+  if (status === "not_signed_in") return { refused: "not_signed_in", confirmed: false };
+  return { confirmed: status !== "unknown" };
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/// The user a sign-in token names. NOT a verification — only ever called on a
+/// token Supabase has just accepted on another request (codeStatus), which is
+/// what makes the claim inside it true.
+function subjectOf(token: string): string | null {
+  try {
+    const payload = token.split(".")[1] ?? "";
+    const json = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { sub?: unknown };
+    return typeof json.sub === "string" && UUID_PATTERN.test(json.sub) ? json.sub : null;
+  } catch {
+    return null;
+  }
+}
+
+/// Records `room` as `church`'s, as the service role — the only role the
+/// database lets bind a code, so that every binding has passed the checks in
+/// `bind-room` below. The function itself checks that `member` belongs to
+/// `church`. "unknown" for anything that is not an answer.
+async function bindCode(
+  room: string,
+  church: string,
+  member: string,
+  inUse: boolean,
+): Promise<"bound" | "taken" | "disputed" | "unknown"> {
+  const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
+  const service = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !service) return "unknown";
+  try {
+    const res = await fetch(`${url}/rest/v1/rpc/bind_room_code`, {
+      method: "POST",
+      // A new-style secret key (sb_secret_…) is not a JWT and goes in `apikey`
+      // alone; a legacy service_role JWT (eyJ…) needs both.
+      headers: {
+        apikey: service,
+        ...(service.startsWith("eyJ") ? { Authorization: `Bearer ${service}` } : {}),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ room_code: room, church, member, in_use: inUse }),
+      signal: AbortSignal.timeout(OUTSIDE_TIMEOUT_MS),
+    });
+    const answer = res.ok ? ((await res.json().catch(() => null)) as unknown) : null;
+    if (answer === "bound") return "bound";
+    // "disputed" is a code two organizations had both saved before bindings
+    // existed: nobody's to bind until it is settled by hand.
+    if (answer === "taken" || answer === "disputed") return answer;
+    console.warn(`[signal] bind_room_code gave no usable answer (HTTP ${res.status})`);
+    return "unknown";
+  } catch (e) {
+    console.warn(`[signal] bind_room_code did not answer: ${e instanceof Error ? e.name : "error"}`);
+    return "unknown";
+  }
 }
 
 /// The account behind a Supabase access token, when that account belongs to
@@ -696,6 +915,9 @@ export async function POST(request: Request): Promise<Response> {
     }
     if (check?.refused === "not_signed_in") return bad("not_signed_in", 401);
     if (check?.refused === "no_plan") return bad("no_plan", 402);
+    // 409 like room_taken, but a different fix: waiting will not help, the
+    // code is another organization's.
+    if (check?.refused === "room_bound") return bad("room_bound", 409);
     if (check && !check.allowed) return bad("not_host", 403);
 
     switch (action) {
@@ -761,20 +983,28 @@ export async function POST(request: Request): Promise<Response> {
           const kept = await recheckHeld(room, host, current, body["auth"]);
           if (kept.refused === "not_signed_in") return bad("not_signed_in", 401);
           if (kept.refused === "no_plan") return bad("no_plan", 402);
+          if (kept.refused === "room_bound") return bad("room_bound", 409);
           return Response.json({ ok: true });
         }
-        const access = await roomAccess(body["auth"]);
-        if (access === "not_signed_in") return bad("not_signed_in", 401);
-        if (access === "no_plan") return bad("no_plan", 402);
-        const set = await redis(["SET", hostKey(room), claimValue(host), "NX", "EX", ROOM_TTL_SECONDS]);
-        if (set === "OK") return Response.json({ ok: true });
+        const taking = await mayTake(room, body["auth"]);
+        if (taking.refused === "not_signed_in") return bad("not_signed_in", 401);
+        if (taking.refused === "no_plan") return bad("no_plan", 402);
+        if (taking.refused === "room_bound") return bad("room_bound", 409);
+        const claim = claimValue(host, !taking.confirmed);
+        const set = await redis(["SET", hostKey(room), claim, "NX", "EX", ROOM_TTL_SECONDS]);
+        if (set === "OK") {
+          await rememberHost(room, host);
+          return Response.json({ ok: true });
+        }
         const held = await redis(["GET", hostKey(room)]);
         if (typeof held !== "string") {
           // Expired between the SET and the GET — a gap of microseconds, but a
           // console told "taken" about a room nobody holds would be told to go
           // change its printed code for no reason. One more try settles it.
-          const again = await redis(["SET", hostKey(room), claimValue(host), "NX", "EX", ROOM_TTL_SECONDS]);
-          return again === "OK" ? Response.json({ ok: true }) : bad("room_taken", 409);
+          const again = await redis(["SET", hostKey(room), claim, "NX", "EX", ROOM_TTL_SECONDS]);
+          if (again !== "OK") return bad("room_taken", 409);
+          await rememberHost(room, host);
+          return Response.json({ ok: true });
         }
         // The same console again — restarted after a crash, or a second tab of
         // the same booth laptop — is not a conflict, and its claim is renewed.
@@ -785,6 +1015,62 @@ export async function POST(request: Request): Promise<Response> {
         // 409, not 403: the room exists and is somebody else's. On a fixed code
         // the operator's fix is a different code, and the console says so.
         return bad("room_taken", 409);
+      }
+
+      // Records a permanent code as the caller's organization's. Asked by
+      // Settings when the code is typed (so a clash is found before a sign is
+      // printed) and again each time a session opens the room.
+      //
+      // `bound: false` is "could not say" — no accounts on this deployment,
+      // Supabase not answering — and changes nothing for the console: the
+      // code is used as it always was.
+      case "bind-room": {
+        if (typeof host !== "string") return bad("bad_host");
+        const church = body["church"];
+        if (typeof church !== "string" || !UUID_PATTERN.test(church)) return bad("bad_church");
+        const auth = body["auth"];
+        // Nothing to bind to, or no way to: said before anything is asked. In
+        // particular codeStatus answers "free" WITHOUT asking on a deployment
+        // with no accounts, and nothing may be bound in the name of a token
+        // nobody verified.
+        const configured =
+          (process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL) &&
+          (process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY) &&
+          process.env.SUPABASE_SERVICE_ROLE_KEY;
+        if (!configured) return Response.json({ bound: false });
+        // Asked with the caller's own token: this is also what proves the
+        // token is a real sign-in before anything is done in its name.
+        const status = await codeStatus(room, auth);
+        if (status === "not_signed_in") return bad("not_signed_in", 401);
+        if (status === "taken") return bad("room_bound", 409);
+        if (status === "unknown") return Response.json({ bound: false });
+        if (status === "free") {
+          // A NEW binding, so the code must not be somebody else's room right
+          // now, or have been within the last half day (see lastHostKey).
+          // Without this, anyone could bind the random code on a church's
+          // screen, wait for its uplink to drop for three minutes, and be the
+          // only one allowed to take the room when it came back.
+          const held = await redis(["GET", hostKey(room)]);
+          if (typeof held === "string" && !sameSecret(claimOf(held).secret, host)) return bad("room_taken", 409);
+          const last = await redis(["GET", lastHostKey(room)]);
+          if (typeof last === "string" && !sameSecret(last, host)) return bad("room_taken", 409);
+        }
+        const member = typeof auth === "string" ? subjectOf(auth) : null;
+        if (!member) return Response.json({ bound: false });
+        // "In use" is only taken from a console that holds the room: it is
+        // what keeps a code from being pruned, so it must not be claimable
+        // for a code the caller never opened.
+        let inUse = false;
+        if (body["inUse"] === true) {
+          const holder = await redis(["GET", hostKey(room)]);
+          inUse = typeof holder === "string" && sameSecret(claimOf(holder).secret, host);
+        }
+        const answer = await bindCode(room, church, member, inUse);
+        if (answer === "taken") return bad("room_bound", 409);
+        // Not an error for the console: the code works as it always has. It
+        // is just nobody's yet, and the operator should know that.
+        if (answer === "disputed") return Response.json({ bound: false, disputed: true });
+        return Response.json({ bound: answer === "bound" });
       }
 
       case "release-room": {

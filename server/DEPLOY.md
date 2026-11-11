@@ -140,6 +140,82 @@ every environment; nothing else needs a value. Without them the function has
 nowhere to put an offer and no phone can join, which from the room looks like
 a dead QR.
 
+## Permanent room codes belong to an organization
+
+A permanent room code (Settings → Preferences) is printed on a sign, so it is
+not a secret. It is recorded against the organization that set it, in
+`room_codes` (`supabase/migrations/20261111110000_room_code_binding.sql`), and
+`/api/signal` asks whose a code is before any console takes a free room:
+
+- A code bound to another organization is refused (`room_bound`). The console
+  says so in Settings when the code is typed, and in the event log if a
+  session tries to open it.
+- A code nobody has bound — every random per-session code — opens as before.
+- **Only `/api/signal` can bind a code** (`bind-room`, using
+  `SUPABASE_SERVICE_ROLE_KEY`, which the function already has for included
+  time). It refuses to bind a code another console is using, or took within
+  the last 13 hours. A browser cannot bind a code by calling the database.
+- A held room is never taken from its console, whoever the code is bound to.
+  A second console waits, as it always has.
+- An organization keeps the three codes its sessions opened most recently and
+  the two it typed most recently without using.
+
+The migration binds every permanent code already saved in exactly one
+organization's settings. A code saved by **more than one** organization is
+recorded as disputed: nobody owns it, nobody can bind it, and it opens for
+whoever claims it, as it did before. After applying the migration, list them:
+
+```sql
+select code from room_codes where church_id is null;
+```
+
+and for each one decide whose sign it is, then
+
+```sql
+delete from room_codes where code = '…';
+```
+
+and have that organization enter the code in Settings again. The same two
+steps move a code that the wrong organization bound first (an organization
+locked out of the code on its own signs is told to write to hello@).
+
+**Order: apply the migration first, then merge. Not the other way round.** The
+migration alone changes nothing for the code already running. With the code
+live and no migration, rooms still open (a database without the function
+reads as "cannot say"), but nothing is protected, and every open room is
+re-asked every two minutes — plan included, so a trial or pass that runs out
+mid-service closes the room to new phones within minutes instead of at the
+twelve-hour mark.
+
+**One organization per church.** A code belongs to an organization, and there
+is no invite flow: a church whose volunteers signed up separately is several
+organizations, and only one of them owns the code. The others are told it
+belongs to another organization and to write to hello@. The fix is by hand:
+add the second account to the first organization
+(`insert into memberships (user_id, church_id) …`) or move the code as below.
+
+**Check it after deploying.** Nothing on a console distinguishes "checked"
+from "could not check", so:
+
+1. Signed in as one organization, type a new permanent code in Settings. It
+   should save with no message, and
+   `select * from room_codes where code = '…'` should show the row.
+2. Signed in as a different organization (another browser profile), type the
+   same code. It should be refused as belonging to another organization.
+3. In Vercel's function logs for `/api/signal`, there should be no
+   `room_code_status` or `bind_room_code` warnings. Either one means the
+   check is failing open: every room still opens, and no code is protected.
+
+The check fails open when Supabase cannot answer, like the plan check: an
+outage on our side must not close a church's room. A room opened that way is
+asked about again every two minutes, and given up if the code is another
+organization's.
+
+Not covered: a printed code that is not bound yet (saved while offline and not
+used since) can be bound by whoever asks first while nobody is using it; and on
+a room nobody holds, anyone can still publish a language menu (not answer a
+phone).
+
 ## Phone relay (Cloudflare TURN, optional)
 
 Phones hear the room over a direct connection to the console laptop. Guest

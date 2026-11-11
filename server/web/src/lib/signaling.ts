@@ -225,6 +225,31 @@ export class SignalClient {
   /// to open this code (the booth laptop after the office laptop's rehearsal)
   /// is not told the code is held for the minutes until the claim would have
   /// lapsed. Only the holder's secret releases; anyone else's is a no-op.
+  /// Records the permanent code `room` as `church`'s, so no other
+  /// organization's console can open the room a printed sign points at
+  /// (api/signal.ts `bind-room`). `inUse` is true when a session is opening
+  /// the room, false when the code was only typed into Settings.
+  ///
+  /// "unknown" — the server could not say (no accounts on this deployment,
+  /// the account service not answering) — changes nothing: the code is used
+  /// as it always was, and asked about again the next time a session opens it.
+  /// Throws SignalError: "room_bound" when the code is another
+  /// organization's, "room_taken" when another console is using it right now
+  /// or was within the last half day.
+  ///
+  /// "disputed": more than one organization had saved this code before codes
+  /// were recorded, so it is nobody's until that is settled by hand. It opens
+  /// as it always has, unprotected.
+  async bindRoom(
+    room: string,
+    host: string,
+    church: string,
+    inUse: boolean,
+  ): Promise<"bound" | "disputed" | "unknown"> {
+    const answer = await this.post({ action: "bind-room", room, host, church, inUse, ...this.authField() });
+    return answer["bound"] === true ? "bound" : answer["disputed"] === true ? "disputed" : "unknown";
+  }
+
   async releaseRoom(room: string, host: string): Promise<void> {
     await this.post({ action: "release-room", room, host });
   }

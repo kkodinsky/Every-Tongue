@@ -7,9 +7,9 @@ import {
   type AudioDeviceList,
 } from "../channel/audioDevices";
 import { extractInputChannel, type ExtractedInput } from "../channel/channelExtract";
-import { ListenerBroadcast, type ListenerFeed } from "../channel/listenerBroadcast";
+import { ListenerBroadcast, roomHostSecret, type ListenerFeed } from "../channel/listenerBroadcast";
 import { RemoteControl } from "../channel/remoteControl";
-import { SignalClient, type RoomFeed } from "../lib/signaling";
+import { SignalClient, SignalError, type RoomFeed } from "../lib/signaling";
 import { GeminiChannel, type IncludedGrant } from "../channel/geminiChannel";
 import { OutputRouter } from "../channel/outputRouter";
 import { GEMINI_TARGETS, geminiTargetName, isGeminiTarget } from "../lib/geminiLive";
@@ -1301,6 +1301,26 @@ export class AppStore {
       captions: (language) => this.listenerCaptions(language),
       onTick: () => this.sweepOnDemandFeeds(),
       relayAuth: () => this.account.accessToken,
+      // The answer is said in the event log, once per session: it is the only
+      // place an operator can learn that the code on their sign is not
+      // reserved for them.
+      bindCode: async (room, host) => {
+        const answer = await this.bindRoomCode(room, true, host);
+        const said =
+          answer === "disputed"
+            ? `room code ${room} is not reserved for this organization: more than one organization has used it. ` +
+              "It works as before, but write to hello@every-tongue.com to settle it"
+            : answer === "in_use"
+              ? `room code ${room} was used by a different console in the last day, so it is not reserved for this organization yet. ` +
+                "If that console was not yours, write to hello@every-tongue.com"
+              : answer === "unknown"
+                ? `could not confirm that room code ${room} is reserved for this organization — it will be asked again next session`
+                : null;
+        if (said) {
+          this.errorLog.record(this.now(), "state", `listeners: ${said}`);
+          this.emit();
+        }
+      },
       onChange: () => {
         // The broadcast can stop ITSELF — a signalling store that has gone away
         // takes the room down from inside the poll loop. No tick ever arrives
@@ -1324,6 +1344,36 @@ export class AppStore {
     const room = this.broadcast.start(this.settings.fixedRoomCode);
     this.errorLog.record(this.now(), "state", `listeners: room ${room} open`);
     this.emit();
+  }
+
+  /// Records `code` as this organization's permanent room code, so no other
+  /// organization's console can open the room a printed sign points at.
+  /// Asked by Settings when a code is typed, and by every session that opens
+  /// the room (`inUse`).
+  ///
+  /// "taken": another organization holds the code. "in_use": another console
+  /// is using it right now, or was within the last half day. "disputed": more
+  /// than one organization had saved it, so it is nobody's yet. "unknown": not
+  /// signed in, offline, or the server could not say — the code is used as it
+  /// always was, and asked about again when a session next opens it.
+  ///
+  /// `host` is the secret this console presents for the code's room: the one
+  /// a running session claimed it with, or (from Settings) the one this
+  /// browser keeps for the code.
+  async bindRoomCode(
+    code: string,
+    inUse: boolean,
+    host = roomHostSecret(code, undefined, false),
+  ): Promise<"bound" | "taken" | "in_use" | "disputed" | "unknown"> {
+    const state = this.account.state;
+    if (state.kind !== "signed-in") return "unknown";
+    try {
+      return await this.signal.bindRoom(code, host, state.church.id, inUse);
+    } catch (e) {
+      if (e instanceof SignalError && e.code === "room_bound") return "taken";
+      if (e instanceof SignalError && e.code === "room_taken") return "in_use";
+      return "unknown";
+    }
   }
 
   stopListeners(): void {
