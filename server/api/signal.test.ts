@@ -1134,7 +1134,8 @@ describe("plans open rooms", () => {
   // A laptop that slept comes back with a stale sign-in; it gets an hour to
   // refresh before the re-check refuses it.
   it("gives a stale sign-in an hour at the re-check, then refuses", async () => {
-    const at = (h: number) => `${HOST}.${Math.floor(Date.now() / 1000) - h * 3600}`;
+    // Even stamps: a room vouched for when it was taken (see claimValue).
+    const at = (h: number) => `${HOST}.${(Math.floor(Date.now() / 1000) - h * 3600) & ~1}`;
     routed([at(12.5)], () => new Response("{}", { status: 401 }));
     expect((await POST(request({ action: "pull-offers", room: ROOM, host: HOST, auth: TOKEN }))).status).toBe(200);
     routed([at(13.5)], () => new Response("{}", { status: 401 }));
@@ -1352,16 +1353,17 @@ describe("bound room codes", () => {
         expect((await claim()).status).toBe(200);
         expect(String(commands[1]?.[2])).toMatch(new RegExp(`^${HOST}\\.\\d+$`));
         expect(dueIn(commands[1]?.[2])).toBeGreaterThan(110);
-        expect(dueIn(commands[1]?.[2])).toBeLessThanOrEqual(120);
+        expect(dueIn(commands[1]?.[2])).toBeLessThanOrEqual(121);
         expect(warn).toHaveBeenCalledWith(expect.stringContaining("room_code_status"));
 
         const viaPoll = routed([null, "OK", "OK", []], down);
         expect((await poll()).status).toBe(200);
-        expect(dueIn(viaPoll.commands[1]?.[2])).toBeLessThanOrEqual(120);
+        expect(dueIn(viaPoll.commands[1]?.[2])).toBeLessThanOrEqual(121);
       }
     });
 
-    const due = () => `${HOST}.${stamp() - 12 * 3600 - 5}`;
+    /// Taken two minutes ago without an answer: back-dated, and odd.
+    const due = () => `${HOST}.${(stamp() - 12 * 3600 - 5) | 1}`;
 
     // The stranger who got in during an outage: found out within minutes, and
     // the claim is dropped so the organization's own console finds it free
@@ -1396,22 +1398,79 @@ describe("bound room codes", () => {
         const { commands } = routed([held, "OK", []], down);
         expect((await poll()).status).toBe(200);
         expect(commands[1]?.[4]).toBe(held);
-        expect(dueIn(commands[1]?.[5])).toBeLessThanOrEqual(120);
+        expect(dueIn(commands[1]?.[5])).toBeLessThanOrEqual(121);
         expect(dueIn(commands[1]?.[5])).toBeGreaterThan(110);
         expect(commands.map((c) => c[0])).toEqual(["GETEX", "EVAL", "LPOP"]);
       }
     });
 
-    // Presenting a token Supabase rejects must not be a way to never be asked.
-    it("tolerates a rejected sign-in for an hour past due, then refuses", async () => {
+    // Whoever got in while Supabase was down must not be able to keep the
+    // room by dropping their token: no grace for a room nobody vouched for,
+    // and the claim is dropped, because every poll renews a claim before it is
+    // checked — a refused console that kept polling would otherwise keep the
+    // code's own organization out for good.
+    it("gives the room up at once on a missing or rejected sign-in", async () => {
       const unauthorized = () => new Response("{}", { status: 401 });
-      routed([`${HOST}.${stamp() - 12 * 3600 - 1800}`, []], unauthorized);
+      for (const [status, extra] of [
+        [unauthorized, {}],
+        ["yours", { auth: undefined }],
+        ["yours", { auth: "garbage" }],
+      ] as const) {
+        for (const ask of [poll, claim]) {
+          // Two minutes after it was taken: only just due.
+          const held = `${HOST}.${(stamp() - 12 * 3600 - 5) | 1}`;
+          const { commands } = routed([held, 1], status);
+          const res = await ask(extra);
+          expect(res.status).toBe(401);
+          expect(commands[1]).toEqual(["EVAL", expect.stringContaining("'DEL'"), 1, HOST_KEY, held]);
+          expect(commands).toHaveLength(2);
+        }
+      }
+    });
+
+    it("writes an odd stamp for a room nobody vouched for and an even one otherwise", async () => {
+      const unknown = routed([null, "OK"], noAnswer[0]!);
+      await claim();
+      expect(stampOf(unknown.commands[1]?.[2]) % 2).toBe(1);
+      const settled = routed([null, "OK"], "free");
+      await claim();
+      expect(stampOf(settled.commands[1]?.[2]) % 2).toBe(0);
+      // And the re-check keeps it that way in both directions.
+      const stillUnknown = routed([`${HOST}.${(stamp() - 12 * 3600 - 5) | 1}`, "OK", []], noAnswer[0]!);
+      await poll();
+      expect(stampOf(stillUnknown.commands[1]?.[5]) % 2).toBe(1);
+      const nowSettled = routed([`${HOST}.${(stamp() - 12 * 3600 - 5) | 1}`, "OK", "OK", []], "yours");
+      await poll();
+      expect(stampOf(nowSettled.commands[1]?.[5]) % 2).toBe(0);
+    });
+  });
+
+  // A room that has simply been open twelve hours — vouched for when it was
+  // taken — keeps the hour's grace for a laptop that slept, and is dropped
+  // only after it.
+  describe("a vouched-for room at its twelve-hour re-check", () => {
+    const unauthorized = () => new Response("{}", { status: 401 });
+    const even = (ago: number) => `${HOST}.${(stamp() - ago) & ~1}`;
+
+    it("tolerates a rejected sign-in for an hour, without touching the claim", async () => {
+      const { commands } = routed([even(12 * 3600 + 1800), []], unauthorized);
       expect((await poll()).status).toBe(200);
-      routed([`${HOST}.${stamp() - 13 * 3600 - 60}`], unauthorized);
+      expect(commands.map((c) => c[0])).toEqual(["GETEX", "LPOP"]);
+    });
+
+    it("refuses after the hour and drops the claim, so it is not held by a console the server refuses", async () => {
+      const held = even(13 * 3600 + 60);
+      const { commands } = routed([held, 1], unauthorized);
       expect((await poll()).status).toBe(401);
-      // No token at all is the same as a rejected one.
-      routed([`${HOST}.${stamp() - 13 * 3600 - 60}`], "yours");
-      expect((await poll({ auth: undefined })).status).toBe(401);
+      expect(commands[1]).toEqual(["EVAL", expect.stringContaining("'DEL'"), 1, HOST_KEY, held]);
+    });
+
+    // Billing never ends an event in the middle: the room stays this
+    // console's, and the phones already on it stay too.
+    it("keeps the claim when the plan has ended", async () => {
+      const { commands } = routed([even(12 * 3600 + 60)], "yours", { plan: false });
+      expect((await poll()).status).toBe(402);
+      expect(commands.map((c) => c[0])).toEqual(["GETEX"]);
     });
   });
 

@@ -872,6 +872,12 @@ describe("AppStore.bindRoomCode", () => {
     const unknown = await open({ status: 200, body: { bound: false } });
     expect(unknown.log).toContain("could not confirm that room code J4K7PQ is reserved");
 
+    // A different console used this unbound code recently: the one hint an
+    // operator gets that somebody else may be sitting on their sign's code.
+    const inUse = await open({ status: 409, body: { error: "room_taken" } });
+    expect(inUse.log).toContain("room code J4K7PQ was used by a different console");
+    expect(inUse.log).toContain("hello@every-tongue.com");
+
     const fine = await open({ status: 200, body: { bound: true } });
     expect(fine.log).not.toContain("reserved");
   });

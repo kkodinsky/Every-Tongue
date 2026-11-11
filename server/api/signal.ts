@@ -75,9 +75,10 @@
 /// The check FAILS OPEN when Supabase cannot answer (see codeStatus), like the
 /// plan check beside it. A room taken that way is asked about again two
 /// minutes later, and every two minutes until Supabase does answer — so an
-/// outage, or one somebody induced, buys a stranger a bound code for minutes
-/// (an hour, presenting a sign-in Supabase rejects), not for as long as they
-/// keep polling. A deployment with no Supabase has no organizations to bind
+/// outage, or one somebody induced, buys a stranger a bound code for two
+/// minutes after Supabase is back, not for as long as they keep polling: the
+/// re-check drops the claim, whether they present their own sign-in (the code
+/// is another organization's) or none. A deployment with no Supabase has no organizations to bind
 /// to and asks nothing.
 ///
 /// Still open, on purpose: a printed code that is NOT bound yet can be bound
@@ -382,9 +383,23 @@ async function checkHost(
 /// two minutes rather than twelve hours: for a room taken while nobody could
 /// say whose its code is. The format is unchanged, so a claim means the same
 /// thing to the code before this and after it.
+///
+/// Such a stamp is also made ODD, and every other stamp EVEN: one second of
+/// precision spent so that the re-check can tell a room nobody has vouched
+/// for from one that has simply been open twelve hours (see `unvouched`)
+/// without a second field the older code would misread.
 function claimValue(host: string, askSoon = false): string {
   const now = Math.floor(Date.now() / 1000);
-  return `${host}.${askSoon ? now - RECHECK_SECONDS + UNCONFIRMED_RECHECK_SECONDS : now}`;
+  const stamp = askSoon ? (now - RECHECK_SECONDS + UNCONFIRMED_RECHECK_SECONDS) | 1 : now & ~1;
+  return `${host}.${stamp}`;
+}
+
+/// Whether this claim was written without an answer to whose the code is.
+/// (A claim written by the code before this one has an odd stamp half the
+/// time; the cost of reading it as unvouched is one sign-in grace it does not
+/// get, twelve hours on, and only if its sign-in is stale at that moment.)
+function unvouched(checkedAt: number): boolean {
+  return checkedAt % 2 === 1;
 }
 
 /// Notes which console took the room, for `bind-room` (see lastHostKey).
@@ -450,20 +465,31 @@ async function recheckHeld(room: string, host: string, held: string, auth: unkno
   if (age < RECHECK_SECONDS) return { allowed: true, verified: true };
   // The same two questions as taking the room. The second matters for a room
   // taken while Supabase could not say whose the code is (its stamp was
-  // back-dated, so this comes two minutes later, not twelve hours): if the
-  // code turns out to be another organization's, the claim is DROPPED, so
-  // that organization's console finds its room free instead of "held by
-  // another console" for as long as this one keeps polling.
+  // back-dated, so this comes two minutes later, not twelve hours).
   const taking = await mayTake(room, auth);
   if (!taking.refused) {
     await restamp(room, held, host, !taking.confirmed);
     if (taking.confirmed) await rememberHost(room, host);
     return { allowed: true, verified: true };
   }
-  if (taking.refused === "not_signed_in" && age < RECHECK_SECONDS + RECHECK_SIGNIN_GRACE_SECONDS) {
+  // The hour's grace for a stale sign-in is for a room somebody vouched for:
+  // a laptop that slept through its twelfth hour. A room nobody has vouched
+  // for gets none — otherwise whoever got in while Supabase was down could
+  // drop their token and keep the console's powers for another hour.
+  if (
+    taking.refused === "not_signed_in" &&
+    !unvouched(checkedAt) &&
+    age < RECHECK_SECONDS + RECHECK_SIGNIN_GRACE_SECONDS
+  ) {
     return { allowed: true, verified: true };
   }
-  if (taking.refused === "room_bound") await redis(["EVAL", DROP_SCRIPT, 1, hostKey(room), held]);
+  // Refused for the code or the sign-in: the claim is DROPPED, so the code's
+  // own organization finds its room free instead of "held by another
+  // console" for as long as this one keeps polling (every poll renews a
+  // claim before it is checked). A console whose sign-in had merely gone
+  // stale takes the room again on its first poll with a fresh one. Not for
+  // `no_plan`: a plan that ended mid-event keeps its room and its phones.
+  if (taking.refused !== "no_plan") await redis(["EVAL", DROP_SCRIPT, 1, hostKey(room), held]);
   return { allowed: false, verified: false, refused: taking.refused };
 }
 

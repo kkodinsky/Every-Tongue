@@ -1310,9 +1310,12 @@ export class AppStore {
           answer === "disputed"
             ? `room code ${room} is not reserved for this organization: more than one organization has used it. ` +
               "It works as before, but write to hello@every-tongue.com to settle it"
-            : answer === "in_use" || answer === "unknown"
-              ? `could not confirm that room code ${room} is reserved for this organization — it will be asked again next session`
-              : null;
+            : answer === "in_use"
+              ? `room code ${room} was used by a different console in the last day, so it is not reserved for this organization yet. ` +
+                "If that console was not yours, write to hello@every-tongue.com"
+              : answer === "unknown"
+                ? `could not confirm that room code ${room} is reserved for this organization — it will be asked again next session`
+                : null;
         if (said) {
           this.errorLog.record(this.now(), "state", `listeners: ${said}`);
           this.emit();
