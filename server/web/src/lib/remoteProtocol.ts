@@ -206,9 +206,11 @@ export interface RemoteSetup {
   inputChannelCount: number;
   outputChannelCount: number;
   slots: { enabled: boolean; language: string; output: string }[];
-  /// False when the console could not list its devices at all (microphone
-  /// access not granted), so an empty list is not read as "unplugged".
-  devicesKnown?: boolean;
+  /// Whether the device lists above are a real listing. "refused" is the
+  /// microphone prompt not granted; "pending" is no listing yet. In either, an
+  /// empty list must not be read as "unplugged", and the channel counts are
+  /// only defaults. Absent means listed.
+  listing?: "listed" | "refused" | "pending";
 }
 
 /// The outcome of one command, keyed to the id the remote sent.

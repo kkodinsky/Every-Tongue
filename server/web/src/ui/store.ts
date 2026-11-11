@@ -1873,9 +1873,7 @@ export class AppStore {
         language: slot.targetLanguage,
         output: slot.output,
       })),
-      // Only a refusal counts: before the first listing finishes there is
-      // nothing to blame the microphone prompt for.
-      devicesKnown: !(this.devices === null && this.deviceError !== null),
+      listing: this.devices !== null ? "listed" : this.deviceError !== null ? "refused" : "pending",
     };
   }
 

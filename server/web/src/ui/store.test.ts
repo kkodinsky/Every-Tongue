@@ -1212,10 +1212,12 @@ describe("AppStore — the paired remote", () => {
       }
     });
 
-    it("tells the remote when the console could not list its devices", async () => {
-      // No microphone access in this environment: an empty list, said as such.
+    it("tells the remote when its device lists are not a real listing", async () => {
+      // Before any listing, an empty list is not an unplugged cable either.
+      expect(store.remoteSnapshot().setup).toMatchObject({ listing: "pending", inputs: [] });
+      // No microphone access in this environment.
       await store.loadDevices();
-      expect(store.remoteSnapshot().setup).toMatchObject({ devicesKnown: false, inputs: [] });
+      expect(store.remoteSnapshot().setup).toMatchObject({ listing: "refused", inputs: [] });
     });
   });
 

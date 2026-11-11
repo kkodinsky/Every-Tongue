@@ -773,14 +773,17 @@ function renderSetup(snapshot: RemoteSnapshot): void {
   setupBlock.hidden = !setup;
   if (!setup) return;
   const live = snapshot.transport.live;
-  // False when the console could not list its devices (the microphone prompt
-  // on the laptop was never answered). Absent on a console that predates it.
-  const known = setup.devicesKnown !== false;
+  // Anything but a real listing leaves the lists empty and the channel counts
+  // at their defaults, which must not be shown as findings.
+  const listing = setup.listing ?? "listed";
+  const known = listing === "listed";
   setupLiveNote.textContent = live
     ? "Live — end the session to change these. They apply at the next Go Live."
-    : known
-      ? ""
-      : "The console has not listed its audio devices. Allow the microphone on the laptop, then tap Refresh devices.";
+    : listing === "refused"
+      ? "The console could not list its audio devices. Allow the microphone on the laptop, then tap Refresh devices."
+      : listing === "pending"
+        ? "The console has not listed its audio devices yet. Tap Refresh devices."
+        : "";
 
   const devices = (list: { id: string; label: string }[], saved: string | null) => {
     const options = [
