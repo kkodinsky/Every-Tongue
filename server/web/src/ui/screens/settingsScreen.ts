@@ -127,15 +127,19 @@ export class SettingsScreen implements Screen {
     }
     let unchecked = false;
     // Asked even for the code already saved: binding one's own code again is
-    // free, and it is how a save that could not be checked gets checked.
+    // free.
     if (code !== null && this.store.account.state.kind === "signed-in") {
-      this.roomCodeError.textContent = "";
-      const answer = await this.store.account.bindRoomCode(code);
+      this.roomCodeError.textContent = `Checking ${code}…`;
+      const answer = await this.store.bindRoomCode(code, false);
       if (attempt !== this.roomCodeAttempt) return;
       if (answer === "taken") {
         settle(
           `${code} belongs to another organization — choose a different code. If it is already on your signs, write to hello@every-tongue.com.`,
         );
+        return;
+      }
+      if (answer === "in_use") {
+        settle(`${code} is in use by another console right now — choose a different code.`);
         return;
       }
       unchecked = answer === "unknown";
@@ -145,7 +149,7 @@ export class SettingsScreen implements Screen {
     // this is the moment before a sign gets printed.
     settle(
       unchecked
-        ? `Saved, but could not check that no other organization uses ${code}. Enter it again when you are online, before printing it.`
+        ? `Saved, but could not check that no other organization uses ${code}. It is checked when phones next open — do that once before printing it.`
         : "",
     );
   }

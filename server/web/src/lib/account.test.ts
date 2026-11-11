@@ -804,44 +804,6 @@ describe("the steps around creating an account", () => {
     expect(account.state).toEqual({ kind: "no-church", email: "new@church.org" });
   });
 
-  it("records a permanent room code against the organization, and reports one that is taken", async () => {
-    const fake = fakeClient(noOrg());
-    const calls: unknown[][] = [];
-    let answer: unknown = { data: { id: "c1", name: "Grace Church" }, error: null };
-    (fake.client as unknown as { rpc: unknown }).rpc = async (...args: unknown[]) => {
-      calls.push(args);
-      if (answer instanceof Error) throw answer;
-      return answer;
-    };
-    const account = new Account({ storage: storage(), client: fake.client as never });
-    await account.init();
-    // Not signed in to an organization: nothing to bind to, nothing asked.
-    expect(await account.bindRoomCode("J4K7PQ")).toBe("unknown");
-    expect(calls).toHaveLength(0);
-    fake.fire("SIGNED_IN", "new@church.org");
-    await settle();
-    await account.createChurch("Grace Church");
-    calls.length = 0;
-
-    answer = { data: "bound", error: null };
-    expect(await account.bindRoomCode("J4K7PQ")).toBe("bound");
-    expect(calls[0]).toEqual(["bind_room_code", { room_code: "J4K7PQ", church: "c1", in_use: false }]);
-    // Opening a room on it says so: codes in use are the last an organization gives up.
-    await account.bindRoomCode("J4K7PQ", true);
-    expect(calls[1]).toEqual(["bind_room_code", { room_code: "J4K7PQ", church: "c1", in_use: true }]);
-    answer = { data: "taken", error: null };
-    expect(await account.bindRoomCode("J4K7PQ")).toBe("taken");
-    // A database without the function, a refusal, or no network: not "taken".
-    for (const other of [
-      { data: null, error: { message: "function not found" } },
-      { data: "not_member", error: null },
-      new Error("Failed to fetch"),
-    ]) {
-      answer = other;
-      expect(await account.bindRoomCode("J4K7PQ")).toBe("unknown");
-    }
-  });
-
   it("keeps the operator on the naming step when the request never lands", async () => {
     const fake = fakeClient(noOrg());
     (fake.client as unknown as { rpc: unknown }).rpc = async () => {

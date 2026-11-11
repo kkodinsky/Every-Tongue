@@ -7,9 +7,9 @@ import {
   type AudioDeviceList,
 } from "../channel/audioDevices";
 import { extractInputChannel, type ExtractedInput } from "../channel/channelExtract";
-import { ListenerBroadcast, type ListenerFeed } from "../channel/listenerBroadcast";
+import { ListenerBroadcast, roomHostSecret, type ListenerFeed } from "../channel/listenerBroadcast";
 import { RemoteControl } from "../channel/remoteControl";
-import { SignalClient, type RoomFeed } from "../lib/signaling";
+import { SignalClient, SignalError, type RoomFeed } from "../lib/signaling";
 import { GeminiChannel, type IncludedGrant } from "../channel/geminiChannel";
 import { OutputRouter } from "../channel/outputRouter";
 import { GEMINI_TARGETS, geminiTargetName, isGeminiTarget } from "../lib/geminiLive";
@@ -1301,7 +1301,7 @@ export class AppStore {
       captions: (language) => this.listenerCaptions(language),
       onTick: () => this.sweepOnDemandFeeds(),
       relayAuth: () => this.account.accessToken,
-      bindCode: (room) => this.account.bindRoomCode(room, true),
+      bindCode: (room, host) => this.bindRoomCode(room, true, host),
       onChange: () => {
         // The broadcast can stop ITSELF — a signalling store that has gone away
         // takes the room down from inside the poll loop. No tick ever arrives
@@ -1325,6 +1325,35 @@ export class AppStore {
     const room = this.broadcast.start(this.settings.fixedRoomCode);
     this.errorLog.record(this.now(), "state", `listeners: room ${room} open`);
     this.emit();
+  }
+
+  /// Records `code` as this organization's permanent room code, so no other
+  /// organization's console can open the room a printed sign points at.
+  /// Asked by Settings when a code is typed, and by every session that opens
+  /// the room (`inUse`).
+  ///
+  /// "taken": another organization holds the code. "in_use": another console
+  /// is using it right now, or was within the last half day. "unknown": not
+  /// signed in, offline, or the server could not say — the code is used as it
+  /// always was, and asked about again when a session next opens it.
+  ///
+  /// `host` is the secret this console presents for the code's room: the one
+  /// a running session claimed it with, or (from Settings) the one this
+  /// browser keeps for the code.
+  async bindRoomCode(
+    code: string,
+    inUse: boolean,
+    host = roomHostSecret(code),
+  ): Promise<"bound" | "taken" | "in_use" | "unknown"> {
+    const state = this.account.state;
+    if (state.kind !== "signed-in") return "unknown";
+    try {
+      return await this.signal.bindRoom(code, host, state.church.id, inUse);
+    } catch (e) {
+      if (e instanceof SignalError && e.code === "room_bound") return "taken";
+      if (e instanceof SignalError && e.code === "room_taken") return "in_use";
+      return "unknown";
+    }
   }
 
   stopListeners(): void {

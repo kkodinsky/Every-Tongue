@@ -336,35 +336,6 @@ export class Account {
     return null;
   }
 
-  /// Records `code` as this organization's permanent room code, so nobody
-  /// else's console can open the room a printed sign points at
-  /// (supabase/migrations/20261111110000_room_code_binding.sql, and the check
-  /// in api/signal.ts that reads it).
-  ///
-  /// "taken" is the one answer worth acting on: another organization bound
-  /// the code first. "unknown" — not signed in, offline, a database without
-  /// the function — changes nothing: the code is used as it always was, and
-  /// bound the next time this is asked, which is every time a session opens
-  /// the room.
-  ///
-  /// `inUse` is true when a session is opening the room, false when the code
-  /// was only typed into Settings: an organization keeps a few codes, and the
-  /// ones it has actually used are the last to go.
-  async bindRoomCode(code: string, inUse = false): Promise<"bound" | "taken" | "unknown"> {
-    if (!this.client || this.state.kind !== "signed-in") return "unknown";
-    try {
-      const { data, error } = await this.client.rpc("bind_room_code", {
-        room_code: code,
-        church: this.state.church.id,
-        in_use: inUse,
-      });
-      if (error) return "unknown";
-      return data === "bound" || data === "taken" ? data : "unknown";
-    } catch {
-      return "unknown";
-    }
-  }
-
   async signOut(): Promise<void> {
     if (!this.client) return;
     // The church's settings stay in the browser on purpose. Signing out is not

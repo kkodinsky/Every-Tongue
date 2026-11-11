@@ -151,36 +151,60 @@ not a secret. It is recorded against the organization that set it, in
   says so in Settings when the code is typed, and in the event log if a
   session tries to open it.
 - A code nobody has bound — every random per-session code — opens as before.
-- **A binding never displaces a room that is already open.** Anyone signed in
-  can bind an unbound code, so being bound to a code is never a way to take a
-  room another console holds. A second console on a held room waits, as it
-  always has, whoever it belongs to.
-- An organization keeps up to three codes. Past three, codes that were only
-  typed into Settings go before codes a session has actually opened.
+- **Only `/api/signal` can bind a code** (`bind-room`, using
+  `SUPABASE_SERVICE_ROLE_KEY`, which the function already has for included
+  time). It refuses to bind a code another console is using, or used in the
+  last 13 hours. A browser cannot bind a code by calling the database.
+- A held room is never taken from its console, whoever the code is bound to.
+  A second console waits, as it always has.
+- An organization keeps the three codes its sessions opened most recently and
+  the two it typed most recently without using.
 
-The migration also binds every permanent code already saved in an
-organization's settings, so a stranger cannot bind a printed code first. Where
-two organizations had saved the same code, the older organization keeps it.
+The migration binds every permanent code already saved in exactly one
+organization's settings. A code saved by **more than one** organization is
+recorded as disputed: nobody owns it, nobody can bind it, and it opens for
+whoever claims it, as it did before. After applying the migration, list them:
 
-**Order: apply the migration and deploy the code close together.** Either
-order works — a database without the function reads as "cannot say", the room
-opens, and the server asks again every two minutes — but nothing is protected
-until both are live. In the gap after the migration and before the new
-console, a code newly typed into Settings is not bound until a session next
-opens it.
+```sql
+select code from room_codes where church_id is null;
+```
+
+and for each one decide whose sign it is, then
+
+```sql
+delete from room_codes where code = '…';
+```
+
+and have that organization enter the code in Settings again. The same two
+steps move a code that the wrong organization bound first (an organization
+locked out of the code on its own signs is told to write to hello@).
+
+**Order: apply the migration first, then merge.** The migration alone changes
+nothing for the code already running. The other order also works — a database
+without the function reads as "cannot say", the room opens and the server asks
+again every two minutes — but nothing is protected until both are live.
+
+**Check it after deploying.** Nothing on a console distinguishes "checked"
+from "could not check", so:
+
+1. Signed in as one organization, type a new permanent code in Settings. It
+   should save with no message, and
+   `select * from room_codes where code = '…'` should show the row.
+2. Signed in as a different organization (another browser profile), type the
+   same code. It should be refused as belonging to another organization.
+3. In Vercel's function logs for `/api/signal`, there should be no
+   `room_code_status` or `bind_room_code` warnings. Either one means the
+   check is failing open: every room still opens, and no code is protected.
 
 The check fails open when Supabase cannot answer, like the plan check: an
 outage on our side must not close a church's room. A room opened that way is
-asked about again every two minutes, and given up if the code turns out to
-have been another organization's.
+asked about again every two minutes, and given up if the code is another
+organization's.
 
-By hand. An organization locked out of a code that is on its signs (another
-organization bound it first — by coincidence, or on purpose) writes to
-hello@. To move a code: `delete from room_codes where code = '…';` in the SQL
-editor, then the rightful organization enters it in Settings.
-
-Not covered: a console that was already holding a code before its owner bound
-it keeps the room for as long as it keeps polling.
+Not covered: a printed code that is not bound yet (saved while offline and not
+used since) can be bound by whoever asks first while nobody is using it; and on
+a room nobody holds, anyone can still publish a language menu (not answer a
+phone).
 
 ## Phone relay (Cloudflare TURN, optional)
 

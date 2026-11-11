@@ -60,9 +60,6 @@ const POLL_MS = 1000;
 /// How often a room whose plan re-check was refused asks again (each ask is a
 /// plan lookup): slow, since it only matters once someone buys a plan.
 const REFUSED_POLL_MS = 30_000;
-/// How long opening the room waits for the permanent code to be recorded as
-/// the organization's. Past it the room opens anyway.
-const BIND_TIMEOUT_MS = 3000;
 const RELAY_RETRY_MS = 60_000;
 const RELAY_REFRESH_MS = 4 * 3600_000;
 /// Re-publish the language list this often even when it hasn't changed, so it
@@ -141,12 +138,11 @@ export interface ListenerBroadcastDeps {
   /// The signed-in account's access token, when there is one. The relay is
   /// only handed to a signed-in console; without a token it is not asked for.
   relayAuth?: () => string | null;
-  /// Records a PERMANENT code as this organization's before the room is
-  /// claimed (lib/account.ts, bindRoomCode), so the server knows whose it is
-  /// from the first session that uses it. Never asked for a random code.
-  /// Best-effort: whatever it answers — or if it never does — the claim goes
-  /// ahead, and the server's answer to the claim is the one that counts.
-  bindCode?: (room: string) => Promise<unknown>;
+  /// Records a PERMANENT code as this organization's once the room is held
+  /// (store.bindRoomCode), so the server knows whose it is from the first
+  /// session that uses it. Never asked for a random code. Unawaited and
+  /// best-effort: the room is open either way.
+  bindCode?: (room: string, host: string) => Promise<unknown>;
 }
 
 export interface ListenerInfo {
@@ -230,25 +226,7 @@ export class ListenerBroadcast {
   /// used last time, or a fresh one, remembered for next time. Per code, not
   /// per console, because two churches' consoles on one laptop are two rooms.
   private hostSecretFor(room: string): string {
-    const storage = this.deps.storage === undefined ? browserStorage() : this.deps.storage;
-    const key = HOST_SECRET_PREFIX + room;
-    try {
-      const kept = storage?.getItem(key);
-      // Shape-checked against what the server accepts, so a value somebody
-      // edited in devtools cannot make every claim fail with bad_host forever.
-      if (kept && isValidHostSecret(kept)) return kept;
-    } catch {
-      /* unreadable storage — mint below */
-    }
-    const secret = generateHostSecret();
-    try {
-      storage?.setItem(key, secret);
-    } catch {
-      // Quota, private mode: the room still opens on this secret. It just
-      // cannot be re-claimed after a crash until the old claim expires.
-      console.warn("[listeners] could not remember the room secret");
-    }
-    return secret;
+    return roomHostSecret(room, this.deps.storage);
   }
 
   /// Holds the room before the first poll. False when this console may not:
@@ -267,6 +245,7 @@ export class ListenerBroadcast {
   /// refreshing, so a long refresh is one line rather than one per poll.
   private signInWarned = false;
   private planWarned = false;
+  private boundWarned = false;
   /// Whether the open room is the organization's permanent code (as opposed
   /// to a random one for this session only).
   private permanent = false;
@@ -415,18 +394,18 @@ export class ListenerBroadcast {
 
   private async pollLoop(): Promise<void> {
     const claimedRoom = this.roomCode;
-    if (!claimedRoom) return;
-    if (this.permanent && this.deps.bindCode) {
-      // Bounded, and its outcome ignored: a slow or failing account service
-      // must not be what keeps the room from opening.
-      await Promise.race([
-        this.deps.bindCode(claimedRoom).catch(() => undefined),
-        new Promise((r) => setTimeout(r, BIND_TIMEOUT_MS)),
-      ]);
-      // Stopped (or stopped and reopened) while that was asked.
-      if (!this.polling || this.roomCode !== claimedRoom) return;
+    if (!claimedRoom || !(await this.claimRoom(claimedRoom))) return;
+    // After the claim, not before: the server only binds a code to the
+    // console that holds its room.
+    if (this.permanent && this.hostSecret && this.polling && this.roomCode === claimedRoom) {
+      try {
+        // With the secret the claim was made with: it is how the server
+        // knows this is the console holding the room.
+        void this.deps.bindCode?.(claimedRoom, this.hostSecret)?.catch(() => undefined);
+      } catch {
+        /* recording the code is a courtesy to next week; the room is open */
+      }
     }
-    if (!(await this.claimRoom(claimedRoom))) return;
     while (this.polling) {
       const room = this.roomCode;
       if (!room) break;
@@ -457,6 +436,20 @@ export class ListenerBroadcast {
         if (e instanceof SignalError && e.code === "not_host") {
           this.roomTaken(room);
           return;
+        }
+        // The server found, at a re-check, that this code is another
+        // organization's. Like a plan that ended: phones already listening
+        // are connected directly and stay; the room is given up once nobody is.
+        if (e instanceof SignalError && e.code === "room_bound" && this.peers.size > 0) {
+          if (!this.boundWarned) {
+            this.boundWarned = true;
+            this.deps.onError(
+              `room code ${room} belongs to another organization — phones already listening stay connected, ` +
+                "but new phones cannot join. Choose a different permanent room code (Settings → Preferences) after the session",
+            );
+          }
+          await new Promise((r) => setTimeout(r, REFUSED_POLL_MS));
+          continue;
         }
         if (e instanceof SignalError && e.code === "room_bound") {
           this.roomBound(room);
@@ -718,4 +711,31 @@ export class ListenerBroadcast {
       /* already gone */
     }
   }
+}
+
+/// The secret this browser presents for the permanent code `room`: the one it
+/// used last time, or a fresh one, remembered for next time. The same one
+/// whether the room is being opened (ListenerBroadcast) or the code is being
+/// recorded as the organization's from Settings (store.bindRoomCode), so the
+/// server sees one console, not two.
+export function roomHostSecret(room: string, injected?: KeyValueStorage | null): string {
+  const storage = injected === undefined ? browserStorage() : injected;
+  const key = HOST_SECRET_PREFIX + room;
+  try {
+    const kept = storage?.getItem(key);
+    // Shape-checked against what the server accepts, so a value somebody
+    // edited in devtools cannot make every claim fail with bad_host forever.
+    if (kept && isValidHostSecret(kept)) return kept;
+  } catch {
+    /* unreadable storage — mint below */
+  }
+  const secret = generateHostSecret();
+  try {
+    storage?.setItem(key, secret);
+  } catch {
+    // Quota, private mode: the room still opens on this secret. It just
+    // cannot be re-claimed after a crash until the old claim expires.
+    console.warn("[listeners] could not remember the room secret");
+  }
+  return secret;
 }

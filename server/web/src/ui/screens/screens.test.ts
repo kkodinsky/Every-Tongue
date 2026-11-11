@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Settings } from "../../lib/settings";
 import { AppStore, type ChannelHandle } from "../store";
+import { SignalClient } from "../../lib/signaling";
 import { fakeStorage, offlineSignal, silentRouter } from "../testing/fakes";
 import { LiveScreen } from "./liveScreen";
 import { SettingsScreen } from "./settingsScreen";
@@ -629,21 +630,22 @@ describe("SetupScreen billing during a session", () => {
 });
 
 describe("SettingsScreen permanent room code", () => {
-  const mount = (answer?: (code: string) => Promise<"bound" | "taken" | "unknown">) => {
+  type Answer = "bound" | "taken" | "in_use" | "unknown";
+  const mount = (answer?: (code: string) => Promise<Answer>) => {
     const store = new AppStore({
       settings: new Settings(fakeStorage()),
       audioElement: document.createElement("audio"),
       signal: offlineSignal(),
     });
-    const asked: string[] = [];
+    const asked: [string, boolean][] = [];
     if (answer) {
       (store.account as unknown as { state: unknown }).state = {
         kind: "signed-in",
         church: { id: "c1", name: "Test" },
         email: "a@b.c",
       };
-      store.account.bindRoomCode = async (code) => {
-        asked.push(code);
+      store.bindRoomCode = async (code, inUse) => {
+        asked.push([code, inUse]);
         return answer(code);
       };
     }
@@ -662,10 +664,10 @@ describe("SettingsScreen permanent room code", () => {
     return { store, input, error, type, asked };
   };
 
-  it("saves a code this organization now holds", async () => {
+  it("saves a code this organization now holds, recorded as typed rather than used", async () => {
     const { store, type, error, asked } = mount(async () => "bound");
     await type("j4k7pq");
-    expect(asked).toEqual(["J4K7PQ"]);
+    expect(asked).toEqual([["J4K7PQ", false]]);
     expect(store.settings.fixedRoomCode).toBe("J4K7PQ");
     expect(error()).toBe("");
   });
@@ -678,24 +680,39 @@ describe("SettingsScreen permanent room code", () => {
     expect(store.settings.fixedRoomCode).toBe("ABCDEF");
     expect(input.value).toBe("ABCDEF");
     expect(error()).toContain("J4K7PQ belongs to another organization");
+    expect(error()).toContain("hello@every-tongue.com");
     // And the message goes once a usable code is chosen.
-    await type("ABCDEF");
+    await type("ABCDEG");
     expect(error()).toBe("");
   });
 
+  it("refuses a code another console is using right now", async () => {
+    const { store, type, error } = mount(async () => "in_use");
+    await type("J4K7PQ");
+    expect(store.settings.fixedRoomCode).toBeNull();
+    expect(error()).toContain("J4K7PQ is in use by another console");
+  });
+
   // Offline must not block Settings, but this is the moment before a sign is
-  // printed: the operator is told the code was not checked, and entering it
-  // again once online checks it.
-  it("saves a code nobody could check, says so, and checks it when entered again", async () => {
-    let online = false;
-    const { store, type, error, asked } = mount(async () => (online ? "bound" : "unknown"));
+  // printed: the operator is told the code was not checked, and what will.
+  it("saves a code nobody could check, and says so", async () => {
+    const { store, type, error } = mount(async () => "unknown");
     await type("J4K7PQ");
     expect(store.settings.fixedRoomCode).toBe("J4K7PQ");
     expect(error()).toContain("could not check");
     expect(error()).toContain("before printing");
-    online = true;
+  });
+
+  it("says it is checking while the answer is on its way, and saves nothing yet", async () => {
+    let answer!: (a: Answer) => void;
+    const { store, input, type, error } = mount(() => new Promise((r) => (answer = r)));
     await type("J4K7PQ");
-    expect(asked).toEqual(["J4K7PQ", "J4K7PQ"]);
+    expect(error()).toBe("Checking J4K7PQ…");
+    expect(store.settings.fixedRoomCode).toBeNull();
+    answer("bound");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(store.settings.fixedRoomCode).toBe("J4K7PQ");
+    expect(input.value).toBe("J4K7PQ");
     expect(error()).toBe("");
   });
 
@@ -707,11 +724,11 @@ describe("SettingsScreen permanent room code", () => {
     expect(store.settings.fixedRoomCode).toBe("J4K7PQ");
     await type("");
     expect(store.settings.fixedRoomCode).toBeNull();
-    expect(asked).toEqual(["J4K7PQ"]);
+    expect(asked).toEqual([["J4K7PQ", false]]);
   });
 
   it("drops a slow answer about a code that has since been typed over", async () => {
-    const pending: ((a: "taken") => void)[] = [];
+    const pending: ((a: Answer) => void)[] = [];
     const { store, input, type, error } = mount((code) =>
       code === "J4K7PQ" ? new Promise((r) => pending.push(r)) : Promise.resolve("bound"),
     );
@@ -729,5 +746,71 @@ describe("SettingsScreen permanent room code", () => {
     input.value = "J4K7PQ";
     input.dispatchEvent(new Event("change"));
     expect(store.settings.fixedRoomCode).toBe("J4K7PQ");
+  });
+});
+
+describe("AppStore.bindRoomCode", () => {
+  const make = (respond: (body: Record<string, unknown>) => { status: number; body: unknown }) => {
+    const sent: Record<string, unknown>[] = [];
+    const signal = new SignalClient(
+      "/api/signal",
+      async (_url, init) => {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        sent.push(body);
+        const answer = respond(body);
+        return {
+          ok: answer.status < 400,
+          status: answer.status,
+          headers: new Headers(),
+          json: async () => answer.body,
+        } as unknown as Response;
+      },
+      () => "header.payload.signature",
+    );
+    const store = new AppStore({ settings: new Settings(fakeStorage()), audioElement: document.createElement("audio"), signal });
+    const signIn = () =>
+      ((store.account as unknown as { state: unknown }).state = {
+        kind: "signed-in",
+        church: { id: "c1", name: "Test" },
+        email: "a@b.c",
+      });
+    return { store, sent, signIn };
+  };
+
+  it("asks the server, as this organization and this console, and reads each answer", async () => {
+    vi.stubGlobal("localStorage", fakeStorage());
+    let answer = { status: 200, body: { bound: true } as unknown };
+    const { store, sent, signIn } = make(() => answer);
+    // Nobody to bind the code to: nothing is asked.
+    expect(await store.bindRoomCode("J4K7PQ", false)).toBe("unknown");
+    expect(sent).toHaveLength(0);
+    signIn();
+
+    expect(await store.bindRoomCode("J4K7PQ", true)).toBe("bound");
+    expect(sent[0]).toMatchObject({ action: "bind-room", room: "J4K7PQ", church: "c1", inUse: true, auth: "header.payload.signature" });
+    expect(String(sent[0]!["host"])).toMatch(/^[A-Za-z0-9_-]{22,128}$/);
+    // The same secret every time for the same code: the server must see one console.
+    await store.bindRoomCode("J4K7PQ", false);
+    expect(sent[1]!["host"]).toBe(sent[0]!["host"]);
+    // And a running session's own secret when it is the one asking.
+    await store.bindRoomCode("J4K7PQ", true, "s".repeat(32));
+    expect(sent[2]!["host"]).toBe("s".repeat(32));
+    vi.unstubAllGlobals();
+
+    answer = { status: 200, body: { bound: false } };
+    expect(await store.bindRoomCode("J4K7PQ", false)).toBe("unknown");
+    answer = { status: 409, body: { error: "room_bound" } };
+    expect(await store.bindRoomCode("J4K7PQ", false)).toBe("taken");
+    answer = { status: 409, body: { error: "room_taken" } };
+    expect(await store.bindRoomCode("J4K7PQ", false)).toBe("in_use");
+    // A server from before bindings, a store blip, a lapsed sign-in: not "taken".
+    for (const other of [
+      { status: 400, body: { error: "bad_action" } },
+      { status: 502, body: { error: "store_error" } },
+      { status: 401, body: { error: "not_signed_in" } },
+    ]) {
+      answer = other;
+      expect(await store.bindRoomCode("J4K7PQ", false)).toBe("unknown");
+    }
   });
 });
