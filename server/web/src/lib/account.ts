@@ -67,6 +67,9 @@ export type AccountState =
   /// A reset email has been sent. Terminal until they open it — the console has
   /// nothing further to do, and says so rather than looking like it is working.
   | { kind: "reset-sent"; email: string }
+  /// Signed up on a project that confirms addresses: nothing failed, the
+  /// operator just has a link to open before they can sign in.
+  | { kind: "confirm-sent"; email: string }
   /// Arrived on a recovery link and owes us a new password.
   ///
   /// A state of its own, and this is the point of the whole flow: a recovery
@@ -177,6 +180,13 @@ export class Account {
     await this.adopt(data.session);
   }
 
+  /// A recovery link's session is still held: the operator owes a new
+  /// password, whatever `state` says — a refused password leaves it at
+  /// `error`, and the door must keep showing the new-password form.
+  get recoveryPending(): boolean {
+    return this.recoverySession !== null;
+  }
+
   private holdForRecovery(session: Session): void {
     this.recoverySession = session;
     this.set({ kind: "recovering", email: session.user.email ?? "" });
@@ -206,11 +216,15 @@ export class Account {
     }
     // No session means the project wants the address confirmed. Say so as an
     // instruction, not as a failure — nothing went wrong.
-    if (!data.session) {
-      this.set({
-        kind: "error",
-        message: "Account created. Confirm the email we sent, then sign in.",
-      });
+    if (!data.session) this.set({ kind: "confirm-sent", email });
+  }
+
+  /// Leave a "check your email" notice for the sign-in form. Neither notice
+  /// had a way back: someone who mistyped their address, or who had already
+  /// opened the link in another tab, could only reload the page.
+  backToSignIn(): void {
+    if (this.state.kind === "reset-sent" || this.state.kind === "confirm-sent") {
+      this.set({ kind: "signed-out" });
     }
   }
 
@@ -265,19 +279,23 @@ export class Account {
   /// Name this church, for an account that has signed in and belongs to none.
   /// The server decides whether the caller may: the console cannot write these
   /// tables directly, and this is the one function that can.
-  async createChurch(name: string): Promise<void> {
-    if (!this.client || this.state.kind !== "no-church") return;
+  async createChurch(name: string): Promise<string | null> {
+    if (!this.client || this.state.kind !== "no-church") return null;
     const email = this.state.email;
     this.set({ kind: "loading" });
-    const { data, error } = await this.client.rpc("create_church", { church_name: name });
-    if (error) {
-      this.set({ kind: "error", message: error.message });
-      return;
+    let result: { data: unknown; error: { message: string } | null };
+    try {
+      result = await this.client.rpc("create_church", { church_name: name });
+    } catch (e) {
+      result = { data: null, error: { message: e instanceof Error ? e.message : String(e) } };
     }
-    const church = data as { id?: unknown; name?: unknown } | null;
-    if (typeof church?.id !== "string" || typeof church.name !== "string") {
-      this.set({ kind: "error", message: "The organization was not created." });
-      return;
+    const church = result.data as { id?: unknown; name?: unknown } | null;
+    if (result.error || typeof church?.id !== "string" || typeof church.name !== "string") {
+      // Back to the naming step, not to `error`: that state shows the sign-in
+      // form, and this operator IS signed in — signing in again could only
+      // land them here once more, with the reason gone.
+      this.set({ kind: "no-church", email });
+      return result.error?.message ?? "The organization was not created. Try again.";
     }
     // A brand-new church has no saved setup, so this browser's is the seed —
     // the same contract as an existing church's first sign-in.
@@ -288,33 +306,34 @@ export class Account {
     // exactly the one that needs to see its 30 minutes and what they open.
     void this.refreshIncluded();
     void this.refreshBilling();
+    return null;
   }
 
   /// Correct the church's name. Display only — nothing about access hangs off
   /// it — so the console writes it directly rather than through a function.
-  async renameChurch(name: string): Promise<void> {
-    if (!this.client || this.state.kind !== "signed-in") return;
+  ///
+  /// Resolves to null when saved, or to why not. A failure does NOT move the
+  /// account off `signed-in`: it used to set `error`, which is a state the
+  /// door blocks on — a rename that failed mid-service put the sign-in wall
+  /// over the console.
+  async renameChurch(name: string): Promise<string | null> {
+    if (!this.client || this.state.kind !== "signed-in") return null;
     const { church, email } = this.state;
     const trimmed = name.trim();
-    if (!trimmed || trimmed === church.name) return;
+    if (!trimmed || trimmed === church.name) return null;
     const { data, error } = await this.client
       .from("churches")
       .update({ name: trimmed })
       .eq("id", church.id)
       .select("name")
       .maybeSingle();
-    if (error) {
-      this.set({ kind: "error", message: error.message });
-      return;
-    }
+    if (error) return error.message;
     // An update the policy silently filtered returns no row. Reporting success
     // there would leave the console showing a name the database never took.
     const saved = (data as { name?: unknown } | null)?.name;
-    if (typeof saved !== "string") {
-      this.set({ kind: "error", message: "The name was not saved." });
-      return;
-    }
+    if (typeof saved !== "string") return "The name was not saved.";
     this.set({ kind: "signed-in", church: { ...church, name: saved }, email });
+    return null;
   }
 
   async signOut(): Promise<void> {
@@ -350,17 +369,30 @@ export class Account {
     let lookup: { data: unknown; error: { message: string } | null } | typeof TIMED_OUT;
     try {
       lookup = await withinMs(
-        this.client!.from("memberships").select("church_id, churches(id, name)").limit(1),
+        // Oldest first, the same order api/gemini-token.ts asks for: a user
+        // with a second membership (added by hand) must see the organization
+        // that is billed.
+        this.client!
+          .from("memberships")
+          .select("church_id, churches(id, name)")
+          .order("created_at", { ascending: true })
+          .limit(1),
         LOOKUP_TIMEOUT_MS,
         TIMED_OUT,
       );
     } catch (e) {
       lookup = { data: null, error: { message: e instanceof Error ? e.message : String(e) } };
     }
+    // Already through the door as this user: the lookup that failed was a
+    // re-check on a token refresh (the library fires one about hourly), not a
+    // sign-in. Dropping to `error` here raised the sign-in wall over a
+    // running service — feeds still translating, no tally, no End Session.
+    const already = this.state.kind === "signed-in" && this.state.email === email;
     if (lookup === TIMED_OUT) {
+      if (already) return;
       this.settle({
         kind: "error",
-        message: "Could not reach the account service. The console works without it.",
+        message: "Could not reach the account service. Check the connection and sign in again.",
       });
       return;
     }
@@ -368,6 +400,7 @@ export class Account {
     const data = rows as { churches?: { id?: unknown; name?: unknown } }[] | null;
 
     if (error) {
+      if (already) return;
       this.settle({ kind: "error", message: error.message });
       return;
     }

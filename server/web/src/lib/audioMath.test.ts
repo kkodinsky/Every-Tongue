@@ -7,6 +7,8 @@ import {
   faderToGain,
   HOUSE_TRIM_DB,
   litSegments,
+  ClockWatch,
+  CLOCK_STALL_MS,
   rmsToDbfs,
 } from "./audioMath";
 
@@ -88,5 +90,28 @@ describe("faderToGain", () => {
 
   it("trims the house by 10 dB", () => {
     expect(dbToGain(HOUSE_TRIM_DB)).toBeCloseTo(0.3162, 4);
+  });
+});
+
+describe("ClockWatch", () => {
+  it("is quiet while the audio clock advances, however full the queue", () => {
+    const watch = new ClockWatch();
+    for (let t = 0; t < 60; t += 1) expect(watch.stalled(t * 0.25, t * 250)).toBe(false);
+  });
+
+  /// A suspended or parked output stops its clock while audio keeps arriving.
+  /// Everything queued then used to play at once when the device came back.
+  it("calls a clock that has not moved for two seconds stopped", () => {
+    const watch = new ClockWatch();
+    expect(watch.stalled(5, 0)).toBe(false);
+    expect(watch.stalled(5, CLOCK_STALL_MS - 1)).toBe(false);
+    expect(watch.stalled(5, CLOCK_STALL_MS)).toBe(true);
+  });
+
+  it("recovers the moment the clock moves again", () => {
+    const watch = new ClockWatch();
+    watch.stalled(5, 0);
+    expect(watch.stalled(5, 5000)).toBe(true);
+    expect(watch.stalled(5.1, 5100)).toBe(false);
   });
 });

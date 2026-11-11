@@ -56,6 +56,19 @@ beforeEach(() => {
 });
 
 describe("POST /api/signal", () => {
+  // The offer list was the one key anyone could grow without limit, to any
+  // room code. It is trimmed to the newest, never refused: a refusal would
+  // let a full queue keep real phones out.
+  it("keeps only the newest offers in a room's queue", async () => {
+    const { commands, fetcher } = fakeRedis();
+    vi.stubGlobal("fetch", fetcher);
+
+    const res = await POST(request({ action: "offer", room: ROOM, peer: PEER, sdp: "v=0" }));
+
+    expect(res.status).toBe(200);
+    expect(commands[1]).toEqual(["LTRIM", `sig:${ROOM}:offers`, -100, -1]);
+  });
+
   it("stores an offer, stamped with the server's clock, and refreshes the room's expiry", async () => {
     const { commands, fetcher } = fakeRedis();
     vi.stubGlobal("fetch", fetcher);
@@ -64,6 +77,7 @@ describe("POST /api/signal", () => {
     const res = await POST(request({ action: "offer", room: ROOM, peer: PEER, sdp: "v=0" }));
 
     expect(res.status).toBe(200);
+    expect(commands.map((c) => c[0])).toEqual(["RPUSH", "LTRIM", "EXPIRE"]);
     expect(commands[0]?.slice(0, 2)).toEqual(["RPUSH", `sig:${ROOM}:offers`]);
     const stored = JSON.parse(String(commands[0]?.[2])) as Record<string, unknown>;
     expect(stored).toMatchObject({ peer: PEER, sdp: "v=0" });
@@ -71,9 +85,8 @@ describe("POST /api/signal", () => {
     // throws this offer away, and a phone's clock is whatever its owner set.
     expect(stored["at"]).toBeGreaterThanOrEqual(before);
     expect(stored["at"]).toBeLessThanOrEqual(Date.now());
-    expect(commands[1]?.[0]).toBe("EXPIRE");
     // An abandoned room has to disappear on its own; there is no sweeper.
-    expect(commands[1]?.[2]).toBeGreaterThan(0);
+    expect(commands[2]?.[2]).toBeGreaterThan(0);
   });
 
   it("carries a peer's role through to the console", async () => {

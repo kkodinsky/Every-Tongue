@@ -4,6 +4,7 @@ import { feedViews, outputTelemetry, tallyFor, type FeedView } from "../../lib/c
 import { joinUrl, LISTEN_PATH, qrElement, wifiPayload } from "../../lib/joinQr";
 import { DBFS_FLOOR, faderLabel } from "../../lib/audioMath";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "../../lib/noiseGate";
+import { keyLine } from "../../lib/setup";
 import type { TranslationState } from "../../lib/stateMachine";
 import { clockTime, el, formatElapsed, holdInert, pointerHeld } from "../dom";
 import type { AppStore } from "../store";
@@ -64,6 +65,7 @@ export class LiveScreen implements Screen {
   private listenerCode!: HTMLElement;
   private listenerCount!: HTMLElement;
   private listenerHint!: HTMLElement;
+  private listenerReopen!: HTMLButtonElement;
   private listenerExtra!: HTMLElement;
   private listenerQr!: HTMLElement;
   private listenerEnlarge!: HTMLButtonElement;
@@ -239,6 +241,14 @@ export class LiveScreen implements Screen {
     this.listenerCode = el("div", { class: "listener-code" }, ["------"]);
     this.listenerCount = el("div", { class: "listener-count" }, ["—"]);
     this.listenerHint = el("div", { class: "hint" }, [""]);
+    // Only while live with the room closed: the room took itself down (the
+    // signalling store went away) and can be reopened without ending the
+    // service. Without this the only path the screen showed was a restart.
+    this.listenerReopen = el(
+      "button",
+      { class: "subtle", onclick: () => this.store.startListeners() },
+      ["Reopen the room"],
+    );
     // Languages a congregant asked this console to start, which nobody in the
     // booth chose and which each cost another billed session. The feed tiles in
     // ENGINE carry their state; this line is here because it is where the
@@ -262,6 +272,7 @@ export class LiveScreen implements Screen {
         el("div", {}, [
           this.listenerCode,
           this.listenerHint,
+          this.listenerReopen,
           this.listenerExtra,
           this.listenerEnlarge,
         ]),
@@ -497,10 +508,14 @@ export class LiveScreen implements Screen {
     this.listenerHint.textContent = room
       ? `${location.host}${LISTEN_PATH} — or scan, then enter ${room}`
       : active
-        ? "opening…"
+        ? // Live with no room: it closed itself (the signalling store went
+          // away). "opening…" sat here for the rest of the service.
+          "The room closed, so phones cannot join. The session is still running."
         : fixed
           ? `Permanent code — the QR keeps working. The room opens when you go live.`
           : "The room opens when you go live.";
+
+    this.listenerReopen.style.display = !room && active ? "" : "none";
 
     // Named, counted, and against the ceiling — the three things somebody
     // paying for these needs. Absent entirely when nobody has asked for one,
@@ -633,7 +648,13 @@ export class LiveScreen implements Screen {
     // reading a diagnostic wants to see which engine they are on stated, not
     // inferred from its absence.
     this.engineLine.textContent = "Gemini Live";
-    this.keyLine.textContent = `KEY · ${settings.geminiKeys.activeName()}`;
+    // With no key selected a session runs on included time, and "No key" on
+    // a console that is plainly translating read as a fault.
+    this.keyLine.textContent = keyLine({
+      ownKeyName: settings.geminiKeys.selectedId === null ? null : settings.geminiKeys.activeName(),
+      included: this.store.included,
+      active,
+    });
 
     this.routeSummary.replaceChildren(
       el("span", {}, [`source `, el("b", {}, [this.sourceLabel()])]),
@@ -641,9 +662,11 @@ export class LiveScreen implements Screen {
       el("span", {}, [`targets `, el("b", {}, [this.describeTargets()])]),
     );
 
-    this.holdButton.textContent = this.store.channels.some((c) => c.state.kind === "holding")
-      ? "Resume"
-      : "Hold";
+    // The same reading the press acts on (store.toggleHold) and the remote
+    // shows: the hold that was ASKED for. Read from the socket's state, the
+    // label said "Hold" on a held feed that was mid-reconnect, and pressing
+    // it resumed.
+    this.holdButton.textContent = this.store.isHolding ? "Resume" : "Hold";
 
     this.updateListeners(settings.listenersEnabled, active);
 

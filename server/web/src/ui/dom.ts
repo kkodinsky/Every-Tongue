@@ -28,6 +28,38 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+let fieldIds = 0;
+
+/// Tie every `.field`'s label and hint to the control beside them.
+///
+/// The screens build a field as label + control + hint, three siblings. The
+/// text sat next to the control and was never attached to it, so a screen
+/// reader announced "edit text" for Email and "combo box" for Input channel,
+/// and clicking a label focused nothing (2026-11-11 review). Done here in one
+/// pass rather than at twenty-odd call sites, and safe to run again: a label
+/// that already points somewhere is left alone.
+export function linkFieldLabels(root: ParentNode): void {
+  for (const field of Array.from(root.querySelectorAll<HTMLElement>(".field"))) {
+    const control = Array.from(
+      field.querySelectorAll<HTMLElement>("input, select, textarea"),
+    ).find((c) => c.closest("label") === null && c.closest(".field") === field);
+    if (!control) continue;
+    const labels = Array.from(field.children).filter(
+      (child): child is HTMLLabelElement => child.tagName === "LABEL",
+    );
+    const name = labels.find((l) => !l.classList.contains("hint"));
+    const hint = labels.find((l) => l.classList.contains("hint"));
+    if (name && !name.htmlFor) {
+      if (!control.id) control.id = `field-${++fieldIds}`;
+      name.htmlFor = control.id;
+    }
+    if (hint && !control.hasAttribute("aria-describedby")) {
+      if (!hint.id) hint.id = `field-hint-${++fieldIds}`;
+      control.setAttribute("aria-describedby", hint.id);
+    }
+  }
+}
+
 export function formatElapsed(ms: number): string {
   const totalSeconds = Math.floor(ms / 1000);
   const hours = Math.floor(totalSeconds / 3600);

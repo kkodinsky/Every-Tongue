@@ -65,6 +65,8 @@ export class SetupScreen implements Screen {
   /// Screen state, not account state: whether the operator has opened the name
   /// field on a church that already has one.
   private renaming = false;
+  /// Why the last rename was refused, shown while the field is still open.
+  private renameError: string | null = null;
 
   private readonly rows = new Map<
     string,
@@ -265,6 +267,7 @@ export class SetupScreen implements Screen {
   /// with the current name so a correction is an edit, not a retype.
   private setRenaming(renaming: boolean): void {
     this.renaming = renaming;
+    this.renameError = null;
     const state = this.store.account.state;
     if (renaming && state.kind === "signed-in") this.churchNameInput.value = state.church.name;
     this.updateChurch();
@@ -277,8 +280,15 @@ export class SetupScreen implements Screen {
     if (!name) return;
     this.saveNameButton.disabled = true;
     try {
-      await this.store.account.renameChurch(name);
-      this.renaming = false;
+      const refused = await this.store.account.renameChurch(name);
+      this.renameError = refused;
+      if (refused === null) {
+        this.renaming = false;
+      } else {
+        // Said in place (updateChurch), with the field still open to try again.
+        this.store.errorLog.record(Date.now(), "error", `organization name not saved: ${refused}`);
+      }
+      this.updateChurch();
     } finally {
       this.saveNameButton.disabled = false;
     }
@@ -301,9 +311,15 @@ export class SetupScreen implements Screen {
 
     this.churchName.textContent = signedIn ? state.church.name : "No organization signed in";
     this.churchName.classList.toggle("dim", !signedIn);
-    this.churchSub.textContent = signedIn
-      ? state.email
-      : "Settings are saved in this browser only · reload to sign in";
+    this.churchSub.textContent = !signedIn
+      ? "Settings are saved in this browser only · reload to sign in"
+      : this.renaming && this.renameError
+        ? `Not saved: ${this.renameError}`
+        : state.email;
+    // Not during a session: signing out takes included time and the phone
+    // relay away from feeds that are on air, at their next reconnect.
+    this.signOutButton.disabled = this.store.sessionOpen;
+    this.signOutButton.title = this.store.sessionOpen ? "End the session to sign out" : "";
 
     const billing = signedIn ? state.church.billing : undefined;
     const view = billing ? describePlan(billing) : null;

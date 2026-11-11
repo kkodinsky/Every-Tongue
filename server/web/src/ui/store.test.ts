@@ -409,6 +409,246 @@ describe("on-demand feeds", () => {
     expect(store.errorLog.entries.map((e) => e.message).join(" ")).toContain("on-demand limit");
   });
 
+  // The loop the 2026-11-11 review found: ask for a language, leave, wait out
+  // the grace period, ask again — on included time a ten-minute slice per lap,
+  // because the feed was stopped with most of its paid slice unused.
+  /// An on-request feed on included time: live, and holding a slice that
+  /// runs out ten minutes after it started.
+  const paidFeed = async () => {
+    await store.startOnDemandFeed("ko");
+    const feed = extras[0] as FakeChannel & { paidUntilMs: number | null };
+    feed.state = { kind: "live" };
+    feed.paidUntilMs = 10 * 60_000;
+    return feed;
+  };
+
+  it("lets an empty feed run out the included time it already paid for", async () => {
+    const feed = await paidFeed();
+
+    clock = 91_000; // past the grace period with nobody on it
+    store.sweepOnDemandFeeds();
+    expect(feed.stopped).toBe(false);
+
+    // The phone that asks again lands on the running feed: nothing new starts.
+    await store.startOnDemandFeed("ko");
+    expect(extras).toHaveLength(1);
+
+    clock = 10 * 60_000 - 90_000; // before the reconnect that would buy another
+    store.sweepOnDemandFeeds();
+    expect(feed.stopped).toBe(true);
+  });
+
+  // THE ONE THAT MATTERS. Every reconnect buys a slice, and during an outage
+  // a feed keeps reconnecting. If each purchase pushed the hold out, a feed
+  // nobody is on would buy its way through the outage a slice at a time.
+  it("does not let a slice bought while empty keep the feed alive", async () => {
+    const feed = await paidFeed();
+    clock = 91_000;
+    store.sweepOnDemandFeeds();
+
+    feed.paidUntilMs = 30 * 60_000; // a reconnect bought another, later, slice
+    clock = 10 * 60_000 - 90_000;
+    store.sweepOnDemandFeeds();
+
+    expect(feed.stopped).toBe(true);
+  });
+
+  it("stops an empty feed that has dropped, rather than let it reconnect for nobody", async () => {
+    const feed = await paidFeed();
+    feed.state = { kind: "reconnecting", attempt: 1 } as ChannelHandle["state"];
+
+    clock = 91_000;
+    store.sweepOnDemandFeeds();
+
+    expect(feed.stopped).toBe(true);
+  });
+
+  /// What the sweep sees as "the phones currently on a language".
+  const listeningTo = (...languages: string[]) => {
+    (store as unknown as { broadcast: unknown }).broadcast = {
+      listeners: languages.map((language) => ({ language })),
+      room: "ABCDEF",
+      stop() {},
+    };
+  };
+
+  it("starts the hold afresh once somebody has been on the feed", async () => {
+    const feed = await paidFeed();
+    clock = 91_000;
+    store.sweepOnDemandFeeds(); // held to the first slice, ending at 10:00
+
+    // A listener joins; the feed reconnects onto a new slice; they leave.
+    listeningTo("ko");
+    clock = 9 * 60_000;
+    store.sweepOnDemandFeeds();
+    feed.paidUntilMs = 20 * 60_000;
+    listeningTo();
+    clock = 12 * 60_000;
+    store.sweepOnDemandFeeds();
+    clock = 14 * 60_000;
+    store.sweepOnDemandFeeds();
+    expect(feed.stopped).toBe(false); // running out the slice it emptied on
+
+    clock = 20 * 60_000 - 90_000;
+    store.sweepOnDemandFeeds();
+    expect(feed.stopped).toBe(true);
+  });
+
+  /// A feed caught mid-reconnect when its listener leaves is holding the slice
+  /// that has just run out. The hold is taken once it is translating again.
+  it("takes the hold from a feed that is translating, not one mid-reconnect", async () => {
+    const feed = await paidFeed();
+    listeningTo("ko");
+    store.sweepOnDemandFeeds();
+    listeningTo();
+    feed.state = { kind: "reconnecting", attempt: 1 } as ChannelHandle["state"];
+    clock = 10 * 60_000;
+    store.sweepOnDemandFeeds(); // empties here, on the expired first slice
+
+    feed.state = { kind: "live" };
+    feed.paidUntilMs = 20 * 60_000; // the reconnect's slice
+    clock = 10 * 60_000 + 91_000;
+    store.sweepOnDemandFeeds();
+
+    expect(feed.stopped).toBe(false);
+  });
+
+  it("stops holding a feed that has moved to the organization's own key", async () => {
+    const feed = await paidFeed();
+    clock = 91_000;
+    store.sweepOnDemandFeeds();
+    expect(feed.stopped).toBe(false);
+
+    feed.paidUntilMs = null; // reconnected on a key the operator just added
+    clock = 92_000;
+    store.sweepOnDemandFeeds();
+
+    expect(feed.stopped).toBe(true);
+  });
+
+  /// An empty feed that drops must not reconnect: that buys a slice for nobody.
+  it("tells a feed when nobody is on it, and when somebody is again", async () => {
+    const feed = (await paidFeed()) as FakeChannel & { unattended?: boolean };
+    (feed as unknown as ChannelHandle).setUnattended = (u) => void (feed.unattended = u);
+
+    clock = 30_000; // inside the grace period: the listener may be on their way back
+    store.sweepOnDemandFeeds();
+    expect(feed.unattended).toBe(false);
+
+    clock = 91_000;
+    store.sweepOnDemandFeeds();
+    expect(feed.unattended).toBe(true);
+
+    listeningTo("ko");
+    store.sweepOnDemandFeeds();
+    expect(feed.unattended).toBe(false);
+  });
+
+  // A held feed that dropped with nobody on it has stopped itself. Left
+  // registered, it was offered as running and refused everyone who asked.
+  it("starts a stopped feed afresh for the phone that asks for it", async () => {
+    const feed = await paidFeed();
+    feed.state = { kind: "idle" }; // it stopped itself; the sweep has not run yet
+
+    expect(await store.startOnDemandFeed("ko")).not.toBeNull();
+
+    expect(extras).toHaveLength(2);
+    expect(extras[1]?.started).toBe(true);
+  });
+
+  it("clears a stopped feed even while a phone is still connected to it", async () => {
+    const feed = await paidFeed();
+    listeningTo("ko"); // a peer holding the ended track
+    feed.state = { kind: "idle" };
+
+    store.sweepOnDemandFeeds();
+
+    expect(store.onDemand.has("ko")).toBe(false);
+  });
+
+  // The sweep only runs once a second. In between, a listener who rejoins a
+  // held feed must already be safe from a drop ending it under them.
+  it("marks a feed attended the moment somebody rejoins it", async () => {
+    const feed = (await paidFeed()) as FakeChannel & { unattended?: boolean };
+    (feed as unknown as ChannelHandle).setUnattended = (u) => void (feed.unattended = u);
+    clock = 91_000;
+    store.sweepOnDemandFeeds();
+    expect(feed.unattended).toBe(true);
+
+    await store.startOnDemandFeed("ko"); // no sweep in between
+
+    expect(feed.unattended).toBe(false);
+  });
+
+  it("never evicts a feed a phone is on or joining, whatever the last sweep saw", async () => {
+    build(1);
+    const feed = await paidFeed();
+    clock = 91_000;
+    store.sweepOnDemandFeeds(); // empty past grace: evictable
+    listeningTo("ko"); // …and then somebody rejoins, before the next sweep
+
+    expect(store.onDemandHeadroom).toBe(0);
+    expect(await store.startOnDemandFeed("ja")).toBeNull();
+    expect(feed.stopped).toBe(false);
+  });
+
+  // The visiting family: both places under the ceiling are held by feeds
+  // nobody is on, and Korean used to be refused for minutes.
+  it("lets an empty held feed give way to a language somebody is asking for", async () => {
+    build(1);
+    const feed = await paidFeed();
+    clock = 91_000;
+    store.sweepOnDemandFeeds();
+    expect(feed.stopped).toBe(false);
+    expect(store.onDemandHeadroom).toBe(1); // so the phones' menu still offers it
+
+    expect(await store.startOnDemandFeed("ja")).not.toBeNull();
+
+    expect(feed.stopped).toBe(true);
+    expect(extras.map((c) => c.targetLanguage)).toEqual(["ko", "ja"]);
+  });
+
+  // Two families through the door together must both be served; a door code
+  // rotating languages must not get a slice per ask.
+  it("makes room for a burst, then stops until the window moves on", async () => {
+    build(1);
+    await paidFeed();
+    const languages = ["ja", "es", "de", "fr"];
+    const outcomes: boolean[] = [];
+    for (const language of languages) {
+      clock += 91_000; // the feed before it is empty past its grace period
+      store.sweepOnDemandFeeds();
+      const started = (await store.startOnDemandFeed(language)) !== null;
+      outcomes.push(started);
+      if (started) {
+        const feed = extras[extras.length - 1] as FakeChannel & { paidUntilMs: number | null };
+        feed.state = { kind: "live" };
+        feed.paidUntilMs = clock + 10 * 60_000;
+      }
+    }
+    // Three give way inside the quarter hour; the fourth ask is refused.
+    expect(outcomes).toEqual([true, true, true, false]);
+    expect(store.onDemandHeadroom).toBe(0);
+
+    // Keep the feed in the way held well past the window, so what lets the
+    // next language in is the window moving on and not its slice running out.
+    const held = extras[extras.length - 1] as FakeChannel & { paidUntilMs: number | null };
+    (store.onDemand.get(held.targetLanguage) as { heldUntilMs?: number | null }).heldUntilMs =
+      clock + 60 * 60_000;
+    held.paidUntilMs = clock + 60 * 60_000;
+
+    // The first eviction was three 91 s laps ago; stop a second short of it
+    // ageing out of the fifteen-minute window.
+    clock += 15 * 60_000 - 91_000 * 3 - 1000;
+    store.sweepOnDemandFeeds();
+    expect(await store.startOnDemandFeed("fr")).toBeNull();
+
+    clock += 1000;
+    store.sweepOnDemandFeeds();
+    expect(await store.startOnDemandFeed("fr")).not.toBeNull();
+    expect(held.stopped).toBe(true); // it gave way: an eviction, not an expiry
+  });
+
   // A ceiling of zero is a church that has decided phones get exactly the
   // languages the desk configured. It has to be a real refusal, and the menu
   // has to stop offering what would be refused.
@@ -839,6 +1079,7 @@ describe("AppStore — the paired remote", () => {
 
     it("refuses a language this build cannot speak", () => {
       store.goLive();
+      store.startListeners();
       expect(store.applyRemoteCommand({ do: "startFeed", lang: "xx" })).toBe(
         "this build does not speak that language",
       );
@@ -848,6 +1089,7 @@ describe("AppStore — the paired remote", () => {
       // Opening a second session for it would pay twice for one sermon AND
       // hide a broken headset feed behind a working phone one.
       store.goLive();
+      store.startListeners();
       expect(store.applyRemoteCommand({ do: "startFeed", lang: "en" })).toBe(
         "a configured feed already speaks it",
       );
@@ -856,9 +1098,20 @@ describe("AppStore — the paired remote", () => {
     it("refuses a language past the church's own ceiling", () => {
       settings.onDemandFeedLimit = 0;
       store.goLive();
+      store.startListeners();
       expect(store.applyRemoteCommand({ do: "startFeed", lang: "ko" })).toBe(
         "the extra-feed limit (0) is reached",
       );
+    });
+
+    // An extra feed plays to phones only, and only the room's own tick ever
+    // reaps one. Started with the room closed it billed until End Session.
+    it("refuses an extra language while phones are off", () => {
+      store.goLive();
+      expect(store.applyRemoteCommand({ do: "startFeed", lang: "ko" })).toBe(
+        "phones are off — turn listeners on first",
+      );
+      expect(store.remoteSnapshot().startable).toEqual([]);
     });
 
     it("starts a language on request", () => {
@@ -880,6 +1133,7 @@ describe("AppStore — the paired remote", () => {
         },
       });
       store.goLive();
+      store.startListeners();
       expect(store.applyRemoteCommand({ do: "startFeed", lang: "ko" })).toBeNull();
       expect(extra.started).toBe(true);
       // Not awaited, so a second ask lands on the feed already starting.
@@ -946,6 +1200,7 @@ describe("AppStore — the paired remote", () => {
 
     it("offers only languages it would actually start", () => {
       store.goLive();
+      store.startListeners();
       const startable = store.remoteSnapshot().startable.map((s) => s.code);
       expect(startable.length).toBeGreaterThan(0);
       // Never a language already running, and never one on a configured slot.

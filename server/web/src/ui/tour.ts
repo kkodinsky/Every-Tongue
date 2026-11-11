@@ -167,7 +167,8 @@ export class Tour {
     // pre-scroll position, and the scroll listener corrects it as the
     // animation runs.
     if (options.scroll) {
-      target.scrollIntoView({ block: "center", behavior: "smooth" });
+      const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+      target.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
       // A backstop for the cases scroll events do not cover: a page that did
       // not need to scroll at all, and late layout from fonts loading.
       setTimeout(() => this.placeCurrent(), 160);

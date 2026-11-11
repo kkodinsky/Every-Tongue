@@ -86,3 +86,40 @@ export function linearVolumeToFader(gain: number): number {
 export function faderToLinearVolume(position: number): number {
   return faderToGain(position);
 }
+
+/// Notices an audio clock that has stopped advancing.
+///
+/// Translated audio is butt-joined on a cursor that only ever moves forward.
+/// If the output clock stops — the context suspends when a USB interface is
+/// pulled, or the browser parks it — the cursor keeps running away from it for
+/// as long as audio arrives, and when the clock comes back the whole pile
+/// plays: a translation minutes behind the speaker, with no way to catch up
+/// short of ending the session (2026-11-11 review). So while the clock is
+/// stopped, chunks are dropped instead of queued.
+///
+/// "Stopped" is judged on evidence, never on how far ahead the queue is: a
+/// running clock with a long queue is the translator delivering a passage
+/// faster than real time, and dropping any of that would put holes in a
+/// sentence. A context that reports itself suspended is one kind of evidence;
+/// this is the other — the clock reading the same value across two seconds of
+/// wall time, which a running context never does.
+export class ClockWatch {
+  private clockS = -1;
+  private sinceMs = 0;
+
+  /// Feed it the audio clock and the wall clock each time a chunk arrives.
+  /// True once the audio clock has not moved for `afterMs` of wall time.
+  stalled(clockS: number, wallMs: number, afterMs: number = CLOCK_STALL_MS): boolean {
+    if (clockS !== this.clockS) {
+      this.clockS = clockS;
+      this.sinceMs = wallMs;
+      return false;
+    }
+    return wallMs - this.sinceMs >= afterMs;
+  }
+}
+
+/// How long an unmoving audio clock is tolerated before it counts as stopped.
+/// Chunks arrive several times a second and a running clock advances between
+/// any two of them, so two seconds cannot be a healthy device.
+export const CLOCK_STALL_MS = 2000;

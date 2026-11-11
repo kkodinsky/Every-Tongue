@@ -1,4 +1,4 @@
-import { dbToGain, faderToGain, HOUSE_TRIM_DB } from "../lib/audioMath";
+import { ClockWatch, dbToGain, faderToGain, HOUSE_TRIM_DB } from "../lib/audioMath";
 import { CaptionBuffer } from "../lib/captionBuffer";
 import {
   buildAudioChunk,
@@ -207,6 +207,32 @@ export class GeminiChannel implements ChannelHandle {
   /// Whether the current session runs on included time rather than own key.
   private onIncluded = false;
   private capLiftRefused = false;
+  /// An included-time token that was paid for and never presented to an open
+  /// socket (the socket never opened, or the microphone failed first). It is
+  /// used by the next start() while Google will still open a session with it,
+  /// instead of buying another slice for a connection that never happened.
+  private spareGrant: { grant: IncludedGrant; at: number } | null = null;
+  /// Slices bought since this feed was last live, and when the last one was.
+  /// Every start() used to buy a fresh ten-minute slice, and the reconnect
+  /// ladder never stops — so an outage at Google's end spent the whole balance
+  /// in minutes on sessions that never ran (found in review, 2026-11-11).
+  private unpaidSlices = 0;
+  private lastSliceAtMs = 0;
+  /// When the slice of included time this feed last bought runs out; null on
+  /// the organization's own key and before the first purchase.
+  private paidUntil: number | null = null;
+
+  /// Set by the console while no phone is on this (on-request) feed.
+  private unattended = false;
+  setUnattended(unattended: boolean): void {
+    this.unattended = unattended;
+  }
+
+  /// See ChannelHandle.paidUntilMs: what lets the console run an empty
+  /// on-request feed to the end of a slice it has already paid for.
+  get paidUntilMs(): number | null {
+    return this.paidUntil;
+  }
 
   constructor(private readonly deps: GeminiDeps) {
     this.targetLanguage = deps.targetLanguage;
@@ -232,6 +258,8 @@ export class GeminiChannel implements ChannelHandle {
     }
     const epoch = ++this.startEpoch;
     this.setState({ kind: "connecting" });
+    // What the last attempt died of, without the suffixes this channel adds.
+    const previousError = this.lastError?.split(" — ")[0] ?? null;
     this.lastError = null;
     // Close the line, keep the pane. A reconnect every ~10 minutes is ordinary
     // operation here, and wiping the captions each time made a routine event
@@ -245,34 +273,17 @@ export class GeminiChannel implements ChannelHandle {
       const apiKey = this.deps.apiKey();
       let grant: IncludedGrant | null = null;
       this.onIncluded = false;
+      // On its own key from here on (billed by use): whatever slice an
+      // earlier socket bought is no longer what this feed is running on.
+      if (apiKey) this.paidUntil = null;
       if (!apiKey) {
         if (!this.deps.includedToken) {
-          throw new Error("No Gemini API key selected — add your organization's key in Settings.");
+          throw new SetupFault("No Gemini API key selected — add your organization's key in Settings.");
         }
-        try {
-          grant = await this.deps.includedToken();
-        } catch (e) {
-          // A deployment that is not set up for included time is a fact, not a
-          // blip: said once, not retried every few seconds.
-          if (e instanceof Error && (e as { permanent?: boolean }).permanent) throw e;
-          // Our server or the network, not this channel: a drop, retried.
-          throw new SocketNeverOpened("could not reach the included-time service");
-        }
-        if (!grant) {
-          throw new Error(
-            "Included translation time is used up — add your organization's own key in Settings, or ask us for more time.",
-          );
-        }
-        if (this.cancelled(epoch)) return;
-        this.onIncluded = true;
-        if (grant.remaining < INCLUDED_WARN_SECONDS) {
-          this.diag(
-            grant.remaining > 0
-              ? `included time: ${Math.floor(grant.remaining / 60)} min left after this session — top up before it runs out`
-              : `included time: this is the last of it (${Math.round(grant.seconds / 60)} min) — the feed stops when it ends`,
-            true,
-          );
-        }
+        // Decided before the microphone is touched, so a paused feed holds
+        // nothing while it waits.
+        const spareLive = this.spareGrant !== null && Date.now() - this.spareGrant.at < GRANT_REUSE_MS;
+        if (!spareLive && this.mustWaitToBuy()) throw this.pausedFault(previousError);
       }
       if (this.cancelled(epoch)) return;
 
@@ -313,6 +324,60 @@ export class GeminiChannel implements ChannelHandle {
         this.diag(`input gate unavailable, running ungated: ${String(e)}`, true);
       }
 
+      // Included time is bought HERE — after the microphone and the gate,
+      // immediately before the socket it is for. Bought first, a microphone
+      // that was unplugged or refused cost a ten-minute slice per attempt for
+      // a session that could never have started.
+      if (!apiKey) {
+        const spare = this.spareGrant;
+        this.spareGrant = null;
+        let boughtAt = Date.now();
+        if (spare && Date.now() - spare.at < GRANT_REUSE_MS) {
+          grant = spare.grant;
+          boughtAt = spare.at;
+        } else {
+          // Asked again, now that the microphone has taken its time: a spare
+          // that expired meanwhile must not slip a purchase past the wait.
+          if (this.mustWaitToBuy()) throw this.pausedFault(previousError);
+          try {
+            grant = await this.deps.includedToken!();
+          } catch (e) {
+            // A deployment that is not set up for included time is a fact,
+            // not a blip: said once, not retried every few seconds.
+            if (e instanceof Error && (e as { permanent?: boolean }).permanent) throw e;
+            // Something the operator can put right while the session runs
+            // (signed out): FAILED, and asked again on the slow timer.
+            if (e instanceof Error && (e as { retryLater?: boolean }).retryLater) {
+              throw new OperatorFault(e.message);
+            }
+            // Our server or the network, not this channel: a drop, retried.
+            throw new SocketNeverOpened("could not reach the included-time service");
+          }
+          if (grant) {
+            this.unpaidSlices += 1;
+            this.lastSliceAtMs = boughtAt;
+            this.paidUntil = boughtAt + grant.seconds * 1000;
+          }
+        }
+        if (!grant) {
+          throw new SetupFault(
+            "Included translation time is used up — add your organization's own key in Settings, or ask us for more time.",
+          );
+        }
+        // Held as spare until a socket actually opens with it (below).
+        this.spareGrant = { grant, at: boughtAt };
+        if (this.cancelled(epoch)) return;
+        this.onIncluded = true;
+        if (grant.remaining < INCLUDED_WARN_SECONDS) {
+          this.diag(
+            grant.remaining > 0
+              ? `included time: ${Math.floor(grant.remaining / 60)} min left after this session — top up before it runs out`
+              : `included time: this is the last of it (${Math.round(grant.seconds / 60)} min) — the feed stops when it ends`,
+            true,
+          );
+        }
+      }
+
       // Socket first, then audio: setup must be acknowledged before chunks.
       const ws = new WebSocket(
         grant
@@ -343,7 +408,11 @@ export class GeminiChannel implements ChannelHandle {
       };
 
       await new Promise<void>((resolve, reject) => {
-        ws.onopen = () => resolve();
+        ws.onopen = () => {
+          // Presented: the token's one use is spent whatever happens next.
+          if (grant && this.spareGrant?.grant === grant) this.spareGrant = null;
+          resolve();
+        };
         ws.onerror = () => reject(new SocketNeverOpened("Gemini socket failed to connect"));
         setTimeout(() => reject(new SocketNeverOpened("Gemini socket open timed out")), 15000);
       });
@@ -411,15 +480,62 @@ export class GeminiChannel implements ChannelHandle {
       this.ws = null;
       this.releaseEverything();
       const reason = e instanceof Error ? e.message : "Gemini start failed";
+      // Retries that would only spend included time are paused, not ended:
+      // FAILED on the band, asked again on the slow timer, bought again only
+      // once the probe interval has passed.
+      if (e instanceof IncludedPaused) {
+        this.stalled = true;
+        this.failStalled(reason, false);
+        return;
+      }
+      if (e instanceof OperatorFault) {
+        this.stalled = true;
+        this.failStalled(reason);
+        return;
+      }
       // Except on a feed that is already retrying after an outage: a USB
       // interface that blinked during one retry must not end the retries.
       if (this.stalled) {
         this.failStalled(reason);
         return;
       }
+      // Or on a feed that was live and is coming back from a routine drop.
+      // The microphone is released and re-acquired on every reconnect — about
+      // every ten minutes — and an interface that was busy for that one
+      // moment used to end the feed for the rest of the service. A fault of
+      // SETUP (no key, no time left) is still said once: retrying cannot fix it.
+      const permanent =
+        e instanceof SetupFault ||
+        (e as { permanent?: boolean } | null)?.permanent === true ||
+        // The browser was told not to give this page the microphone. Asking
+        // again gets the same answer until somebody changes the permission.
+        (e as { name?: string } | null)?.name === "NotAllowedError";
+      if (this.reconnectAttempt > 0 && !permanent) {
+        this.handleDrop(reason);
+        return;
+      }
       this.lastError = reason;
       this.setState({ kind: "failed", message: this.lastError });
     }
+  }
+
+  /// Whether the next slice has to wait. The first few are bought as fast as
+  /// the reconnect ladder asks; after that each waits a little longer than
+  /// the last, up to UNPAID_GAP_MAX_MS. Silence is the failure this product
+  /// exists to prevent, so the wait is kept SHORT: it bounds what an outage
+  /// at Google's end can spend without leaving a language dark for long
+  /// after the service is back.
+  private mustWaitToBuy(): boolean {
+    const over = this.unpaidSlices - FREE_UNPAID_SLICES;
+    if (over < 0) return false;
+    const gap = Math.min(UNPAID_GAP_BASE_MS * 2 ** over, UNPAID_GAP_MAX_MS);
+    return Date.now() - this.lastSliceAtMs < gap;
+  }
+
+  private pausedFault(previousError: string | null): IncludedPaused {
+    return new IncludedPaused(
+      `${previousError ?? "The translation service is not answering"} — waiting before spending more included time; trying again within a few minutes`,
+    );
   }
 
   /// The server accepted the setup: this socket is now a session.
@@ -432,6 +548,7 @@ export class GeminiChannel implements ChannelHandle {
     // compound until the gap was minutes long.
     this.reconnectAttempt = 0;
     this.stalled = false;
+    this.unpaidSlices = 0;
     this.setState({ kind: this.holdRequested ? "holding" : "live" });
     this.diag(
       `live: auto→${this.targetLanguage} ` +
@@ -489,6 +606,15 @@ export class GeminiChannel implements ChannelHandle {
   /// stream and two AudioContexts — an hour of service is six leaks.
   private handleDrop(message: string, code?: number): void {
     if (this.reconnectTimer !== null) return; // one restart per drop
+    // Nobody is on this feed (see setUnattended): a reconnect would buy
+    // another slice of included time, or open another billed session, for no
+    // listener. It ends here; the console removes it, and a phone that asks
+    // for the language again starts it fresh.
+    if (this.unattended) {
+      this.diag(`${message} — nobody listening, not reconnecting`, true);
+      this.stop();
+      return;
+    }
     this.clearSetupTimer();
     this.lastError = message;
 
@@ -549,13 +675,13 @@ export class GeminiChannel implements ChannelHandle {
   /// for as long as it stays failed, so a network that comes back brings the
   /// feed back — and, because the playback graph is kept, its phones too —
   /// without anyone in the booth. End (stop()) clears the retry.
-  private failStalled(reason: string): void {
-    this.lastError = `${reason} — retrying every ${STALLED_RETRY_MS / 1000} s`;
+  private failStalled(reason: string, sayRetry = true): void {
+    this.lastError = sayRetry ? `${reason} — retrying every ${STALLED_RETRY_MS / 1000} s` : reason;
     this.setState({ kind: "failed", message: this.lastError });
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       if (this._state.kind !== "failed") return;
-      this.diag("retrying a failed feed", true);
+      if (sayRetry) this.diag("retrying a failed feed", true);
       void this.start();
     }, STALLED_RETRY_MS);
   }
@@ -757,6 +883,10 @@ export class GeminiChannel implements ChannelHandle {
     }
   }
 
+  private clockWatch = new ClockWatch();
+  /// One log line per stalled-output episode, not one per dropped chunk.
+  private outputStalled = false;
+
   private schedule(samples: Float32Array): void {
     const { router, output } = this.deps;
     if (router && output) {
@@ -770,6 +900,28 @@ export class GeminiChannel implements ChannelHandle {
     const context = this.playContext;
     const gain = this.playGain;
     if (!context || !gain || samples.length === 0) return;
+    // Not playing: dropped rather than piled up to play minutes late when the
+    // device returns. Judged on evidence that the clock has stopped (see
+    // ClockWatch), never on how long the queue is.
+    const playState = context.state as string;
+    if (
+      playState === "suspended" ||
+      playState === "interrupted" ||
+      this.clockWatch.stalled(context.currentTime, Date.now())
+    ) {
+      void context.resume().catch(() => {});
+      if (!this.outputStalled) {
+        this.outputStalled = true;
+        this.diag(
+          `output is not playing (audio device ${context.state}) — translated audio is being ` +
+            "dropped until it resumes. Click this window if it has not been clicked since it " +
+            "loaded, and check the audio device.",
+          true,
+        );
+      }
+      return;
+    }
+    this.outputStalled = false;
     const buffer = context.createBuffer(1, samples.length, GEMINI_OUTPUT_RATE);
     buffer.getChannelData(0).set(samples);
     const node = context.createBufferSource();
@@ -808,6 +960,9 @@ export class GeminiChannel implements ChannelHandle {
     this.reconnectAttempt = 0;
     this.stalled = false;
     this.holdRequested = false;
+    this.spareGrant = null;
+    this.unpaidSlices = 0;
+    this.paidUntil = null;
     this.captions.reset();
     // Per-session totals: a reconnect keeps counting, ending the service does not.
     this.spoken = NO_SPOKEN_AUDIO;
@@ -857,10 +1012,27 @@ export class GeminiChannel implements ChannelHandle {
   /// applied at once when the feed is live, and remembered for the moment it
   /// next is — a feed mid-reconnect comes back held if the operator asked.
   toggleHold(): void {
-    if (this._state.kind === "idle" || this._state.kind === "failed") return;
-    this.holdRequested = !this.holdRequested;
-    if (this._state.kind === "live" && this.holdRequested) this.setState({ kind: "holding" });
-    else if (this._state.kind === "holding" && !this.holdRequested) this.setState({ kind: "live" });
+    this.setHold(!this.holdRequested);
+  }
+
+  /// What was asked for, whatever the socket is doing right now.
+  get holdWanted(): boolean {
+    return this.holdRequested;
+  }
+
+  /// Hold as the state wanted, not a flip. The store used to decide whether to
+  /// toggle from `state.kind === "holding"`, which a feed mid-reconnect never
+  /// is: Hold then Resume during one feed's ten-minute reconnect left that
+  /// language held — silent in the room — and a remote's repeated "hold"
+  /// flipped it back off (found in review, 2026-11-11).
+  ///
+  /// Recorded on a FAILED feed too: one that is retrying comes back in the
+  /// state asked for, rather than in whatever was asked before it failed.
+  setHold(held: boolean): void {
+    if (this._state.kind === "idle") return;
+    this.holdRequested = held;
+    if (this._state.kind === "live" && held) this.setState({ kind: "holding" });
+    else if (this._state.kind === "holding" && !held) this.setState({ kind: "live" });
   }
 
   setVolume(volume: number): void {
@@ -889,6 +1061,33 @@ export class GeminiChannel implements ChannelHandle {
 /// The handshake never completed: connection refused, DNS, or the open timed
 /// out. Named so start()'s catch can tell a drop from a local failure.
 class SocketNeverOpened extends Error {}
+/// Setup is unfinished (no key, no included time left): retrying cannot help.
+class SetupFault extends Error {}
+/// Included time would be spent on a retry that has not worked several times.
+class IncludedPaused extends Error {}
+/// The operator can fix this without ending the session (sign in again).
+class OperatorFault extends Error {}
+
+/// How long an unpresented token is reused. Google opens a session with it
+/// for 60 s after it is minted (OPEN_WINDOW_SECONDS in api/gemini-token.ts).
+const GRANT_REUSE_MS = 45_000;
+/// Slices a feed may buy without once going live before each further one
+/// has to wait.
+const FREE_UNPAID_SLICES = 3;
+/// The wait before the next, doubling each time (30 s, 1 min, 2 min) up to the
+/// maximum. A waiting feed is asked again on the 30 s stalled timer, so the
+/// longest a language stays dark after the service answers again is the
+/// maximum plus one tick: about three and a half minutes.
+///
+/// THE TRADE, stated: this is silence against spend, and it leans to silence
+/// being worse. A feed that keeps failing AFTER our server has sold it a
+/// token (Google down or refusing; a firewall that passes HTTPS and blocks
+/// the socket) buys about two dozen slices an hour — four times what a live
+/// feed uses, where main bought well over a hundred. A longer maximum spends
+/// less and stays dark longer. A venue whose network is simply down buys
+/// nothing: the token request fails too.
+const UNPAID_GAP_BASE_MS = 30_000;
+const UNPAID_GAP_MAX_MS = 3 * 60_000;
 
 /// One session's worth of included time: a token for the Constrained
 /// endpoint, how long it lasts, and what the organization has left after it.

@@ -144,7 +144,15 @@
 
     <!-- The confirm sheet for End Session. A control that ends the service must
          not be one stray thumb away on a device carried around a building. -->
-    <div id="confirm" class="confirm" hidden>
+    <div
+      id="confirm"
+      class="confirm"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="confirmTitle"
+      aria-describedby="confirmBody"
+      hidden
+    >
       <div class="confirm-inner">
         <h2 id="confirmTitle">End the session?</h2>
         <p id="confirmBody">

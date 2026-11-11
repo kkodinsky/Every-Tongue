@@ -1,6 +1,10 @@
 import { el } from "../dom";
 import type { AppStore } from "../store";
 
+/// What the auth service requires (supabase/config.toml,
+/// minimum_password_length). Said before the request rather than after it.
+const MIN_PASSWORD = 12;
+
 /// The door. Sign in, create an account, or name a church — whichever of those
 /// the operator's situation calls for — shown instead of the console until
 /// identity is settled.
@@ -24,6 +28,8 @@ export class GateScreen {
   /// own answer to an empty form is "Anonymous sign-ins are disabled", which
   /// tells an operator nothing they can act on.
   private formError: string | null = null;
+  /// Why the organization could not be created, shown on the naming step.
+  private nameError: string | null = null;
 
   private title!: HTMLElement;
   private blurb!: HTMLElement;
@@ -37,6 +43,7 @@ export class GateScreen {
   private nameInput!: HTMLInputElement;
   private nameButton!: HTMLButtonElement;
   private signOutRow!: HTMLElement;
+  private backRow!: HTMLElement;
   private forgotRow!: HTMLElement;
   /// The hairline-separated panel the escape hatch sits in. Held so it can be
   /// hidden WITH its contents — an empty panel reads as a broken layout.
@@ -183,12 +190,28 @@ export class GateScreen {
       el("div", { class: "field" }, [
         el("label", {}, ["New password"]),
         this.newPasswordInput,
-        el("label", { class: "hint" }, ["At least six characters."]),
+        el("label", { class: "hint" }, [`At least ${MIN_PASSWORD} characters.`]),
       ]),
       el("div", { class: "row" }, [this.newPasswordButton]),
     ]);
 
-    this.error = el("div", { class: "gate-error" });
+    // The one way out of either "check your email" notice.
+    this.backRow = el("div", { class: "row" }, [
+      el(
+        "button",
+        {
+          class: "subtle",
+          onclick: () => {
+            // Or the door reopens on the reset form it was left on.
+            this.forgetting = false;
+            this.store.account.backToSignIn();
+          },
+        },
+        ["Back to sign in"],
+      ),
+    ]);
+
+    this.error = el("div", { class: "gate-error", role: "alert" });
     this.title = el("h1", { class: "gate-title" });
     this.blurb = el("p", { class: "gate-blurb" });
 
@@ -218,6 +241,7 @@ export class GateScreen {
           this.resetForm,
           this.newPasswordForm,
           this.nameForm,
+          this.backRow,
           this.signOutRow,
         ]),
         this.footSection,
@@ -235,6 +259,13 @@ export class GateScreen {
   }
 
   private async setNewPassword(): Promise<void> {
+    if (this.newPasswordInput.value.length < MIN_PASSWORD) {
+      this.formError = `Choose a password of at least ${MIN_PASSWORD} characters.`;
+      this.update();
+      this.newPasswordInput.focus();
+      return;
+    }
+    this.formError = null;
     this.newPasswordButton.disabled = true;
     try {
       await this.store.account.updatePassword(this.newPasswordInput.value);
@@ -252,9 +283,9 @@ export class GateScreen {
       ? action === "signUp"
         ? "To create an account, enter your email and choose a password first."
         : "Enter the email you signed up with."
-      : password.length < (action === "signUp" ? 12 : 1)
+      : password.length < (action === "signUp" ? MIN_PASSWORD : 1)
         ? action === "signUp"
-          ? "Choose a password of at least 12 characters."
+          ? `Choose a password of at least ${MIN_PASSWORD} characters.`
           : "Enter your password."
         : null;
     if (this.formError) {
@@ -279,10 +310,12 @@ export class GateScreen {
     const name = this.nameInput.value.trim();
     if (!name) return;
     this.nameButton.disabled = true;
+    this.nameError = null;
     try {
-      await this.store.account.createChurch(name);
+      this.nameError = await this.store.account.createChurch(name);
     } finally {
       this.nameButton.disabled = false;
+      this.update();
     }
   }
 
@@ -291,24 +324,31 @@ export class GateScreen {
     const naming = state.kind === "no-church";
     const busy = state.kind === "loading";
     /// Arrived on a recovery link. Takes over the door completely.
-    const recovering = state.kind === "recovering";
+    /// Still owed after a refused password, which leaves the state at
+    /// `error`: showing the sign-in form there stranded the operator, since
+    /// the held recovery made every later sign-in a no-op.
+    const recovering =
+      state.kind === "recovering" || (state.kind === "error" && this.store.account.recoveryPending);
     const sent = state.kind === "reset-sent";
+    /// Signed up, and the project wants the address confirmed first.
+    const confirming = state.kind === "confirm-sent";
     /// Asked for the reset form but nothing has been sent yet.
-    const forgetting = this.forgetting && !recovering && !sent && !naming;
+    const forgetting = this.forgetting && !recovering && !sent && !confirming && !naming;
 
-    const signingIn = !naming && !busy && !recovering && !sent && !forgetting;
+    const signingIn = !naming && !busy && !recovering && !sent && !confirming && !forgetting;
     this.credentials.style.display = signingIn ? "" : "none";
     this.forgotRow.style.display = signingIn ? "" : "none";
     this.resetForm.style.display = forgetting && !busy ? "" : "none";
     this.newPasswordForm.style.display = recovering ? "" : "none";
     this.nameForm.style.display = naming ? "" : "none";
+    this.backRow.style.display = sent || confirming ? "" : "none";
     this.signOutRow.style.display = naming ? "" : "none";
     // The trial note belongs to the sign-in and create step only.
     this.footSection.style.display = signingIn ? "" : "none";
 
     this.title.textContent = recovering
       ? "Set a new password"
-      : sent
+      : sent || confirming
         ? "Check your email"
         : forgetting
           ? "Reset your password"
@@ -318,10 +358,12 @@ export class GateScreen {
               ? "Working…"
               : "Sign in to your organization";
     this.blurb.textContent = recovering
-      ? `Choose a new password for ${state.email}. You will be signed in once it is set.`
+      ? `Choose a new password${state.kind === "recovering" ? ` for ${state.email}` : ""}. You will be signed in once it is set.`
       : sent
         ? `If ${state.email} has an account, a link is on its way. It works once, and it expires in an hour.`
-        : forgetting
+        : confirming
+          ? `Your account is created. We sent a confirmation link to ${state.email} — open it, then come back here and sign in.`
+          : forgetting
           ? "Tell us the address you signed up with."
           : naming
             ? "This is the last step. Your current settings become the organization's saved setup."
@@ -329,7 +371,14 @@ export class GateScreen {
               ? ""
               : "Sign in to run the console. Your organization's setup follows the account, so any laptop at the desk picks up where the last one left off. New here? Enter an email and a password, then press Create an account.";
 
-    const message = signingIn && this.formError ? this.formError : state.kind === "error" ? state.message : "";
+    const message =
+      (signingIn || recovering) && this.formError
+        ? this.formError
+        : naming && this.nameError
+          ? this.nameError
+          : state.kind === "error"
+            ? state.message
+            : "";
     this.error.textContent = message;
     this.error.style.display = message ? "" : "none";
   }

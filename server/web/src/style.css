@@ -860,7 +860,7 @@ label.hint,
   font-family: var(--font-mono);
   font-size: 11px;
   line-height: 1.5;
-  color: var(--dim);
+  color: var(--dim-text);
 }
 
 .route-summary b {
@@ -972,7 +972,7 @@ label.hint,
 .mono-line {
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--dim);
+  color: var(--dim-text);
   margin-top: 10px;
 }
 
@@ -989,7 +989,7 @@ label.hint,
   font-family: var(--font-mono);
   font-size: 11px;
   letter-spacing: 0.06em;
-  color: var(--dim);
+  color: var(--dim-text);
   margin: -6px 0 10px;
 }
 
@@ -1017,7 +1017,7 @@ label.hint,
 .gate-readout {
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--dim);
+  color: var(--dim-text);
   min-width: 58px;
   text-align: right;
   transition: color var(--t-state) var(--ease-out);
@@ -1065,7 +1065,7 @@ label.hint,
 .outdetail {
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--dim);
+  color: var(--dim-text);
   margin-top: 6px;
 }
 
@@ -1482,7 +1482,7 @@ input[type="checkbox"] {
 .routetable td {
   padding: 4px 0;
   border-top: 1px solid var(--hairline);
-  color: var(--dim);
+  color: var(--dim-text);
 }
 
 .routetable tr:first-child td {
@@ -1539,12 +1539,12 @@ input[type="checkbox"] {
 }
 
 .log-time {
-  color: var(--dim);
+  color: var(--dim-text);
   flex: 0 0 auto;
 }
 
 .log-empty {
-  color: var(--dim);
+  color: var(--dim-text);
   font-size: 11px;
   padding: 6px 0;
 }
@@ -1772,7 +1772,7 @@ input[type="checkbox"] {
 .tour-progress {
   font-size: 11px;
   letter-spacing: 0.08em;
-  color: var(--dim);
+  color: var(--dim-text);
 }
 
 .tour-actions {
@@ -1893,7 +1893,7 @@ input[type="checkbox"] {
   margin-top: 3px;
   font-size: 11px;
   letter-spacing: 0.06em;
-  color: var(--dim);
+  color: var(--dim-text);
 }
 
 .church-sub.bad {
@@ -2240,6 +2240,10 @@ div.plan-choice select {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    /* Once, not forever: the caption caret is an infinite loop, and an
+       infinite loop shortened to 0.01 ms is a strobe, not stillness. It ends
+       on its lit state, which is its job — marking the open phrase. */
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }

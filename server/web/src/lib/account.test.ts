@@ -49,6 +49,9 @@ class Query implements PromiseLike<{ data: unknown; error: { message: string; co
   select(): this {
     return this;
   }
+  order(): this {
+    return this;
+  }
   limit(): this {
     return this;
   }
@@ -431,7 +434,46 @@ describe("the door", () => {
     await vi.advanceTimersByTimeAsync(8100);
 
     expect(account.state.kind).toBe("error");
-    expect((account.state as { message: string }).message).toContain("works without it");
+    expect((account.state as { message: string }).message).toContain("Could not reach the account service");
+  });
+
+  /// The library refreshes the token about hourly and fires an event each
+  /// time, which re-runs the lookup. One that fails mid-service used to drop
+  /// the account to `error` — a state the door blocks on — and put the
+  /// sign-in wall over a running console.
+  it("stays signed in when a re-check on a token refresh cannot reach the service", async () => {
+    const fake = fakeClient(new Db(), {
+      auth: { getSession: async () => ({ data: { session: sessionFor("operator@example.org") } }) },
+    });
+    const account = new Account({ storage: storage(), client: fake.client as never });
+    await account.init();
+    expect(account.state.kind).toBe("signed-in");
+
+    fake.client.from = (table: string) => {
+      const query = new Query(fake.db, table);
+      if (table === "memberships") query.then = () => new Promise(() => {});
+      return query;
+    };
+    fake.fire("TOKEN_REFRESHED", "operator@example.org");
+    await vi.advanceTimersByTimeAsync(8100);
+
+    expect(account.state.kind).toBe("signed-in");
+  });
+
+  /// A refused password leaves the state at `error`; the door reads this to
+  /// keep the new-password form up instead of the sign-in one.
+  it("still owes a new password after one is refused", async () => {
+    const fake = fakeClient(new Db(), {
+      auth: { updateUser: async () => ({ error: { message: "Password should be at least 12 characters" } }) },
+    });
+    const account = new Account({ storage: storage(), client: fake.client as never });
+    await account.init();
+    fake.fire("PASSWORD_RECOVERY", "operator@example.org");
+    await settle();
+    await account.updatePassword("short");
+
+    expect(account.state.kind).toBe("error");
+    expect(account.recoveryPending).toBe(true);
   });
 
   /// Signing out here must not sign out the booth laptop across town.
@@ -703,5 +745,91 @@ describe("the church wifi across laptops", () => {
     await later.account.init();
     expect(later.store.getItem("wifiSsid")).toBe("");
     expect(later.store.getItem("wifiPassword")).toBeNull();
+  });
+});
+
+describe("the steps around creating an account", () => {
+  /// A database where this account belongs to no organization yet.
+  const noOrg = () => {
+    const db = new Db();
+    db.tables.set("memberships", []);
+    return db;
+  };
+
+  /// Confirmation is an instruction, not a failure. It used to be reported
+  /// through the `error` state, in the error's red, under the sign-in form.
+  it("tells a new operator to confirm their address, and lets them back to sign in", async () => {
+    const fake = fakeClient(new Db(), {
+      auth: { signUp: async () => ({ data: { session: null }, error: null }) },
+    });
+    const account = new Account({ storage: storage(), client: fake.client as never });
+    await account.init();
+
+    await account.signUp("new@church.org", "a-long-enough-password");
+    expect(account.state).toEqual({ kind: "confirm-sent", email: "new@church.org" });
+
+    account.backToSignIn();
+    expect(account.state).toEqual({ kind: "signed-out" });
+  });
+
+  it("leaves the reset notice for the sign-in form when asked", async () => {
+    const fake = fakeClient();
+    const account = new Account({ storage: storage(), client: fake.client as never });
+    await account.init();
+    await account.sendPasswordReset("operator@example.org");
+
+    account.backToSignIn();
+
+    expect(account.state).toEqual({ kind: "signed-out" });
+  });
+
+  /// THE ONE THAT MATTERS. A refused organization used to land on `error`,
+  /// which shows the sign-in form — to someone who is signed in. Signing in
+  /// again brought them straight back to the naming step with the reason gone.
+  it("keeps the operator on the naming step when the organization is refused", async () => {
+    const fake = fakeClient(noOrg());
+    (fake.client as unknown as { rpc: unknown }).rpc = async () => ({
+      data: null,
+      error: { message: "That name is taken." },
+    });
+    const account = new Account({ storage: storage(), client: fake.client as never });
+    await account.init();
+    fake.fire("SIGNED_IN", "new@church.org");
+    await settle();
+    expect(account.state).toEqual({ kind: "no-church", email: "new@church.org" });
+
+    const why = await account.createChurch("Grace Church");
+
+    expect(why).toBe("That name is taken.");
+    expect(account.state).toEqual({ kind: "no-church", email: "new@church.org" });
+  });
+
+  it("keeps the operator on the naming step when the request never lands", async () => {
+    const fake = fakeClient(noOrg());
+    (fake.client as unknown as { rpc: unknown }).rpc = async () => {
+      throw new Error("Failed to fetch");
+    };
+    const account = new Account({ storage: storage(), client: fake.client as never });
+    await account.init();
+    fake.fire("SIGNED_IN", "new@church.org");
+    await settle();
+
+    expect(await account.createChurch("Grace Church")).toBe("Failed to fetch");
+    expect(account.state.kind).toBe("no-church");
+  });
+
+  it("signs the operator in once the organization exists", async () => {
+    const fake = fakeClient(noOrg());
+    (fake.client as unknown as { rpc: unknown }).rpc = async () => ({
+      data: { id: "c1", name: "Grace Church" },
+      error: null,
+    });
+    const account = new Account({ storage: storage(), client: fake.client as never });
+    await account.init();
+    fake.fire("SIGNED_IN", "new@church.org");
+    await settle();
+
+    expect(await account.createChurch("Grace Church")).toBeNull();
+    expect(account.state).toMatchObject({ kind: "signed-in", church: { id: "c1" } });
   });
 });

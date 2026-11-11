@@ -20,7 +20,7 @@
 /// service from the truth (see lib/remoteAuth.ts).
 import "./remote.css";
 import { DBFS_FLOOR, faderLabel } from "./lib/audioMath";
-import { pointerHeld } from "./ui/dom";
+import { holdInert, pointerHeld } from "./ui/dom";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "./lib/noiseGate";
 import { tallyFor } from "./lib/consoleView";
 import {
@@ -576,13 +576,30 @@ function askConfirm(): void {
       `phone${latest.listeners.count === 1 ? "" : "s"} listening right now will go silent.`
     : "Every feed stops and the listener room closes.";
   confirm.hidden = false;
+  // A real dialog, not a panel drawn on top: the surface beneath is inert so
+  // a keyboard or switch user cannot Tab to Hold behind it, focus starts on
+  // the safe answer, and it goes back where it came from afterwards.
+  confirmOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  releaseSurface = holdInert(surface);
+  confirmNo.focus();
 }
-confirmNo.addEventListener("click", () => {
+let confirmOpener: HTMLElement | null = null;
+let releaseSurface: (() => void) | null = null;
+function closeConfirm(): void {
+  if (confirm.hidden) return;
   confirm.hidden = true;
-});
+  releaseSurface?.();
+  releaseSurface = null;
+  confirmOpener?.focus();
+  confirmOpener = null;
+}
+confirmNo.addEventListener("click", closeConfirm);
 confirmYes.addEventListener("click", () => {
-  confirm.hidden = true;
+  closeConfirm();
   send({ do: "end" });
+});
+confirm.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeConfirm();
 });
 
 // MARK: - Rendering
@@ -921,7 +938,13 @@ drawMeter(DBFS_FLOOR);
 /// snapshot the console had no reason to send.
 window.setInterval(() => {
   if (!latest) return;
-  if (latest.transport.live) {
+  // Counted only while the console is answering. A clock that keeps running
+  // on a link that has gone says the service is going on, which this device
+  // no longer knows.
+  const linked = authenticated && Date.now() - lastMessageMs <= STALE_MS;
+  if (!linked) {
+    /* the last time shown stands, dimmed with the rest of the surface */
+  } else if (latest.transport.live) {
     const since = latest.transport.elapsedMs + (Date.now() - latest.atMs);
     const total = Math.floor(since / 1000);
     const minutes = String(Math.floor(total / 60)).padStart(2, "0");
@@ -939,6 +962,11 @@ window.setInterval(() => {
     scheduleReconnect();
   } else if (authenticated) {
     surface.classList.remove("stale");
+  } else {
+    // The link closed and is being rebuilt: teardown clears `authenticated`
+    // at once, so the check above never fired and the last tally — ON AIR —
+    // stood undimmed for as long as the console stayed away.
+    surface.classList.add("stale");
   }
 }, 1000);
 
