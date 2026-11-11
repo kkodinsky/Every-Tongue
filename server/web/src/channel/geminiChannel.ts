@@ -222,6 +222,12 @@ export class GeminiChannel implements ChannelHandle {
   /// the organization's own key and before the first purchase.
   private paidUntil: number | null = null;
 
+  /// Set by the console while no phone is on this (on-request) feed.
+  private unattended = false;
+  setUnattended(unattended: boolean): void {
+    this.unattended = unattended;
+  }
+
   /// See ChannelHandle.paidUntilMs: what lets the console run an empty
   /// on-request feed to the end of a slice it has already paid for.
   get paidUntilMs(): number | null {
@@ -600,6 +606,15 @@ export class GeminiChannel implements ChannelHandle {
   /// stream and two AudioContexts — an hour of service is six leaks.
   private handleDrop(message: string, code?: number): void {
     if (this.reconnectTimer !== null) return; // one restart per drop
+    // Nobody is on this feed (see setUnattended): a reconnect would buy
+    // another slice of included time, or open another billed session, for no
+    // listener. It ends here; the console removes it, and a phone that asks
+    // for the language again starts it fresh.
+    if (this.unattended) {
+      this.diag(`${message} — nobody listening, not reconnecting`, true);
+      this.stop();
+      return;
+    }
     this.clearSetupTimer();
     this.lastError = message;
 

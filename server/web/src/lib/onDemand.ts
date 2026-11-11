@@ -66,6 +66,43 @@ export const ON_DEMAND_START_TIMEOUT_MS = 20_000;
 /// is what would buy the next one.
 export const ON_DEMAND_PAID_MARGIN_MS = 90_000;
 
+/// How often an empty, held feed may be put out to make room for a language
+/// somebody is asking for now.
+///
+/// Holding empty feeds to the end of their slice has a cost of its own: they
+/// keep their place under the operator's ceiling, and a visitor whose language
+/// needs that place is refused — for minutes, by feeds nobody is on. So when
+/// the ceiling is full, the empty feed that has waited longest gives way.
+/// (Its slice is spent either way; stopping it costs nothing.)
+///
+/// But not without limit, or the loop the hold closed is open again: ask for
+/// two languages, leave, and then every new language evicts an old one and
+/// buys a slice. One eviction per this gap keeps a real room moving — a
+/// visitor waits a few minutes at the very worst — and holds what that loop
+/// can spend to one extra slice per gap.
+export const ON_DEMAND_EVICT_GAP_MS = 5 * 60_000;
+
+/// Which empty feed should give way to a new request, or null when none may.
+///
+/// Only a feed that has been empty past the grace period — one that is still
+/// up purely because its slice is paid for — and only if the last eviction was
+/// long enough ago. The one empty longest goes first.
+export function pickEviction(
+  feeds: readonly OnDemandFeedState[],
+  nowMs: number,
+  lastEvictionMs: number | null,
+  graceMs: number = ON_DEMAND_GRACE_MS,
+  gapMs: number = ON_DEMAND_EVICT_GAP_MS,
+): string | null {
+  if (lastEvictionMs !== null && nowMs - lastEvictionMs < gapMs) return null;
+  let pick: OnDemandFeedState | null = null;
+  for (const feed of feeds) {
+    if (feed.idleSinceMs === null || nowMs - feed.idleSinceMs < graceMs) continue;
+    if (pick === null || feed.idleSinceMs < (pick.idleSinceMs as number)) pick = feed;
+  }
+  return pick?.language ?? null;
+}
+
 /// One extra feed the console started because a phone asked for it.
 export interface OnDemandFeedState {
   language: string;

@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   listenerMenu,
   ON_DEMAND_GRACE_MS,
+  ON_DEMAND_EVICT_GAP_MS,
   ON_DEMAND_PAID_MARGIN_MS,
+  pickEviction,
   sweepOnDemand,
 } from "./onDemand";
 import type { Language } from "./languages";
@@ -134,5 +136,32 @@ describe("an empty feed on included time", () => {
   /// empty feed is money running for nobody and goes after the grace period.
   it("does not hold a feed on the organization's own key", () => {
     expect(sweepOnDemand(idle(null), new Set(), ON_DEMAND_GRACE_MS).stop).toEqual(["ko"]);
+  });
+});
+
+describe("making room at the ceiling", () => {
+  const empty = (language: string, since: number) => ({ language, idleSinceMs: since });
+  const NOW = 10 * 60_000;
+
+  /// Held empty feeds keep their place under the operator's ceiling. Without
+  /// this a visitor's language was refused for minutes by feeds nobody was on.
+  it("puts out the feed that has been empty longest", () => {
+    expect(pickEviction([empty("es", 120_000), empty("pt", 60_000)], NOW, null)).toBe("pt");
+  });
+
+  it("never touches a feed somebody is on, or one inside its grace period", () => {
+    const feeds = [
+      { language: "es", idleSinceMs: null },
+      empty("pt", NOW - ON_DEMAND_GRACE_MS + 1),
+    ];
+    expect(pickEviction(feeds, NOW, null)).toBeNull();
+  });
+
+  /// Or the loop the hold closed is open again: every new language evicts an
+  /// old one and buys a slice.
+  it("makes room once per gap, not on every request", () => {
+    const feeds = [empty("es", 0)];
+    expect(pickEviction(feeds, NOW, NOW - ON_DEMAND_EVICT_GAP_MS + 1)).toBeNull();
+    expect(pickEviction(feeds, NOW, NOW - ON_DEMAND_EVICT_GAP_MS)).toBe("es");
   });
 });

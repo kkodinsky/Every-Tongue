@@ -463,21 +463,123 @@ describe("on-demand feeds", () => {
     expect(feed.stopped).toBe(true);
   });
 
+  /// What the sweep sees as "the phones currently on a language".
+  const listeningTo = (...languages: string[]) => {
+    (store as unknown as { broadcast: unknown }).broadcast = {
+      listeners: languages.map((language) => ({ language })),
+      room: "ABCDEF",
+      stop() {},
+    };
+  };
+
   it("starts the hold afresh once somebody has been on the feed", async () => {
     const feed = await paidFeed();
     clock = 91_000;
-    store.sweepOnDemandFeeds(); // held to the first slice
+    store.sweepOnDemandFeeds(); // held to the first slice, ending at 10:00
 
-    // A listener joins, the feed reconnects onto a new slice, and they leave.
-    store.onDemand.get("ko")!.heldUntilMs = null; // what the sweep does while someone is on it
-    store.onDemand.get("ko")!.idleSinceMs = null;
+    // A listener joins; the feed reconnects onto a new slice; they leave.
+    listeningTo("ko");
+    clock = 9 * 60_000;
+    store.sweepOnDemandFeeds();
     feed.paidUntilMs = 20 * 60_000;
+    listeningTo();
     clock = 12 * 60_000;
     store.sweepOnDemandFeeds();
     clock = 14 * 60_000;
     store.sweepOnDemandFeeds();
-
     expect(feed.stopped).toBe(false); // running out the slice it emptied on
+
+    clock = 20 * 60_000 - 90_000;
+    store.sweepOnDemandFeeds();
+    expect(feed.stopped).toBe(true);
+  });
+
+  /// A feed caught mid-reconnect when its listener leaves is holding the slice
+  /// that has just run out. The hold is taken once it is translating again.
+  it("takes the hold from a feed that is translating, not one mid-reconnect", async () => {
+    const feed = await paidFeed();
+    listeningTo("ko");
+    store.sweepOnDemandFeeds();
+    listeningTo();
+    feed.state = { kind: "reconnecting", attempt: 1 } as ChannelHandle["state"];
+    clock = 10 * 60_000;
+    store.sweepOnDemandFeeds(); // empties here, on the expired first slice
+
+    feed.state = { kind: "live" };
+    feed.paidUntilMs = 20 * 60_000; // the reconnect's slice
+    clock = 10 * 60_000 + 91_000;
+    store.sweepOnDemandFeeds();
+
+    expect(feed.stopped).toBe(false);
+  });
+
+  it("stops holding a feed that has moved to the organization's own key", async () => {
+    const feed = await paidFeed();
+    clock = 91_000;
+    store.sweepOnDemandFeeds();
+    expect(feed.stopped).toBe(false);
+
+    feed.paidUntilMs = null; // reconnected on a key the operator just added
+    clock = 92_000;
+    store.sweepOnDemandFeeds();
+
+    expect(feed.stopped).toBe(true);
+  });
+
+  /// An empty feed that drops must not reconnect: that buys a slice for nobody.
+  it("tells a feed when nobody is on it, and when somebody is again", async () => {
+    const feed = (await paidFeed()) as FakeChannel & { unattended?: boolean };
+    (feed as unknown as ChannelHandle).setUnattended = (u) => void (feed.unattended = u);
+
+    clock = 30_000; // inside the grace period: the listener may be on their way back
+    store.sweepOnDemandFeeds();
+    expect(feed.unattended).toBe(false);
+
+    clock = 91_000;
+    store.sweepOnDemandFeeds();
+    expect(feed.unattended).toBe(true);
+
+    listeningTo("ko");
+    store.sweepOnDemandFeeds();
+    expect(feed.unattended).toBe(false);
+  });
+
+  // The visiting family: both places under the ceiling are held by feeds
+  // nobody is on, and Korean used to be refused for minutes.
+  it("lets an empty held feed give way to a language somebody is asking for", async () => {
+    build(1);
+    const feed = await paidFeed();
+    clock = 91_000;
+    store.sweepOnDemandFeeds();
+    expect(feed.stopped).toBe(false);
+    expect(store.onDemandHeadroom).toBe(1); // so the phones' menu still offers it
+
+    expect(await store.startOnDemandFeed("ja")).not.toBeNull();
+
+    expect(feed.stopped).toBe(true);
+    expect(extras.map((c) => c.targetLanguage)).toEqual(["ko", "ja"]);
+  });
+
+  // Or every new language evicts an old one and buys a slice.
+  it("makes room once every few minutes, not for every request", async () => {
+    build(1);
+    await paidFeed();
+    clock = 91_000;
+    store.sweepOnDemandFeeds();
+    await store.startOnDemandFeed("ja"); // ko gives way
+    const ja = extras[1] as FakeChannel & { paidUntilMs: number | null };
+    ja.state = { kind: "live" };
+    ja.paidUntilMs = 12 * 60_000;
+
+    clock = 91_000 + 91_000; // ja is empty past its grace period too
+    store.sweepOnDemandFeeds();
+    expect(store.onDemandHeadroom).toBe(0);
+    expect(await store.startOnDemandFeed("es")).toBeNull();
+    expect(ja.stopped).toBe(false);
+
+    clock = 91_000 + 5 * 60_000;
+    expect(await store.startOnDemandFeed("es")).not.toBeNull();
+    expect(ja.stopped).toBe(true);
   });
 
   // A ceiling of zero is a church that has decided phones get exactly the

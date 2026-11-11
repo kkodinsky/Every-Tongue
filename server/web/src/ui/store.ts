@@ -18,7 +18,9 @@ import { feedViews, outputTelemetry, type FeedFacts } from "../lib/consoleView";
 import { LOG_TAIL, type RemoteCommand, type RemoteFeed, type RemoteSnapshot } from "../lib/remoteProtocol";
 import {
   listenerMenu,
+  ON_DEMAND_GRACE_MS,
   ON_DEMAND_START_TIMEOUT_MS,
+  pickEviction,
   sweepOnDemand,
   type OnDemandFeedState,
 } from "../lib/onDemand";
@@ -90,6 +92,9 @@ export interface ChannelHandle {
   /// When the slice of included time this feed is running on ends; null on
   /// the organization's own key. Optional for the same reason.
   readonly paidUntilMs?: number | null;
+  /// Tell a feed nobody is listening to it: if it drops while unattended it
+  /// stops instead of reconnecting. Optional for the same reason.
+  setUnattended?(unattended: boolean): void;
   setVolume(volume: number): void;
   /// A stream carrying exactly what this feed plays, for listeners' phones —
   /// null when the feed can't provide one (yet). Optional so hand-rolled test
@@ -169,6 +174,9 @@ export class AppStore {
       heldUntilMs?: number | null;
     }
   >();
+  /// When an empty held feed was last put out to make room (lib/onDemand.ts
+  /// pickEviction). Cleared when the session ends.
+  private lastEvictionMs: number | null = null;
   devices: AudioDeviceList | null = null;
   deviceError: string | null = null;
   /// Channels the selected input device exposes; drives the channel picker.
@@ -1057,7 +1065,24 @@ export class AppStore {
   /// nobody has started.
   get onDemandHeadroom(): number {
     if (this.channels.length === 0) return 0;
-    return Math.max(0, this.settings.onDemandFeedLimit - this.onDemand.size);
+    const free = this.settings.onDemandFeedLimit - this.onDemand.size;
+    if (free > 0) return free;
+    // Full, but one of the feeds is empty and only running out a slice it
+    // paid for: it would give way, so there is room for one more.
+    return free === 0 && this.evictableFeed() !== null ? 1 : 0;
+  }
+
+  /// The empty on-demand feed that would be stopped to make room for a new
+  /// language, or null when none may be (see pickEviction).
+  private evictableFeed(): string | null {
+    return pickEviction(
+      [...this.onDemand.entries()].map(([language, entry]) => ({
+        language,
+        idleSinceMs: entry.idleSinceMs,
+      })),
+      this.now(),
+      this.lastEvictionMs,
+    );
   }
 
   /// A phone asked for a language nothing is speaking. Start one, or refuse.
@@ -1103,6 +1128,16 @@ export class AppStore {
       );
       this.emit();
       return null;
+    }
+
+    // At the ceiling with an empty held feed: it gives way. Headroom was
+    // positive only because it would.
+    if (this.settings.onDemandFeedLimit - this.onDemand.size <= 0) {
+      const evict = this.evictableFeed();
+      if (evict !== null) {
+        this.dropOnDemandFeed(evict, `nobody listening, making room for ${geminiTargetName(language)}`);
+        this.lastEvictionMs = this.now();
+      }
     }
 
     const channel = this.createOnDemandChannel(language, () => this.onChannelChange());
@@ -1168,10 +1203,14 @@ export class AppStore {
       // Only the slice it emptied on (see heldUntilMs), and only while it is
       // actually translating — an empty feed that has dropped is stopped on
       // the ordinary grace period rather than left to reconnect for nobody.
-      if (demanded.has(language)) entry.heldUntilMs = null;
-      else entry.heldUntilMs ??= entry.channel.paidUntilMs ?? null;
       const translating =
         entry.channel.state.kind === "live" || entry.channel.state.kind === "holding";
+      const paidUntilMs = entry.channel.paidUntilMs ?? null;
+      // Somebody is on it, or it is not on included time (any more): no hold.
+      if (demanded.has(language) || paidUntilMs === null) entry.heldUntilMs = null;
+      // Captured once, from a feed that is actually translating: one caught
+      // mid-reconnect would be holding the slice that has just run out.
+      else if (translating) entry.heldUntilMs ??= paidUntilMs;
       return {
         language,
         idleSinceMs: entry.idleSinceMs,
@@ -1181,7 +1220,13 @@ export class AppStore {
     const { idleSinceMs, stop } = sweepOnDemand(feeds, demanded, this.now());
     for (const [language, mark] of idleSinceMs) {
       const entry = this.onDemand.get(language);
-      if (entry) entry.idleSinceMs = mark;
+      if (!entry) continue;
+      entry.idleSinceMs = mark;
+      // Empty past the grace period: it is up only to run out a paid slice,
+      // so if it drops it must not reconnect — that would buy another, for
+      // nobody. Within the grace period it reconnects as any feed does, for
+      // the listener who is on their way back.
+      entry.channel.setUnattended?.(mark !== null && this.now() - mark >= ON_DEMAND_GRACE_MS);
     }
     for (const language of stop) {
       this.dropOnDemandFeed(language, "nobody listening");
@@ -1364,6 +1409,7 @@ export class AppStore {
     // start. Nothing here may survive the transport going idle — a socket left
     // open after the service is a bill with no service attached to it.
     this.stopOnDemandFeeds("session ended");
+    this.lastEvictionMs = null;
     for (const channel of this.channels) channel.stop();
     this.channels = [];
     this.gates.clear(); // each channel closed its own gate in stop()

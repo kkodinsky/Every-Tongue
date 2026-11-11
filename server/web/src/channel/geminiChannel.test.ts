@@ -231,6 +231,30 @@ describe("GeminiChannel on included time", () => {
     expect(ch.paidUntilMs).toBeNull();
   });
 
+  /// A reconnect buys a slice. With nobody on the feed that is a slice for
+  /// nobody, so an unattended feed that drops ends instead.
+  it("does not reconnect, or buy again, when it drops with nobody listening", async () => {
+    const drop = async (unattended: boolean) => {
+      const { ch, includedToken } = included();
+      const inner = ch as unknown as {
+        _state: { kind: string };
+        handleDrop(message: string, code?: number): void;
+      };
+      inner._state = { kind: "live" }; // a feed that has been translating
+      ch.setUnattended(unattended);
+      inner.handleDrop("Gemini socket closed (1006)", 1006);
+      await vi.advanceTimersByTimeAsync(5 * MIN);
+      const result = { bought: includedToken.mock.calls.length, state: ch.state.kind };
+      ch.stop();
+      return result;
+    };
+
+    // With a listener on it, a drop is retried, and the retry buys.
+    expect((await drop(false)).bought).toBeGreaterThan(0);
+    // With nobody on it, it ends there.
+    expect(await drop(true)).toEqual({ bought: 0, state: "idle" });
+  });
+
   /// Billed by use from then on: nothing is prepaid to run out.
   it("forgets the slice once the feed is on the organization's own key", async () => {
     let key: string | null = null;
@@ -436,5 +460,60 @@ describe("GeminiChannel coming back from a routine drop", () => {
     inner.holdRequested = true;
     ch.setHold(false);
     expect(ch.holdWanted).toBe(false);
+  });
+});
+
+// The channel's own playback path — the one every on-request phone feed uses.
+describe("GeminiChannel when its output stops playing", () => {
+  const playing = () => {
+    const started: number[] = [];
+    const context = {
+      state: "running",
+      currentTime: 0,
+      resume: async () => {},
+      createBuffer: (_c: number, length: number, rate: number) => ({
+        duration: length / rate,
+        getChannelData: () => new Float32Array(length),
+      }),
+      createBufferSource: () => ({
+        buffer: null as unknown,
+        connect() {},
+        start: (at: number) => void started.push(at),
+      }),
+    };
+    const ch = new GeminiChannel({
+      targetLanguage: "ru",
+      apiKey: () => "AIza-own",
+      inputDeviceId: null,
+      inputChannel: null,
+      inputChannelCount: 1,
+      outputDeviceId: null,
+    });
+    const inner = ch as unknown as {
+      playContext: unknown;
+      playGain: unknown;
+      schedule(samples: Float32Array): void;
+    };
+    inner.playContext = context;
+    inner.playGain = {};
+    const chunk = () => inner.schedule(new Float32Array(6000)); // 250 ms at 24 kHz
+    return { ch, context, started, chunk };
+  };
+
+  it("drops audio while the device is suspended, and resumes on time", () => {
+    const { ch, context, started, chunk } = playing();
+    chunk();
+    expect(started).toHaveLength(1);
+
+    context.state = "suspended";
+    for (let i = 0; i < 40; i += 1) chunk(); // ten seconds that never played
+    expect(started).toHaveLength(1);
+    expect(ch.utterancesSpoken ?? 0).toBeLessThanOrEqual(1); // not counted as spoken
+
+    context.state = "running";
+    context.currentTime = 12;
+    chunk();
+    expect(started).toHaveLength(2);
+    expect(started[1]! - context.currentTime).toBeLessThan(1); // at the clock, not behind it
   });
 });
