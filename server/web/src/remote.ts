@@ -22,6 +22,9 @@ import "./remote.css";
 import { DBFS_FLOOR, faderLabel } from "./lib/audioMath";
 import { holdInert, pointerHeld } from "./ui/dom";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "./lib/noiseGate";
+import { outputChannelOptions } from "./lib/outputChannels";
+import { channelOptions } from "./channel/audioDevices";
+import { GEMINI_TARGETS, geminiTargetName, isGeminiTarget } from "./lib/geminiLive";
 import { tallyFor } from "./lib/consoleView";
 import {
   parseConsoleMessage,
@@ -118,6 +121,9 @@ const volumeHeld = pointerHeld(volume);
 /// A released volume not yet echoed by the desk (see the change handler).
 let volumePending: { v: number; until: number } | null = null;
 const VOLUME_PENDING_MS = 2_000;
+const gateHeld = pointerHeld(gate);
+/// A released gate floor not yet echoed by the desk, as for volume.
+let gatePending: { v: number; until: number } | null = null;
 const volumeRow = need("volumeRow");
 const listenerBlock = need("listenerBlock");
 const listenerCount = need("listenerCount");
@@ -125,6 +131,18 @@ const listenerCode = need("listenerCode");
 const listenerExtra = need("listenerExtra");
 const listenerSwitch = need<HTMLInputElement>("listenerSwitch");
 const logEl = need("log");
+const setupBlock = need("setupBlock");
+const setupLiveNote = need("setupLiveNote");
+const setupInput = need<HTMLSelectElement>("setupInput");
+const setupInputChannel = need<HTMLSelectElement>("setupInputChannel");
+const setupInputChannelField = need("setupInputChannelField");
+const setupOutput = need<HTMLSelectElement>("setupOutput");
+const setupOn1 = need<HTMLInputElement>("setupOn1");
+const setupFeed1 = need("setupFeed1");
+const setupLang = [need<HTMLSelectElement>("setupLang0"), need<HTMLSelectElement>("setupLang1")];
+const setupOut = [need<HTMLSelectElement>("setupOut0"), need<HTMLSelectElement>("setupOut1")];
+const setupChannels = need("setupChannels");
+const setupRefresh = need<HTMLButtonElement>("setupRefresh");
 const confirm = need("confirm");
 const confirmTitle = need("confirmTitle");
 const confirmBody = need("confirmBody");
@@ -536,6 +554,11 @@ endButton.addEventListener("click", () => askConfirm());
 // push a real failure out of the log tail both surfaces show. While dragging,
 // the gate's readout follows the thumb locally so the operator still sees the
 // number they are choosing.
+//
+// Neither slider is written under while a finger is on it, or while a released
+// value has not come back from the desk yet. "Focused" is the wrong test for
+// that: on a phone a touched range input is never focused, so snapshots used
+// to snap the thumb back mid-drag (church tech team, 2026-10-28).
 volume.addEventListener("input", () => {
   volumeReadout.textContent = faderLabel(Number(volume.value));
 });
@@ -553,8 +576,34 @@ gate.addEventListener("input", () => {
 });
 gate.addEventListener("change", () => {
   const v = Number(gate.value);
+  gatePending = { v, until: Date.now() + VOLUME_PENDING_MS };
   send({ do: "gate", db: v <= GATE_FLOOR_MIN_DB ? null : v });
 });
+// Setup. Every pick names the value it wants; the console checks it, refuses
+// while live, and the next snapshot shows what it actually took.
+//
+// Each picker gives up focus once its pick is sent: a phone leaves a select
+// focused after its sheet closes, and a focused select is not repainted, so a
+// refused pick would keep showing as chosen.
+const pick = (select: HTMLSelectElement, command: () => RemoteCommand): void => {
+  select.addEventListener("change", () => {
+    send(command());
+    select.blur();
+  });
+};
+pick(setupInput, () => ({ do: "inputDevice", id: setupInput.value || null }));
+pick(setupInputChannel, () => ({
+  do: "inputChannel",
+  ch: setupInputChannel.value === "" ? null : Number(setupInputChannel.value),
+}));
+pick(setupOutput, () => ({ do: "outputDevice", id: setupOutput.value || null }));
+setupOn1.addEventListener("change", () => {
+  send({ do: "feed", slot: 1, enabled: setupOn1.checked });
+  setupOn1.blur();
+});
+setupLang.forEach((select, slot) => pick(select, () => ({ do: "feed", slot, lang: select.value })));
+setupOut.forEach((select, slot) => pick(select, () => ({ do: "feed", slot, output: select.value })));
+setupRefresh.addEventListener("click", () => send({ do: "refreshDevices" }));
 listenerSwitch.addEventListener("change", () =>
   send({ do: "listeners", on: listenerSwitch.checked }),
 );
@@ -644,12 +693,16 @@ function render(snapshot: RemoteSnapshot): void {
     bandError.style.display = "none";
   }
 
-  if (document.activeElement !== gate) {
-    gate.value = String(snapshot.input.floorDb ?? GATE_FLOOR_MIN_DB);
+  const floor = snapshot.input.floorDb ?? GATE_FLOOR_MIN_DB;
+  if (gatePending && (floor === gatePending.v || Date.now() > gatePending.until)) {
+    gatePending = null;
   }
-  gateReadout.textContent =
-    snapshot.input.floorDb === null ? "off" : `${snapshot.input.floorDb} dBFS`;
-  gateReadout.className = `gate-readout${snapshot.input.floorDb === null ? "" : " engaged"}`;
+  if (!gateHeld() && !gatePending) {
+    gate.value = String(floor);
+    gateReadout.textContent =
+      snapshot.input.floorDb === null ? "off" : `${snapshot.input.floorDb} dBFS`;
+    gateReadout.className = `gate-readout${snapshot.input.floorDb === null ? "" : " engaged"}`;
+  }
   inputDevice.textContent = snapshot.input.device;
   inputWarning.textContent = snapshot.input.silenceRisk ?? "";
   bleedWarning.textContent = snapshot.input.bleed ?? "";
@@ -679,9 +732,116 @@ function render(snapshot: RemoteSnapshot): void {
   outDetail.textContent = snapshot.output.detail;
 
   renderFeeds(snapshot);
+  // A setup block this build cannot read (a later console's shape) must not
+  // take the captions and the log below it down with it.
+  try {
+    renderSetup(snapshot);
+  } catch {
+    setupBlock.hidden = true;
+  }
   renderListeners(snapshot);
   renderCaptions(snapshot);
   renderLog(snapshot.log);
+}
+
+/// Fill a select only when its options changed, and set its value only when
+/// nobody is in it, so a snapshot never closes a picker under a thumb.
+function fillSelect(
+  select: HTMLSelectElement,
+  options: { value: string; label: string }[],
+  value: string,
+): void {
+  const key = options.map((o) => `${o.value}\u0000${o.label}`).join("|");
+  const replaced = select.dataset["options"] !== key;
+  if (replaced) {
+    select.dataset["options"] = key;
+    select.replaceChildren(
+      ...options.map((o) => {
+        const option = document.createElement("option");
+        option.value = o.value;
+        option.textContent = o.label;
+        return option;
+      }),
+    );
+  }
+  // Replacing the options drops the selection, so it is put back even then.
+  if (replaced || document.activeElement !== select) select.value = value;
+}
+
+function renderSetup(snapshot: RemoteSnapshot): void {
+  const setup = snapshot.setup;
+  setupBlock.hidden = !setup;
+  if (!setup) return;
+  const live = snapshot.transport.live;
+  // Anything but a real listing leaves the lists empty and the channel counts
+  // at their defaults, which must not be shown as findings.
+  const listing = setup.listing ?? "listed";
+  const known = listing === "listed";
+  setupLiveNote.textContent = live
+    ? "Live — end the session to change these. They apply at the next Go Live."
+    : listing === "refused"
+      ? "The console could not list its audio devices. Allow the microphone on the laptop, then tap Refresh devices."
+      : listing === "pending"
+        ? "The console has not listed its audio devices yet. Tap Refresh devices."
+        : "";
+
+  const devices = (list: { id: string; label: string }[], saved: string | null) => {
+    const options = [
+      { value: "", label: "System default" },
+      ...list.map((d) => ({ value: d.id, label: d.label || "Unnamed device" })),
+    ];
+    // A saved device the console can no longer see (the unplugged cable) is
+    // shown as itself rather than silently reading as the default.
+    if (saved !== null && !list.some((d) => d.id === saved)) {
+      options.push({
+        value: saved,
+        label: known ? "Not connected — previously chosen" : "Previously chosen",
+      });
+    }
+    return options;
+  };
+  fillSelect(setupInput, devices(setup.inputs, setup.inputId), setup.inputId ?? "");
+  fillSelect(setupOutput, devices(setup.outputs, setup.outputId), setup.outputId ?? "");
+  setupInputChannelField.hidden = setup.inputChannelCount <= 1;
+  fillSelect(
+    setupInputChannel,
+    channelOptions(setup.inputChannelCount),
+    setup.inputChannel === null ? "" : String(setup.inputChannel),
+  );
+
+  const outputs = outputChannelOptions(setup.outputChannelCount);
+  setup.slots.slice(0, 2).forEach((slot, i) => {
+    const languages = GEMINI_TARGETS.map((t) => ({ value: t.code, label: t.name }));
+    if (!isGeminiTarget(slot.language)) {
+      languages.push({ value: slot.language, label: `${geminiTargetName(slot.language)} (not on this device)` });
+    }
+    fillSelect(setupLang[i]!, languages, slot.language);
+    const outs = outputs.some((o) => o.value === slot.output)
+      ? outputs
+      : [...outputs, { value: slot.output, label: `${slot.output} (not on this device)` }];
+    fillSelect(setupOut[i]!, outs, slot.output);
+  });
+  const second = setup.slots[1];
+  if (document.activeElement !== setupOn1) setupOn1.checked = second?.enabled ?? false;
+  setupFeed1.hidden = !(second?.enabled ?? false);
+
+  const plural = (n: number, word: string) => `${n} ${word} channel${n === 1 ? "" : "s"}`;
+  setupChannels.textContent = known
+    ? `The console's browser sees ${plural(setup.inputChannelCount, "input")} and ` +
+      `${plural(setup.outputChannelCount, "output")}.`
+    : "";
+
+  for (const control of [
+    setupInput,
+    setupInputChannel,
+    setupOutput,
+    setupOn1,
+    setupRefresh,
+    ...setupLang,
+    ...setupOut,
+  ]) {
+    control.disabled = live;
+  }
 }
 
 function renderFeeds(snapshot: RemoteSnapshot): void {

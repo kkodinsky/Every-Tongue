@@ -61,6 +61,34 @@ describe("parseCommand", () => {
   });
 });
 
+describe("parseCommand: setup", () => {
+  it("accepts the setup intents", () => {
+    expect(parseCommand({ do: "inputDevice", id: "abc" })).toEqual({ do: "inputDevice", id: "abc" });
+    expect(parseCommand({ do: "outputDevice", id: null })).toEqual({ do: "outputDevice", id: null });
+    expect(parseCommand({ do: "inputChannel", ch: 1 })).toEqual({ do: "inputChannel", ch: 1 });
+    expect(parseCommand({ do: "inputChannel", ch: null })).toEqual({ do: "inputChannel", ch: null });
+    expect(parseCommand({ do: "feed", slot: 1, enabled: true, lang: "ko", output: "m2" })).toEqual({
+      do: "feed",
+      slot: 1,
+      enabled: true,
+      lang: "ko",
+      output: "m2",
+    });
+    expect(parseCommand({ do: "refreshDevices" })).toEqual({ do: "refreshDevices" });
+  });
+
+  it("refuses malformed setup", () => {
+    expect(parseCommand({ do: "inputDevice" })).toBeNull();
+    expect(parseCommand({ do: "inputDevice", id: "" })).toBeNull();
+    expect(parseCommand({ do: "inputDevice", id: "x".repeat(513) })).toBeNull();
+    expect(parseCommand({ do: "inputChannel", ch: 1.5 })).toBeNull();
+    expect(parseCommand({ do: "feed", slot: 2, lang: "ko" })).toBeNull();
+    expect(parseCommand({ do: "feed", slot: 0 })).toBeNull();
+    expect(parseCommand({ do: "feed", slot: 0, output: "x1" })).toBeNull();
+    expect(parseCommand({ do: "feed", slot: 0, enabled: "yes" })).toBeNull();
+  });
+});
+
 describe("parseRemoteMessage", () => {
   it("reads an auth message off the wire", () => {
     expect(parseRemoteMessage(JSON.stringify({ t: "auth", nonce: NONCE, proof: PROOF }))).toEqual({

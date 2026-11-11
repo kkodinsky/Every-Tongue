@@ -178,6 +178,39 @@ export interface RemoteSnapshot {
   log: LogEntry[];
   /// What this console will start on request, for the remote's feed control.
   startable: { code: string; name: string }[];
+  /// The console's device and feed setup, so the remote can re-patch it when
+  /// the booth laptop is busy with slides and a cable has gone (the church's
+  /// tech team, 2026-10-28). Optional: a console from before this field
+  /// existed sends none, and the remote hides its Setup block.
+  setup?: RemoteSetup;
+}
+
+/// A device as a picker shows it.
+export interface RemoteDevice {
+  id: string;
+  label: string;
+}
+
+/// Everything the remote's Setup block reads. Channel counts rather than
+/// option lists: both ends build the options with the same function
+/// (outputChannelOptions / channelOptions), and a 32-channel interface is
+/// some fifty output choices per feed that need not ride every snapshot.
+export interface RemoteSetup {
+  inputs: RemoteDevice[];
+  outputs: RemoteDevice[];
+  /// The saved choice; null is the system default.
+  inputId: string | null;
+  outputId: string | null;
+  /// null = all channels of the input, down-mixed.
+  inputChannel: number | null;
+  inputChannelCount: number;
+  outputChannelCount: number;
+  slots: { enabled: boolean; language: string; output: string }[];
+  /// Whether the device lists above are a real listing. "refused" is the
+  /// microphone prompt not granted; "pending" is no listing yet. In either, an
+  /// empty list must not be read as "unplugged", and the channel counts are
+  /// only defaults. Absent means listed.
+  listing?: "listed" | "refused" | "pending";
 }
 
 /// The outcome of one command, keyed to the id the remote sent.
@@ -229,7 +262,15 @@ export type RemoteCommand =
   | { do: "volume"; v: number }
   | { do: "gate"; db: number | null }
   | { do: "listeners"; on: boolean }
-  | { do: "startFeed"; lang: string };
+  | { do: "startFeed"; lang: string }
+  // Setup. Each names the value it wants, never "next device", for the same
+  // reason the transport does. The console refuses all of these while live,
+  // exactly as its own Settings does: they apply at the next Go Live.
+  | { do: "inputDevice"; id: string | null }
+  | { do: "inputChannel"; ch: number | null }
+  | { do: "outputDevice"; id: string | null }
+  | { do: "feed"; slot: number; enabled?: boolean; lang?: string; output?: string }
+  | { do: "refreshDevices" };
 
 export interface CommandMessage {
   t: "cmd";
@@ -277,6 +318,28 @@ const LANG_PATTERN = /^[A-Za-z]{2,8}(-[A-Za-z0-9]{2,8})?$/;
 /// Nonces and proofs are hex of a fixed length on both sides. Checked here so a
 /// malformed handshake is refused before any crypto is attempted.
 const HEX_PATTERN = /^[0-9a-f]{32,128}$/;
+
+/// A browser device id: opaque, but bounded so a nonsense one is refused here.
+/// Whether it names a device this console can see is the store's question.
+const DEVICE_ID_MAX = 512;
+
+/// An encoded output ("device", "m3", "s0"; see lib/outputChannels.ts).
+const OUTPUT_PATTERN = /^(device|[ms]\d{1,3})$/;
+
+/// Highest channel index a command may name. Far above any browser's ceiling,
+/// so it only refuses garbage; the store checks the real count.
+const CHANNEL_MAX = 255;
+
+/// Configured feed slots, paired with SLOT_COUNT in lib/settings.ts. Not
+/// imported, for the reason GATE_MIN_DB is not.
+const SLOT_MAX = 1;
+
+function deviceId(value: unknown): string | null | undefined {
+  if (value === null) return null;
+  return typeof value === "string" && value.length > 0 && value.length <= DEVICE_ID_MAX
+    ? value
+    : undefined;
+}
 
 export function parseRemoteMessage(raw: unknown): RemoteMessage | null {
   let body: Record<string, unknown> | null;
@@ -329,6 +392,40 @@ export function parseCommand(raw: unknown): RemoteCommand | null {
         ? { do: "startFeed", lang }
         : null;
     }
+    case "inputDevice":
+    case "outputDevice": {
+      const id = deviceId(body["id"]);
+      return id === undefined ? null : { do: body["do"], id };
+    }
+    case "inputChannel": {
+      if (body["ch"] === null) return { do: "inputChannel", ch: null };
+      const ch = bounded(body["ch"], 0, CHANNEL_MAX);
+      return ch === null || !Number.isInteger(ch) ? null : { do: "inputChannel", ch };
+    }
+    case "feed": {
+      const slot = bounded(body["slot"], 0, SLOT_MAX);
+      if (slot === null || !Number.isInteger(slot)) return null;
+      const cmd: Extract<RemoteCommand, { do: "feed" }> = { do: "feed", slot };
+      const { enabled, lang, output } = body;
+      if (enabled !== undefined) {
+        if (typeof enabled !== "boolean") return null;
+        cmd.enabled = enabled;
+      }
+      if (lang !== undefined) {
+        if (typeof lang !== "string" || !LANG_PATTERN.test(lang)) return null;
+        cmd.lang = lang;
+      }
+      if (output !== undefined) {
+        if (typeof output !== "string" || !OUTPUT_PATTERN.test(output)) return null;
+        cmd.output = output;
+      }
+      // A feed command that changes nothing is a malformed one.
+      return cmd.enabled === undefined && cmd.lang === undefined && cmd.output === undefined
+        ? null
+        : cmd;
+    }
+    case "refreshDevices":
+      return { do: "refreshDevices" };
     default:
       return null;
   }
@@ -421,5 +518,21 @@ export function describeCommand(cmd: RemoteCommand): string {
       return cmd.on ? "open the listener room" : "close the listener room";
     case "startFeed":
       return `start ${cmd.lang}`;
+    case "inputDevice":
+      return "change the input device";
+    case "inputChannel":
+      return cmd.ch === null ? "input: all channels" : `input channel ${cmd.ch + 1}`;
+    case "outputDevice":
+      return "change the output device";
+    case "feed": {
+      const parts = [
+        cmd.enabled === undefined ? null : cmd.enabled ? "on" : "off",
+        cmd.lang === undefined ? null : cmd.lang,
+        cmd.output === undefined ? null : `output ${cmd.output}`,
+      ].filter((p): p is string => p !== null);
+      return `feed ${cmd.slot + 1}: ${parts.join(", ")}`;
+    }
+    case "refreshDevices":
+      return "refresh devices";
   }
 }

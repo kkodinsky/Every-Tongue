@@ -846,7 +846,7 @@ describe("the test tone", () => {
   it("beeps every feed's output by default", async () => {
     await runTest();
     expect(beeped).toEqual(["ch 1 mono", "ch 3 mono"]);
-    expect(store.audioTestResult).toContain("ch 1 mono, then ch 3 mono");
+    expect(store.audioTestResult).toContain("ch 1 mono and ch 3 mono");
     expect(store.setupSnapshot.outputTest).toBe("pass");
   });
 
@@ -868,10 +868,11 @@ describe("the test tone", () => {
     expect(store.errorLog.entries.some((e) => e.message.includes("scheduled m0"))).toBe(true);
   });
 
-  // At once, two beeps sound like one and a dead second channel goes unheard.
-  it("beeps the outputs one after another, not together", async () => {
+  // The church's tech team: "All outputs" should play on every output
+  // together, not one after another from the first.
+  it("beeps every output at the same time", async () => {
     await runTest();
-    expect(beepedAt[1]! - beepedAt[0]!).toBeGreaterThanOrEqual(TEST_TONE_SECONDS * 1000);
+    expect(beepedAt[1]! - beepedAt[0]!).toBeLessThan(TEST_TONE_SECONDS * 1000);
   });
 
   it("credits the device that was tested, even if it changes mid-tone", async () => {
@@ -1138,6 +1139,85 @@ describe("AppStore — the paired remote", () => {
       expect(extra.started).toBe(true);
       // Not awaited, so a second ask lands on the feed already starting.
       expect(store.applyRemoteCommand({ do: "startFeed", lang: "ko" })).toBe("already running");
+    });
+
+    // The church's tech team: re-patch from the remote when the laptop is busy.
+    it("re-patches a feed's language and output from the remote", () => {
+      store.outputChannelCount = 4;
+      expect(store.applyRemoteCommand({ do: "feed", slot: 1, enabled: true, lang: "ko" })).toBeNull();
+      expect(store.applyRemoteCommand({ do: "feed", slot: 0, output: "m3" })).toBeNull();
+      expect(settings.channelSlots[1]).toMatchObject({ enabled: true, targetLanguage: "ko" });
+      expect(settings.channelSlots[0]!.output).toBe("m3");
+      expect(store.remoteSnapshot().setup?.slots[1]).toMatchObject({ enabled: true, language: "ko" });
+    });
+
+    it("refuses setup it cannot honour, in the operator's words", () => {
+      store.outputChannelCount = 2;
+      expect(store.applyRemoteCommand({ do: "feed", slot: 0, enabled: false })).toBe(
+        "feed 1 is always on",
+      );
+      expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "xx" })).toBe(
+        "this build does not speak that language",
+      );
+      expect(store.applyRemoteCommand({ do: "feed", slot: 0, output: "m5" })).toBe(
+        "the output device has no such channel",
+      );
+      expect(store.applyRemoteCommand({ do: "inputDevice", id: "gone" })).toBe(
+        "that device is not connected to the console — try Refresh",
+      );
+      expect(store.applyRemoteCommand({ do: "inputChannel", ch: 3 })).toBe(
+        "the input has 1 channel(s)",
+      );
+    });
+
+    it("refuses setup while live, as the console's own Settings does", () => {
+      store.goLive();
+      expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru" })).toBe(
+        "end the session first — setup applies at the next Go Live",
+      );
+      expect(settings.channelSlots[0]!.targetLanguage).toBe("en");
+      // Refresh too: it re-opens the devices the service is running on.
+      expect(store.applyRemoteCommand({ do: "refreshDevices" })).toBe(
+        "end the session first — setup applies at the next Go Live",
+      );
+    });
+
+    it("holds further setup until a device change has finished re-counting channels", async () => {
+      expect(store.applyRemoteCommand({ do: "refreshDevices" })).toBeNull();
+      // Checked against the previous device's channels otherwise.
+      expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru" })).toBe(
+        "the console is still checking the last change — try again in a moment",
+      );
+      await vi.waitFor(() =>
+        expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru" })).toBeNull(),
+      );
+      expect(settings.channelSlots[0]!.targetLanguage).toBe("ru");
+    });
+
+    it("does not go live from the remote on a device still being counted, and never waits for good", () => {
+      vi.useFakeTimers();
+      try {
+        // A probe that never answers: a wedged driver, an open permission prompt.
+        vi.spyOn(store as unknown as { listDevices(): Promise<void> }, "listDevices").mockReturnValue(
+          new Promise(() => undefined),
+        );
+        expect(store.applyRemoteCommand({ do: "refreshDevices" })).toBeNull();
+        expect(store.applyRemoteCommand({ do: "arm" })).toBe(
+          "the console is still checking its audio devices — try again in a moment",
+        );
+        vi.advanceTimersByTime(10_001);
+        expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru" })).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("tells the remote when its device lists are not a real listing", async () => {
+      // Before any listing, an empty list is not an unplugged cable either.
+      expect(store.remoteSnapshot().setup).toMatchObject({ listing: "pending", inputs: [] });
+      // No microphone access in this environment.
+      await store.loadDevices();
+      expect(store.remoteSnapshot().setup).toMatchObject({ listing: "refused", inputs: [] });
     });
   });
 

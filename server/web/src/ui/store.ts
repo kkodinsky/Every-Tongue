@@ -15,7 +15,13 @@ import { OutputRouter } from "../channel/outputRouter";
 import { GEMINI_TARGETS, geminiTargetName, isGeminiTarget } from "../lib/geminiLive";
 import { withinMs } from "../lib/timing";
 import { feedViews, outputTelemetry, type FeedFacts } from "../lib/consoleView";
-import { LOG_TAIL, type RemoteCommand, type RemoteFeed, type RemoteSnapshot } from "../lib/remoteProtocol";
+import {
+  LOG_TAIL,
+  type RemoteCommand,
+  type RemoteFeed,
+  type RemoteSetup,
+  type RemoteSnapshot,
+} from "../lib/remoteProtocol";
 import {
   listenerMenu,
   ON_DEMAND_GRACE_MS,
@@ -29,6 +35,7 @@ import {
   distinctOutputs,
   encodeOutputSpec,
   formatOutputSpec,
+  outputChannelOptions,
   type OutputSpec,
   parseOutputSpec,
   planOutputRouting,
@@ -135,6 +142,9 @@ export interface StoreDeps {
 /// App-level state that outlives any single screen. Crucially the channel and
 /// the <audio> sink live here, not in a screen, so navigating between Live /
 /// Settings / Diagnostics during a service never tears down translation.
+/// How long a device change may hold the remote off before it is presumed stuck.
+const DEVICE_SETTLE_MS = 10_000;
+
 export class AppStore {
   readonly settings: Settings;
   readonly account: Account;
@@ -637,20 +647,20 @@ export class AppStore {
       router.onDiagnostic = (message) =>
         this.errorLog.record(this.now(), "device", `audio test: ${message}`);
       await router.init(deviceId, this.outputChannelCount, specs);
-      // One output at a time, never all at once. Simultaneous beeps sound like
-      // one beep, so a second channel patched to the wrong place — or to
-      // nowhere — passes unnoticed; in turn, the operator hears each output
-      // start and stop and can count them. Each wait is the full beep plus a
-      // gap, and the last adds headroom for decode/scheduling so close()
-      // can't cut it short.
-      for (const [i, target] of targets.entries()) {
-        router.enqueue(tone, parseOutputSpec(target));
-        const last = i === targets.length - 1;
-        await new Promise((resolve) => setTimeout(resolve, TEST_TONE_SECONDS * 1000 + (last ? 900 : 400)));
-      }
+      // Every target at once. It used to be one output at a time, so that a
+      // dead second channel could not hide inside one combined beep — but the
+      // church's tech team asked for the opposite (the operator, 2026-10-28): with
+      // several headset transmitters on the desk, "All outputs" should light
+      // them all together, and the picker's single-output choices already do
+      // the one-channel-at-a-time check. Each target is its own router queue,
+      // so the beeps are scheduled side by side on the context clock. The wait
+      // is one beep plus headroom for decode/scheduling, so close() can't cut
+      // it short.
+      for (const target of targets) router.enqueue(tone, parseOutputSpec(target));
+      await new Promise((resolve) => setTimeout(resolve, TEST_TONE_SECONDS * 1000 + 900));
       const state = router.state;
       router.close();
-      const where = targets.map(formatOutputSpec).join(", then ");
+      const where = targets.map(formatOutputSpec).join(" and ");
       this.audioTestResult =
         problems.length > 0
           ? `✗ ${problems.join("; ")}`
@@ -750,7 +760,33 @@ export class AppStore {
 
   // MARK: - Devices
 
-  async loadDevices(): Promise<void> {
+  /// Device changes still listing devices or re-counting channels. Until they
+  /// finish, the channel counts belong to the PREVIOUS device, so a remote may
+  /// neither pick a channel nor go live against them (devicesSettling).
+  private deviceWork = 0;
+  private deviceWorkDeadline = 0;
+
+  /// Never for good: a wedged driver or an unanswered microphone prompt can
+  /// leave a probe pending, and that must not lock the remote out of Setup.
+  private get devicesSettling(): boolean {
+    return this.deviceWork > 0 && Date.now() < this.deviceWorkDeadline;
+  }
+
+  private async whileSettling(work: () => Promise<void>): Promise<void> {
+    this.deviceWork += 1;
+    this.deviceWorkDeadline = Date.now() + DEVICE_SETTLE_MS;
+    try {
+      await work();
+    } finally {
+      this.deviceWork -= 1;
+    }
+  }
+
+  loadDevices(): Promise<void> {
+    return this.whileSettling(() => this.listDevices());
+  }
+
+  private async listDevices(): Promise<void> {
     this.deviceError = null;
     try {
       this.devices = await primeAndEnumerate();
@@ -794,14 +830,16 @@ export class AppStore {
   /// Called from Settings when the operator picks a different input device.
   /// The channel choice resets (channels are device-specific) and the count
   /// is re-probed so the picker reflects the new device.
-  async setInputDevice(deviceId: string | null): Promise<void> {
-    this.settings.inputDeviceId = deviceId;
-    this.settings.inputChannel = null;
-    // Evidence belongs to the device that produced it.
-    this.inputPeakDbfs = null;
-    await this.refreshChannelCount();
-    await this.startPreview();
-    this.emit();
+  setInputDevice(deviceId: string | null): Promise<void> {
+    return this.whileSettling(async () => {
+      this.settings.inputDeviceId = deviceId;
+      this.settings.inputChannel = null;
+      // Evidence belongs to the device that produced it.
+      this.inputPeakDbfs = null;
+      await this.refreshChannelCount();
+      await this.startPreview();
+      this.emit();
+    });
   }
 
   setInputChannel(index: number | null): void {
@@ -815,10 +853,12 @@ export class AppStore {
   /// Called from Settings when the operator picks a different output device —
   /// re-probes how many channels it exposes so the per-feed output picker
   /// (mono channel vs stereo pair) matches the new device.
-  async setOutputDevice(deviceId: string | null): Promise<void> {
-    this.settings.outputDeviceId = deviceId;
-    await this.refreshChannelCount();
-    this.emit();
+  setOutputDevice(deviceId: string | null): Promise<void> {
+    return this.whileSettling(async () => {
+      this.settings.outputDeviceId = deviceId;
+      await this.refreshChannelCount();
+      this.emit();
+    });
   }
 
   private async refreshChannelCount(): Promise<void> {
@@ -1812,7 +1852,93 @@ export class AppStore {
               .filter((feed) => feed.onDemand === true)
               .map((feed) => ({ code: feed.code, name: feed.name }))
           : [],
+      setup: this.remoteSetup(),
     };
+  }
+
+  /// The Settings → Audio and feed choices, for the remote's Setup block.
+  private remoteSetup(): RemoteSetup {
+    const devices = (list: { deviceId: string; label: string }[] | undefined) =>
+      (list ?? []).map((d) => ({ id: d.deviceId, label: d.label }));
+    return {
+      inputs: devices(this.devices?.inputs),
+      outputs: devices(this.devices?.outputs),
+      inputId: this.settings.inputDeviceId,
+      outputId: this.settings.outputDeviceId,
+      inputChannel: this.settings.inputChannel,
+      inputChannelCount: this.inputChannelCount,
+      outputChannelCount: this.outputChannelCount,
+      slots: this.settings.channelSlots.map((slot) => ({
+        enabled: slot.enabled,
+        language: slot.targetLanguage,
+        output: slot.output,
+      })),
+      listing: this.devices !== null ? "listed" : this.deviceError !== null ? "refused" : "pending",
+    };
+  }
+
+  /// Setup changes from a remote, under the console's own Settings rules: not
+  /// while live (they apply at the next Go Live, and Settings disables the
+  /// same pickers), and only to a device or channel this console can see.
+  private applyRemoteSetup(
+    cmd: Extract<
+      RemoteCommand,
+      { do: "inputDevice" | "inputChannel" | "outputDevice" | "feed" | "refreshDevices" }
+    >,
+  ): string | null {
+    // Refresh included: it re-opens the input and the output to count their
+    // channels, which is not something a phone should do to the devices a
+    // service is running on.
+    if (this.channels.length > 0) return "end the session first — setup applies at the next Go Live";
+    // A device change re-counts channels in the background. A channel picked
+    // before that finishes would be checked against the previous device.
+    if (this.devicesSettling) return "the console is still checking the last change — try again in a moment";
+    if (cmd.do === "refreshDevices") {
+      void this.loadDevices().catch(() => undefined);
+      return null;
+    }
+    switch (cmd.do) {
+      case "inputDevice":
+      case "outputDevice": {
+        const list = cmd.do === "inputDevice" ? this.devices?.inputs : this.devices?.outputs;
+        if (cmd.id !== null && !list?.some((d) => d.deviceId === cmd.id)) {
+          return "that device is not connected to the console — try Refresh";
+        }
+        void (cmd.do === "inputDevice" ? this.setInputDevice(cmd.id) : this.setOutputDevice(cmd.id)).catch(
+          () => undefined,
+        );
+        return null;
+      }
+      case "inputChannel":
+        if (cmd.ch !== null && cmd.ch >= this.inputChannelCount) {
+          return `the input has ${this.inputChannelCount} channel(s)`;
+        }
+        this.setInputChannel(cmd.ch);
+        return null;
+      case "feed": {
+        const slots = this.settings.channelSlots;
+        const slot = slots[cmd.slot];
+        if (!slot) return "no such feed";
+        // Feed 1 is the service: Settings offers no switch for it either.
+        if (cmd.slot === 0 && cmd.enabled === false) return "feed 1 is always on";
+        if (cmd.lang !== undefined && !isGeminiTarget(cmd.lang)) {
+          return "this build does not speak that language";
+        }
+        if (cmd.output !== undefined) {
+          const offered = outputChannelOptions(this.outputChannelCount).map((o) => o.value);
+          if (!offered.includes(cmd.output)) return "the output device has no such channel";
+        }
+        slots[cmd.slot] = {
+          ...slot,
+          ...(cmd.enabled === undefined ? {} : { enabled: cmd.enabled }),
+          ...(cmd.lang === undefined ? {} : { targetLanguage: cmd.lang }),
+          ...(cmd.output === undefined ? {} : { output: cmd.output }),
+        };
+        this.settings.channelSlots = slots;
+        this.emit();
+        return null;
+      }
+    }
   }
 
   /// One command from a paired remote. Returns null when it went through, or
@@ -1829,6 +1955,8 @@ export class AppStore {
       case "arm":
         if (!this.canOperate) return "this console has no API key selected";
         if (this.channels.length > 0) return "already live";
+        // The outputs would open on the new device with the old one's channels.
+        if (this.devicesSettling) return "the console is still checking its audio devices — try again in a moment";
         this.goLive();
         // goLive refuses in one more case it does not report as a throw: every
         // enabled slot naming a language this build cannot speak. It logs each
@@ -1885,6 +2013,12 @@ export class AppStore {
         void this.startOnDemandFeed(cmd.lang);
         return null;
       }
+      case "inputDevice":
+      case "inputChannel":
+      case "outputDevice":
+      case "feed":
+      case "refreshDevices":
+        return this.applyRemoteSetup(cmd);
     }
   }
 

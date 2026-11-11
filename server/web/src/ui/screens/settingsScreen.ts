@@ -31,12 +31,18 @@ interface SlotControls {
   output: HTMLSelectElement;
 }
 
+/// Chrome's ceilings on one device's channels: capture is stereo at most, and
+/// playback stops at 32 (media::limits::kMaxChannels). See channelLimitHint.
+const BROWSER_INPUT_CHANNELS = 2;
+const BROWSER_OUTPUT_CHANNELS = 32;
+
 export class SettingsScreen implements Screen {
   private readonly meter = new VuMeter();
   private root!: HTMLElement;
   private audioCard!: HTMLElement;
   private inputSelect!: HTMLSelectElement;
   private channelField!: HTMLElement;
+  private channelLimitHint!: HTMLElement;
   private channelSelect!: HTMLSelectElement;
   private outputSelect!: HTMLSelectElement;
   private missingBanner!: HTMLElement;
@@ -185,6 +191,13 @@ export class SettingsScreen implements Screen {
       this.channelSelect,
       el("label", { class: "hint" }, ["Pick the channel the board's aux send lands on."]),
     ]);
+    // What the BROWSER exposes, which is not always what the interface has.
+    // Chrome opens at most 32 output channels of a device and, for capture,
+    // only the first two — so a Dante Virtual Soundcard set to 64x64 reads as
+    // 2 in / 32 out here (the church's tech team, 2026-10-28). Nothing on this
+    // page can raise those numbers; the patch in Dante Controller can work
+    // within them, so the hint says how.
+    this.channelLimitHint = el("label", { class: "hint" }, [""]);
     this.outputSelect = el("select", {
       // Re-probes the device's channel count so the per-feed output pickers match.
       onchange: (e) => void this.store.setOutputDevice((e.target as HTMLSelectElement).value || null),
@@ -231,6 +244,7 @@ export class SettingsScreen implements Screen {
       el("div", { class: "field", "data-tour": "output" }, [
         el("label", {}, ["Output — to the headset transmitter"]),
         this.outputSelect,
+        this.channelLimitHint,
       ]),
       el("div", { class: "field", "data-tour": "meter" }, [
         el("label", {}, ["Input level"]),
@@ -418,11 +432,14 @@ export class SettingsScreen implements Screen {
         this.interpreterInput,
         el("span", { class: "switch", "aria-hidden": "true" }),
         el("span", { class: "switch-copy" }, [
-          el("span", { class: "switch-title" }, ["A human interpreter is speaking in the room"]),
+          el("span", { class: "switch-title" }, ["Someone also interprets out loud in the room"]),
           el("span", { class: "switch-hint" }, [
-            "Asks the translator not to repeat itself on speech already delivered in the " +
-              "target language. It does not stop the interpreter reaching this input: for " +
-              "that, send the console an aux carrying the speaker's mic alone.",
+            "Turn this on if a person translates the sermon aloud (a stage interpreter) " +
+              "and their voice can reach this input. The translator is then asked to skip sentences " +
+              "that are already in the listeners' language, so they don't hear them twice. " +
+              "Takes effect at the next Go Live. It only helps — it can't remove the " +
+              "interpreter's voice. The real fix is to send this console the speaker's mic " +
+              "alone, without the interpreter.",
           ]),
         ]),
       ]),
@@ -1117,6 +1134,20 @@ export class SettingsScreen implements Screen {
       this.fillOptions(this.channelSelect, channelOptions(count));
       this.channelSelect.value = s.inputChannel === null ? "" : String(s.inputChannel);
       this.channelSelect.disabled = active;
+
+      const outCount = this.store.outputChannelCount;
+      // Thirty-two outputs is the ceiling being hit. Two inputs is also every
+      // ordinary stereo interface, which needs no warning, and a large Dante
+      // device shows as 2 in / 32 out, so the outputs tell the two apart.
+      const atLimit = outCount >= BROWSER_OUTPUT_CHANNELS;
+      this.channelLimitHint.textContent =
+        `The browser sees ${count} input and ${outCount} output channel${outCount === 1 ? "" : "s"}.` +
+        (atLimit
+          ? ` That may be fewer than the interface has: Chrome opens at most ${BROWSER_INPUT_CHANNELS} ` +
+            `inputs and ${BROWSER_OUTPUT_CHANNELS} outputs of one device. On a Dante Virtual ` +
+            `Soundcard, patch the speaker's mic to input 1 or 2 and the headset feeds to outputs ` +
+            `1–${BROWSER_OUTPUT_CHANNELS}.`
+          : "");
     }
 
     // An unlit scale, not a blank rectangle, when there's nothing to meter —

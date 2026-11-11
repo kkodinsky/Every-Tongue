@@ -261,7 +261,7 @@ function outputStep(snapshot: SetupSnapshot): SetupStep {
         : snapshot.outputTest === "fail"
           ? "The test tone failed. Check the device and its channel in Settings → Audio."
           : snapshot.untestedOutputs.length > 0
-            ? `Not tested yet on ${snapshot.untestedOutputs.join(", ")}. Run Test audio output in Settings → Audio — each output beeps in turn, so listen for every one.`
+            ? `Not tested yet on ${snapshot.untestedOutputs.join(", ")}. Run Test audio output in Settings → Audio — every output beeps at once, so check each headset hears it.`
             : "Not tested yet. Run Test audio output in Settings → Audio and listen for the beep.",
     state: "todo",
   };

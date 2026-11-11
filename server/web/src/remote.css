@@ -597,6 +597,76 @@ body {
   border-radius: var(--radius);
 }
 
+/* MARK: - Setup */
+
+.setup > summary {
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  list-style: none;
+}
+
+.setup > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* The console's disclosure marker (style.css, .routing-details): a flex
+   summary draws no triangle of its own, and without one this reads as an
+   empty block's heading rather than something to tap. */
+.setup > summary::before {
+  content: "▸";
+  margin-right: 8px;
+  color: var(--dim);
+}
+
+.setup[open] > summary::before {
+  content: "▾";
+}
+
+@supports (interpolate-size: allow-keywords) {
+  .setup {
+    interpolate-size: allow-keywords;
+  }
+
+  .setup::details-content {
+    height: 0;
+    overflow: clip;
+    transition:
+      height var(--t-surface) var(--ease-out),
+      content-visibility var(--t-surface) allow-discrete;
+  }
+
+  .setup[open]::details-content {
+    height: auto;
+  }
+}
+
+/* On a wrapper, not the details element: Chrome does not lay a <details>
+   element's contents out as flex items. */
+.setup-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 6px;
+}
+
+.setup .feed-select {
+  width: 100%;
+}
+
+.setup .feed-select,
+.setup .subtle {
+  min-height: 56px;
+}
+
+/* Refused while live: the controls say so themselves, not only the note. */
+.setup select:disabled,
+.setup button:disabled,
+.setup .switch-row:has(input:disabled) {
+  opacity: 0.45;
+}
+
 /* MARK: - Output */
 
 .outstate {
@@ -835,5 +905,9 @@ select:focus-visible {
 
   .captions .open::after {
     opacity: 1;
+  }
+
+  .setup::details-content {
+    transition: none;
   }
 }
