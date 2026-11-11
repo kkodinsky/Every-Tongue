@@ -544,6 +544,54 @@ describe("on-demand feeds", () => {
     expect(feed.unattended).toBe(false);
   });
 
+  // A held feed that dropped with nobody on it has stopped itself. Left
+  // registered, it was offered as running and refused everyone who asked.
+  it("starts a stopped feed afresh for the phone that asks for it", async () => {
+    const feed = await paidFeed();
+    feed.state = { kind: "idle" }; // it stopped itself; the sweep has not run yet
+
+    expect(await store.startOnDemandFeed("ko")).not.toBeNull();
+
+    expect(extras).toHaveLength(2);
+    expect(extras[1]?.started).toBe(true);
+  });
+
+  it("clears a stopped feed even while a phone is still connected to it", async () => {
+    const feed = await paidFeed();
+    listeningTo("ko"); // a peer holding the ended track
+    feed.state = { kind: "idle" };
+
+    store.sweepOnDemandFeeds();
+
+    expect(store.onDemand.has("ko")).toBe(false);
+  });
+
+  // The sweep only runs once a second. In between, a listener who rejoins a
+  // held feed must already be safe from a drop ending it under them.
+  it("marks a feed attended the moment somebody rejoins it", async () => {
+    const feed = (await paidFeed()) as FakeChannel & { unattended?: boolean };
+    (feed as unknown as ChannelHandle).setUnattended = (u) => void (feed.unattended = u);
+    clock = 91_000;
+    store.sweepOnDemandFeeds();
+    expect(feed.unattended).toBe(true);
+
+    await store.startOnDemandFeed("ko"); // no sweep in between
+
+    expect(feed.unattended).toBe(false);
+  });
+
+  it("never evicts a feed a phone is on or joining, whatever the last sweep saw", async () => {
+    build(1);
+    const feed = await paidFeed();
+    clock = 91_000;
+    store.sweepOnDemandFeeds(); // empty past grace: evictable
+    listeningTo("ko"); // …and then somebody rejoins, before the next sweep
+
+    expect(store.onDemandHeadroom).toBe(0);
+    expect(await store.startOnDemandFeed("ja")).toBeNull();
+    expect(feed.stopped).toBe(false);
+  });
+
   // The visiting family: both places under the ceiling are held by feeds
   // nobody is on, and Korean used to be refused for minutes.
   it("lets an empty held feed give way to a language somebody is asking for", async () => {

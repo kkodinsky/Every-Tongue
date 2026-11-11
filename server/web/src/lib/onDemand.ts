@@ -59,7 +59,9 @@ export const ON_DEMAND_START_TIMEOUT_MS = 20_000;
 /// lap for a minute and a half of nobody listening (2026-11-11 review).
 ///
 /// So an empty feed on included time now runs out the slice it has already
-/// paid for. A phone that asks again inside it lands on the running feed and
+/// paid for. (The deployment's own Google bill is by use, so an abandoned feed
+/// now costs US about eight minutes of session rather than one and a half. The
+/// organization has paid for those minutes; that is the trade.) A phone that asks again inside it lands on the running feed and
 /// costs nothing, and the loop is held to about a slice every eight and a half
 /// minutes — close to what one real listener costs. It is stopped this long BEFORE the slice ends, because
 /// the engine reconnects just short of the ten-minute mark and that reconnect
@@ -73,7 +75,8 @@ export const ON_DEMAND_PAID_MARGIN_MS = 90_000;
 /// keep their place under the operator's ceiling, and a visitor whose language
 /// needs that place is refused — for minutes, by feeds nobody is on. So when
 /// the ceiling is full, the empty feed that has waited longest gives way.
-/// (Its slice is spent either way; stopping it costs nothing.)
+/// (Its slice is debited either way; stopping it costs the organization
+/// nothing.)
 ///
 /// But not without limit, or the loop the hold closed is open again: ask for
 /// two languages, leave, and then every new language evicts an old one and

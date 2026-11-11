@@ -1075,11 +1075,14 @@ export class AppStore {
   /// The empty on-demand feed that would be stopped to make room for a new
   /// language, or null when none may be (see pickEviction).
   private evictableFeed(): string | null {
+    // Never a language a phone is on, or joining, right now: the idle marks
+    // are only as fresh as the last sweep, and a listener returning to a held
+    // feed must not have it taken from under them.
+    const demanded = this.demandedLanguages();
     return pickEviction(
-      [...this.onDemand.entries()].map(([language, entry]) => ({
-        language,
-        idleSinceMs: entry.idleSinceMs,
-      })),
+      [...this.onDemand.entries()]
+        .filter(([language]) => !demanded.has(language))
+        .map(([language, entry]) => ({ language, idleSinceMs: entry.idleSinceMs })),
       this.now(),
       this.lastEvictionMs,
     );
@@ -1101,8 +1104,18 @@ export class AppStore {
   /// still connecting waits for that feed instead of opening a second session
   /// in the same language.
   async startOnDemandFeed(language: string): Promise<ListenerFeed | null> {
-    const existing = this.onDemand.get(language);
+    let existing = this.onDemand.get(language);
+    // A feed that stopped itself (it dropped with nobody on it) is still
+    // registered until the next sweep, with its playback graph closed. Joining
+    // it would hand the phone nothing; it is cleared and started afresh.
+    if (existing && existing.channel.state.kind === "idle") {
+      this.dropOnDemandFeed(language, "it had stopped");
+      existing = undefined;
+    }
     if (existing) {
+      // Somebody is on their way onto it: from this moment a drop reconnects.
+      // The sweep would say so too, but only on its next tick.
+      existing.channel.setUnattended?.(false);
       const stream = await this.awaitFeedStream(existing.channel);
       return stream ? { language, stream } : null;
     }
@@ -1196,7 +1209,17 @@ export class AppStore {
     // Every peer's language, INCLUDING peers still negotiating — a feed must
     // not be reaped in the seconds between being started and its listener
     // arriving on it.
-    const demanded = new Set((this.broadcast?.listeners ?? []).map((l) => l.language));
+    const demanded = this.demandedLanguages();
+    // A feed that stopped itself is gone whoever is still connected to it:
+    // its track has ended, and left registered it would be offered as running
+    // and refuse every phone that asked for it.
+    for (const [language, entry] of [...this.onDemand.entries()]) {
+      if (entry.channel.state.kind === "idle") this.dropOnDemandFeed(language, "it had stopped");
+    }
+    if (this.onDemand.size === 0) {
+      this.emit();
+      return;
+    }
     const feeds: OnDemandFeedState[] = [...this.onDemand.entries()].map(([language, entry]) => {
       // On included time the slice is already spent: let an empty feed run it
       // out, so a phone that asks again lands on it instead of buying another.
@@ -1232,6 +1255,11 @@ export class AppStore {
       this.dropOnDemandFeed(language, "nobody listening");
     }
     if (stop.length > 0) this.emit();
+  }
+
+  /// Every language a phone is on or joining right now.
+  private demandedLanguages(): Set<string> {
+    return new Set((this.broadcast?.listeners ?? []).map((l) => l.language));
   }
 
   private dropOnDemandFeed(language: string, why: string): void {
