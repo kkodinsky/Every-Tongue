@@ -337,7 +337,15 @@ export class SetupScreen implements Screen {
     this.manageBillingButton.style.display = view.canManage ? "" : "none";
     this.buyHoursButton.style.display = view.canBuyOnce ? "" : "none";
     for (const card of this.subscriptionChoices) card.style.display = view.canSubscribe ? "" : "none";
-    this.planChooser.style.display = view.canBuyOnce && this.choosing ? "" : "none";
+    // Not during a session, like Sign out above: paying happens on Stripe's
+    // pages, which takes this tab — and with it every feed, phone and the
+    // remote — away from a service that is still running.
+    const open = this.store.sessionOpen;
+    for (const button of [this.choosePlanButton, this.manageBillingButton, this.buyHoursButton]) {
+      button.disabled = open;
+      button.title = open ? "End the session to open billing" : "";
+    }
+    this.planChooser.style.display = view.canBuyOnce && this.choosing && !open ? "" : "none";
   }
 
   private updatePassPrice(): void {
@@ -357,11 +365,17 @@ export class SetupScreen implements Screen {
   private async goToBilling(
     request: { action: "checkout"; product: BillingProduct; languages?: number } | { action: "portal" },
   ): Promise<void> {
-    if (this.billingBusy) return;
+    if (this.billingBusy || this.store.sessionOpen) return;
     this.billingBusy = true;
     this.planLine.textContent = "Opening Stripe…";
     const result = await this.store.account.billingPage(request);
     if ("url" in result) {
+      // If the browser keeps the page after all (a "Leave site?" the operator
+      // answered Stay to), the line and the buttons must come back.
+      window.setTimeout(() => {
+        this.billingBusy = false;
+        this.updateChurch();
+      }, 4000);
       window.location.assign(result.url);
       return;
     }

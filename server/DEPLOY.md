@@ -320,7 +320,12 @@ STRIPE_PRICE_PASS_LANGUAGE   price_…
 STRIPE_PRICE_HOURS           price_…
 ```
 
-6. Apply the migration (`supabase db push`).
+6. Apply the migration (`supabase db push`) **before the code that reads it is
+   deployed** — that is, before the billing pull request is merged, because a
+   merge to `main` deploys. In the other order every console is refused its
+   phone room (`no_plan`) until the migration lands: the server asks for
+   columns the database does not have yet. The migration on its own changes
+   nothing for the code already running.
 
 Changing a price later: create the new price, put its id in Vercel. Existing
 subscribers stay on the old one and are still recognised (by the product

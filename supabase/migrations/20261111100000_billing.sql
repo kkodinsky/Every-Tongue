@@ -85,6 +85,10 @@ as $$
                 and (not c.trial_granted or c.translation_seconds > 0), false);
 $$;
 
+-- Supabase's default privileges give anon EXECUTE on new functions, and
+-- neither function is for a signed-out caller (see function_hygiene).
+revoke all on function public.paid_access(public.churches) from public, anon;
+revoke all on function public.room_access(public.churches) from public, anon;
 grant execute on function public.paid_access(public.churches) to authenticated, service_role;
 grant execute on function public.room_access(public.churches) to authenticated, service_role;
 
