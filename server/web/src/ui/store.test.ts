@@ -1203,7 +1203,7 @@ describe("AppStore — the paired remote", () => {
         );
         expect(store.applyRemoteCommand({ do: "refreshDevices" })).toBeNull();
         expect(store.applyRemoteCommand({ do: "arm" })).toBe(
-          "the console is still checking a device change — try again in a moment",
+          "the console is still checking its audio devices — try again in a moment",
         );
         vi.advanceTimersByTime(10_001);
         expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru" })).toBeNull();

@@ -1956,7 +1956,7 @@ export class AppStore {
         if (!this.canOperate) return "this console has no API key selected";
         if (this.channels.length > 0) return "already live";
         // The outputs would open on the new device with the old one's channels.
-        if (this.devicesSettling) return "the console is still checking a device change — try again in a moment";
+        if (this.devicesSettling) return "the console is still checking its audio devices — try again in a moment";
         this.goLive();
         // goLive refuses in one more case it does not report as a throw: every
         // enabled slot naming a language this build cannot speak. It logs each

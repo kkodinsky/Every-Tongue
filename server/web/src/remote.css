@@ -604,6 +604,42 @@ body {
   display: flex;
   align-items: center;
   cursor: pointer;
+  list-style: none;
+}
+
+.setup > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* The console's disclosure marker (style.css, .routing-details): a flex
+   summary draws no triangle of its own, and without one this reads as an
+   empty block's heading rather than something to tap. */
+.setup > summary::before {
+  content: "▸";
+  margin-right: 8px;
+  color: var(--dim);
+}
+
+.setup[open] > summary::before {
+  content: "▾";
+}
+
+@supports (interpolate-size: allow-keywords) {
+  .setup {
+    interpolate-size: allow-keywords;
+  }
+
+  .setup::details-content {
+    height: 0;
+    overflow: clip;
+    transition:
+      height var(--t-surface) var(--ease-out),
+      content-visibility var(--t-surface) allow-discrete;
+  }
+
+  .setup[open]::details-content {
+    height: auto;
+  }
 }
 
 /* On a wrapper, not the details element: Chrome does not lay a <details>
@@ -869,5 +905,9 @@ select:focus-visible {
 
   .captions .open::after {
     opacity: 1;
+  }
+
+  .setup::details-content {
+    transition: none;
   }
 }
