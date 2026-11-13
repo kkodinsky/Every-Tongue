@@ -3,6 +3,7 @@ import {
   feedView,
   feedViews,
   FLOWING_WINDOW_S,
+  isQuiet,
   isStalled,
   outputTelemetry,
   sessionHealth,
@@ -174,6 +175,8 @@ describe("sessionHealth", () => {
     kind: "live",
     lastSpokenAtMs: now - 2000,
     unansweredSpeechS: 1,
+    textWithoutAudioS: 0,
+    liveForS: 600,
     ...more,
   });
   const talking = { holding: false, speakerQuietS: 0 };
@@ -192,20 +195,44 @@ describe("sessionHealth", () => {
     );
   });
 
-  it("names the one feed the speaker has out-talked, with how long it has been quiet", () => {
-    const health = sessionHealth(
-      [live("English"), live("Russian", { lastSpokenAtMs: now - 24_000, unansweredSpeechS: 22 })],
-      talking,
-      now,
-    );
-    expect(health).toEqual({
+  // RED needs proof: the engine is producing translated text and no audio.
+  it("calls it a failure when a feed's text arrives with no audio", () => {
+    const feeds = [live("English"), live("Russian", { textWithoutAudioS: 7 })];
+    expect(sessionHealth(feeds, talking, now)).toEqual({
       level: "bad",
-      sentence: "Russian has been silent for 24s. The speaker is still talking.",
+      sentence: "Russian is translating, but no audio is coming out.",
+    });
+    expect(feedView(feeds[1]!)).toMatchObject({ stateWord: "silent", cls: "bad" });
+    expect(tallyFor("live", undefined, "bad")).toEqual({ cls: "danger", label: "Silent" });
+  });
+
+  // A level cannot tell a preacher from a song, an interpreter, or speech the
+  // feed is told not to repeat. Sound with nothing back is named, in amber.
+  it("names a feed the input has out-talked in caution, never as a failure", () => {
+    const feeds = [
+      live("English"),
+      live("Russian", { lastSpokenAtMs: now - 24_000, unansweredSpeechS: 22 }),
+    ];
+    expect(sessionHealth(feeds, talking, now)).toEqual({
+      level: "warn",
+      sentence: "Russian has been quiet for 24s while the input has sound.",
+    });
+    expect(feedView(feeds[1]!)).toMatchObject({ stateWord: "quiet", cls: "warn" });
+    expect(isStalled(feeds[1]!)).toBe(false);
+    // The lamp stays lit: nothing has been shown to be wrong.
+    expect(tallyFor("live", undefined, "warn")).toEqual({ cls: "live", label: "On air" });
+  });
+
+  it("says a quiet feed has not spoken yet when it never has", () => {
+    const feeds = [live("Russian", { lastSpokenAtMs: null, unansweredSpeechS: 25 })];
+    expect(sessionHealth(feeds, talking, now)).toEqual({
+      level: "warn",
+      sentence: "Russian has not spoken yet while the input has sound.",
     });
   });
 
-  it("does not call a long quiet a fault when the speaker was quiet too", () => {
-    // Two minutes without translated audio, but only three seconds of speech in
+  it("does not call a long quiet anything when the input was quiet too", () => {
+    // Two minutes without translated audio, but only three seconds of sound in
     // that time: a prayer, not a dead feed.
     const feeds = [live("English", { lastSpokenAtMs: now - 120_000, unansweredSpeechS: 3 })];
     expect(sessionHealth(feeds, { holding: false, speakerQuietS: 40 }, now)).toEqual({
@@ -214,32 +241,50 @@ describe("sessionHealth", () => {
     });
   });
 
-  it("falls back to the clock when the speaker is not being measured", () => {
-    // The console is behind the slides: no meter readings, so no comparison
-    // with the speaker. A feed quiet past the flowing window is still named.
-    const feeds = [live("English"), live("Russian", { lastSpokenAtMs: now - 45_000 })];
-    expect(sessionHealth(feeds, { holding: false, speakerQuietS: null }, now)).toEqual({
-      level: "warn",
-      sentence: "Russian has been quiet for 45s.",
+  // The band once said "Waiting for the speaker." here — a calm, false
+  // sentence at exactly the moment a failure begins.
+  it("never says it is waiting for a speaker who is talking", () => {
+    const feeds = [live("English", { lastSpokenAtMs: now - 15_000, unansweredSpeechS: 12 })];
+    expect(sessionHealth(feeds, talking, now).sentence).toBe("The speaker is talking.");
+    const never = [live("English", { lastSpokenAtMs: null, unansweredSpeechS: 4 })];
+    expect(sessionHealth(never, talking, now).sentence).toBe("The speaker is talking.");
+  });
+
+  describe("with nothing measuring the input", () => {
+    const blind = { holding: false, speakerQuietS: null };
+
+    it("falls back to the clock and names a feed quiet past the window", () => {
+      const feeds = [live("English"), live("Russian", { lastSpokenAtMs: now - 45_000 })];
+      expect(sessionHealth(feeds, blind, now)).toEqual({
+        level: "warn",
+        sentence: "Russian has been quiet for 45s.",
+      });
+    });
+
+    // The classic case: socket live, no audio ever. It was treated as age 0
+    // and never named.
+    it("names a feed that has never spoken, from when it went live", () => {
+      const feeds = [live("Russian", { lastSpokenAtMs: null, liveForS: 90 })];
+      expect(sessionHealth(feeds, blind, now)).toEqual({
+        level: "warn",
+        sentence: "Russian has not spoken yet.",
+      });
+      // Not in its first seconds on air.
+      const fresh = [live("Russian", { lastSpokenAtMs: null, liveForS: 5 })];
+      expect(sessionHealth(fresh, blind, now).sentence).toBe("On air.");
+    });
+
+    it("makes no claim about a speaker nobody measured", () => {
+      const feeds = [live("English", { lastSpokenAtMs: now - 15_000 })];
+      expect(sessionHealth(feeds, blind, now).sentence).toBe("On air.");
     });
   });
 
-  it("does not claim a language is being spoken before it has been", () => {
-    const feeds = [live("English", { lastSpokenAtMs: null })];
-    expect(sessionHealth(feeds, talking, now).sentence).toBe("Waiting for the speaker.");
-  });
-
-  it("never calls a feed stalled when nobody measured the speaker", () => {
+  it("never judges a feed nobody measured", () => {
     const feed: FeedFacts = { name: "English", route: "ch 3", kind: "live", lastSpokenAtMs: null };
     expect(isStalled(feed)).toBe(false);
+    expect(isQuiet(feed)).toBe(false);
     expect(feedView(feed).stateWord).toBe("live");
-  });
-
-  it("says a feed has not spoken yet when it never has", () => {
-    const feeds = [live("Russian", { lastSpokenAtMs: null, unansweredSpeechS: 25 })];
-    expect(sessionHealth(feeds, talking, now).sentence).toBe(
-      "Russian has not spoken yet. The speaker is talking.",
-    );
   });
 
   it("puts a stopped feed ahead of everything else", () => {
@@ -266,9 +311,9 @@ describe("sessionHealth", () => {
     );
   });
 
-  it("marks a stalled feed's tile silent in the failure colour", () => {
-    const view = feedView(live("Russian", { unansweredSpeechS: 30 }));
-    expect(view.stateWord).toBe("silent");
-    expect(view.cls).toBe("bad");
+  it("leaves the tally alone for every state but a silent live feed", () => {
+    expect(tallyFor("failed", undefined, "bad")).toEqual({ cls: "danger", label: "Failed" });
+    expect(tallyFor("live", undefined, "ok")).toEqual({ cls: "live", label: "On air" });
+    expect(tallyFor("live")).toEqual({ cls: "live", label: "On air" });
   });
 });

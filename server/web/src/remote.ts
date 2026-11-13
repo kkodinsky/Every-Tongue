@@ -667,10 +667,22 @@ function render(snapshot: RemoteSnapshot): void {
   latest = snapshot;
   showAwaiting(false);
 
-  const { cls, label } = tallyFor(snapshot.transport.kind, snapshot.transport.attempt);
+  // The console's own band reading, when it sends one (lib/remoteProtocol).
+  // Read defensively like everything else off the wire; absent on an older
+  // console, and then the tally and OUTPUT below stand alone as before.
+  const sent = snapshot.transport.health;
+  const health =
+    sent && typeof sent.sentence === "string" && ["idle", "ok", "warn", "bad"].includes(sent.level)
+      ? sent
+      : null;
+  const { cls, label } = tallyFor(
+    snapshot.transport.kind,
+    snapshot.transport.attempt,
+    health?.level,
+  );
   tally.className = `tally ${cls}`;
   tally.textContent = label;
-  const failed = snapshot.transport.kind === "failed";
+  const failed = snapshot.transport.kind === "failed" || health?.level === "bad";
   band.className = `statusband${snapshot.transport.live ? "" : " state-idle"}${failed ? " failed" : ""}`;
 
   // The transport is one slot, exactly as on the console: armed while idle,
@@ -724,12 +736,31 @@ function render(snapshot: RemoteSnapshot): void {
   // the two surfaces must not disagree about which controls a standby console
   // has.
   volumeRow.hidden = !snapshot.transport.live;
-  const word = { standby: "Standby", flowing: "Flowing", silent: "Silent" }[snapshot.output.state];
-  outState.className = `outstate${
-    snapshot.output.state === "standby" ? "" : snapshot.output.state === "flowing" ? " ok" : " warn"
-  }`;
+  // OUTPUT follows the band when the console sent it one: a red tile over a
+  // lit "Flowing" was two answers to one question on the same screen. The
+  // sentence takes the detail line, so the device says what the booth says.
+  const live = snapshot.transport.live && health !== null && health.level !== "idle";
+  const word = live
+    ? health.level === "bad"
+      ? "Silent"
+      : health.level === "warn"
+        ? "Check"
+        : "Flowing"
+    : { standby: "Standby", flowing: "Flowing", silent: "Silent" }[snapshot.output.state];
+  const outCls = live
+    ? health.level === "bad"
+      ? " bad"
+      : health.level === "warn"
+        ? " warn"
+        : " ok"
+    : snapshot.output.state === "standby"
+      ? ""
+      : snapshot.output.state === "flowing"
+        ? " ok"
+        : " warn";
+  outState.className = `outstate${outCls}`;
   outWord.textContent = word;
-  outDetail.textContent = snapshot.output.detail;
+  outDetail.textContent = live ? health.sentence : snapshot.output.detail;
 
   renderFeeds(snapshot);
   // A setup block this build cannot read (a later console's shape) must not

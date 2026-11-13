@@ -193,12 +193,24 @@ a transmission map, top to bottom:
 
    While a session is open the band **says what is happening in one
    sentence** (Golos 19px, `lib/consoleView.sessionHealth`): "English and
-   Russian are being spoken.", "Waiting for the speaker.", "Translation is on
-   hold." — and, in the failure red with the keyline, "Russian has been
-   silent for 24s. The speaker is still talking." Source and targets drop to
-   the dim mono line under it; at standby they are the band's only text, as
-   before. The worst thing is said first: a stopped feed, then a hold, then a
-   reconnect, then a feed the speaker has out-talked.
+   Russian are being spoken.", "The speaker is talking.", "Waiting for the
+   speaker.", "Translation is on hold." Source and targets drop to the dim
+   mono line under it; at standby they are the band's only text, as before.
+   The worst thing is said first, and nothing is claimed that was not
+   measured:
+
+   - **Red, and the tally reads `SILENT`:** a feed has stopped, or "Russian is
+     translating, but no audio is coming out." — its translated text kept
+     arriving for 6 seconds with no audio behind it. That cannot be a pause, a
+     song, or deliberate silence.
+   - **Amber:** "Russian has been quiet for 24s while the input has sound." —
+     20 seconds of sound above the gate with nothing back. Not a failure,
+     because the console cannot tell why: music through the desk, an
+     interpreter in the room, and speech already in the feed's own language
+     all look like this.
+   - With nothing measuring the input, only the clock is left: a feed quiet
+     past 30 seconds is named, in amber.
+
 2. **The Loom** — full-width captions well directly under the band; the
    largest region on screen (min 128px, grows to 42vh). Piazzolla 22px,
    newest line brightest, older lines recede through warm grays, ember
@@ -224,12 +236,11 @@ a transmission map, top to bottom:
    its tile, with the state word and when it last spoke at the right. A pause
    is a gap in every row; a fault is a gap in one row under a speaker who
    kept talking, and that stretch is hatched in the failure red so it is a
-   different shape, not only a different colour. A feed is **stalled** after
-   20 seconds of the speaker being audible above the gate with nothing back
-   (`STALL_SPEECH_S`) — counted in seconds of speech, so a prayer in silence
-   never trips it. While the meter is not reading (the console behind
-   another window) the comparison cannot be made, and the band falls back to
-   naming a feed quiet past 30s, in caution. At standby there is no clock:
+   different shape, not only a different colour (amber hatching for a feed
+   that is only quiet). The input is read off the audio graph
+   (`lib/inputProbe`), not off the painted meter, so the clock keeps running
+   behind another window and on Settings; a second nobody measured is left
+   out, never drawn as quiet. At standby there is no clock:
    the rows are the configured feeds and where they go. A phone-only feed has
    a row and no bars; it is not held to the room's speaker.
 4. **Routing & devices** — read-only route table + device line folded into
@@ -259,9 +270,11 @@ anatomy**, because it is the same machine seen from the back:
 
 An instruction line appears under a tile only while that step is unsatisfied,
 so the screen empties as the console gets ready and what remains is what still
-needs a hand. **The instruction carries the control that satisfies it**
-(`SetupAction`): "Send test tone" under an untested output, "Refresh devices"
-under a browser that has not been asked. A passed step that completes on
+needs a hand. **Two steps carry the control that satisfies them**
+(`SetupAction`): "Send test tone" under an untested output, and "Refresh
+devices" under a browser that has not been asked. The key, the languages, a
+failed tone and the permanent code still point to Settings, where those are
+edited. A passed step that completes on
 evidence prints what was measured in the Meter (`heard at -22 dBFS`). Nothing is remembered: every row is recomputed from the real
 settings and the real devices, so an unplugged interface un-ticks itself. Two
 rows demand evidence rather than configuration — sound in completes when the
@@ -474,7 +487,8 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-11-08 | The gate becomes a wall | Self-serve is paid and the trial spends the owner's key, so the local no-account path was a free way around both. Accepted cost: a console cannot open while Supabase is unreachable |
 | 2026-11-09 | The plan is a line on the nameplate, not a page | Billing belongs to the organization, so it sits under the Organization nameplate on Setup: one prose line saying what is paid for and what that means for phones (warn colour when phones are closed or a payment failed), and the buttons that act on it. Choosing a plan opens three plain cards inline; paying happens on Stripe's own pages, so the console never holds a card form |
 | 2026-11-11 | The wall does not rise over a running session | It did: a failed account re-check on a token refresh, a failed rename, or Sign out in Setup put the sign-in form over a service that was still translating, with no tally and no End Session. The operator now keeps the session, with a banner to sign in again. Approved by Kyler 2026-11-11 (PR #63) |
-| 2026-11-13 | The band says it in a sentence, and the rail is one clock | Two outside reviewers, shown only screenshots, both led with "nothing says translation went silent". It was measured — a `Silent` word in the OUTPUT section — but said in a corner, and on wall-clock time, so it could not tell a dead feed from a paused preacher. ENGINE and OUTPUT were two sections about one thing. They are now TRANSLATION: speaker and feeds on a shared three-minute scale, and the band states the result. Stall threshold (20s of speech) is unvalidated against a real service; sung worship is the case to watch. The remote surface still shows the old OUTPUT reading. Approved by Kyler 2026-11-13 |
+| 2026-11-13 | The band says it in a sentence, and the rail is one clock | Two outside reviewers, shown only screenshots, both led with "nothing says translation went silent". It was measured — a `Silent` word in the OUTPUT section — but said in a corner, and on wall-clock time, so it could not tell a dead feed from a paused preacher. ENGINE and OUTPUT were two sections about one thing. They are now TRANSLATION: speaker and feeds on a shared three-minute scale, and the band states the result. Approved by Kyler 2026-11-13 |
+| 2026-11-13 | Red is for what the console can prove; quiet is amber | The first version (merged as #66, reverted as #67 after review) called a feed failed after 20s of input above the gate with nothing back. A level cannot tell a preacher from a song, an interpreter, or speech the feed is told not to repeat, so that red would have fired during ordinary services and taught the booth to ignore it. Red now needs translated text arriving with no audio; unexplained quiet is named in amber. It also measured the input off the painted meter, which stops behind another window. The tally and the paired remote now follow the band. Thresholds remain unvalidated against a real service |
 | 2026-11-13 | Setup steps carry their own control | "Run Test audio output in Settings → Audio" made the newest volunteer learn the console's layout to finish a soundcheck |
 | 2026-11-13 | Language rows replace the dropdown once the room is known | The join asked the person least able to cope to open a 21-item native menu that started on English, then find a second button. A scanned QR already carries the room; the one remaining question is the language, so the answer is the button |
 | 2026-11-13 | Listeners can tell the desk they cannot hear | The pews know before the booth does. Reported as an amber line and a log entry, never acted on: one dead earbud must not look like a dead feed. The 21 translations of the three new listener strings were written by Claude and have not been checked by native speakers |

@@ -420,13 +420,23 @@ function selectedLanguageName(): string {
 }
 /// What the picker currently holds, kept for the rows drawn from it.
 let offered: RoomFeed[] = [];
+/// The room that list was READ FOR — set only once the room has answered, or
+/// has been asked and could not be read. Null while the list is the stand-in
+/// every-language menu or a previous room's.
+let offeredFor: string | null = null;
 /// Whether the congregant has unfolded the languages nobody is speaking yet.
 let moreLanguagesOpen = false;
 
 /// Rows replace the picker and the Start button once a room code is in the
 /// field: scanned from the QR, or typed.
+///
+/// Only once THIS room has been asked. The rows join on a tap, so drawing
+/// them from the stand-in list — or from the list of a code that has since
+/// been typed over — put a one-tap join in front of a language the room might
+/// not be speaking, which either fails or starts a feed somebody pays for.
 function rowsShown(): boolean {
-  return normalizeRoomCode(codeEntry.value) !== null && offered.length > 0;
+  const room = normalizeRoomCode(codeEntry.value);
+  return room !== null && offeredFor === room && offered.length > 0;
 }
 
 /// MARK: Language rows (lib/languageRows)
@@ -531,6 +541,7 @@ async function refreshLanguages(room: string, { fromWatch = false } = {}): Promi
   }
   // Discarded if the code changed while this was in flight.
   if (normalizeRoomCode(codeEntry.value) !== room) return;
+  offeredFor = room;
   if (!feeds) {
     offeredRoom = null;
     // Two different silences, and a congregant can act on exactly one of them.
@@ -751,10 +762,16 @@ let captionChannel: RTCDataChannel | null = null;
 const CANT_HEAR_COOLDOWN_MS = 60_000;
 let cantHearState: "idle" | "sending" | "told" = "idle";
 let cantHearTimer: number | null = null;
+/// The console did not answer a report. It is an older console that cannot
+/// hear this, so the link goes away for the rest of the connection: left in
+/// place it reset to its first face and looked, to the person pressing it, as
+/// if it had worked.
+let cantHearUnanswered = false;
 
 function renderCantHear(): void {
   // Sound off is the page's resting state, not a fault to report.
-  cantHearBtn.hidden = !soundOn || captionChannel?.readyState !== "open";
+  cantHearBtn.hidden =
+    !soundOn || cantHearUnanswered || captionChannel?.readyState !== "open";
   cantHearBtn.textContent = cantHearState === "told" ? strings.cantHearSent : strings.cantHear;
   cantHearBtn.disabled = cantHearState !== "idle";
   cantHearBtn.classList.toggle("told", cantHearState === "told");
@@ -777,8 +794,11 @@ cantHearBtn.addEventListener("click", () => {
   }
   cantHearState = "sending";
   renderCantHear();
-  // Unanswered, the link simply comes back: nothing was promised.
-  cantHearTimer = window.setTimeout(resetCantHear, 5000);
+  // Unanswered, nothing was promised — and the link is withdrawn.
+  cantHearTimer = window.setTimeout(() => {
+    cantHearUnanswered = true;
+    resetCantHear();
+  }, 5000);
 });
 
 /// The console's acknowledgement, arriving on the caption channel. True when
@@ -1105,6 +1125,8 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
     if (noteCantHearAck(event.data)) return;
     applyCaptions(event.data);
   };
+  // A new connection may be to a console that has since been updated.
+  cantHearUnanswered = false;
   channel.addEventListener("open", renderCantHear);
   channel.addEventListener("close", renderCantHear);
   // An older console never binds the channel. Say so rather than leaving

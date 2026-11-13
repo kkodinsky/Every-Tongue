@@ -1,7 +1,7 @@
 import { resolveDevice } from "../../channel/audioDevices";
 import { geminiTargetName } from "../../lib/geminiLive";
 import { TRACE_SECONDS, type TraceSpan } from "../../lib/activityTrace";
-import { feedViews, sessionHealth, spokenAge, tallyFor } from "../../lib/consoleView";
+import { feedViews, spokenAge, tallyFor, type SessionHealth } from "../../lib/consoleView";
 import { joinUrl, LISTEN_PATH, qrElement, wifiPayload } from "../../lib/joinQr";
 import { DBFS_FLOOR, faderLabel } from "../../lib/audioMath";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "../../lib/noiseGate";
@@ -672,7 +672,8 @@ export class LiveScreen implements Screen {
 
     this.listenerCantHear.textContent = this.store.listenersCantHear ?? "";
 
-    this.applyStatus(this.store.worstState);
+    const health = this.store.health;
+    this.applyStatus(this.store.worstState, health.level);
 
     this.elapsed.textContent = formatElapsed(
       this.store.liveSinceMs ? Date.now() - this.store.liveSinceMs : 0,
@@ -681,13 +682,8 @@ export class LiveScreen implements Screen {
     // configured feed failing is a failure of the service.
     const failed = this.store.worstState.kind === "failed";
     const now = Date.now();
-    const health = sessionHealth(
-      this.store.configuredFeedFacts(),
-      { holding: this.store.isHolding, speakerQuietS: this.store.speakerQuietS },
-      now,
-    );
-    // A feed the speaker has out-talked reddens the band exactly as a failed
-    // one does. To the room they are the same thing: no translation.
+    // A feed losing its audio reddens the band exactly as a failed one does.
+    // To the room they are the same thing: no translation.
     const bad = failed || health.level === "bad";
     this.band.className = `statusband${active ? "" : " state-idle"}${bad ? " failed" : ""}`;
     const open = this.store.sessionOpen;
@@ -849,10 +845,11 @@ export class LiveScreen implements Screen {
     if (appended) this.logList.scrollTop = this.logList.scrollHeight;
   }
 
-  private applyStatus(state: TranslationState): void {
+  private applyStatus(state: TranslationState, health: SessionHealth["level"]): void {
     const { cls, label } = tallyFor(
       state.kind,
       state.kind === "reconnecting" ? state.attempt : undefined,
+      health,
     );
     this.tally.className = `tally ${cls}`;
     this.tally.textContent = label;
@@ -861,7 +858,12 @@ export class LiveScreen implements Screen {
   /// One row's runs of sound, as bars on the three-minute scale. `gapFrom` adds
   /// the hatched stretch a stalled feed has been quiet for, so the eye lands on
   /// WHERE it stopped rather than on the absence of something.
-  private paintTrace(host: HTMLElement, spans: TraceSpan[], gapFrom: number | null): void {
+  private paintTrace(
+    host: HTMLElement,
+    spans: TraceSpan[],
+    gapFrom: number | null,
+    gapClass = "gap",
+  ): void {
     const bars = spans.map((span) =>
       el("i", {
         style: `left: ${(span.from * 100).toFixed(2)}%; width: ${((span.to - span.from) * 100).toFixed(2)}%`,
@@ -871,7 +873,7 @@ export class LiveScreen implements Screen {
       const from = Math.max(0, Math.min(1, gapFrom));
       bars.push(
         el("i", {
-          class: "gap",
+          class: gapClass,
           style: `left: ${(from * 100).toFixed(2)}%; width: ${((1 - from) * 100).toFixed(2)}%`,
         }),
       );
@@ -952,13 +954,20 @@ export class LiveScreen implements Screen {
       const spans = rows.feeds[i];
       refs.trace.style.visibility = open && spans ? "" : "hidden";
       if (open && spans) {
-        const stalledSince =
-          feed.stateWord === "silent" && typeof fact.lastSpokenAtMs === "number"
+        // Hatched from where the feed stopped: red for a feed losing its
+        // audio, amber for one that is only unexplainedly quiet.
+        const off = feed.stateWord === "silent" || feed.stateWord === "quiet";
+        const since = !off
+          ? null
+          : typeof fact.lastSpokenAtMs === "number"
             ? 1 - (nowMs - fact.lastSpokenAtMs) / 1000 / TRACE_SECONDS
-            : feed.stateWord === "silent"
-              ? 0
-              : null;
-        this.paintTrace(refs.trace, spans, stalledSince);
+            : 0;
+        this.paintTrace(
+          refs.trace,
+          spans,
+          since,
+          feed.stateWord === "quiet" ? "gap gap-warn" : "gap",
+        );
       }
     });
   }

@@ -37,11 +37,18 @@ export interface FeedFacts {
   spoken?: number;
   /// When the feed last spoke, or null/undefined when it never has.
   lastSpokenAtMs?: number | null;
-  /// Seconds the SPEAKER has been audible since this feed last spoke (or since
-  /// the session began, for a feed that never has). Undefined when nobody is
-  /// measuring it — the remote's snapshot does not carry it — and a feed with
-  /// no measurement is never called stalled.
+  /// Seconds the INPUT has carried sound above the gate since this feed last
+  /// spoke (or since it went live, for a feed that never has). Undefined when
+  /// nobody is measuring it, and a feed with no measurement is never called
+  /// quiet on this evidence.
   unansweredSpeechS?: number;
+  /// Seconds in which this feed's translated TEXT advanced since it last
+  /// produced audio. The engine is translating and nothing is coming out —
+  /// the one reading here that cannot be a pause, music, or deliberate silence.
+  textWithoutAudioS?: number;
+  /// Seconds since this feed last went live. Lets a feed that has never spoken
+  /// be called quiet on the clock alone, when nothing else can be measured.
+  liveForS?: number;
 }
 
 /// One feed as a tile: the shape both surfaces render.
@@ -56,35 +63,55 @@ export interface FeedView {
 }
 
 export function feedView(feed: FeedFacts): FeedView {
-  // A feed whose socket is healthy but which has let the speaker talk past it
-  // is the failure this console exists to catch, so its tile says so in the
-  // failure colour rather than going on reading "live".
+  // A feed whose socket is healthy but which is not speaking is what this
+  // console exists to catch, so its tile says so rather than reading "live".
   const stalled = isStalled(feed);
+  const quiet = !stalled && isQuiet(feed);
   return {
     name: feed.name,
     route: feed.route,
-    stateWord: stalled ? "silent" : feed.kind === "live" ? "live" : feed.kind,
-    cls: stalled ? "bad" : stateClass(feed.kind),
+    stateWord: stalled ? "silent" : quiet ? "quiet" : feed.kind === "live" ? "live" : feed.kind,
+    cls: stalled ? "bad" : quiet ? "warn" : stateClass(feed.kind),
     count: feed.spoken === undefined ? "—" : `${feed.spoken} utt`,
   };
 }
 
-/// How much of the speaker talking, with nothing coming back from a feed, is a
-/// fault. Counted in seconds of SPEECH, not seconds on the clock, so a prayer
-/// in silence or a pause for a video never trips it. Twenty is well past the
-/// few seconds a translation normally trails the speaker by.
-///
-/// NOT YET CHECKED AGAINST A REAL SERVICE (2026-11-13). Sung worship is the
-/// case to watch: it holds the input above the gate for minutes, and whether
-/// the engine speaks over it decides whether this needs a longer fuse there.
-export const STALL_SPEECH_S = 20;
+/// SILENT, in the failure colour: the feed's translated text kept arriving
+/// for this many seconds with no audio behind it. Captions are the engine's
+/// transcript of its own speech, so text without audio means the engine is
+/// translating and the sound is being lost — the 2026-08-17 service, where the
+/// captions looked healthy and the house heard nothing. It cannot be a
+/// preacher pausing, a song, or a feed told not to repeat its own language.
+export const STALL_TEXT_S = 6;
 
-/// A live feed the speaker has out-talked.
+/// QUIET, in caution: the input has carried sound for this many seconds and
+/// the feed has neither spoken nor produced text. It is NOT called a failure,
+/// because the console cannot tell why (review, 2026-11-13): a song or a video
+/// through the desk send holds the input above the gate for minutes, an
+/// interpreter in the room is speech the engine is told not to repeat, and
+/// every session is asked not to echo speech already in its own language. All
+/// of those look exactly like a dead feed from here. So it is named, in amber,
+/// for a person to judge. Counted in seconds of SOUND, not seconds on the
+/// clock, so a silent room never trips it.
+///
+/// Neither threshold has been checked against a real service yet.
+export const QUIET_SPEECH_S = 20;
+
+/// A live feed producing text and no audio.
 export function isStalled(feed: FeedFacts): boolean {
   return (
     feed.kind === "live" &&
+    feed.textWithoutAudioS !== undefined &&
+    feed.textWithoutAudioS >= STALL_TEXT_S
+  );
+}
+
+/// A live feed the input has out-talked, with nothing to say why.
+export function isQuiet(feed: FeedFacts): boolean {
+  return (
+    feed.kind === "live" &&
     feed.unansweredSpeechS !== undefined &&
-    feed.unansweredSpeechS >= STALL_SPEECH_S
+    feed.unansweredSpeechS >= QUIET_SPEECH_S
   );
 }
 
@@ -184,14 +211,14 @@ function listNames(names: string[]): string {
 /// before Go Live and equally true an hour into a dead feed. This says what is
 /// HAPPENING, in the order an operator needs to hear it — a feed that has
 /// stopped, then a hold somebody asked for, then a feed still connecting, then
-/// a feed the speaker has out-talked, and only then that all is well.
+/// a feed losing its audio, then a feed that is unexplainedly quiet, and only
+/// then that all is well.
 ///
-/// `speakerQuietS` is how long since the input was last above the gate, or
-/// null when nobody is measuring it — the meter stops reading while the console
-/// sits behind another window, which is exactly when a slides laptop is in
-/// use. Unmeasured, the comparison with the speaker cannot be made, so the
-/// band falls back to the clock: a feed quiet past FLOWING_WINDOW_S is named,
-/// in caution, as the OUTPUT section used to name it.
+/// It never claims more than was measured. `speakerQuietS` is how long since
+/// the input was last above the gate, or null when nothing is measuring it;
+/// unmeasured, the band says nothing about the speaker at all and falls back
+/// to the clock, naming a feed quiet past FLOWING_WINDOW_S as the OUTPUT
+/// section used to.
 export function sessionHealth(
   feeds: FeedFacts[],
   opts: { holding: boolean; speakerQuietS: number | null },
@@ -201,6 +228,15 @@ export function sessionHealth(
   const named = (subset: FeedFacts[]) => listNames(subset.map((f) => f.name));
   const verb = (subset: FeedFacts[], one: string, many: string) =>
     subset.length === 1 ? one : many;
+  const ageS = (f: FeedFacts): number | null =>
+    typeof f.lastSpokenAtMs === "number" ? (nowMs - f.lastSpokenAtMs) / 1000 : null;
+  const longestAge = (subset: FeedFacts[]) =>
+    Math.round(Math.max(...subset.map((f) => ageS(f) ?? 0)));
+  /// "has been quiet for 24s", or "has not spoken yet" when none of them has.
+  const quietFor = (subset: FeedFacts[]) =>
+    subset.every((f) => ageS(f) === null)
+      ? `${verb(subset, "has", "have")} not spoken yet`
+      : `${verb(subset, "has", "have")} been quiet for ${longestAge(subset)}s`;
 
   const failed = feeds.filter((f) => f.kind === "failed");
   if (failed.length > 0) {
@@ -224,55 +260,65 @@ export function sessionHealth(
 
   const stalled = feeds.filter(isStalled);
   if (stalled.length > 0) {
-    const never = stalled.every((f) => typeof f.lastSpokenAtMs !== "number");
-    if (never) {
-      return {
-        level: "bad",
-        sentence: `${named(stalled)} ${verb(stalled, "has", "have")} not spoken yet. The speaker is talking.`,
-      };
-    }
-    const ages = stalled
-      .map((f) => f.lastSpokenAtMs)
-      .filter((ms): ms is number => typeof ms === "number")
-      .map((ms) => Math.round((nowMs - ms) / 1000));
     return {
       level: "bad",
-      sentence:
-        `${named(stalled)} ${verb(stalled, "has", "have")} been silent for ` +
-        `${Math.max(...ages)}s. The speaker is still talking.`,
+      sentence: `${named(stalled)} ${verb(stalled, "is", "are")} translating, but no audio is coming out.`,
     };
   }
 
-  const ageS = (f: FeedFacts): number | null =>
-    typeof f.lastSpokenAtMs === "number" ? (nowMs - f.lastSpokenAtMs) / 1000 : null;
+  const quiet = feeds.filter(isQuiet);
+  if (quiet.length > 0) {
+    return {
+      level: "warn",
+      sentence: `${named(quiet)} ${quietFor(quiet)} while the input has sound.`,
+    };
+  }
+
   if (opts.speakerQuietS === null) {
-    const quiet = feeds.filter((f) => (ageS(f) ?? 0) >= FLOWING_WINDOW_S);
-    if (quiet.length > 0) {
-      const longest = Math.round(Math.max(...quiet.map((f) => ageS(f) ?? 0)));
-      return {
-        level: "warn",
-        sentence: `${named(quiet)} ${verb(quiet, "has", "have")} been quiet for ${longest}s.`,
-      };
+    // Nothing is measuring the input, so only the clock is left. A feed that
+    // has never spoken is judged from when it went live, not treated as fine.
+    const onClock = feeds.filter(
+      (f) => (ageS(f) ?? f.liveForS ?? 0) >= FLOWING_WINDOW_S,
+    );
+    if (onClock.length > 0) {
+      return { level: "warn", sentence: `${named(onClock)} ${quietFor(onClock)}.` };
     }
   } else if (opts.speakerQuietS >= SPEAKER_PAUSE_S) {
     return { level: "ok", sentence: "Waiting for the speaker." };
   }
+
   // "Being spoken" is a claim about now, so it is only made of feeds that
   // spoke within the pause window.
   const speaking = feeds.every((f) => {
     const age = ageS(f);
     return age !== null && age < SPEAKER_PAUSE_S;
   });
-  return speaking
-    ? { level: "ok", sentence: `${named(feeds)} ${verb(feeds, "is", "are")} being spoken.` }
-    : { level: "ok", sentence: "Waiting for the speaker." };
+  if (speaking) {
+    return { level: "ok", sentence: `${named(feeds)} ${verb(feeds, "is", "are")} being spoken.` };
+  }
+  // The input has sound and the feeds have not answered yet — or nothing is
+  // measuring. Either way "waiting for the speaker" would be a claim nobody
+  // checked; these say only what is known.
+  return opts.speakerQuietS === null
+    ? { level: "ok", sentence: "On air." }
+    : { level: "ok", sentence: "The speaker is talking." };
 }
 
 /// The tally: the physical light, read from across a dim booth.
 ///
 /// Shared for the same reason as the telemetry above — the remote's band and
 /// the booth's band must say the same word about the same state.
-export function tallyFor(kind: string, attempt?: number): { cls: string; label: string } {
+///
+/// `health` is the band's own reading. A feed that is live on the wire and
+/// silent in the room must not sit under a lit ON AIR lamp: the lamp is the
+/// largest thing on the band, and beside a red sentence it was the louder of
+/// the two.
+export function tallyFor(
+  kind: string,
+  attempt?: number,
+  health?: SessionHealth["level"],
+): { cls: string; label: string } {
+  if (kind === "live" && health === "bad") return { cls: "danger", label: "Silent" };
   switch (kind) {
     case "connecting":
       return { cls: "warn", label: "Connecting" };

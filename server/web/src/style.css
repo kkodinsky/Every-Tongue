@@ -1248,6 +1248,15 @@ label.hint,
   outline-offset: -1px;
 }
 
+.trace i.gap-warn {
+  background: repeating-linear-gradient(
+    135deg,
+    rgba(240, 180, 41, 0.6) 0 3px,
+    transparent 3px 6px
+  );
+  outline-color: var(--warn);
+}
+
 .trace-axis {
   display: grid;
   grid-template-columns: 132px 1fr 84px;

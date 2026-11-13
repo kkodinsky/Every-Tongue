@@ -689,6 +689,15 @@ body {
   background: var(--warn);
 }
 
+/* The band's failure, said here too (remote.ts): a feed losing its audio. */
+.outstate.bad {
+  color: var(--danger);
+}
+
+.outstate.bad .dot {
+  background: var(--danger);
+}
+
 .outdetail {
   font-family: var(--font-mono);
   font-size: 12px;
