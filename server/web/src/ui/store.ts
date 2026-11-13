@@ -73,8 +73,10 @@ import {
   type TraceSpan,
 } from "../lib/activityTrace";
 import {
+  QUIET_ESCALATE_S,
   QUIET_SPEECH_S,
   STALL_TEXT_S,
+  isDead,
   isQuiet,
   isStalled,
   sessionHealth,
@@ -239,7 +241,14 @@ export class AppStore {
   /// promoted back to "live" when its evidence scrolled off — and the log
   /// recorded a recovery that never happened. `since` is the moment its
   /// silence began; new audio moves that moment and releases the latch.
-  private stallLatch = new Map<ChannelHandle, { level: "silent" | "quiet"; since: number }>();
+  ///
+  /// Three verdicts, worst first: "text" (translated text with no audio),
+  /// "dead" (two minutes of input sound with nothing back), "quiet". A latch
+  /// only ever moves up that list.
+  private stallLatch = new Map<
+    ChannelHandle,
+    { level: "text" | "dead" | "quiet"; since: number }
+  >();
   /// When each feed's translated text advanced: the engine is translating.
   private textTraces = new Map<ChannelHandle, ActivityTrace>();
   private captionMarks = new Map<ChannelHandle, string>();
@@ -1867,14 +1876,27 @@ export class AppStore {
         continue;
       }
       const raw = { kind: "live", name, route: "", ...this.rawEvidence(channel) };
-      const level = isStalled(raw) ? "silent" : isQuiet(raw) ? "quiet" : null;
-      if (level === null || held?.level === "silent" || held?.level === level) continue;
+      const level = isStalled(raw)
+        ? "text"
+        : isDead(raw)
+          ? "dead"
+          : isQuiet(raw)
+            ? "quiet"
+            : null;
+      const rank = { quiet: 1, dead: 2, text: 3 } as const;
+      if (level === null || (held && rank[held.level] >= rank[level])) continue;
       this.stallLatch.set(channel, { level, since });
-      if (level === "silent") {
+      if (level === "text") {
         this.errorLog.record(
           this.now(),
           "error",
           `${name}: translating, but no audio is coming out`,
+        );
+      } else if (level === "dead") {
+        this.errorLog.record(
+          this.now(),
+          "error",
+          `${name}: silent through two minutes of sound on the input`,
         );
       } else {
         this.errorLog.record(this.now(), "device", `${name}: quiet while the input has sound`);
@@ -1922,9 +1944,12 @@ export class AppStore {
     const held = this.stallLatch.get(channel);
     if (!held || this.quietSinceMs(channel) !== held.since) return raw;
     return {
-      unansweredSpeechS: Math.max(raw.unansweredSpeechS, QUIET_SPEECH_S),
+      unansweredSpeechS: Math.max(
+        raw.unansweredSpeechS,
+        held.level === "dead" ? QUIET_ESCALATE_S : QUIET_SPEECH_S,
+      ),
       textWithoutAudioS:
-        held.level === "silent"
+        held.level === "text"
           ? Math.max(raw.textWithoutAudioS, STALL_TEXT_S)
           : raw.textWithoutAudioS,
     };

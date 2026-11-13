@@ -309,6 +309,33 @@ describe("Live band health and the rail's shared clock", () => {
     expect(host.querySelector(".log")!.textContent).not.toContain("speaking again");
   });
 
+  it("escalates quiet to red at two minutes of input sound, and holds it", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    channel.lastUtteranceAtMs = Date.now();
+    second(store, -20);
+    for (let i = 0; i < 119; i += 1) second(store, -20);
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("Quiet");
+
+    for (let i = 0; i < 2; i += 1) second(store, -20);
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("Silent");
+    expect(band().className).toBe("statusband failed");
+    expect(sentence()).toMatch(/^English has been silent for \d+s while the input has sound\.$/);
+    expect(host.querySelector(".log")!.textContent).toContain(
+      "English: silent through two minutes of sound on the input",
+    );
+
+    // Five quiet minutes later it is still red: nothing came back.
+    for (let i = 0; i < 300; i += 1) second(store, -70);
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("Silent");
+    expect(host.querySelector(".log")!.textContent).not.toContain("speaking again");
+  });
+
   it("holds red through a stretch with no text, and never downgrades it to amber", () => {
     const { store, channel } = makeStore();
     const screen = new LiveScreen(store);

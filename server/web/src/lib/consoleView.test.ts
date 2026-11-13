@@ -4,6 +4,7 @@ import {
   feedViews,
   FLOWING_WINDOW_S,
   isQuiet,
+  QUIET_ESCALATE_S,
   isStalled,
   outputTelemetry,
   sessionHealth,
@@ -223,6 +224,27 @@ describe("sessionHealth", () => {
     // The lamp does not stay lit ON AIR over a feed that is not speaking.
     const health = sessionHealth(feeds, talking, now);
     expect(tallyFor("live", undefined, health)).toEqual({ cls: "warn", label: "Quiet" });
+  });
+
+  // Kyler's call: a dead engine must not sit in amber for a whole service.
+  it("turns a quiet feed red once the input has had two minutes of sound", () => {
+    const at = (s: number) => [
+      live("English"),
+      live("Russian", { lastSpokenAtMs: now - 150_000, unansweredSpeechS: s }),
+    ];
+    expect(sessionHealth(at(QUIET_ESCALATE_S - 1), talking, now).level).toBe("warn");
+    const health = sessionHealth(at(QUIET_ESCALATE_S), talking, now);
+    expect(health).toEqual({
+      level: "bad",
+      sentence: "Russian has been silent for 150s while the input has sound.",
+    });
+    expect(feedView(at(QUIET_ESCALATE_S)[1]!)).toMatchObject({ stateWord: "silent", cls: "bad" });
+    expect(tallyFor("live", undefined, health)).toEqual({ cls: "danger", label: "Silent" });
+    // Never spoken at all reads the same way.
+    const never = [live("Russian", { lastSpokenAtMs: null, unansweredSpeechS: QUIET_ESCALATE_S })];
+    expect(sessionHealth(never, talking, now).sentence).toBe(
+      "Russian has not spoken yet while the input has sound.",
+    );
   });
 
   it("says a quiet feed has not spoken yet when it never has", () => {

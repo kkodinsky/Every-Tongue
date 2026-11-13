@@ -65,7 +65,7 @@ export interface FeedView {
 export function feedView(feed: FeedFacts): FeedView {
   // A feed whose socket is healthy but which is not speaking is what this
   // console exists to catch, so its tile says so rather than reading "live".
-  const stalled = isStalled(feed);
+  const stalled = isStalled(feed) || isDead(feed);
   const quiet = !stalled && isQuiet(feed);
   return {
     name: feed.name,
@@ -98,6 +98,24 @@ export const STALL_TEXT_S = 6;
 ///
 /// Neither threshold has been checked against a real service yet.
 export const QUIET_SPEECH_S = 20;
+
+/// SILENT on the second route: the input has carried sound for this long and
+/// the feed has returned nothing at all. Kyler's call, 2026-11-13: a dead
+/// engine must not sit in amber for the rest of a service, so quiet becomes
+/// red at two minutes of sound. The accepted cost is a red during a song, a
+/// video or an interpreter's stretch longer than that, unless the operator
+/// holds; two minutes is past most pauses in translation and short of leaving
+/// a room without it for a sermon.
+export const QUIET_ESCALATE_S = 120;
+
+/// A live feed that has returned nothing through two minutes of sound.
+export function isDead(feed: FeedFacts): boolean {
+  return (
+    feed.kind === "live" &&
+    feed.unansweredSpeechS !== undefined &&
+    feed.unansweredSpeechS >= QUIET_ESCALATE_S
+  );
+}
 
 /// A live feed producing text and no audio.
 export function isStalled(feed: FeedFacts): boolean {
@@ -257,6 +275,13 @@ export function sessionHealth(
     return {
       level: "bad",
       sentence: `${named(stalled)} ${verb(stalled, "is", "are")} translating, but no audio is coming out.`,
+    };
+  }
+  const dead = feeds.filter(isDead);
+  if (dead.length > 0) {
+    return {
+      level: "bad",
+      sentence: `${named(dead)} ${quietFor(dead).replace("quiet", "silent")} while the input has sound.`,
     };
   }
   if (opts.holding) return { level: "warn", sentence: "Translation is on hold." };
