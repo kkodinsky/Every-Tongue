@@ -245,8 +245,18 @@ describe("sessionHealth", () => {
     const never = [live("Russian", { lastSpokenAtMs: null, unansweredSpeechS: QUIET_ESCALATE_S })];
     // And it does not read like a startup message once it is red.
     expect(sessionHealth(never, talking, now).sentence).toBe(
-      "Russian has not spoken through 2 min of sound on the input.",
+      "Russian has stayed silent through 2 min of sound on the input.",
     );
+  });
+
+  // The operator has said an interpreter is speaking in the room: long
+  // stretches of sound this feed must not repeat are expected, so sound alone
+  // never makes it red. Text with no audio still does.
+  it("does not escalate on sound alone when an interpreter is declared", () => {
+    const feed = live("Russian", { unansweredSpeechS: 600, escalates: false });
+    expect(sessionHealth([feed], talking, now).level).toBe("warn");
+    expect(feedView(feed)).toMatchObject({ stateWord: "quiet", cls: "warn" });
+    expect(sessionHealth([{ ...feed, textWithoutAudioS: 8 }], talking, now).level).toBe("bad");
   });
 
   it("says a quiet feed has not spoken yet when it never has", () => {

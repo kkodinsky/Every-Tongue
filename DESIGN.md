@@ -206,8 +206,12 @@ a transmission map, top to bottom:
      - "Russian has been silent through 2 min of sound on the input." — the
        input has carried two minutes of sound in total since the feed last
        produced audio, and nothing came back. A dead engine must not sit in
-       amber for a service; the accepted cost is a red during a song or an
-       interpreter's stretch longer than that, which Hold prevents.
+       amber for a service. The accepted cost is a red on a healthy feed
+       through any stretch with two minutes of sound it does not translate: a
+       song, a video, a passage in the feed's own language. Hold prevents it,
+       but Hold holds every feed, so with two languages it cannot quiet one
+       while the other works. Where an interpreter is declared in Settings,
+       sound alone never makes a feed red; it stays amber.
 
      A silent feed is said ahead of a hold or another feed's reconnect.
    - **Amber, tally `QUIET`:** "Russian has been quiet through 24s of sound
@@ -215,17 +219,22 @@ a transmission map, top to bottom:
      called a failure, because the console cannot tell why: music through the
      desk, an interpreter in the room, and speech already in the feed's own
      language all look like this.
-   - The counts are **totals since the feed last produced audio**. Pauses do
-     not reset them and neither does a reconnect — a dead feed that
-     reconnects is the same dead feed. Two things clear them: audio, and a
+   - The counts are **totals since the feed last produced audio**. A
+     preacher's pause does not reset them and neither does a reconnect — a
+     dead feed that reconnects is the same dead feed. Audio clears them, and
+     a hold. Until red is reached, so does 30 seconds of unbroken silence on
+     the input, so that a cough and a door across fifteen quiet minutes do
+     not add up to two minutes of sound. A red is cleared only by audio or a
      hold. The sentence gives the total, never "the input has sound": the
      room may have been silent for minutes since.
    - With nothing measuring the input, only the clock is left: a feed quiet
      past 30 seconds is named, in amber, and the tally stays `ON AIR` — on the
      clock alone every prayer would light the lamp. **Nothing turns red on
-     this path.** It is reached when the browser refuses an audio context,
-     the capture has ended, or (unverified) the page has been hidden long
-     enough for the browser to slow its timer to once a minute.
+     this path.** It is reached when the browser refuses an audio context or
+     the capture has ended. A page hidden long enough for the browser to slow
+     its timer is NOT on this path: the probe still reads, and each slow tick
+     is weighed by the time it stands for, up to a minute — an extrapolation
+     from the last fraction of a second it heard (unverified in a browser).
    - Otherwise it says only what was measured: "The input has sound." (a
      level is sound, not a speaker), "Waiting for the speaker." when the input
      is under the gate, "On air." when nothing is measuring.
@@ -510,7 +519,7 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-11-09 | The plan is a line on the nameplate, not a page | Billing belongs to the organization, so it sits under the Organization nameplate on Setup: one prose line saying what is paid for and what that means for phones (warn colour when phones are closed or a payment failed), and the buttons that act on it. Choosing a plan opens three plain cards inline; paying happens on Stripe's own pages, so the console never holds a card form |
 | 2026-11-11 | The wall does not rise over a running session | It did: a failed account re-check on a token refresh, a failed rename, or Sign out in Setup put the sign-in form over a service that was still translating, with no tally and no End Session. The operator now keeps the session, with a banner to sign in again. Approved by Kyler 2026-11-11 (PR #63) |
 | 2026-11-13 | The band says it in a sentence, and the rail is one clock | Two outside reviewers, shown only screenshots, both led with "nothing says translation went silent". It was measured — a `Silent` word in the OUTPUT section — but said in a corner, and on wall-clock time, so it could not tell a dead feed from a paused preacher. ENGINE and OUTPUT were two sections about one thing. They are now TRANSLATION: speaker and feeds on a shared three-minute scale, and the band states the result. Approved by Kyler 2026-11-13 |
-| 2026-11-13 | Red is for what the console can prove; quiet is amber | The first version (merged as #66, reverted as #67 after review) called a feed failed after 20s of input above the gate with nothing back. A level cannot tell a preacher from a song, an interpreter, or speech the feed is told not to repeat, so that red would have fired during ordinary services and taught the booth to ignore it. Red now needs translated text arriving with no audio; unexplained quiet is named in amber. It also measured the input off the painted meter, which stops behind another window. The tally and the paired remote now follow the band. Thresholds remain unvalidated against a real service. A feed whose engine returns nothing at all turns red at two minutes of input sound: Kyler's decision, 2026-11-13, over staying amber (misses a dead engine) and red at 20s (fires through most songs). Built as a running total since the feed's last audio, cleared only by audio or a hold. Not covered: an unmeasured input never turns red, and a remote page cached from before this change keeps an `ON AIR` tally over a red tile until it is reloaded. None of it has run against a real service |
+| 2026-11-13 | Red is for what the console can prove; quiet is amber | The first version (merged as #66, reverted as #67 after review) called a feed failed after 20s of input above the gate with nothing back. A level cannot tell a preacher from a song, an interpreter, or speech the feed is told not to repeat, so that red would have fired during ordinary services and taught the booth to ignore it. Red now needs translated text arriving with no audio; unexplained quiet is named in amber. It also measured the input off the painted meter, which stops behind another window. The tally and the paired remote now follow the band. Thresholds remain unvalidated against a real service. A feed whose engine returns nothing at all turns red at two minutes of input sound: Kyler's decision, 2026-11-13, over staying amber (misses a dead engine) and red at 20s (fires through most songs). Built as a running total since the feed's last audio, cleared by audio or a hold, and before red by 30 seconds of silence on the input. With two languages a passage in one feed's own language turns that feed red and Hold cannot single it out; declaring an interpreter in Settings keeps sound alone at amber. Not covered: an unmeasured input never turns red, and a remote page cached from before this change keeps an `ON AIR` tally over a red tile until it is reloaded. None of it has run against a real service |
 | 2026-11-13 | Setup steps carry their own control | "Run Test audio output in Settings → Audio" made the newest volunteer learn the console's layout to finish a soundcheck |
 | 2026-11-13 | Language rows replace the dropdown once the room is known | The join asked the person least able to cope to open a 21-item native menu that started on English, then find a second button. A scanned QR already carries the room; the one remaining question is the language, so the answer is the button |
 | 2026-11-13 | Listeners can tell the desk they cannot hear | The pews know before the booth does. Reported as an amber line and a log entry, never acted on: one dead earbud must not look like a dead feed. The 21 translations of the three new listener strings were written by Claude and have not been checked by native speakers |

@@ -758,11 +758,16 @@ function render(snapshot: RemoteSnapshot): void {
   const { word, cls: outCls } = !live
     ? old
     : health.level === "bad"
-      ? { word: "Silent", cls: " bad" }
+      ? // The tally's own word, so a feed that FAILED is not called Silent
+        // here under a tally that says Failed.
+        { word: label, cls: " bad" }
       : health.quiet === true
         ? { word: "Quiet", cls: " warn" }
         : health.level === "warn"
-          ? { word: label, cls: " warn" }
+          ? // A hold or a reconnect has the tally's own word. The one warn
+            // with a lit ON AIR tally is a feed quiet on the clock alone, and
+            // "On air" over that sentence would be the contradiction again.
+            { word: snapshot.transport.kind === "live" ? "Quiet" : label, cls: " warn" }
           : snapshot.output.state === "flowing"
             ? { word: "Flowing", cls: " ok" }
             : { word: "Waiting", cls: "" };
