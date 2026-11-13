@@ -73,6 +73,7 @@ import {
 } from "../lib/activityTrace";
 import {
   QUIET_BREAK_S,
+  QUIET_SPEECH_S,
   isDead,
   isQuiet,
   isStalled,
@@ -165,6 +166,9 @@ export interface StoreDeps {
 /// Settings / Diagnostics during a service never tears down translation.
 /// How long a device change may hold the remote off before it is presumed stuck.
 const DEVICE_SETTLE_MS = 10_000;
+/// The most seconds of sound one slowed timer tick may stand for (see
+/// sampleActivity). Under the quiet threshold on purpose.
+const SLOW_TICK_WEIGHT_S = 10;
 
 export class AppStore {
   readonly settings: Settings;
@@ -243,7 +247,8 @@ export class AppStore {
   /// the last three" — a slowly paced sermon never got there — and let a
   /// verdict fade when its evidence scrolled off. The second latched it but
   /// dropped the latch on every routine reconnect, so a dead feed went green
-  /// every ten minutes. Only two things clear it now: audio, and a hold.
+  /// every ten minutes. Audio clears it now, and a hold; a long silence on the
+  /// input sets back progress toward red (see countUnanswered).
   private unanswered = new Map<
     ChannelHandle,
     {
@@ -1746,7 +1751,6 @@ export class AppStore {
         ? {}
         : {
             ...this.evidence(channel),
-            escalates: !this.settings.interpreterInRoom,
             ...(this.feedLiveSinceMs.has(channel)
               ? { liveForS: (this.now() - this.feedLiveSinceMs.get(channel)!) / 1000 }
               : {}),
@@ -1825,13 +1829,18 @@ export class AppStore {
     // the timer of a page hidden for minutes to as little as once a minute,
     // and counting that tick as one second made "two minutes of sound" take
     // two hours behind the slides. The sample still only heard the last
-    // fraction of a second, so this is an extrapolation — capped at a minute,
-    // and the alternative was a clock that ran sixty times slow exactly when
-    // nobody was watching.
+    // fraction of a second, so this is an extrapolation, and it is capped at
+    // SLOW_TICK_WEIGHT_S: enough that a dead feed behind the slides is red in
+    // minutes rather than hours, small enough that one cough is not amber and
+    // two are not a red reading "2 min of sound". It also bounds a laptop
+    // waking from sleep and a clock that jumps.
     const weight =
       this.lastSampleMs === null
         ? 1
-        : Math.min(60, Math.max(1, Math.round((now - this.lastSampleMs) / 1000)));
+        : Math.min(
+            SLOW_TICK_WEIGHT_S,
+            Math.max(1, Math.round((now - this.lastSampleMs) / 1000)),
+          );
     this.lastSampleMs = now;
     // The probe reads the audio graph, so it answers behind another window
     // and on Settings; a screen's meter, when one is painting, adds to it.
@@ -1873,9 +1882,9 @@ export class AppStore {
     }
   }
 
-  /// One second of a feed's silence: clear it on audio or a hold, otherwise
-  /// add what this second showed, and write down a verdict the first time it
-  /// is reached.
+  /// One tick of a feed's silence: clear it on audio or a hold, otherwise add
+  /// what the tick showed — sound by the time the tick stands for, text and
+  /// stillness by one — and write down a verdict the first time it is reached.
   ///
   /// "Speaking again" is logged only when AUDIO cleared it. A feed that
   /// failed, reconnected or was held has not recovered, and the state change
@@ -1916,23 +1925,31 @@ export class AppStore {
       held.soundS += weight;
       held.stillS = 0;
     } else if (measured) {
-      held.stillS += weight;
-      // A real silence on the input ends the stretch, unless it has already
-      // been judged silent: scattered noise across a long quiet must not add
-      // up to a red (lib/consoleView QUIET_BREAK_S). Nothing is logged — the
-      // feed did not recover, the room went quiet.
-      if (held.stillS >= QUIET_BREAK_S && held.logged !== "dead" && held.logged !== "text") {
-        this.unanswered.set(channel, fresh);
-        return;
+      // One per tick, never the tick's weight: a slowed timer hears a
+      // fraction of a second, and one breath must not stand for a minute of
+      // silence and break a stretch.
+      held.stillS += 1;
+      // A real silence on the input sets back the progress toward red, so
+      // scattered noise across a long quiet does not add up to one
+      // (lib/consoleView QUIET_BREAK_S). It does not withdraw an amber
+      // already said, it never touches a red, and it does not apply to a feed
+      // that has produced no audio at all.
+      const judged = held.logged === "dead" || held.logged === "text";
+      if (held.stillS >= QUIET_BREAK_S && !judged && held.heardMs !== null) {
+        held.soundS = held.logged === "quiet" ? QUIET_SPEECH_S : 0;
+        held.stillS = 0;
       }
     }
-    if (wrote) held.textS += weight;
+    // One per tick, never the tick's weight. "The mark changed since the last
+    // tick" is one observation however long ago that tick was, and text
+    // ordinarily leads its audio by a moment: weighed as a minute it was a
+    // false red on the one route that is meant to be proof.
+    if (wrote) held.textS += 1;
 
     const facts = {
       kind,
       name,
       route: "",
-      escalates: !this.settings.interpreterInRoom,
       ...this.evidence(channel),
     };
     const level = isStalled(facts)
@@ -2162,8 +2179,9 @@ export class AppStore {
       // A remote page left open across a deploy does not read `health`. It
       // does read this, so a feed the band calls SILENT (red) is silent here
       // too, rather than "Flowing" under a red tile on a device that cannot
-      // know better. Only red: that page's "Silent" must not also be said of
-      // a feed that is merely quiet.
+      // know better. Nothing is added for a merely quiet feed. (That page
+      // still says "Silent" of any feed 30 seconds without audio, as it
+      // always has — outputTelemetry's own wall-clock reading.)
       output: {
         ...outputTelemetry(this.configuredFeedFacts(), this.now()),
         ...(this.health.level === "bad"

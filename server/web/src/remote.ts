@@ -767,7 +767,16 @@ function render(snapshot: RemoteSnapshot): void {
           ? // A hold or a reconnect has the tally's own word. The one warn
             // with a lit ON AIR tally is a feed quiet on the clock alone, and
             // "On air" over that sentence would be the contradiction again.
-            { word: snapshot.transport.kind === "live" ? "Quiet" : label, cls: " warn" }
+            // A hold is asked for before any feed reports holding, so it is
+            // read from the hold itself, not from the feeds' state.
+            {
+              word: snapshot.transport.holding
+                ? "On hold"
+                : snapshot.transport.kind === "live"
+                  ? "Quiet"
+                  : label,
+              cls: " warn",
+            }
           : snapshot.output.state === "flowing"
             ? { word: "Flowing", cls: " ok" }
             : { word: "Waiting", cls: "" };

@@ -290,29 +290,46 @@ describe("Live band health and the rail's shared clock", () => {
     );
   });
 
-  // Before red, a real silence on the input ends the stretch: a cough, a
-  // door and a few bars of piano across fifteen quiet minutes must not add up
-  // to two minutes of "sound". It is not a recovery, and is not logged as one.
-  it("starts an amber count again after thirty seconds of silence on the input", () => {
+  // Before red, a real silence on the input sets back the progress toward
+  // it. It does NOT withdraw an amber already said: the feed has still not
+  // answered, and a silent room is not a recovery.
+  it("sets back progress toward red after thirty seconds of silence, and keeps the amber", () => {
     const { store, channel } = makeStore();
     const screen = new LiveScreen(store);
     screen.mount(host);
     store.goLive();
     channel.lastUtteranceAtMs = Date.now();
-    for (let i = 0; i < 26; i += 1) second(store, -20);
+    second(store, -20);
+    for (let i = 0; i < 100; i += 1) second(store, -20);
+    for (let i = 0; i < 35; i += 1) second(store, -70);
     screen.update();
     expect(host.querySelector(".tally")!.textContent).toBe("Quiet");
-
-    // A pause in a sermon does not end it.
-    for (let i = 0; i < 20; i += 1) second(store, -70);
-    screen.update();
-    expect(host.querySelector(".tally")!.textContent).toBe("Quiet");
-
-    for (let i = 0; i < 15; i += 1) second(store, -70);
-    screen.update();
-    expect(host.querySelector(".tally")!.textContent).toBe("On air");
-    expect(sentence()).toBe("Waiting for the speaker.");
     expect(host.querySelector(".log")!.textContent).not.toContain("speaking again");
+
+    // The hundred seconds before the silence no longer count toward red.
+    for (let i = 0; i < 60; i += 1) second(store, -20);
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("Quiet");
+    // And the verdict is written down once, not on every return.
+    expect(host.querySelector(".log")!.textContent!.split("quiet while the input").length).toBe(2);
+  });
+
+  // Sound with no answer since Go Live is the strongest evidence there is.
+  // No silence sets it back: it reaches red on the total.
+  it("does not set back a feed that has never produced audio", () => {
+    const { store } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    second(store, -70);
+    // An opening song, a transition, a reading, a silence, and on.
+    for (let round = 0; round < 3; round += 1) {
+      for (let i = 0; i < 45; i += 1) second(store, -20);
+      for (let i = 0; i < 40; i += 1) second(store, -70);
+    }
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("Silent");
+    expect(sentence()).toBe("English has stayed silent through 2 min of sound on the input.");
   });
 
   it("does not let scattered noise across a long quiet add up to a red", () => {
@@ -329,6 +346,25 @@ describe("Live band health and the rail's shared clock", () => {
     expect(host.querySelector(".log")!.textContent).not.toContain("silent through");
   });
 
+  // Text ordinarily leads its audio by a moment. On a slowed timer that one
+  // observation was weighed as a minute of text with no audio: a false red on
+  // the route that is meant to be proof.
+  it("counts a caption change as one observation however slow the timer", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    channel.lastUtteranceAtMs = Date.now();
+    second(store, -70);
+    vi.setSystemTime(Date.now() + 60_000);
+    channel.captions.lines = [{ id: 1, text: "A new sentence", isFinal: false }];
+    store.noteInputLevel(-70);
+    store.sampleActivity();
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("On air");
+    expect(host.querySelector(".log")!.textContent).not.toContain("no audio is coming out");
+  });
+
   // A browser slows a hidden page's timer to as little as once a minute.
   // Counted as one second each, two minutes of sound took two hours there.
   it("weighs a tick by the time it stands for when the browser slows the timer", () => {
@@ -338,11 +374,21 @@ describe("Live band health and the rail's shared clock", () => {
     store.goLive();
     channel.lastUtteranceAtMs = Date.now();
     second(store, -20);
-    for (let i = 0; i < 3; i += 1) {
+    const slowTick = () => {
       vi.setSystemTime(Date.now() + 60_000);
       store.noteInputLevel(-20);
       store.sampleActivity();
-    }
+    };
+    // One loud sample is not a verdict: it heard a fraction of a second.
+    slowTick();
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("On air");
+    slowTick();
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("Quiet");
+    // Red in minutes behind the slides, not the two hours a tick-per-second
+    // count took.
+    for (let i = 0; i < 10; i += 1) slowTick();
     screen.update();
     expect(host.querySelector(".tally")!.textContent).toBe("Silent");
   });

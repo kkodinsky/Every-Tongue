@@ -46,11 +46,6 @@ export interface FeedFacts {
   /// produced audio. The engine is translating and nothing is coming out —
   /// the one reading here that cannot be a pause, music, or deliberate silence.
   textWithoutAudioS?: number;
-  /// False when quiet must NOT become red on sound alone: the operator has
-  /// said an interpreter is speaking in the room, so long stretches of sound
-  /// this feed is told not to repeat are expected (Settings, "A human
-  /// interpreter is speaking in the room").
-  escalates?: boolean;
   /// Seconds since this feed last went live. Lets a feed that has never spoken
   /// be called quiet on the clock alone, when nothing else can be measured.
   liveForS?: number;
@@ -107,8 +102,8 @@ export const QUIET_SPEECH_S = 20;
 /// SILENT on the second route: the input has carried this many seconds of
 /// sound, in total, since the feed last produced audio, and the feed has
 /// returned nothing at all. A total: pauses between sentences do not reset
-/// it, and neither does a reconnect. Audio does, a hold does, and — until red
-/// is reached — so does QUIET_BREAK_S of unbroken silence on the input. Kyler's call, 2026-11-13: a dead
+/// it, and neither does a reconnect. Audio does, and a hold. Until red is
+/// reached, QUIET_BREAK_S of silence on the input sets it back (below). Kyler's call, 2026-11-13: a dead
 /// engine must not sit in amber for the rest of a service, so quiet becomes
 /// red at two minutes of sound. The accepted cost is a red during a song, a
 /// video or an interpreter's stretch longer than that, unless the operator
@@ -117,7 +112,12 @@ export const QUIET_SPEECH_S = 20;
 export const QUIET_ESCALATE_S = 120;
 
 /// How long the input has to stay under the gate, unbroken, for a count that
-/// has not yet reached red to start again. Without it the total had no time
+/// has not yet reached red to be set back: to zero if the feed had not yet
+/// been called quiet, and to the quiet threshold if it had — amber, once
+/// said, is not withdrawn by a silent room, only the progress toward red is.
+/// A feed that has NEVER produced audio is not set back at all: sound with no
+/// answer since Go Live is the strongest evidence there is.
+/// Without it the total had no time
 /// in it at all: a cough, a door and a few bars of quiet piano spread over
 /// fifteen minutes of communion added up to two minutes of "sound" and a red
 /// on a feed that simply had nothing to translate. A real silence between
@@ -130,7 +130,6 @@ export const QUIET_BREAK_S = 30;
 export function isDead(feed: FeedFacts): boolean {
   return (
     feed.kind === "live" &&
-    feed.escalates !== false &&
     feed.unansweredSpeechS !== undefined &&
     feed.unansweredSpeechS >= QUIET_ESCALATE_S
   );
