@@ -37,6 +37,11 @@ export interface FeedFacts {
   spoken?: number;
   /// When the feed last spoke, or null/undefined when it never has.
   lastSpokenAtMs?: number | null;
+  /// Seconds the SPEAKER has been audible since this feed last spoke (or since
+  /// the session began, for a feed that never has). Undefined when nobody is
+  /// measuring it — the remote's snapshot does not carry it — and a feed with
+  /// no measurement is never called stalled.
+  unansweredSpeechS?: number;
 }
 
 /// One feed as a tile: the shape both surfaces render.
@@ -51,13 +56,45 @@ export interface FeedView {
 }
 
 export function feedView(feed: FeedFacts): FeedView {
+  // A feed whose socket is healthy but which has let the speaker talk past it
+  // is the failure this console exists to catch, so its tile says so in the
+  // failure colour rather than going on reading "live".
+  const stalled = isStalled(feed);
   return {
     name: feed.name,
     route: feed.route,
-    stateWord: feed.kind === "live" ? "live" : feed.kind,
-    cls: stateClass(feed.kind),
+    stateWord: stalled ? "silent" : feed.kind === "live" ? "live" : feed.kind,
+    cls: stalled ? "bad" : stateClass(feed.kind),
     count: feed.spoken === undefined ? "—" : `${feed.spoken} utt`,
   };
+}
+
+/// How much of the speaker talking, with nothing coming back from a feed, is a
+/// fault. Counted in seconds of SPEECH, not seconds on the clock, so a prayer
+/// in silence or a pause for a video never trips it. Twenty is well past the
+/// few seconds a translation normally trails the speaker by.
+///
+/// NOT YET CHECKED AGAINST A REAL SERVICE (2026-11-13). Sung worship is the
+/// case to watch: it holds the input above the gate for minutes, and whether
+/// the engine speaks over it decides whether this needs a longer fuse there.
+export const STALL_SPEECH_S = 20;
+
+/// A live feed the speaker has out-talked.
+export function isStalled(feed: FeedFacts): boolean {
+  return (
+    feed.kind === "live" &&
+    feed.unansweredSpeechS !== undefined &&
+    feed.unansweredSpeechS >= STALL_SPEECH_S
+  );
+}
+
+/// When a feed last spoke, as the rail prints it beside the feed's timeline.
+/// A dash for a feed that has not spoken, never "0s": nothing was said.
+export function spokenAge(feed: FeedFacts, nowMs: number): string {
+  if (typeof feed.lastSpokenAtMs !== "number") return "—";
+  const s = Math.max(0, Math.round((nowMs - feed.lastSpokenAtMs) / 1000));
+  if (s < 2) return "now";
+  return s < 100 ? `${s}s ago` : `${Math.floor(s / 60)}m ago`;
 }
 
 /// The lamp a feed's state lights, or none.
@@ -122,6 +159,113 @@ export function outputTelemetry(feeds: FeedFacts[], nowMs: number): OutputTeleme
     state: flowing ? "flowing" : "silent",
     detail: `${spoken} spoken · ${recency}${named}`,
   };
+}
+
+/// The band's sentence: what the session is doing, said once, in words.
+export interface SessionHealth {
+  /// "idle" (no session) | "ok" | "warn" | "bad" — paired with the sentence,
+  /// never colour alone.
+  level: "idle" | "ok" | "warn" | "bad";
+  sentence: string;
+}
+
+/// How long the speaker has to be quiet before the band stops saying the
+/// languages "are being spoken". Longer than a breath between sentences.
+export const SPEAKER_PAUSE_S = 10;
+
+function listNames(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/// One sentence for the status band, the worst thing first.
+///
+/// The band used to print `source` and `targets`, which is configuration: true
+/// before Go Live and equally true an hour into a dead feed. This says what is
+/// HAPPENING, in the order an operator needs to hear it — a feed that has
+/// stopped, then a hold somebody asked for, then a feed still connecting, then
+/// a feed the speaker has out-talked, and only then that all is well.
+///
+/// `speakerQuietS` is how long since the input was last above the gate, or
+/// null when nobody is measuring it — the meter stops reading while the console
+/// sits behind another window, which is exactly when a slides laptop is in
+/// use. Unmeasured, the comparison with the speaker cannot be made, so the
+/// band falls back to the clock: a feed quiet past FLOWING_WINDOW_S is named,
+/// in caution, as the OUTPUT section used to name it.
+export function sessionHealth(
+  feeds: FeedFacts[],
+  opts: { holding: boolean; speakerQuietS: number | null },
+  nowMs: number,
+): SessionHealth {
+  if (feeds.length === 0) return { level: "idle", sentence: "" };
+  const named = (subset: FeedFacts[]) => listNames(subset.map((f) => f.name));
+  const verb = (subset: FeedFacts[], one: string, many: string) =>
+    subset.length === 1 ? one : many;
+
+  const failed = feeds.filter((f) => f.kind === "failed");
+  if (failed.length > 0) {
+    return {
+      level: "bad",
+      sentence: `${named(failed)} ${verb(failed, "has", "have")} stopped translating.`,
+    };
+  }
+  if (opts.holding) return { level: "warn", sentence: "Translation is on hold." };
+
+  const joining = feeds.filter((f) => f.kind !== "live");
+  if (joining.length > 0) {
+    return {
+      level: "warn",
+      sentence:
+        joining.length === feeds.length
+          ? "Connecting to the translator."
+          : `${named(joining)} ${verb(joining, "is", "are")} reconnecting.`,
+    };
+  }
+
+  const stalled = feeds.filter(isStalled);
+  if (stalled.length > 0) {
+    const never = stalled.every((f) => typeof f.lastSpokenAtMs !== "number");
+    if (never) {
+      return {
+        level: "bad",
+        sentence: `${named(stalled)} ${verb(stalled, "has", "have")} not spoken yet. The speaker is talking.`,
+      };
+    }
+    const ages = stalled
+      .map((f) => f.lastSpokenAtMs)
+      .filter((ms): ms is number => typeof ms === "number")
+      .map((ms) => Math.round((nowMs - ms) / 1000));
+    return {
+      level: "bad",
+      sentence:
+        `${named(stalled)} ${verb(stalled, "has", "have")} been silent for ` +
+        `${Math.max(...ages)}s. The speaker is still talking.`,
+    };
+  }
+
+  const ageS = (f: FeedFacts): number | null =>
+    typeof f.lastSpokenAtMs === "number" ? (nowMs - f.lastSpokenAtMs) / 1000 : null;
+  if (opts.speakerQuietS === null) {
+    const quiet = feeds.filter((f) => (ageS(f) ?? 0) >= FLOWING_WINDOW_S);
+    if (quiet.length > 0) {
+      const longest = Math.round(Math.max(...quiet.map((f) => ageS(f) ?? 0)));
+      return {
+        level: "warn",
+        sentence: `${named(quiet)} ${verb(quiet, "has", "have")} been quiet for ${longest}s.`,
+      };
+    }
+  } else if (opts.speakerQuietS >= SPEAKER_PAUSE_S) {
+    return { level: "ok", sentence: "Waiting for the speaker." };
+  }
+  // "Being spoken" is a claim about now, so it is only made of feeds that
+  // spoke within the pause window.
+  const speaking = feeds.every((f) => {
+    const age = ageS(f);
+    return age !== null && age < SPEAKER_PAUSE_S;
+  });
+  return speaking
+    ? { level: "ok", sentence: `${named(feeds)} ${verb(feeds, "is", "are")} being spoken.` }
+    : { level: "ok", sentence: "Waiting for the speaker." };
 }
 
 /// The tally: the physical light, read from across a dim booth.
