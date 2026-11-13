@@ -240,7 +240,7 @@ describe("Live band health and the rail's shared clock", () => {
     for (let i = 0; i < 24; i += 1) second(store, -20);
     screen.update();
 
-    expect(sentence()).toBe("English has been quiet for 25s while the input has sound.");
+    expect(sentence()).toMatch(/^English has been quiet through 2\ds of sound on the input\.$/);
     expect(band().className).toBe("statusband");
     expect(host.querySelector(".band-say")!.className).toBe("band-say warn");
     // Not ON AIR: the lamp is the largest thing on the band.
@@ -324,7 +324,7 @@ describe("Live band health and the rail's shared clock", () => {
     screen.update();
     expect(host.querySelector(".tally")!.textContent).toBe("Silent");
     expect(band().className).toBe("statusband failed");
-    expect(sentence()).toMatch(/^English has been silent for \d+s while the input has sound\.$/);
+    expect(sentence()).toBe("English has been silent through 2 min of sound on the input.");
     expect(host.querySelector(".log")!.textContent).toContain(
       "English: silent through two minutes of sound on the input",
     );
@@ -333,6 +333,61 @@ describe("Live band health and the rail's shared clock", () => {
     for (let i = 0; i < 300; i += 1) second(store, -70);
     screen.update();
     expect(host.querySelector(".tally")!.textContent).toBe("Silent");
+    expect(host.querySelector(".log")!.textContent).not.toContain("speaking again");
+  });
+
+  // "Two minutes of sound" is a TOTAL. Counted inside the rail's three-minute
+  // window it meant two thirds of the last three, and a preacher who pauses
+  // never got there.
+  it("reaches red on a slowly paced sermon, where sound is half the seconds", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    channel.lastUtteranceAtMs = Date.now();
+    second(store, -20);
+    for (let i = 0; i < 250; i += 1) second(store, i % 2 === 0 ? -20 : -70);
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("Silent");
+  });
+
+  // Feeds reconnect about every ten minutes as a matter of course. A dead
+  // feed that reconnects is the same dead feed.
+  it("carries a verdict through a reconnect, and adds nothing during it", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    channel.lastUtteranceAtMs = Date.now();
+    second(store, -20);
+    for (let i = 0; i < 125; i += 1) second(store, -20);
+    channel.state = { kind: "reconnecting", attempt: 1 };
+    for (let i = 0; i < 5; i += 1) second(store, -20);
+    channel.state = { kind: "live" };
+    second(store, -20);
+    screen.update();
+
+    expect(host.querySelector(".tally")!.textContent).toBe("Silent");
+    expect(host.querySelector(".feed-row .feed-state")!.textContent).toBe("silent");
+    expect(host.querySelector(".log")!.textContent).not.toContain("speaking again");
+  });
+
+  // Hold is how an operator tells the console a song is a song.
+  it("clears a verdict on a hold, without calling it a recovery", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    channel.lastUtteranceAtMs = Date.now();
+    second(store, -20);
+    for (let i = 0; i < 125; i += 1) second(store, -20);
+    channel.state = { kind: "holding" };
+    second(store, -20);
+    channel.state = { kind: "live" };
+    for (let i = 0; i < 5; i += 1) second(store, -20);
+    screen.update();
+
+    expect(host.querySelector(".tally")!.textContent).toBe("On air");
     expect(host.querySelector(".log")!.textContent).not.toContain("speaking again");
   });
 
@@ -470,7 +525,7 @@ describe("Live band health and the rail's shared clock", () => {
     }
     screen.update();
 
-    expect(sentence()).toBe("Russian has been quiet for 30s while the input has sound.");
+    expect(sentence()).toMatch(/^Russian has been quiet through (2\d|30)s of sound on the input\.$/);
     const states = [...host.querySelectorAll(".feed-row .feed-state")].map((n) => n.textContent);
     expect(states).toEqual(["live", "quiet"]);
 

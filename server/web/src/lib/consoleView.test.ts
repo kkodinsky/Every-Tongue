@@ -217,7 +217,7 @@ describe("sessionHealth", () => {
     expect(sessionHealth(feeds, talking, now)).toEqual({
       level: "warn",
       quiet: true,
-      sentence: "Russian has been quiet for 24s while the input has sound.",
+      sentence: "Russian has been quiet through 22s of sound on the input.",
     });
     expect(feedView(feeds[1]!)).toMatchObject({ stateWord: "quiet", cls: "warn" });
     expect(isStalled(feeds[1]!)).toBe(false);
@@ -234,16 +234,18 @@ describe("sessionHealth", () => {
     ];
     expect(sessionHealth(at(QUIET_ESCALATE_S - 1), talking, now).level).toBe("warn");
     const health = sessionHealth(at(QUIET_ESCALATE_S), talking, now);
+    // A counted total, not "the input has sound": the room may be silent now.
     expect(health).toEqual({
       level: "bad",
-      sentence: "Russian has been silent for 150s while the input has sound.",
+      sentence: "Russian has been silent through 2 min of sound on the input.",
     });
     expect(feedView(at(QUIET_ESCALATE_S)[1]!)).toMatchObject({ stateWord: "silent", cls: "bad" });
     expect(tallyFor("live", undefined, health)).toEqual({ cls: "danger", label: "Silent" });
     // Never spoken at all reads the same way.
     const never = [live("Russian", { lastSpokenAtMs: null, unansweredSpeechS: QUIET_ESCALATE_S })];
+    // And it does not read like a startup message once it is red.
     expect(sessionHealth(never, talking, now).sentence).toBe(
-      "Russian has not spoken yet while the input has sound.",
+      "Russian has not spoken through 2 min of sound on the input.",
     );
   });
 
@@ -252,7 +254,7 @@ describe("sessionHealth", () => {
     expect(sessionHealth(feeds, talking, now)).toEqual({
       level: "warn",
       quiet: true,
-      sentence: "Russian has not spoken yet while the input has sound.",
+      sentence: "Russian has not spoken through 25s of sound on the input.",
     });
   });
 
@@ -282,11 +284,10 @@ describe("sessionHealth", () => {
 
     it("falls back to the clock and names a feed quiet past the window", () => {
       const feeds = [live("English"), live("Russian", { lastSpokenAtMs: now - 45_000 })];
-      expect(sessionHealth(feeds, blind, now)).toEqual({
-        level: "warn",
-        quiet: true,
-        sentence: "Russian has been quiet for 45s.",
-      });
+      const health = sessionHealth(feeds, blind, now);
+      expect(health).toEqual({ level: "warn", sentence: "Russian has been quiet for 45s." });
+      // On the clock alone every prayer would light the lamp, so it does not.
+      expect(tallyFor("live", undefined, health)).toEqual({ cls: "live", label: "On air" });
     });
 
     // The classic case: socket live, no audio ever. It was treated as age 0
@@ -295,7 +296,6 @@ describe("sessionHealth", () => {
       const feeds = [live("Russian", { lastSpokenAtMs: null, liveForS: 90 })];
       expect(sessionHealth(feeds, blind, now)).toEqual({
         level: "warn",
-        quiet: true,
         sentence: "Russian has not spoken yet.",
       });
       // Not in its first seconds on air.

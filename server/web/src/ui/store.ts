@@ -65,7 +65,6 @@ import {
   type SetupSnapshot,
 } from "../lib/setup";
 import {
-  activeSecondsSince,
   emptyTrace,
   noteActivity,
   traceSpans,
@@ -73,9 +72,6 @@ import {
   type TraceSpan,
 } from "../lib/activityTrace";
 import {
-  QUIET_ESCALATE_S,
-  QUIET_SPEECH_S,
-  STALL_TEXT_S,
   isDead,
   isQuiet,
   isStalled,
@@ -235,22 +231,27 @@ export class AppStore {
   /// When each feed last BECAME live. Speech during a hold or a reconnect is
   /// not speech the feed failed to answer, so the stall count starts here.
   private feedLiveSinceMs = new Map<ChannelHandle, number>();
-  /// A feed judged silent or quiet STAYS so until audio actually arrives or it
-  /// leaves the live state. The evidence is counted inside a three-minute
-  /// window, so without this a feed that died before a long prayer was quietly
-  /// promoted back to "live" when its evidence scrolled off — and the log
-  /// recorded a recovery that never happened. `since` is the moment its
-  /// silence began; new audio moves that moment and releases the latch.
+  /// What has gone unanswered since each feed last produced audio: seconds of
+  /// sound on the input, and seconds in which its translated text advanced.
   ///
-  /// Three verdicts, worst first: "text" (translated text with no audio),
-  /// "dead" (two minutes of input sound with nothing back), "quiet". A latch
-  /// only ever moves up that list.
-  private stallLatch = new Map<
+  /// Counted UP from the feed's last audio, not inside a window, and carried
+  /// through reconnects. The first version counted inside the rail's
+  /// three-minute trace, which made "two minutes of sound" mean "two thirds of
+  /// the last three" — a slowly paced sermon never got there — and let a
+  /// verdict fade when its evidence scrolled off. The second latched it but
+  /// dropped the latch on every routine reconnect, so a dead feed went green
+  /// every ten minutes. Only two things clear it now: audio, and a hold.
+  private unanswered = new Map<
     ChannelHandle,
-    { level: "text" | "dead" | "quiet"; since: number }
+    {
+      /// Where this feed's audio had reached when the count began.
+      heardMs: number | null;
+      soundS: number;
+      textS: number;
+      /// The worst verdict written to the log for this silence.
+      logged: "text" | "dead" | "quiet" | null;
+    }
   >();
-  /// When each feed's translated text advanced: the engine is translating.
-  private textTraces = new Map<ChannelHandle, ActivityTrace>();
   private captionMarks = new Map<ChannelHandle, string>();
   /// The input, read off the audio graph so it is measured whichever screen
   /// is up and whether or not the window is visible (lib/inputProbe).
@@ -1788,10 +1789,9 @@ export class AppStore {
   private resetActivity(): void {
     this.speakerTrace = emptyTrace();
     this.feedTraces.clear();
-    this.textTraces.clear();
     this.captionMarks.clear();
     this.feedLiveSinceMs.clear();
-    this.stallLatch.clear();
+    this.unanswered.clear();
     this.lastCantHearLogMs.clear();
     this.inputWindowPeakDbfs = null;
     this.speakerLastHeardMs = null;
@@ -1821,13 +1821,13 @@ export class AppStore {
         : Math.max(probed, this.inputWindowPeakDbfs ?? -Infinity);
     this.inputWindowPeakDbfs = null;
     const threshold = this.settings.inputFloorDb ?? SPEECH_LEVEL_DBFS;
+    // A second nobody measured is not written to the trace and is counted
+    // neither for nor against a feed.
+    const sound = level !== null && level > threshold;
     if (level !== null) {
-      // A second nobody measured is left OUT of the trace, not written as
-      // quiet: the rail must not draw blindness as a pause.
       this.speakerMeasuredMs = now;
-      const heard = level > threshold;
-      if (heard) this.speakerLastHeardMs = now;
-      this.speakerTrace = noteActivity(this.speakerTrace, now, heard);
+      if (sound) this.speakerLastHeardMs = now;
+      this.speakerTrace = noteActivity(this.speakerTrace, now, sound);
     }
     for (const channel of this.channels) {
       const until = channel.speakingUntilMs ?? channel.lastUtteranceAtMs ?? null;
@@ -1845,62 +1845,69 @@ export class AppStore {
       const mark = last ? `${last.id}:${last.text.length}` : "";
       const wrote = mark !== "" && mark !== (this.captionMarks.get(channel) ?? "");
       this.captionMarks.set(channel, mark);
-      this.textTraces.set(
-        channel,
-        noteActivity(this.textTraces.get(channel) ?? emptyTrace(), now, wrote),
-      );
       if (channel.state.kind !== "live") this.feedLiveSinceMs.delete(channel);
       else if (!this.feedLiveSinceMs.has(channel)) this.feedLiveSinceMs.set(channel, now);
+      this.countUnanswered(channel, sound, wrote);
     }
-    this.logStalls();
   }
 
-  /// Set, raise or release each feed's latch, and write the change down.
+  /// One second of a feed's silence: clear it on audio or a hold, otherwise
+  /// add what this second showed, and write down a verdict the first time it
+  /// is reached.
   ///
-  /// "Speaking again" is logged only when AUDIO released the latch. A feed
-  /// that stopped being judged because it failed, was held or dropped its
-  /// socket has not recovered, and the state change says what happened to it.
-  private logStalls(): void {
-    for (const channel of this.channels) {
-      const name = geminiTargetName(channel.targetLanguage);
-      const since = this.quietSinceMs(channel);
-      const held = this.stallLatch.get(channel);
-      if (since === null) {
-        // Not live. Nothing is being judged, and nothing recovered.
-        this.stallLatch.delete(channel);
-        continue;
-      }
-      if (held && since > held.since) {
-        this.stallLatch.delete(channel);
+  /// "Speaking again" is logged only when AUDIO cleared it. A feed that
+  /// failed, reconnected or was held has not recovered, and the state change
+  /// in the log already says what happened to it.
+  private countUnanswered(channel: ChannelHandle, sound: boolean, wrote: boolean): void {
+    const name = geminiTargetName(channel.targetLanguage);
+    const heard = this.heardUntilMs(channel);
+    const held = this.unanswered.get(channel);
+    const fresh = { heardMs: heard, soundS: 0, textS: 0, logged: null };
+    if (!held) {
+      this.unanswered.set(channel, fresh);
+      return;
+    }
+    if (heard !== null && (held.heardMs === null || heard > held.heardMs)) {
+      if (held.logged !== null) {
         this.errorLog.record(this.now(), "state", `${name}: speaking again`);
-        continue;
       }
-      const raw = { kind: "live", name, route: "", ...this.rawEvidence(channel) };
-      const level = isStalled(raw)
-        ? "text"
-        : isDead(raw)
-          ? "dead"
-          : isQuiet(raw)
-            ? "quiet"
-            : null;
-      const rank = { quiet: 1, dead: 2, text: 3 } as const;
-      if (level === null || (held && rank[held.level] >= rank[level])) continue;
-      this.stallLatch.set(channel, { level, since });
-      if (level === "text") {
-        this.errorLog.record(
-          this.now(),
-          "error",
-          `${name}: translating, but no audio is coming out`,
-        );
-      } else if (level === "dead") {
-        this.errorLog.record(
-          this.now(),
-          "error",
-          `${name}: silent through two minutes of sound on the input`,
-        );
-      } else {
-        this.errorLog.record(this.now(), "device", `${name}: quiet while the input has sound`);
-      }
+      this.unanswered.set(channel, fresh);
+      return;
+    }
+    const kind = channel.state.kind;
+    if (kind === "holding" || channel.holdWanted === true) {
+      // Sound during a hold is not sound the feed failed to answer, and a hold
+      // is how an operator tells the console a song is a song.
+      this.unanswered.set(channel, fresh);
+      return;
+    }
+    // Reconnecting, connecting, failed: nothing is added and nothing is
+    // forgotten. A dead feed that reconnects is the same dead feed.
+    if (kind !== "live") return;
+    if (sound) held.soundS += 1;
+    if (wrote) held.textS += 1;
+
+    const facts = { kind, name, route: "", ...this.evidence(channel) };
+    const level = isStalled(facts)
+      ? "text"
+      : isDead(facts)
+        ? "dead"
+        : isQuiet(facts)
+          ? "quiet"
+          : null;
+    const rank = { quiet: 1, dead: 2, text: 3 } as const;
+    if (level === null || (held.logged !== null && rank[held.logged] >= rank[level])) return;
+    held.logged = level;
+    if (level === "text") {
+      this.errorLog.record(this.now(), "error", `${name}: translating, but no audio is coming out`);
+    } else if (level === "dead") {
+      this.errorLog.record(
+        this.now(),
+        "error",
+        `${name}: silent through two minutes of sound on the input`,
+      );
+    } else {
+      this.errorLog.record(this.now(), "device", `${name}: quiet while the input has sound`);
     }
   }
 
@@ -1912,47 +1919,13 @@ export class AppStore {
     return until === null ? null : Math.min(this.now(), until);
   }
 
-  /// The moment a feed's silence is measured from: when it last spoke, or
-  /// when it last went live if that is later. Null while it is not live.
-  private quietSinceMs(channel: ChannelHandle): number | null {
-    const liveSince = this.feedLiveSinceMs.get(channel);
-    if (liveSince === undefined) return null;
-    return Math.max(liveSince, this.heardUntilMs(channel) ?? 0);
-  }
-
-  /// What the last three minutes show, with no memory of an earlier verdict.
-  private rawEvidence(channel: ChannelHandle): {
-    unansweredSpeechS: number;
-    textWithoutAudioS: number;
-  } {
-    const since = this.quietSinceMs(channel);
-    if (since === null) return { unansweredSpeechS: 0, textWithoutAudioS: 0 };
-    const text = this.textTraces.get(channel);
-    return {
-      unansweredSpeechS: activeSecondsSince(this.speakerTrace, since, this.now()),
-      textWithoutAudioS: text ? activeSecondsSince(text, since, this.now()) : 0,
-    };
-  }
-
-  /// The evidence as the band reads it: the window's count, held at its
-  /// threshold for as long as the latch is — so a verdict cannot scroll off.
+  /// The counts the band reads (lib/consoleView FeedFacts).
   private evidence(channel: ChannelHandle): {
     unansweredSpeechS: number;
     textWithoutAudioS: number;
   } {
-    const raw = this.rawEvidence(channel);
-    const held = this.stallLatch.get(channel);
-    if (!held || this.quietSinceMs(channel) !== held.since) return raw;
-    return {
-      unansweredSpeechS: Math.max(
-        raw.unansweredSpeechS,
-        held.level === "dead" ? QUIET_ESCALATE_S : QUIET_SPEECH_S,
-      ),
-      textWithoutAudioS:
-        held.level === "text"
-          ? Math.max(raw.textWithoutAudioS, STALL_TEXT_S)
-          : raw.textWithoutAudioS,
-    };
+    const held = this.unanswered.get(channel);
+    return { unansweredSpeechS: held?.soundS ?? 0, textWithoutAudioS: held?.textS ?? 0 };
   }
 
   /// How long since the input last carried sound — or null when it is not
@@ -2145,7 +2118,7 @@ export class AppStore {
       // better.
       output: {
         ...outputTelemetry(this.configuredFeedFacts(), this.now()),
-        ...(this.health.level === "bad"
+        ...(this.health.level === "bad" || this.health.quiet === true
           ? { state: "silent" as const, detail: this.health.sentence }
           : {}),
         volume: this.volume,

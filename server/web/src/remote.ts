@@ -740,22 +740,32 @@ function render(snapshot: RemoteSnapshot): void {
   // the two surfaces must not disagree about which controls a standby console
   // has.
   volumeRow.hidden = !snapshot.transport.live;
-  // OUTPUT keeps its own measured word — Flowing only when audio flowed —
-  // and takes the band's sentence as its detail, so the device says what the
-  // booth says. One override: a feed the band calls silent is Silent here, in
-  // the failure colour, whatever the wall clock thinks.
-  const silent = snapshot.transport.live && health?.level === "bad";
-  const word = silent
-    ? "Silent"
-    : { standby: "Standby", flowing: "Flowing", silent: "Silent" }[snapshot.output.state];
-  const outCls = silent
-    ? " bad"
-    : snapshot.output.state === "standby"
-      ? ""
-      : snapshot.output.state === "flowing"
-        ? " ok"
-        : " warn";
+  // OUTPUT says the band's verdict in the band's own words, so the device
+  // cannot show one word over a sentence that means another. "Flowing" is
+  // only ever said when audio flowed (the console's wall-clock reading), and
+  // "Silent" is kept for the red alarm alone. With no band reading — an older
+  // console — the old three words stand.
   const live = snapshot.transport.live && health !== null && health.level !== "idle";
+  const old = {
+    word: { standby: "Standby", flowing: "Flowing", silent: "Silent" }[snapshot.output.state],
+    cls:
+      snapshot.output.state === "standby"
+        ? ""
+        : snapshot.output.state === "flowing"
+          ? " ok"
+          : " warn",
+  };
+  const { word, cls: outCls } = !live
+    ? old
+    : health.level === "bad"
+      ? { word: "Silent", cls: " bad" }
+      : health.quiet === true
+        ? { word: "Quiet", cls: " warn" }
+        : health.level === "warn"
+          ? { word: label, cls: " warn" }
+          : snapshot.output.state === "flowing"
+            ? { word: "Flowing", cls: " ok" }
+            : { word: "Waiting", cls: "" };
   outState.className = `outstate${outCls}`;
   outWord.textContent = word;
   outDetail.textContent = live ? health.sentence : snapshot.output.detail;

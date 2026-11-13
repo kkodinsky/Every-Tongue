@@ -99,8 +99,10 @@ export const STALL_TEXT_S = 6;
 /// Neither threshold has been checked against a real service yet.
 export const QUIET_SPEECH_S = 20;
 
-/// SILENT on the second route: the input has carried sound for this long and
-/// the feed has returned nothing at all. Kyler's call, 2026-11-13: a dead
+/// SILENT on the second route: the input has carried this many seconds of
+/// sound, in total, since the feed last produced audio, and the feed has
+/// returned nothing at all. A total, not a stretch: pauses between sentences
+/// do not reset it, and neither does a reconnect. Audio does, and a hold. Kyler's call, 2026-11-13: a dead
 /// engine must not sit in amber for the rest of a service, so quiet becomes
 /// red at two minutes of sound. The accepted cost is a red during a song, a
 /// video or an interpreter's stretch longer than that, unless the operator
@@ -233,9 +235,10 @@ function listNames(names: string[]): string {
 /// The band used to print `source` and `targets`, which is configuration: true
 /// before Go Live and equally true an hour into a dead feed. This says what is
 /// HAPPENING, in the order an operator needs to hear it — a feed that has
-/// stopped, then a hold somebody asked for, then a feed still connecting, then
-/// a feed losing its audio, then a feed that is unexplainedly quiet, and only
-/// then that all is well.
+/// stopped, then a feed that is silent (losing its audio, or returning nothing
+/// through two minutes of sound), then a hold somebody asked for, then a feed
+/// still connecting, then a feed that is unexplainedly quiet, and only then
+/// that all is well.
 ///
 /// It never claims more than was measured. `speakerQuietS` is how long since
 /// the input was last above the gate, or null when nothing is measuring it;
@@ -260,6 +263,13 @@ export function sessionHealth(
     subset.every((f) => ageS(f) === null)
       ? `${verb(subset, "has", "have")} not spoken yet`
       : `${verb(subset, "has", "have")} been quiet for ${longestAge(subset)}s`;
+  /// How much sound went unanswered, as counted: "22s", "2 min". Said as a
+  /// total, never as "the input has sound" — the count is held until audio
+  /// returns, and the room may have been silent for minutes since.
+  const soundOf = (subset: FeedFacts[]) => {
+    const s = Math.max(...subset.map((f) => f.unansweredSpeechS ?? 0));
+    return s < 120 ? `${s}s` : `${Math.floor(s / 60)} min`;
+  };
 
   const failed = feeds.filter((f) => f.kind === "failed");
   if (failed.length > 0) {
@@ -279,9 +289,12 @@ export function sessionHealth(
   }
   const dead = feeds.filter(isDead);
   if (dead.length > 0) {
+    const never = dead.every((f) => ageS(f) === null);
     return {
       level: "bad",
-      sentence: `${named(dead)} ${quietFor(dead).replace("quiet", "silent")} while the input has sound.`,
+      sentence:
+        `${named(dead)} ${verb(dead, "has", "have")} ` +
+        `${never ? "not spoken" : "been silent"} through ${soundOf(dead)} of sound on the input.`,
     };
   }
   if (opts.holding) return { level: "warn", sentence: "Translation is on hold." };
@@ -302,7 +315,10 @@ export function sessionHealth(
     return {
       level: "warn",
       quiet: true,
-      sentence: `${named(quiet)} ${quietFor(quiet)} while the input has sound.`,
+      sentence:
+        `${named(quiet)} ${verb(quiet, "has", "have")} ` +
+        `${quiet.every((f) => ageS(f) === null) ? "not spoken" : "been quiet"} ` +
+        `through ${soundOf(quiet)} of sound on the input.`,
     };
   }
 
@@ -313,7 +329,9 @@ export function sessionHealth(
       (f) => (ageS(f) ?? f.liveForS ?? 0) >= FLOWING_WINDOW_S,
     );
     if (onClock.length > 0) {
-      return { level: "warn", quiet: true, sentence: `${named(onClock)} ${quietFor(onClock)}.` };
+      // Caution on the band, but not the QUIET tally: on the clock alone
+      // every prayer and every song would light the lamp.
+      return { level: "warn", sentence: `${named(onClock)} ${quietFor(onClock)}.` };
     }
   } else if (opts.speakerQuietS >= SPEAKER_PAUSE_S) {
     return { level: "ok", sentence: "Waiting for the speaker." };
