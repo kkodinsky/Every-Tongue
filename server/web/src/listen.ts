@@ -420,9 +420,10 @@ function selectedLanguageName(): string {
 }
 /// What the picker currently holds, kept for the rows drawn from it.
 let offered: RoomFeed[] = [];
-/// The room that list was READ FOR — set only once the room has answered, or
-/// has been asked and could not be read. Null while the list is the stand-in
-/// every-language menu or a previous room's.
+/// The room that list was READ FROM — set only when the room itself answered
+/// with its languages. Null while the list is the stand-in every-language
+/// menu: before a code is typed, for a room that has not opened, and for one
+/// that could not be read.
 let offeredFor: string | null = null;
 /// Whether the congregant has unfolded the languages nobody is speaking yet.
 let moreLanguagesOpen = false;
@@ -541,8 +542,10 @@ async function refreshLanguages(room: string, { fromWatch = false } = {}): Promi
   }
   // Discarded if the code changed while this was in flight.
   if (normalizeRoomCode(codeEntry.value) !== room) return;
-  offeredFor = room;
   if (!feeds) {
+    // The list below is the stand-in, not this room's: the rows stay away and
+    // the picker and Start button remain, as before.
+    offeredFor = null;
     offeredRoom = null;
     // Two different silences, and a congregant can act on exactly one of them.
     // A room nobody has published to is a service that has not started —
@@ -552,6 +555,7 @@ async function refreshLanguages(room: string, { fromWatch = false } = {}): Promi
     if (!unreadable) watchForRoom(room);
     return;
   }
+  offeredFor = room;
   offeredRoom = room;
   stopRoomWatch();
   // "This service is in N languages" counts what is actually being SPOKEN, not
@@ -760,6 +764,10 @@ let captionChannel: RTCDataChannel | null = null;
 /// message, and a page that claimed the desk knew when nobody did would be the
 /// quiet failure this product exists to prevent, moved into the pew.
 const CANT_HEAR_COOLDOWN_MS = 60_000;
+/// How long the console has to answer. Its answer shares an ordered channel
+/// with the caption text, on a phone whose connection is by definition having
+/// a bad moment, so this is generous.
+const CANT_HEAR_ANSWER_MS = 12_000;
 let cantHearState: "idle" | "sending" | "told" = "idle";
 let cantHearTimer: number | null = null;
 /// The console did not answer a report. It is an older console that cannot
@@ -798,7 +806,7 @@ cantHearBtn.addEventListener("click", () => {
   cantHearTimer = window.setTimeout(() => {
     cantHearUnanswered = true;
     resetCantHear();
-  }, 5000);
+  }, CANT_HEAR_ANSWER_MS);
 });
 
 /// The console's acknowledgement, arriving on the caption channel. True when
@@ -811,6 +819,8 @@ function noteCantHearAck(data: unknown): boolean {
     return false;
   }
   if (cantHearTimer !== null) window.clearTimeout(cantHearTimer);
+  // An answer that arrived late still means this console can hear the link.
+  cantHearUnanswered = false;
   cantHearState = "told";
   renderCantHear();
   cantHearTimer = window.setTimeout(resetCantHear, CANT_HEAR_COOLDOWN_MS);
@@ -1125,8 +1135,11 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
     if (noteCantHearAck(event.data)) return;
     applyCaptions(event.data);
   };
-  // A new connection may be to a console that has since been updated.
+  // A new connection may be to a console that has since been updated — and a
+  // report still waiting on the OLD connection must not withdraw the link on
+  // this one when its timer runs out.
   cantHearUnanswered = false;
+  resetCantHear();
   channel.addEventListener("open", renderCantHear);
   channel.addEventListener("close", renderCantHear);
   // An older console never binds the channel. Say so rather than leaving

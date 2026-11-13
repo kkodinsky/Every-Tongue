@@ -72,7 +72,14 @@ import {
   type ActivityTrace,
   type TraceSpan,
 } from "../lib/activityTrace";
-import { isQuiet, isStalled, sessionHealth, type SessionHealth } from "../lib/consoleView";
+import {
+  QUIET_SPEECH_S,
+  STALL_TEXT_S,
+  isQuiet,
+  isStalled,
+  sessionHealth,
+  type SessionHealth,
+} from "../lib/consoleView";
 import { InputProbe } from "../lib/inputProbe";
 import type { TranslationState } from "../lib/stateMachine";
 import { ErrorLog } from "./errorLog";
@@ -226,7 +233,13 @@ export class AppStore {
   /// When each feed last BECAME live. Speech during a hold or a reconnect is
   /// not speech the feed failed to answer, so the stall count starts here.
   private feedLiveSinceMs = new Map<ChannelHandle, number>();
-  private lastLoggedStalled = new Map<ChannelHandle, "silent" | "quiet">();
+  /// A feed judged silent or quiet STAYS so until audio actually arrives or it
+  /// leaves the live state. The evidence is counted inside a three-minute
+  /// window, so without this a feed that died before a long prayer was quietly
+  /// promoted back to "live" when its evidence scrolled off — and the log
+  /// recorded a recovery that never happened. `since` is the moment its
+  /// silence began; new audio moves that moment and releases the latch.
+  private stallLatch = new Map<ChannelHandle, { level: "silent" | "quiet"; since: number }>();
   /// When each feed's translated text advanced: the engine is translating.
   private textTraces = new Map<ChannelHandle, ActivityTrace>();
   private captionMarks = new Map<ChannelHandle, string>();
@@ -1714,8 +1727,7 @@ export class AppStore {
       ...(onDemand
         ? {}
         : {
-            unansweredSpeechS: this.unansweredSpeechS(channel),
-            textWithoutAudioS: this.textWithoutAudioS(channel),
+            ...this.evidence(channel),
             ...(this.feedLiveSinceMs.has(channel)
               ? { liveForS: (this.now() - this.feedLiveSinceMs.get(channel)!) / 1000 }
               : {}),
@@ -1770,7 +1782,7 @@ export class AppStore {
     this.textTraces.clear();
     this.captionMarks.clear();
     this.feedLiveSinceMs.clear();
-    this.lastLoggedStalled.clear();
+    this.stallLatch.clear();
     this.lastCantHearLogMs.clear();
     this.inputWindowPeakDbfs = null;
     this.speakerLastHeardMs = null;
@@ -1834,37 +1846,40 @@ export class AppStore {
     this.logStalls();
   }
 
-  /// Written down when a feed FIRST loses its audio or goes quiet, and when it
-  /// speaks again, so the service is explained afterwards even if nobody was
-  /// looking. "Speaking again" is only ever said of a feed that did: one that
-  /// stopped being stalled because it failed, was held or dropped its socket
-  /// has not recovered, and the state change says what happened to it.
+  /// Set, raise or release each feed's latch, and write the change down.
+  ///
+  /// "Speaking again" is logged only when AUDIO released the latch. A feed
+  /// that stopped being judged because it failed, was held or dropped its
+  /// socket has not recovered, and the state change says what happened to it.
   private logStalls(): void {
-    const facts = this.configuredFeedFacts();
-    this.channels.forEach((channel, i) => {
-      const feed = facts[i];
-      if (!feed) return;
-      const now: "silent" | "quiet" | null = isStalled(feed)
-        ? "silent"
-        : isQuiet(feed)
-          ? "quiet"
-          : null;
-      const was = this.lastLoggedStalled.get(channel) ?? null;
-      if (now === was) return;
-      if (now === "silent") {
+    for (const channel of this.channels) {
+      const name = geminiTargetName(channel.targetLanguage);
+      const since = this.quietSinceMs(channel);
+      const held = this.stallLatch.get(channel);
+      if (since === null) {
+        // Not live. Nothing is being judged, and nothing recovered.
+        this.stallLatch.delete(channel);
+        continue;
+      }
+      if (held && since > held.since) {
+        this.stallLatch.delete(channel);
+        this.errorLog.record(this.now(), "state", `${name}: speaking again`);
+        continue;
+      }
+      const raw = { kind: "live", name, route: "", ...this.rawEvidence(channel) };
+      const level = isStalled(raw) ? "silent" : isQuiet(raw) ? "quiet" : null;
+      if (level === null || held?.level === "silent" || held?.level === level) continue;
+      this.stallLatch.set(channel, { level, since });
+      if (level === "silent") {
         this.errorLog.record(
           this.now(),
           "error",
-          `${feed.name}: translating, but no audio is coming out`,
+          `${name}: translating, but no audio is coming out`,
         );
-      } else if (now === "quiet" && was === null) {
-        this.errorLog.record(this.now(), "device", `${feed.name}: quiet while the input has sound`);
-      } else if (now === null && channel.state.kind === "live") {
-        this.errorLog.record(this.now(), "state", `${feed.name}: speaking again`);
+      } else {
+        this.errorLog.record(this.now(), "device", `${name}: quiet while the input has sound`);
       }
-      if (now === null) this.lastLoggedStalled.delete(channel);
-      else this.lastLoggedStalled.set(channel, now);
-    });
+    }
   }
 
   /// When this feed's audio was last heard: the end of what it has been handed
@@ -1883,15 +1898,36 @@ export class AppStore {
     return Math.max(liveSince, this.heardUntilMs(channel) ?? 0);
   }
 
-  private unansweredSpeechS(channel: ChannelHandle): number {
+  /// What the last three minutes show, with no memory of an earlier verdict.
+  private rawEvidence(channel: ChannelHandle): {
+    unansweredSpeechS: number;
+    textWithoutAudioS: number;
+  } {
     const since = this.quietSinceMs(channel);
-    return since === null ? 0 : activeSecondsSince(this.speakerTrace, since, this.now());
+    if (since === null) return { unansweredSpeechS: 0, textWithoutAudioS: 0 };
+    const text = this.textTraces.get(channel);
+    return {
+      unansweredSpeechS: activeSecondsSince(this.speakerTrace, since, this.now()),
+      textWithoutAudioS: text ? activeSecondsSince(text, since, this.now()) : 0,
+    };
   }
 
-  private textWithoutAudioS(channel: ChannelHandle): number {
-    const since = this.quietSinceMs(channel);
-    const trace = this.textTraces.get(channel);
-    return since === null || !trace ? 0 : activeSecondsSince(trace, since, this.now());
+  /// The evidence as the band reads it: the window's count, held at its
+  /// threshold for as long as the latch is — so a verdict cannot scroll off.
+  private evidence(channel: ChannelHandle): {
+    unansweredSpeechS: number;
+    textWithoutAudioS: number;
+  } {
+    const raw = this.rawEvidence(channel);
+    const held = this.stallLatch.get(channel);
+    if (!held || this.quietSinceMs(channel) !== held.since) return raw;
+    return {
+      unansweredSpeechS: Math.max(raw.unansweredSpeechS, QUIET_SPEECH_S),
+      textWithoutAudioS:
+        held.level === "silent"
+          ? Math.max(raw.textWithoutAudioS, STALL_TEXT_S)
+          : raw.textWithoutAudioS,
+    };
   }
 
   /// How long since the input last carried sound — or null when it is not
@@ -2078,7 +2114,17 @@ export class AppStore {
         bleed: this.interpreterBleed,
         device: this.inputDeviceLabel,
       },
-      output: { ...outputTelemetry(this.configuredFeedFacts(), this.now()), volume: this.volume },
+      // A remote page left open across a deploy does not read `health`. It
+      // does read this, so a feed the band calls silent is silent here too,
+      // rather than "Flowing" under a red tile on a device that cannot know
+      // better.
+      output: {
+        ...outputTelemetry(this.configuredFeedFacts(), this.now()),
+        ...(this.health.level === "bad"
+          ? { state: "silent" as const, detail: this.health.sentence }
+          : {}),
+        volume: this.volume,
+      },
       feeds,
       listeners: {
         enabled: this.settings.listenersEnabled,

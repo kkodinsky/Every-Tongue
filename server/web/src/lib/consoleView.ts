@@ -79,9 +79,11 @@ export function feedView(feed: FeedFacts): FeedView {
 /// SILENT, in the failure colour: the feed's translated text kept arriving
 /// for this many seconds with no audio behind it. Captions are the engine's
 /// transcript of its own speech, so text without audio means the engine is
-/// translating and the sound is being lost — the 2026-08-17 service, where the
-/// captions looked healthy and the house heard nothing. It cannot be a
-/// preacher pausing, a song, or a feed told not to repeat its own language.
+/// translating and the sound is being lost — the failure lib/spokenAudio.ts
+/// was written after, a service with healthy captions and a silent house. It
+/// cannot be a preacher pausing, a song, or a feed told not to repeat its own
+/// language. That this is how the failure presents is read from the code
+/// path; it has not been observed in a service.
 export const STALL_TEXT_S = 6;
 
 /// QUIET, in caution: the input has carried sound for this many seconds and
@@ -194,6 +196,9 @@ export interface SessionHealth {
   /// never colour alone.
   level: "idle" | "ok" | "warn" | "bad";
   sentence: string;
+  /// A feed is silent or quiet — as opposed to a hold or a reconnect, which
+  /// are also "warn" but have a tally word of their own.
+  quiet?: true;
 }
 
 /// How long the speaker has to be quiet before the band stops saying the
@@ -245,6 +250,15 @@ export function sessionHealth(
       sentence: `${named(failed)} ${verb(failed, "has", "have")} stopped translating.`,
     };
   }
+  // Ahead of a hold or another feed's reconnect: a feed provably losing its
+  // audio is the worse thing, and the worst thing is said first.
+  const stalled = feeds.filter(isStalled);
+  if (stalled.length > 0) {
+    return {
+      level: "bad",
+      sentence: `${named(stalled)} ${verb(stalled, "is", "are")} translating, but no audio is coming out.`,
+    };
+  }
   if (opts.holding) return { level: "warn", sentence: "Translation is on hold." };
 
   const joining = feeds.filter((f) => f.kind !== "live");
@@ -258,18 +272,11 @@ export function sessionHealth(
     };
   }
 
-  const stalled = feeds.filter(isStalled);
-  if (stalled.length > 0) {
-    return {
-      level: "bad",
-      sentence: `${named(stalled)} ${verb(stalled, "is", "are")} translating, but no audio is coming out.`,
-    };
-  }
-
   const quiet = feeds.filter(isQuiet);
   if (quiet.length > 0) {
     return {
       level: "warn",
+      quiet: true,
       sentence: `${named(quiet)} ${quietFor(quiet)} while the input has sound.`,
     };
   }
@@ -281,7 +288,7 @@ export function sessionHealth(
       (f) => (ageS(f) ?? f.liveForS ?? 0) >= FLOWING_WINDOW_S,
     );
     if (onClock.length > 0) {
-      return { level: "warn", sentence: `${named(onClock)} ${quietFor(onClock)}.` };
+      return { level: "warn", quiet: true, sentence: `${named(onClock)} ${quietFor(onClock)}.` };
     }
   } else if (opts.speakerQuietS >= SPEAKER_PAUSE_S) {
     return { level: "ok", sentence: "Waiting for the speaker." };
@@ -299,9 +306,12 @@ export function sessionHealth(
   // The input has sound and the feeds have not answered yet — or nothing is
   // measuring. Either way "waiting for the speaker" would be a claim nobody
   // checked; these say only what is known.
+  //
+  // "The input has sound", not "the speaker is talking": a level is sound, and
+  // this line is on the band through every hymn.
   return opts.speakerQuietS === null
     ? { level: "ok", sentence: "On air." }
-    : { level: "ok", sentence: "The speaker is talking." };
+    : { level: "ok", sentence: "The input has sound." };
 }
 
 /// The tally: the physical light, read from across a dim booth.
@@ -310,15 +320,22 @@ export function sessionHealth(
 /// the booth's band must say the same word about the same state.
 ///
 /// `health` is the band's own reading. A feed that is live on the wire and
-/// silent in the room must not sit under a lit ON AIR lamp: the lamp is the
-/// largest thing on the band, and beside a red sentence it was the louder of
-/// the two.
+/// not speaking in the room must not sit under a lit ON AIR lamp: the lamp is
+/// the largest thing on the band, and beside a warning sentence it was the
+/// louder of the two. So a feed losing its audio reads SILENT in red — also
+/// while another feed is reconnecting — and a feed that is unexplainedly
+/// quiet reads QUIET in amber. A feed that has FAILED keeps its own word.
 export function tallyFor(
   kind: string,
   attempt?: number,
-  health?: SessionHealth["level"],
+  health?: Pick<SessionHealth, "level" | "quiet">,
 ): { cls: string; label: string } {
-  if (kind === "live" && health === "bad") return { cls: "danger", label: "Silent" };
+  if (health?.level === "bad" && kind !== "failed" && kind !== "idle") {
+    return { cls: "danger", label: "Silent" };
+  }
+  if (health?.level === "warn" && health.quiet === true && kind === "live") {
+    return { cls: "warn", label: "Quiet" };
+  }
   switch (kind) {
     case "connecting":
       return { cls: "warn", label: "Connecting" };

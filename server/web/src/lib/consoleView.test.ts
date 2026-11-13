@@ -203,7 +203,7 @@ describe("sessionHealth", () => {
       sentence: "Russian is translating, but no audio is coming out.",
     });
     expect(feedView(feeds[1]!)).toMatchObject({ stateWord: "silent", cls: "bad" });
-    expect(tallyFor("live", undefined, "bad")).toEqual({ cls: "danger", label: "Silent" });
+    expect(tallyFor("live", undefined, { level: "bad" })).toEqual({ cls: "danger", label: "Silent" });
   });
 
   // A level cannot tell a preacher from a song, an interpreter, or speech the
@@ -215,18 +215,21 @@ describe("sessionHealth", () => {
     ];
     expect(sessionHealth(feeds, talking, now)).toEqual({
       level: "warn",
+      quiet: true,
       sentence: "Russian has been quiet for 24s while the input has sound.",
     });
     expect(feedView(feeds[1]!)).toMatchObject({ stateWord: "quiet", cls: "warn" });
     expect(isStalled(feeds[1]!)).toBe(false);
-    // The lamp stays lit: nothing has been shown to be wrong.
-    expect(tallyFor("live", undefined, "warn")).toEqual({ cls: "live", label: "On air" });
+    // The lamp does not stay lit ON AIR over a feed that is not speaking.
+    const health = sessionHealth(feeds, talking, now);
+    expect(tallyFor("live", undefined, health)).toEqual({ cls: "warn", label: "Quiet" });
   });
 
   it("says a quiet feed has not spoken yet when it never has", () => {
     const feeds = [live("Russian", { lastSpokenAtMs: null, unansweredSpeechS: 25 })];
     expect(sessionHealth(feeds, talking, now)).toEqual({
       level: "warn",
+      quiet: true,
       sentence: "Russian has not spoken yet while the input has sound.",
     });
   });
@@ -243,11 +246,13 @@ describe("sessionHealth", () => {
 
   // The band once said "Waiting for the speaker." here — a calm, false
   // sentence at exactly the moment a failure begins.
-  it("never says it is waiting for a speaker who is talking", () => {
+  // And it does not call the sound "the speaker": a level is sound, and this
+  // line is on the band through every hymn.
+  it("never says it is waiting while the input has sound, nor names who is making it", () => {
     const feeds = [live("English", { lastSpokenAtMs: now - 15_000, unansweredSpeechS: 12 })];
-    expect(sessionHealth(feeds, talking, now).sentence).toBe("The speaker is talking.");
+    expect(sessionHealth(feeds, talking, now).sentence).toBe("The input has sound.");
     const never = [live("English", { lastSpokenAtMs: null, unansweredSpeechS: 4 })];
-    expect(sessionHealth(never, talking, now).sentence).toBe("The speaker is talking.");
+    expect(sessionHealth(never, talking, now).sentence).toBe("The input has sound.");
   });
 
   describe("with nothing measuring the input", () => {
@@ -257,6 +262,7 @@ describe("sessionHealth", () => {
       const feeds = [live("English"), live("Russian", { lastSpokenAtMs: now - 45_000 })];
       expect(sessionHealth(feeds, blind, now)).toEqual({
         level: "warn",
+        quiet: true,
         sentence: "Russian has been quiet for 45s.",
       });
     });
@@ -267,6 +273,7 @@ describe("sessionHealth", () => {
       const feeds = [live("Russian", { lastSpokenAtMs: null, liveForS: 90 })];
       expect(sessionHealth(feeds, blind, now)).toEqual({
         level: "warn",
+        quiet: true,
         sentence: "Russian has not spoken yet.",
       });
       // Not in its first seconds on air.
@@ -311,9 +318,22 @@ describe("sessionHealth", () => {
     );
   });
 
-  it("leaves the tally alone for every state but a silent live feed", () => {
-    expect(tallyFor("failed", undefined, "bad")).toEqual({ cls: "danger", label: "Failed" });
-    expect(tallyFor("live", undefined, "ok")).toEqual({ cls: "live", label: "On air" });
+  it("keeps each state's own tally word", () => {
+    expect(tallyFor("failed", undefined, { level: "bad" })).toEqual({ cls: "danger", label: "Failed" });
+    expect(tallyFor("live", undefined, { level: "ok" })).toEqual({ cls: "live", label: "On air" });
     expect(tallyFor("live")).toEqual({ cls: "live", label: "On air" });
+    // A hold is also "warn", and is not a quiet feed.
+    expect(tallyFor("holding", undefined, { level: "warn" })).toEqual({ cls: "warn", label: "On hold" });
+  });
+
+  // One feed reconnecting must not outrank another that is provably silent.
+  it("says a silent feed first, over another feed's reconnect and over a hold", () => {
+    const feeds = [live("English", { textWithoutAudioS: 9 }), live("Russian", { kind: "reconnecting" })];
+    const health = sessionHealth(feeds, talking, now);
+    expect(health).toEqual({
+      level: "bad",
+      sentence: "English is translating, but no audio is coming out.",
+    });
+    expect(tallyFor("reconnecting", 2, health)).toEqual({ cls: "danger", label: "Silent" });
   });
 });

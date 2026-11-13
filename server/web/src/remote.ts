@@ -673,12 +673,16 @@ function render(snapshot: RemoteSnapshot): void {
   const sent = snapshot.transport.health;
   const health =
     sent && typeof sent.sentence === "string" && ["idle", "ok", "warn", "bad"].includes(sent.level)
-      ? sent
+      ? {
+          level: sent.level,
+          sentence: sent.sentence,
+          ...(sent.quiet === true ? { quiet: true as const } : {}),
+        }
       : null;
   const { cls, label } = tallyFor(
     snapshot.transport.kind,
     snapshot.transport.attempt,
-    health?.level,
+    health ?? undefined,
   );
   tally.className = `tally ${cls}`;
   tally.textContent = label;
@@ -736,28 +740,22 @@ function render(snapshot: RemoteSnapshot): void {
   // the two surfaces must not disagree about which controls a standby console
   // has.
   volumeRow.hidden = !snapshot.transport.live;
-  // OUTPUT follows the band when the console sent it one: a red tile over a
-  // lit "Flowing" was two answers to one question on the same screen. The
-  // sentence takes the detail line, so the device says what the booth says.
-  const live = snapshot.transport.live && health !== null && health.level !== "idle";
-  const word = live
-    ? health.level === "bad"
-      ? "Silent"
-      : health.level === "warn"
-        ? "Check"
-        : "Flowing"
+  // OUTPUT keeps its own measured word — Flowing only when audio flowed —
+  // and takes the band's sentence as its detail, so the device says what the
+  // booth says. One override: a feed the band calls silent is Silent here, in
+  // the failure colour, whatever the wall clock thinks.
+  const silent = snapshot.transport.live && health?.level === "bad";
+  const word = silent
+    ? "Silent"
     : { standby: "Standby", flowing: "Flowing", silent: "Silent" }[snapshot.output.state];
-  const outCls = live
-    ? health.level === "bad"
-      ? " bad"
-      : health.level === "warn"
-        ? " warn"
-        : " ok"
+  const outCls = silent
+    ? " bad"
     : snapshot.output.state === "standby"
       ? ""
       : snapshot.output.state === "flowing"
         ? " ok"
         : " warn";
+  const live = snapshot.transport.live && health !== null && health.level !== "idle";
   outState.className = `outstate${outCls}`;
   outWord.textContent = word;
   outDetail.textContent = live ? health.sentence : snapshot.output.detail;

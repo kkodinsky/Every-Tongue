@@ -10,9 +10,15 @@
 /// a quiet room.
 ///
 /// An AnalyserNode keeps filling its buffer whether or not anything is
-/// painted, and a one-second timer still fires in a background tab. So this
-/// holds an analyser with the largest window it allows — about two thirds of a
-/// second at 48 kHz — and is read from that timer.
+/// painted, so this holds one with the largest window it allows — about two
+/// thirds of a second at 48 kHz — and is read from the store's one-second
+/// timer.
+///
+/// NOT YET RUN IN A REAL BROWSER (2026-11-13). The known gap: Chrome slows a
+/// timer to once a minute in a page hidden for five minutes that is neither
+/// playing audio nor holding a WebRTC connection. A console with a listener
+/// phone or a paired remote connected holds one; a booth with neither, behind
+/// the slides, with a dead feed, may be sampled once a minute.
 import { rmsToDbfs } from "./audioMath";
 
 /// 32768 samples: the largest an AnalyserNode accepts, so one read covers most
@@ -29,6 +35,10 @@ export class InputProbe {
   private source: MediaStreamAudioSourceNode | null = null;
   private stream: MediaStream | null = null;
   private buffer: Float32Array<ArrayBuffer> | null = null;
+  /// A new analyser's buffer is zeros until audio has run through it, and
+  /// zeros read as a measured silence. The first read after attaching is
+  /// discarded for that reason.
+  private primed = false;
 
   /// Follow `stream`, or stop when it is null. Cheap to call every tick: it
   /// does nothing while the stream is unchanged.
@@ -45,6 +55,7 @@ export class InputProbe {
       this.source = this.context.createMediaStreamSource(stream);
       this.source.connect(this.analyser);
       this.buffer = new Float32Array(this.analyser.fftSize);
+      this.primed = false;
     } catch {
       // No measurement is an honest answer; a thrown tick is not.
       this.detach();
@@ -55,7 +66,24 @@ export class InputProbe {
   /// The loudest slice of the last window in dBFS, or null when there is
   /// nothing measuring — which the caller must treat as unknown, not as quiet.
   read(): number | null {
-    if (!this.analyser || !this.buffer || this.context?.state !== "running") return null;
+    if (!this.analyser || !this.buffer || !this.context) return null;
+    if (this.context.state !== "running") {
+      // Created from a timer, not a click, so a browser may start it
+      // suspended — a session armed from the paired remote on a laptop nobody
+      // has touched. Asking again costs nothing and succeeds the moment the
+      // page has had a gesture.
+      void this.context.resume().catch(() => {});
+      return null;
+    }
+    // A stream whose tracks have ended (the feed that owned the capture
+    // reconnected or gave up) still feeds the analyser zeros. That is not a
+    // quiet room.
+    const tracks = this.stream?.getAudioTracks?.() ?? [];
+    if (!tracks.some((track) => track.readyState === "live")) return null;
+    if (!this.primed) {
+      this.primed = true;
+      return null;
+    }
     this.analyser.getFloatTimeDomainData(this.buffer);
     return loudestSliceDbfs(this.buffer, PROBE_SLICES);
   }

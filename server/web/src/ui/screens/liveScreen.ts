@@ -673,7 +673,7 @@ export class LiveScreen implements Screen {
     this.listenerCantHear.textContent = this.store.listenersCantHear ?? "";
 
     const health = this.store.health;
-    this.applyStatus(this.store.worstState, health.level);
+    this.applyStatus(this.store.worstState, health);
 
     this.elapsed.textContent = formatElapsed(
       this.store.liveSinceMs ? Date.now() - this.store.liveSinceMs : 0,
@@ -845,7 +845,7 @@ export class LiveScreen implements Screen {
     if (appended) this.logList.scrollTop = this.logList.scrollHeight;
   }
 
-  private applyStatus(state: TranslationState, health: SessionHealth["level"]): void {
+  private applyStatus(state: TranslationState, health: SessionHealth): void {
     const { cls, label } = tallyFor(
       state.kind,
       state.kind === "reconnecting" ? state.attempt : undefined,

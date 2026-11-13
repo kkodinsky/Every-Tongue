@@ -243,7 +243,9 @@ describe("Live band health and the rail's shared clock", () => {
     expect(sentence()).toBe("English has been quiet for 25s while the input has sound.");
     expect(band().className).toBe("statusband");
     expect(host.querySelector(".band-say")!.className).toBe("band-say warn");
-    expect(host.querySelector(".tally")!.textContent).toBe("On air");
+    // Not ON AIR: the lamp is the largest thing on the band.
+    expect(host.querySelector(".tally")!.textContent).toBe("Quiet");
+    expect(host.querySelector(".tally")!.className).toBe("tally warn");
     expect(host.querySelector(".feed-row")!.className).toBe("feed-row trace-row warn");
     expect(host.querySelector(".feed-row .feed-state")!.textContent).toBe("quiet");
     expect(host.querySelector(".feed-row .trace .gap-warn")).not.toBeNull();
@@ -278,11 +280,53 @@ describe("Live band health and the rail's shared clock", () => {
     expect(band().className).toBe("statusband failed");
     expect(host.querySelector(".tally")!.textContent).toBe("Silent");
     expect(host.querySelector(".tally")!.className).toBe("tally danger");
+    // A remote page left open across a deploy reads only this.
+    expect(store.remoteSnapshot().output.state).toBe("silent");
+    expect(store.remoteSnapshot().transport.health?.level).toBe("bad");
     expect(host.querySelector(".feed-row .feed-state")!.textContent).toBe("silent");
     expect(host.querySelector(".feed-row .trace .gap")!.className).toBe("gap");
     expect(host.querySelector(".log")!.textContent).toContain(
       "English: translating, but no audio is coming out",
     );
+  });
+
+  // The evidence is counted inside a three-minute window. A feed that died
+  // before a long silent prayer must not be promoted back to "live" when its
+  // evidence scrolls off, and the log must not record a recovery.
+  it("holds a verdict until audio actually returns", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    channel.lastUtteranceAtMs = Date.now();
+    for (let i = 0; i < 26; i += 1) second(store, -20);
+    // Four minutes under the gate: everything measured has left the window.
+    for (let i = 0; i < 240; i += 1) second(store, -70);
+    screen.update();
+
+    expect(host.querySelector(".feed-row .feed-state")!.textContent).toBe("quiet");
+    expect(host.querySelector(".tally")!.textContent).toBe("Quiet");
+    expect(host.querySelector(".log")!.textContent).not.toContain("speaking again");
+  });
+
+  it("holds red through a stretch with no text, and never downgrades it to amber", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    channel.lastUtteranceAtMs = Date.now();
+    second(store, -20);
+    for (let i = 0; i < 7; i += 1) {
+      channel.captions.lines = [{ id: 1, text: "word ".repeat(i + 1), isFinal: false }];
+      second(store, -20);
+    }
+    // A four-minute song: sound on the input, no text from the engine.
+    for (let i = 0; i < 240; i += 1) second(store, -20);
+    screen.update();
+
+    expect(host.querySelector(".tally")!.textContent).toBe("Silent");
+    expect(host.querySelector(".feed-row .feed-state")!.textContent).toBe("silent");
+    expect(host.querySelector(".log")!.textContent).not.toContain("quiet while");
   });
 
   // The log explains the service afterwards. A feed that stopped being quiet
@@ -301,10 +345,10 @@ describe("Live band health and the rail's shared clock", () => {
     expect(host.querySelector(".log")!.textContent).not.toContain("speaking again");
   });
 
-  // The console behind the slides, or on Settings: no screen is painting a
-  // meter. A second nobody measured is left out of the clock, never drawn as
-  // a pause, and it is not counted for or against a feed.
-  it("leaves unmeasured seconds out instead of recording them as quiet", () => {
+  // With nothing measuring, the seconds are not counted for or against a
+  // feed and do not disturb what was measured before them. (They are DRAWN
+  // the same as a pause: the row has no third state.)
+  it("does not let unmeasured seconds rewrite what was measured before them", () => {
     const { store, channel } = makeStore();
     const screen = new LiveScreen(store);
     screen.mount(host);

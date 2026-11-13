@@ -140,7 +140,7 @@ export interface RemoteSnapshot {
     /// The console's band sentence and its level (lib/consoleView
     /// SessionHealth). Optional: an older console does not send it, and the
     /// remote then falls back to the tally and OUTPUT reading alone.
-    health?: { level: "idle" | "ok" | "warn" | "bad"; sentence: string };
+    health?: { level: "idle" | "ok" | "warn" | "bad"; sentence: string; quiet?: true };
     /// Reconnect attempt, when that is the state.
     attempt?: number;
     live: boolean;

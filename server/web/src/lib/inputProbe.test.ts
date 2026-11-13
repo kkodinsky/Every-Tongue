@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InputProbe, loudestSliceDbfs } from "./inputProbe";
 
 describe("loudestSliceDbfs", () => {
@@ -24,5 +24,66 @@ describe("InputProbe", () => {
     expect(probe.read()).toBeNull();
     probe.attach(null);
     expect(probe.read()).toBeNull();
+  });
+
+  describe("with an audio graph", () => {
+    const analyser = {
+      fftSize: 0,
+      smoothingTimeConstant: 0,
+      getFloatTimeDomainData: (buffer: Float32Array) => buffer.fill(0.25),
+    };
+    let state: AudioContextState;
+    let resumed = 0;
+    beforeEach(() => {
+      state = "running";
+      resumed = 0;
+      vi.stubGlobal(
+        "AudioContext",
+        class {
+          get state() {
+            return state;
+          }
+          createAnalyser = () => analyser;
+          createMediaStreamSource = () => ({ connect() {}, disconnect() {} });
+          resume = async () => {
+            resumed += 1;
+          };
+          close = async () => {};
+        },
+      );
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    const stream = (readyState: "live" | "ended") =>
+      ({ getAudioTracks: () => [{ readyState }] }) as unknown as MediaStream;
+
+    it("discards the first read, whose buffer no audio has reached yet", () => {
+      const probe = new InputProbe();
+      probe.attach(stream("live"));
+      expect(probe.read()).toBeNull();
+      expect(probe.read()).toBeCloseTo(20 * Math.log10(0.25), 1);
+    });
+
+    // Created from a timer, so a browser may start it suspended: a session
+    // armed from the paired remote on a laptop nobody has touched.
+    it("asks a suspended context to resume, and answers unknown meanwhile", () => {
+      state = "suspended";
+      const probe = new InputProbe();
+      probe.attach(stream("live"));
+      expect(probe.read()).toBeNull();
+      expect(resumed).toBe(1);
+      state = "running";
+      probe.read();
+      expect(probe.read()).not.toBeNull();
+    });
+
+    // The feed that owned the capture reconnected: its stream still feeds the
+    // analyser zeros, and zeros are not a quiet room.
+    it("answers unknown for a stream whose tracks have ended", () => {
+      const probe = new InputProbe();
+      probe.attach(stream("ended"));
+      probe.read();
+      expect(probe.read()).toBeNull();
+    });
   });
 });
