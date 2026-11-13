@@ -64,6 +64,15 @@ import {
   type IncludedTime,
   type SetupSnapshot,
 } from "../lib/setup";
+import {
+  activeSecondsSince,
+  emptyTrace,
+  noteActivity,
+  traceSpans,
+  type ActivityTrace,
+  type TraceSpan,
+} from "../lib/activityTrace";
+import { isStalled } from "../lib/consoleView";
 import type { TranslationState } from "../lib/stateMachine";
 import { ErrorLog } from "./errorLog";
 import { initialScreen, resolveScreen, type ScreenId } from "./router";
@@ -81,6 +90,11 @@ export interface ChannelHandle {
   /// without it keeps compiling; undefined renders as a dash, never as 0.
   readonly utterancesSpoken?: number;
   readonly lastUtteranceAtMs?: number | null;
+  /// When the translated audio received so far will have finished PLAYING.
+  /// Generated speech arrives faster than realtime, so the moment a chunk
+  /// landed says little about when the room hears it; the rail's timeline
+  /// draws a feed as speaking until this. Optional for the same reason.
+  readonly speakingUntilMs?: number | null;
   /// Whether this feed's SOURCE transcript looks like two languages on one
   /// input channel, as a sentence to show the operator (lib/interpreterBleed).
   /// Takes the clock so the answer stays live rather than sticking after the
@@ -196,6 +210,22 @@ export class AppStore {
   outputChannelCount = 2;
   volume = 1;
   liveSinceMs: number | null = null;
+  /// The rail's shared clock (lib/activityTrace): when the speaker was audible
+  /// above the gate, and when each feed was speaking. Sampled once a second
+  /// while a session is open; emptied by Go Live and End Session.
+  private speakerTrace: ActivityTrace = emptyTrace();
+  private feedTraces = new Map<ChannelHandle, ActivityTrace>();
+  /// The loudest input since the last sample — the meter reports every frame,
+  /// the trace asks once a second.
+  private inputWindowPeakDbfs: number | null = null;
+  private speakerLastHeardMs: number | null = null;
+  /// When the meter last reported at all. It stops while the console is behind
+  /// another window, and a speaker nobody measured is not a quiet speaker.
+  private speakerMeasuredMs: number | null = null;
+  /// When each feed last BECAME live. Speech during a hold or a reconnect is
+  /// not speech the feed failed to answer, so the stall count starts here.
+  private feedLiveSinceMs = new Map<ChannelHandle, number>();
+  private lastLoggedStalled = new Set<ChannelHandle>();
   /// The current input MediaStream (preview while idle, live capture while
   /// running) so a screen's VU meter can attach without owning capture.
   inputStream: MediaStream | null = null;
@@ -398,6 +428,9 @@ export class AppStore {
     // wants every reading, and the early return exists to avoid re-rendering
     // the CONSOLE, not to throw the measurement away.
     this.inputLevelDbfs = dbfs;
+    if (this.inputWindowPeakDbfs === null || dbfs > this.inputWindowPeakDbfs) {
+      this.inputWindowPeakDbfs = dbfs;
+    }
     if (this.inputPeakDbfs !== null && dbfs <= this.inputPeakDbfs) return;
     const wasBelow = (this.inputPeakDbfs ?? -Infinity) < SPEECH_LEVEL_DBFS;
     const wasAtRisk = this.inputSilenceRisk !== null;
@@ -493,6 +526,7 @@ export class AppStore {
       inputDeviceLabel: label(this.settings.inputDeviceId, this.devices?.inputs),
       outputDeviceLabel: label(this.settings.outputDeviceId, this.devices?.outputs),
       inputHasSignal: (this.inputPeakDbfs ?? -Infinity) >= SPEECH_LEVEL_DBFS,
+      inputPeakDbfs: this.inputPeakDbfs,
       // A pass is every output the service will use, not the last one
       // beeped: with two feeds on two channels, a tone on one says nothing
       // about the other's cable.
@@ -984,6 +1018,7 @@ export class AppStore {
     this.volume = this.settings.defaultVolume;
     for (const channel of this.channels) channel.setVolume(this.volume);
     this.liveSinceMs = this.now();
+    this.resetActivity();
     for (const channel of this.channels) channel.start();
     if (this.settings.listenersEnabled) this.startListeners();
     this.emit();
@@ -1340,6 +1375,16 @@ export class AppStore {
       languages: () => this.listenerLanguages(),
       captions: (language) => this.listenerCaptions(language),
       onTick: () => this.sweepOnDemandFeeds(),
+      // Written down as well as shown: the rail's line falls off after two
+      // minutes, and the log is what explains the service afterwards.
+      onCantHear: (language) => {
+        this.errorLog.record(
+          this.now(),
+          "device",
+          `listeners: a phone on ${geminiTargetName(language)} says it cannot hear`,
+        );
+        this.emit();
+      },
       relayAuth: () => this.account.accessToken,
       // The answer is said in the event log, once per session: it is the only
       // place an operator can learn that the code on their sign is not
@@ -1534,6 +1579,7 @@ export class AppStore {
     this.router?.close();
     this.router = null;
     this.liveSinceMs = null;
+    this.resetActivity();
     this.inputStream = null;
     // A pull during the service was not adopted then (it would have moved
     // the room's level); now nothing is live, take it, so the faders and the
@@ -1645,6 +1691,10 @@ export class AppStore {
       ...(channel.lastUtteranceAtMs === undefined
         ? {}
         : { lastSpokenAtMs: channel.lastUtteranceAtMs }),
+      // Only the room's own feeds are held to the speaker. A phone-only feed
+      // is nobody in the building, and it is dropped the moment its listener
+      // leaves — it must never turn the band red.
+      ...(onDemand ? {} : { unansweredSpeechS: this.unansweredSpeechS(channel) }),
       ...(onDemand ? { onDemand: true as const } : {}),
     });
     return [
@@ -1674,6 +1724,110 @@ export class AppStore {
   configuredFeedFacts(): FeedFacts[] {
     if (this.channels.length === 0) return [];
     return this.feedFacts().filter((feed) => feed.onDemand === undefined);
+  }
+
+  /// Phones that pressed "Can't hear?" in the last two minutes, as the line
+  /// the Listeners card prints — or null when none have. Reported, never
+  /// acted on: one phone with a dead earbud must not look like a dead feed.
+  get listenersCantHear(): string | null {
+    const counts = this.broadcast?.cantHear(this.now());
+    if (!counts || counts.size === 0) return null;
+    const total = [...counts.values()].reduce((n, c) => n + c, 0);
+    const where = [...counts.keys()].map((code) => geminiTargetName(code)).join(", ");
+    return `${total} ${total === 1 ? "listener says" : "listeners say"} they can't hear · ${where}`;
+  }
+
+  // MARK: - The shared clock
+
+  private resetActivity(): void {
+    this.speakerTrace = emptyTrace();
+    this.feedTraces.clear();
+    this.feedLiveSinceMs.clear();
+    this.lastLoggedStalled.clear();
+    this.inputWindowPeakDbfs = null;
+    this.speakerLastHeardMs = null;
+    this.speakerMeasuredMs = null;
+  }
+
+  /// One tick of the rail's clock: was the speaker audible this second, and
+  /// was each feed speaking. Called once a second while a session is open
+  /// (ui/app.ts). The speaker counts as audible above the gate floor — the
+  /// level the operator has said is speech — or above the speech level Setup
+  /// uses when the gate is off.
+  sampleActivity(): void {
+    if (this.channels.length === 0) return;
+    const now = this.now();
+    const threshold = this.settings.inputFloorDb ?? SPEECH_LEVEL_DBFS;
+    if (this.inputWindowPeakDbfs !== null) this.speakerMeasuredMs = now;
+    const heard = this.inputWindowPeakDbfs !== null && this.inputWindowPeakDbfs > threshold;
+    this.inputWindowPeakDbfs = null;
+    if (heard) this.speakerLastHeardMs = now;
+    this.speakerTrace = noteActivity(this.speakerTrace, now, heard);
+    for (const channel of this.channels) {
+      const until = channel.speakingUntilMs ?? channel.lastUtteranceAtMs ?? null;
+      // A second of grace: the sample and the end of the audio are measured on
+      // the same clock but not at the same instant.
+      const speaking = until !== null && until >= now - 1000;
+      this.feedTraces.set(
+        channel,
+        noteActivity(this.feedTraces.get(channel) ?? emptyTrace(), now, speaking),
+      );
+      if (channel.state.kind !== "live") this.feedLiveSinceMs.delete(channel);
+      else if (!this.feedLiveSinceMs.has(channel)) this.feedLiveSinceMs.set(channel, now);
+    }
+    this.logStalls();
+  }
+
+  /// Written down when a feed FIRST falls behind the speaker and when it comes
+  /// back, so the service is explained afterwards even if nobody was looking.
+  private logStalls(): void {
+    const facts = this.configuredFeedFacts();
+    this.channels.forEach((channel, i) => {
+      const feed = facts[i];
+      if (!feed) return;
+      const stalled = isStalled(feed);
+      const was = this.lastLoggedStalled.has(channel);
+      if (stalled && !was) {
+        this.lastLoggedStalled.add(channel);
+        this.errorLog.record(
+          this.now(),
+          "error",
+          `${feed.name}: silent while the speaker is talking`,
+        );
+      } else if (!stalled && was) {
+        this.lastLoggedStalled.delete(channel);
+        this.errorLog.record(this.now(), "state", `${feed.name}: speaking again`);
+      }
+    });
+  }
+
+  /// Seconds the speaker has been audible since this feed last spoke, counted
+  /// only from when the feed was last live (see feedLiveSinceMs).
+  private unansweredSpeechS(channel: ChannelHandle): number {
+    const liveSince = this.feedLiveSinceMs.get(channel);
+    if (liveSince === undefined) return 0;
+    const since = Math.max(liveSince, channel.lastUtteranceAtMs ?? 0);
+    return activeSecondsSince(this.speakerTrace, since, this.now());
+  }
+
+  /// How long since the speaker was last audible — or null when the input is
+  /// not being measured right now, which is not the same as quiet (see
+  /// lib/consoleView.sessionHealth). A speaker never heard this session has
+  /// been quiet since it began.
+  get speakerQuietS(): number | null {
+    const now = this.now();
+    if (this.speakerMeasuredMs === null || now - this.speakerMeasuredMs > 3000) return null;
+    const since = this.speakerLastHeardMs ?? this.liveSinceMs ?? now;
+    return (now - since) / 1000;
+  }
+
+  /// The rail's rows: the speaker, then each configured feed in slot order.
+  activityRows(): { speaker: TraceSpan[]; feeds: TraceSpan[][] } {
+    const now = this.now();
+    return {
+      speaker: traceSpans(this.speakerTrace, now),
+      feeds: this.channels.map((c) => traceSpans(this.feedTraces.get(c) ?? emptyTrace(), now)),
+    };
   }
 
   /// Which physical source feeds the meter, named as the operator reads it.
