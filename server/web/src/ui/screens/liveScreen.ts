@@ -1,7 +1,6 @@
 import { resolveDevice } from "../../channel/audioDevices";
 import { geminiTargetName } from "../../lib/geminiLive";
-import { TRACE_SECONDS, type TraceSpan } from "../../lib/activityTrace";
-import { feedViews, sessionHealth, spokenAge, tallyFor } from "../../lib/consoleView";
+import { feedViews, outputTelemetry, tallyFor, type FeedView } from "../../lib/consoleView";
 import { joinUrl, LISTEN_PATH, qrElement, wifiPayload } from "../../lib/joinQr";
 import { DBFS_FLOOR, faderLabel } from "../../lib/audioMath";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "../../lib/noiseGate";
@@ -57,12 +56,9 @@ export class LiveScreen implements Screen {
   private liveControls!: HTMLElement;
   private bandControls!: HTMLElement;
   private feedList!: HTMLElement;
-  private bandSay!: HTMLElement;
-  private bandSentence!: HTMLElement;
-  private bandFacts!: HTMLElement;
-  private speakerTrace!: HTMLElement;
-  private speakerAge!: HTMLElement;
-  private traceAxis!: HTMLElement;
+  private outState!: HTMLElement;
+  private outStateText!: HTMLElement;
+  private outDetail!: HTMLElement;
   private routeTable!: HTMLElement;
   private logList!: HTMLElement;
   private listenerCard!: HTMLElement;
@@ -71,7 +67,6 @@ export class LiveScreen implements Screen {
   private listenerHint!: HTMLElement;
   private listenerReopen!: HTMLButtonElement;
   private listenerExtra!: HTMLElement;
-  private listenerCantHear!: HTMLElement;
   private listenerQr!: HTMLElement;
   private listenerEnlarge!: HTMLButtonElement;
   private qrOverlay!: HTMLElement;
@@ -106,7 +101,6 @@ export class LiveScreen implements Screen {
     channel: HTMLElement;
     state: HTMLElement;
     count: HTMLElement;
-    trace: HTMLElement;
   }[] = [];
 
   constructor(private readonly store: AppStore) {}
@@ -126,16 +120,6 @@ export class LiveScreen implements Screen {
     this.tally = el("div", { class: "tally idle" }, ["Standby"]);
     this.elapsed = el("div", { class: "elapsed" }, ["00:00"]);
     this.routeSummary = el("div", { class: "route-summary" }, []);
-    // WHAT IS HAPPENING, in a sentence (lib/consoleView.sessionHealth). It takes
-    // the route summary's place while a session is open: source and targets
-    // are configuration, as true an hour into a dead feed as before Go Live,
-    // and this field is the one read from across the booth.
-    this.bandSentence = el("div", { class: "band-sentence" }, [""]);
-    this.bandFacts = el("div", { class: "band-facts" }, [""]);
-    this.bandSay = el("div", { class: "band-say", role: "status" }, [
-      this.bandSentence,
-      this.bandFacts,
-    ]);
     this.bandListeners = el("div", { class: "band-listeners" }, []);
     // WHO IS DRIVING. A paired device can hold the session and end it, so the
     // band — the one field on this screen that reads from across the booth —
@@ -171,7 +155,6 @@ export class LiveScreen implements Screen {
       this.tally,
       this.elapsed,
       this.routeSummary,
-      this.bandSay,
       this.bandListeners,
       this.bandRemote,
       this.bandControls,
@@ -179,20 +162,12 @@ export class LiveScreen implements Screen {
     ]);
 
     this.canvas = el("canvas", { class: "vu", width: 600, height: 44 });
-    // The speaker's row on the shared clock. Not a feed tile: it has no state
-    // of its own to light, only when it was heard.
-    this.speakerTrace = el("div", { class: "trace trace-in" });
-    this.speakerAge = el("span", { class: "trace-age" }, ["—"]);
-    this.traceAxis = el("div", { class: "trace-axis" }, [
-      el("span", {}),
-      el("div", {}, [
-        el("span", {}, ["3 min"]),
-        el("span", {}, ["2"]),
-        el("span", {}, ["1"]),
-        el("span", {}, ["now"]),
-      ]),
-      el("span", {}),
+    this.outStateText = el("span", {}, ["—"]);
+    this.outState = el("div", { class: "outstate" }, [
+      el("span", { class: "dot" }),
+      this.outStateText,
     ]);
+    this.outDetail = el("div", { class: "outdetail" }, [""]);
 
     // Gate floor: an operating control like volume, so it lives on the Live
     // surface — the operator sets it against the meter, mid-service if the
@@ -266,9 +241,6 @@ export class LiveScreen implements Screen {
     this.listenerCode = el("div", { class: "listener-code" }, ["------"]);
     this.listenerCount = el("div", { class: "listener-count" }, ["—"]);
     this.listenerHint = el("div", { class: "hint" }, [""]);
-    // What the pews are reporting (store.listenersCantHear). The same amber
-    // line the input warnings use, and empty the rest of the time.
-    this.listenerCantHear = el("div", { class: "hint hint-warn" }, [""]);
     // Only while live with the room closed: the room took itself down (the
     // signalling store went away) and can be reopened without ending the
     // service. Without this the only path the screen showed was a restart.
@@ -300,7 +272,6 @@ export class LiveScreen implements Screen {
         el("div", {}, [
           this.listenerCode,
           this.listenerHint,
-          this.listenerCantHear,
           this.listenerReopen,
           this.listenerExtra,
           this.listenerEnlarge,
@@ -421,27 +392,17 @@ export class LiveScreen implements Screen {
       this.bleedWarning,
     ]);
 
-    // TRANSLATION — the speaker and every language on one three-minute clock.
-    // It replaced ENGINE and OUTPUT (DESIGN.md, 2026-11-13): those were two
-    // sections describing one thing, a feed and whether it is speaking, and
-    // "is it speaking" was a word in a corner. On a shared clock a pause is a
-    // gap in every row and a fault is a gap in one.
-    const speakerRow = el("div", { class: "trace-row trace-speaker" }, [
-      el("div", { class: "feed-head" }, [
-        el("span", { class: "feed-name" }, ["Speaker"]),
-        el("span", { class: "feed-chan" }, ["input"]),
-      ]),
-      this.speakerTrace,
-      el("div", { class: "feed-foot" }, [this.speakerAge]),
-    ]);
-    const engineSection = el("div", { class: "chassis-section sec-feeds" }, [
-      el("div", { class: "trace-head" }, [
-        el("span", { class: "silkscreen" }, ["Translation · last 3 minutes"]),
-        el("div", { class: "trace-engine" }, [this.engineLine, this.keyLine]),
-      ]),
-      speakerRow,
+    const engineSection = el("div", { class: "chassis-section sec-engine" }, [
+      el("span", { class: "silkscreen" }, ["Engine"]),
+      this.engineLine,
+      this.keyLine,
       this.feedList,
-      this.traceAxis,
+    ]);
+
+    const outputSection = el("div", { class: "chassis-section sec-output" }, [
+      el("span", { class: "silkscreen" }, ["Output"]),
+      this.outState,
+      this.outDetail,
       this.liveControls,
     ]);
 
@@ -452,6 +413,7 @@ export class LiveScreen implements Screen {
     const signalChain = el("div", { class: "chassis chassis-row signal-chain" }, [
       inputSection,
       engineSection,
+      outputSection,
       listenerSection,
     ]);
 
@@ -670,8 +632,6 @@ export class LiveScreen implements Screen {
     this.stopButton.style.display = active ? "" : "none";
     this.liveControls.style.display = active ? "" : "none";
 
-    this.listenerCantHear.textContent = this.store.listenersCantHear ?? "";
-
     this.applyStatus(this.store.worstState);
 
     this.elapsed.textContent = formatElapsed(
@@ -680,24 +640,7 @@ export class LiveScreen implements Screen {
     // On failure the whole strip changes state, not a corner of it — and any
     // configured feed failing is a failure of the service.
     const failed = this.store.worstState.kind === "failed";
-    const now = Date.now();
-    const health = sessionHealth(
-      this.store.configuredFeedFacts(),
-      { holding: this.store.isHolding, speakerQuietS: this.store.speakerQuietS },
-      now,
-    );
-    // A feed the speaker has out-talked reddens the band exactly as a failed
-    // one does. To the room they are the same thing: no translation.
-    const bad = failed || health.level === "bad";
-    this.band.className = `statusband${active ? "" : " state-idle"}${bad ? " failed" : ""}`;
-    const open = this.store.sessionOpen;
-    this.routeSummary.style.display = open ? "none" : "";
-    this.bandSay.style.display = open ? "" : "none";
-    this.bandSay.className = `band-say ${health.level}`;
-    if (this.bandSentence.textContent !== health.sentence) {
-      this.bandSentence.textContent = health.sentence;
-    }
-    this.bandFacts.textContent = `source ${this.sourceLabel()} · targets ${this.describeTargets()}`;
+    this.band.className = `statusband${active ? "" : " state-idle"}${failed ? " failed" : ""}`;
 
     // Constant since 2026-08-20, and kept rather than dropped: it names the
     // machine doing the translating, and README records that Gemini Live is a
@@ -764,7 +707,8 @@ export class LiveScreen implements Screen {
     this.inputWarning.textContent = this.store.inputSilenceRisk ?? "";
     this.bleedWarning.textContent = this.store.interpreterBleed ?? "";
 
-    this.reconcileFeeds(now);
+    this.applyOutputTelemetry();
+    this.reconcileFeeds();
     this.reconcileRoute();
     this.reconcileCaptions();
     this.reconcileLog();
@@ -787,7 +731,7 @@ export class LiveScreen implements Screen {
       ["In ch", channel],
       ["Out", this.deviceLabel(output.deviceId, devices?.outputs)],
       ["Audio", this.store.outputState],
-      ...feedViews(this.store.feedFacts()).map((feed): [string, string] => [feed.name, feed.route]),
+      ...this.describeFeeds().map((feed): [string, string] => [feed.name, feed.route]),
     ];
 
     this.routeTable.replaceChildren(
@@ -858,25 +802,20 @@ export class LiveScreen implements Screen {
     this.tally.textContent = label;
   }
 
-  /// One row's runs of sound, as bars on the three-minute scale. `gapFrom` adds
-  /// the hatched stretch a stalled feed has been quiet for, so the eye lands on
-  /// WHERE it stopped rather than on the absence of something.
-  private paintTrace(host: HTMLElement, spans: TraceSpan[], gapFrom: number | null): void {
-    const bars = spans.map((span) =>
-      el("i", {
-        style: `left: ${(span.from * 100).toFixed(2)}%; width: ${((span.to - span.from) * 100).toFixed(2)}%`,
-      }),
-    );
-    if (gapFrom !== null) {
-      const from = Math.max(0, Math.min(1, gapFrom));
-      bars.push(
-        el("i", {
-          class: "gap",
-          style: `left: ${(from * 100).toFixed(2)}%; width: ${((1 - from) * 100).toFixed(2)}%`,
-        }),
-      );
-    }
-    host.replaceChildren(...bars);
+  /// Is translated audio actually being spoken? Captions can look perfectly
+  /// healthy while the room hears nothing, which is exactly how a silent
+  /// service went undiagnosed — so this is measured separately and shown
+  /// whether or not anything is wrong. The measurement itself is in
+  /// lib/consoleView (shared with the remote surface); this places it.
+  private applyOutputTelemetry(): void {
+    const { state, detail } = outputTelemetry(this.store.configuredFeedFacts(), Date.now());
+    const word = { standby: "Standby", flowing: "Flowing", silent: "Silent" }[state];
+    // No colour while nothing is running: green here would read as "live" on a
+    // console in standby.
+    const cls = state === "standby" ? "" : state === "flowing" ? " ok" : " warn";
+    this.outState.className = `outstate${cls}`;
+    this.outStateText.textContent = word;
+    this.outDetail.textContent = detail;
   }
 
   /// Every remaining engine detects the speaker's language itself; none of
@@ -900,36 +839,23 @@ export class LiveScreen implements Screen {
   ///
   /// The facts come from the store and the view from lib/consoleView, both
   /// shared with the remote surface — see the note at the top of this file.
-  private reconcileFeeds(nowMs: number): void {
-    const facts = this.store.feedFacts();
-    const feeds = feedViews(facts);
-    const open = this.store.sessionOpen;
-    const rows = this.store.activityRows();
+  private describeFeeds(): FeedView[] {
+    return feedViews(this.store.feedFacts());
+  }
 
-    // The clock only means something while it is running: in standby the rows
-    // are the configured feeds and where they go, with no empty timeline
-    // implying three minutes of silence.
-    this.traceAxis.style.display = open ? "" : "none";
-    this.speakerTrace.parentElement!.style.display = open ? "" : "none";
-    if (open) {
-      this.paintTrace(this.speakerTrace, rows.speaker, null);
-      const quiet = this.store.speakerQuietS;
-      this.speakerAge.textContent =
-        quiet === null ? "—" : quiet < 2 ? "now" : `${Math.round(quiet)}s ago`;
-    }
+  private reconcileFeeds(): void {
+    const feeds = this.describeFeeds();
 
     while (this.feedRows.length < feeds.length) {
       const name = el("span", { class: "feed-name" }, [""]);
       const channel = el("span", { class: "feed-chan" }, [""]);
       const state = el("span", { class: "feed-state" }, [el("span", { class: "dot" }), ""]);
-      const count = el("span", { class: "trace-age" }, [""]);
-      const trace = el("div", { class: "trace" });
-      const row = el("div", { class: "feed-row trace-row" }, [
+      const count = el("span", { class: "feed-count" }, [""]);
+      const row = el("div", { class: "feed-row" }, [
         el("div", { class: "feed-head" }, [name, channel]),
-        trace,
         el("div", { class: "feed-foot" }, [state, count]),
       ]);
-      this.feedRows.push({ row, name, channel, state, count, trace });
+      this.feedRows.push({ row, name, channel, state, count });
       this.feedList.append(row);
     }
     while (this.feedRows.length > feeds.length) {
@@ -943,23 +869,8 @@ export class LiveScreen implements Screen {
       // The dot is the first child; only the trailing text node changes.
       const label = refs.state.lastChild;
       if (label && label.textContent !== feed.stateWord) label.textContent = feed.stateWord;
-      const fact = facts[i]!;
-      const age = open ? spokenAge(fact, nowMs) : "";
-      if (refs.count.textContent !== age) refs.count.textContent = age;
-      refs.row.className = `feed-row trace-row ${feed.cls}`.trim();
-      // A phone-only feed has no row on the clock: it is not held to the
-      // speaker (store.feedFacts), so its well stays empty.
-      const spans = rows.feeds[i];
-      refs.trace.style.visibility = open && spans ? "" : "hidden";
-      if (open && spans) {
-        const stalledSince =
-          feed.stateWord === "silent" && typeof fact.lastSpokenAtMs === "number"
-            ? 1 - (nowMs - fact.lastSpokenAtMs) / 1000 / TRACE_SECONDS
-            : feed.stateWord === "silent"
-              ? 0
-              : null;
-        this.paintTrace(refs.trace, spans, stalledSince);
-      }
+      if (refs.count.textContent !== feed.count) refs.count.textContent = feed.count;
+      refs.row.className = `feed-row ${feed.cls}`.trim();
     });
   }
 

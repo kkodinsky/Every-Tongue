@@ -129,9 +129,6 @@ export class GeminiChannel implements ChannelHandle {
   /// boundary — and counted for BOTH playback paths, routed and whole-device.
   utterancesSpoken = 0;
   lastUtteranceAtMs: number | null = null;
-  /// When the audio received so far will have finished playing (see
-  /// ChannelHandle.speakingUntilMs).
-  speakingUntilMs: number | null = null;
 
   private _state: TranslationState = { kind: "idle" };
   /// stop() and handleDrop() bump this; start() re-checks after every await, so
@@ -947,7 +944,6 @@ export class GeminiChannel implements ChannelHandle {
     this.spoken = noteSpokenChunk(this.spoken, Date.now(), sampleCount / GEMINI_OUTPUT_RATE);
     this.utterancesSpoken = this.spoken.count;
     this.lastUtteranceAtMs = this.spoken.lastAtMs;
-    this.speakingUntilMs = this.spoken.endsAtMs;
     // Chunks land many times a second, and a render per chunk would make this
     // the most expensive thing on the screen. A new utterance is a real event
     // and gets one; the "last N s ago" age is redrawn by the app's 1 s tick.
@@ -972,7 +968,6 @@ export class GeminiChannel implements ChannelHandle {
     this.spoken = NO_SPOKEN_AUDIO;
     this.utterancesSpoken = 0;
     this.lastUtteranceAtMs = null;
-    this.speakingUntilMs = null;
     // Ends the service's bleed evidence, and re-arms a watch that had disabled
     // itself — next Sunday starts from nothing observed, either way.
     this.sourceScripts = NO_SCRIPT_SWITCHES;

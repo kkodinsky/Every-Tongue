@@ -70,15 +70,7 @@ export class SetupScreen implements Screen {
 
   private readonly rows = new Map<
     string,
-    {
-      row: HTMLElement;
-      value: HTMLElement;
-      state: HTMLElement;
-      fix: HTMLElement;
-      fixText: HTMLElement;
-      act: HTMLButtonElement;
-      proof: HTMLElement;
-    }
+    { row: HTMLElement; value: HTMLElement; state: HTMLElement; fix: HTMLElement }
   >();
 
   constructor(private readonly store: AppStore) {}
@@ -261,19 +253,13 @@ export class SetupScreen implements Screen {
   private buildRow(step: SetupStep): HTMLElement {
     const value = el("div", { class: "feed-name" });
     const state = el("div", { class: "feed-state" }, [el("span", { class: "dot" }), el("span", {})]);
-    // The fix carries its own control (lib/setup SetupAction): the step that
-    // needs a hand is satisfied where it is named, not on another screen.
-    const fixText = el("span", {});
-    const act = el("button", { class: "setup-act" }, [""]);
-    const fix = el("div", { class: "setup-fix" }, [fixText, act]);
-    const proof = el("div", { class: "setup-proof" });
+    const fix = el("div", { class: "setup-fix" });
     const row = el("div", { class: "feed-row setup-row" }, [
       el("div", { class: "feed-head" }, [value, el("div", { class: "feed-chan" }, [step.stamp])]),
       el("div", { class: "feed-foot" }, [state]),
-      proof,
       fix,
     ]);
-    this.rows.set(step.id, { row, value, state, fix, fixText, act, proof });
+    this.rows.set(step.id, { row, value, state, fix });
     return row;
   }
 
@@ -420,24 +406,8 @@ export class SetupScreen implements Screen {
       row.value.textContent = step.value;
       row.state.lastElementChild!.textContent =
         step.state === "done" ? "SET" : step.state === "todo" ? "NEEDED" : "OPTIONAL";
-      row.fixText.textContent = step.fix ?? "";
+      row.fix.textContent = step.fix ?? "";
       row.fix.style.display = step.fix ? "" : "none";
-      row.proof.textContent = step.proof ?? "";
-      row.proof.style.display = step.proof ? "" : "none";
-      const action = step.action;
-      row.act.style.display = action ? "" : "none";
-      if (action === "test-output") {
-        const running = this.store.audioTestRunning;
-        row.act.textContent = running ? "Sending…" : "Send test tone";
-        // Never while live: the beep goes down the channels the room is
-        // listening on. The store refuses too; this says so before the press.
-        row.act.disabled = running || this.store.sessionOpen;
-        row.act.onclick = () => void this.store.testAudioOutput();
-      } else if (action === "refresh-devices") {
-        row.act.textContent = "Refresh devices";
-        row.act.disabled = false;
-        row.act.onclick = () => void this.store.loadDevices();
-      }
     }
 
     const { done, total } = requiredProgress(steps);

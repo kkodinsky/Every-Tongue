@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  CANT_HEAR_WINDOW_MS,
   CAPTION_CHANNEL,
   ListenerBroadcast,
   MAX_LISTENERS,
@@ -106,8 +105,6 @@ function harness(
     relay?: () => RTCIceServer[] | null;
     /// Records a permanent code as the organization's (account.bindRoomCode).
     bindCode?: (room: string, host: string) => Promise<unknown>;
-    onCantHear?: (language: string) => void;
-    now?: () => number;
   } = {},
 ) {
   const peers: FakePeer[] = [];
@@ -140,8 +137,6 @@ function harness(
     ...(options.onTick ? { onTick: options.onTick } : {}),
     ...(options.bindCode ? { bindCode: options.bindCode } : {}),
     ...(options.relayAuth ? { relayAuth: options.relayAuth } : {}),
-    ...(options.onCantHear ? { onCantHear: options.onCantHear } : {}),
-    ...(options.now ? { now: options.now } : {}),
     // No browser here, so a test that does not care gets no storage at all —
     // the console then mints a fresh secret per start, which is the fallback
     // a real console without localStorage takes too.
@@ -633,39 +628,6 @@ describe("ListenerBroadcast", () => {
     // bypassed rather than trusting an earlier send that may never have landed.
     expect(channel.sent).toHaveLength(2);
     expect(JSON.parse(channel.sent[1]!)).toEqual({ lines });
-    broadcast.stop();
-  });
-
-  it("passes on a listener's \"can't hear\", answers it, and lets it go stale", async () => {
-    let now = 1_000_000;
-    const reports: string[] = [];
-    const { broadcast, peers } = harness({
-      offers: [[offer("aaaaaaaa", "ru")]],
-      languages: [{ code: "ru", name: "Russian" }],
-      feeds: [feed("ru")],
-      onCantHear: (language) => reports.push(language),
-      now: () => now,
-    });
-    broadcast.start();
-    await settle();
-    const channel = peers[0]!.openCaptions();
-    await settle();
-    const before = channel.sent.length;
-
-    channel.receive(JSON.stringify({ cantHear: true }));
-    expect(reports).toEqual(["ru"]);
-    expect(broadcast.cantHear(now)).toEqual(new Map([["ru", 1]]));
-    // The phone says "told" only on this answer.
-    expect(JSON.parse(channel.sent[before]!)).toEqual({ toldDesk: true });
-
-    // An impatient thumb is answered every time and reported once.
-    now += 5_000;
-    channel.receive(JSON.stringify({ cantHear: true }));
-    expect(reports).toEqual(["ru"]);
-    expect(channel.sent).toHaveLength(before + 2);
-
-    // A report is a reading of a moment: it falls off on its own.
-    expect(broadcast.cantHear(now + CANT_HEAR_WINDOW_MS + 1)).toEqual(new Map());
     broadcast.stop();
   });
 

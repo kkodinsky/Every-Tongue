@@ -153,9 +153,6 @@ class App {
 
     // Elapsed time / session age tick while a service is running.
     setInterval(() => {
-      // The rail's clock ticks whichever screen is up: an operator who spent
-      // the sermon in Settings must come back to three minutes of history.
-      if (this.store.sessionOpen) this.store.sampleActivity();
       if (this.store.channel?.isActive) this.mounted?.screen.update();
     }, 1000);
 

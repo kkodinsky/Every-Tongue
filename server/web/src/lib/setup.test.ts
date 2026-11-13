@@ -167,30 +167,6 @@ describe("setup steps", () => {
   });
 });
 
-// A step that needs a hand carries the control that satisfies it, so the
-// volunteer is not sent to another screen to finish a soundcheck.
-describe("setup steps that fix themselves in place", () => {
-  it("offers the test tone on the untested output, and nothing once it has passed", () => {
-    expect(step(snapshot({ outputTest: null }), "output").action).toBe("test-output");
-    expect(step(snapshot({ outputTest: "fail" }), "output").action).toBe("test-output");
-    expect(step(snapshot({ outputTest: "pass" }), "output").action).toBeUndefined();
-  });
-
-  it("offers the device refresh only when the browser has not been asked", () => {
-    const blocked = step(snapshot({ devicesAvailable: false, inputHasSignal: false }), "input");
-    expect(blocked.action).toBe("refresh-devices");
-    // No signal on a visible device is cabling, not a permission: no button.
-    expect(step(snapshot({ inputHasSignal: false }), "input").action).toBeUndefined();
-  });
-
-  it("shows what the meter measured on a passed input, and nothing on an unproven one", () => {
-    expect(step(snapshot({ inputPeakDbfs: -21.6 }), "input").proof).toBe("heard at -22 dBFS");
-    expect(step(snapshot({ inputHasSignal: false, inputPeakDbfs: -70 }), "input").proof).toBeUndefined();
-    // A snapshot that carries no level makes no claim.
-    expect(step(snapshot(), "input").proof).toBeUndefined();
-  });
-});
-
 describe("the Live screen's key line", () => {
   it("names the organization's own key when one is selected", () => {
     expect(

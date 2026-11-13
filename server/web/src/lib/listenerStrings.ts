@@ -20,13 +20,6 @@ export interface ListenerStrings {
   greeting: string;
   roomCodeLabel: string;
   languageLabel: string;
-  /// The button that unfolds the languages this service is not already
-  /// speaking (listen.ts, the language rows).
-  otherLanguages: string;
-  /// The quiet link under the sound control, and what it says once the
-  /// console has confirmed it received the report.
-  cantHear: string;
-  cantHearSent: string;
   joinButton: string;
   joinNote: string;
   statusLabel: string;
@@ -93,9 +86,6 @@ const EN: ListenerStrings = {
   greeting: "Welcome",
   roomCodeLabel: "Room code",
   languageLabel: "Language",
-  otherLanguages: "Other languages",
-  cantHear: "Can’t hear?",
-  cantHearSent: "The sound desk has been told.",
   joinButton: "Start listening",
   joinNote:
     "The code is on the screen at the sound desk. Put your earbuds in — you can lock your phone, the audio keeps playing.",
@@ -136,9 +126,6 @@ const ET: Partial<ListenerStrings> = {
   greeting: "Tere tulemast",
   roomCodeLabel: "Ruumi kood",
   languageLabel: "Keel",
-  otherLanguages: "Teised keeled",
-  cantHear: "Ei kuule?",
-  cantHearSent: "Helipulti on teavitatud.",
   joinButton: "Alusta kuulamist",
   joinNote:
     "Kood on helipuldi ekraanil. Pane kõrvaklapid kõrva — telefoni võib lukustada, heli mängib edasi.",
@@ -179,9 +166,6 @@ const RU: Partial<ListenerStrings> = {
   greeting: "Добро пожаловать",
   roomCodeLabel: "Код комнаты",
   languageLabel: "Язык",
-  otherLanguages: "Другие языки",
-  cantHear: "Не слышно?",
-  cantHearSent: "Звукорежиссёру сообщили.",
   joinButton: "Начать слушать",
   joinNote:
     "Код показан на экране у звукорежиссёра. Вставьте наушники — телефон можно заблокировать, звук не прервётся.",
@@ -222,9 +206,6 @@ const UK: Partial<ListenerStrings> = {
   greeting: "Ласкаво просимо",
   roomCodeLabel: "Код кімнати",
   languageLabel: "Мова",
-  otherLanguages: "Інші мови",
-  cantHear: "Не чути?",
-  cantHearSent: "Звукорежисера повідомлено.",
   joinButton: "Почати слухати",
   joinNote:
     "Код показано на екрані біля звукорежисера. Вставте навушники — телефон можна заблокувати, звук не перерветься.",
@@ -265,9 +246,6 @@ const LV: Partial<ListenerStrings> = {
   greeting: "Laipni lūdzam",
   roomCodeLabel: "Telpas kods",
   languageLabel: "Valoda",
-  otherLanguages: "Citas valodas",
-  cantHear: "Nedzird?",
-  cantHearSent: "Skaņu pultij ir paziņots.",
   joinButton: "Sākt klausīties",
   joinNote:
     "Kods ir redzams uz ekrāna pie skaņu pults. Ieliec austiņas — telefonu var aizslēgt, skaņa turpinās.",
@@ -308,9 +286,6 @@ const LT: Partial<ListenerStrings> = {
   greeting: "Sveiki atvykę",
   roomCodeLabel: "Kambario kodas",
   languageLabel: "Kalba",
-  otherLanguages: "Kitos kalbos",
-  cantHear: "Negirdite?",
-  cantHearSent: "Garso pultui pranešta.",
   joinButton: "Pradėti klausytis",
   joinNote:
     "Kodas rodomas ekrane prie garso pulto. Įsidėk ausines — telefoną galima užrakinti, garsas nenutrūks.",
@@ -351,9 +326,6 @@ const FI: Partial<ListenerStrings> = {
   greeting: "Tervetuloa",
   roomCodeLabel: "Huoneen koodi",
   languageLabel: "Kieli",
-  otherLanguages: "Muut kielet",
-  cantHear: "Etkö kuule?",
-  cantHearSent: "Äänipöytään on ilmoitettu.",
   joinButton: "Aloita kuuntelu",
   joinNote:
     "Koodi näkyy äänipöydän näytöllä. Laita kuulokkeet korviin — puhelimen voi lukita, ääni jatkuu.",
@@ -394,9 +366,6 @@ const SV: Partial<ListenerStrings> = {
   greeting: "Välkommen",
   roomCodeLabel: "Rumskod",
   languageLabel: "Språk",
-  otherLanguages: "Andra språk",
-  cantHear: "Hör du inget?",
-  cantHearSent: "Ljudbordet har fått veta.",
   joinButton: "Börja lyssna",
   joinNote:
     "Koden visas på skärmen vid ljudbordet. Sätt i dina hörlurar — du kan låsa telefonen, ljudet fortsätter.",
@@ -437,9 +406,6 @@ const NO: Partial<ListenerStrings> = {
   greeting: "Velkommen",
   roomCodeLabel: "Romkode",
   languageLabel: "Språk",
-  otherLanguages: "Andre språk",
-  cantHear: "Hører du ingenting?",
-  cantHearSent: "Lydbordet har fått beskjed.",
   joinButton: "Begynn å lytte",
   joinNote:
     "Koden vises på skjermen ved lydpulten. Sett inn ørepluggene — du kan låse telefonen, lyden fortsetter.",
@@ -480,9 +446,6 @@ const DA: Partial<ListenerStrings> = {
   greeting: "Velkommen",
   roomCodeLabel: "Rumkode",
   languageLabel: "Sprog",
-  otherLanguages: "Andre sprog",
-  cantHear: "Kan du ikke høre?",
-  cantHearSent: "Lydpulten har fået besked.",
   joinButton: "Begynd at lytte",
   joinNote:
     "Koden vises på skærmen ved lydpulten. Sæt dine høretelefoner i — du kan låse telefonen, lyden fortsætter.",
@@ -523,9 +486,6 @@ const DE: Partial<ListenerStrings> = {
   greeting: "Willkommen",
   roomCodeLabel: "Raumcode",
   languageLabel: "Sprache",
-  otherLanguages: "Andere Sprachen",
-  cantHear: "Nichts zu hören?",
-  cantHearSent: "Die Tontechnik wurde informiert.",
   joinButton: "Zuhören starten",
   joinNote:
     "Der Code steht auf dem Bildschirm am Mischpult. Kopfhörer einstecken — du kannst das Handy sperren, der Ton läuft weiter.",
@@ -566,9 +526,6 @@ const ES: Partial<ListenerStrings> = {
   greeting: "Bienvenido",
   roomCodeLabel: "Código de sala",
   languageLabel: "Idioma",
-  otherLanguages: "Otros idiomas",
-  cantHear: "¿No se oye?",
-  cantHearSent: "Se ha avisado a la mesa de sonido.",
   joinButton: "Empezar a escuchar",
   joinNote:
     "El código está en la pantalla de la mesa de sonido. Ponte los auriculares — puedes bloquear el teléfono, el audio sigue.",
@@ -609,9 +566,6 @@ const PT: Partial<ListenerStrings> = {
   greeting: "Bem-vindo",
   roomCodeLabel: "Código da sala",
   languageLabel: "Idioma",
-  otherLanguages: "Outros idiomas",
-  cantHear: "Não se ouve?",
-  cantHearSent: "A mesa de som foi avisada.",
   joinButton: "Começar a ouvir",
   joinNote:
     "O código está na tela da mesa de som. Coloque os seus fones — pode bloquear o telefone, o áudio continua.",
@@ -652,9 +606,6 @@ const FR: Partial<ListenerStrings> = {
   greeting: "Bienvenue",
   roomCodeLabel: "Code de salle",
   languageLabel: "Langue",
-  otherLanguages: "Autres langues",
-  cantHear: "Vous n’entendez rien ?",
-  cantHearSent: "La régie son a été prévenue.",
   joinButton: "Commencer à écouter",
   joinNote:
     "Le code est affiché à la console de son. Mettez vos écouteurs — vous pouvez verrouiller le téléphone, le son continue.",
@@ -696,9 +647,6 @@ const IT: Partial<ListenerStrings> = {
   greeting: "Benvenuto",
   roomCodeLabel: "Codice sala",
   languageLabel: "Lingua",
-  otherLanguages: "Altre lingue",
-  cantHear: "Non si sente?",
-  cantHearSent: "La regia audio è stata avvisata.",
   joinButton: "Inizia ad ascoltare",
   joinNote:
     "Il codice è sullo schermo al banco audio. Metti gli auricolari — puoi bloccare il telefono, l’audio continua.",
@@ -739,9 +687,6 @@ const ZH: Partial<ListenerStrings> = {
   greeting: "欢迎",
   roomCodeLabel: "房间代码",
   languageLabel: "语言",
-  otherLanguages: "其他语言",
-  cantHear: "听不到？",
-  cantHearSent: "已通知音控台。",
   joinButton: "开始收听",
   joinNote: "代码显示在音控台的屏幕上。戴上耳机——手机可以锁屏，声音会继续播放。",
   statusLabel: "状态",
@@ -780,9 +725,6 @@ const JA: Partial<ListenerStrings> = {
   greeting: "ようこそ",
   roomCodeLabel: "ルームコード",
   languageLabel: "言語",
-  otherLanguages: "その他の言語",
-  cantHear: "聞こえませんか？",
-  cantHearSent: "音響卓に知らせました。",
   joinButton: "聴き始める",
   joinNote:
     "コードは音響卓の画面に表示されています。イヤホンを着けてください——画面をロックしても音声は続きます。",
@@ -822,9 +764,6 @@ const KO: Partial<ListenerStrings> = {
   greeting: "환영합니다",
   roomCodeLabel: "방 코드",
   languageLabel: "언어",
-  otherLanguages: "다른 언어",
-  cantHear: "들리지 않나요?",
-  cantHearSent: "음향 담당자에게 알렸습니다.",
   joinButton: "듣기 시작",
   joinNote: "코드는 음향 조정석 화면에 있습니다. 이어폰을 끼세요 — 휴대폰을 잠가도 소리는 계속됩니다.",
   statusLabel: "상태",
@@ -863,9 +802,6 @@ const HI: Partial<ListenerStrings> = {
   greeting: "स्वागत है",
   roomCodeLabel: "रूम कोड",
   languageLabel: "भाषा",
-  otherLanguages: "अन्य भाषाएँ",
-  cantHear: "सुनाई नहीं दे रहा?",
-  cantHearSent: "साउंड डेस्क को बता दिया गया है।",
   joinButton: "सुनना शुरू करें",
   joinNote:
     "कोड साउंड डेस्क की स्क्रीन पर है। अपने ईयरफ़ोन लगाएँ — फ़ोन लॉक करने पर भी आवाज़ चलती रहती है।",
@@ -906,9 +842,6 @@ const ID: Partial<ListenerStrings> = {
   greeting: "Selamat datang",
   roomCodeLabel: "Kode ruang",
   languageLabel: "Bahasa",
-  otherLanguages: "Bahasa lain",
-  cantHear: "Tidak terdengar?",
-  cantHearSent: "Meja suara sudah diberi tahu.",
   joinButton: "Mulai mendengarkan",
   joinNote:
     "Kode ada di layar meja suara. Pasang earphone — ponsel boleh dikunci, suaranya tetap jalan.",
@@ -949,9 +882,6 @@ const VI: Partial<ListenerStrings> = {
   greeting: "Chào mừng",
   roomCodeLabel: "Mã phòng",
   languageLabel: "Ngôn ngữ",
-  otherLanguages: "Ngôn ngữ khác",
-  cantHear: "Không nghe được?",
-  cantHearSent: "Đã báo cho bàn âm thanh.",
   joinButton: "Bắt đầu nghe",
   joinNote:
     "Mã hiển thị trên màn hình ở bàn âm thanh. Hãy đeo tai nghe — bạn có thể khóa điện thoại, âm thanh vẫn tiếp tục.",
