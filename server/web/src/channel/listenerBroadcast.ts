@@ -130,6 +130,9 @@ export interface ListenerBroadcastDeps {
   languages: () => RoomFeed[];
   onChange: () => void;
   onError: (message: string) => void;
+  /// A listener pressed "Can't hear?" (listen.ts). Called at most once per
+  /// phone per CANT_HEAR_REPEAT_MS, with the language that phone is on.
+  onCantHear?: (language: string) => void;
   createPeer?: () => RTCPeerConnection;
   now?: () => number;
   /// Where the per-room host secret is kept between console restarts. Defaults
@@ -144,6 +147,13 @@ export interface ListenerBroadcastDeps {
   /// best-effort: the room is open either way.
   bindCode?: (room: string, host: string) => Promise<unknown>;
 }
+
+/// How long one phone's "can't hear" stays on the console, and how soon the
+/// same phone may say it again. A report is a reading of a moment: it must
+/// fall off by itself once it is stale, and one impatient thumb must not be
+/// able to fill the event log.
+export const CANT_HEAR_WINDOW_MS = 120_000;
+export const CANT_HEAR_REPEAT_MS = 30_000;
 
 export interface ListenerInfo {
   peer: string;
@@ -164,6 +174,8 @@ export class ListenerBroadcast {
       sentCaptions?: string;
       /// Reached `connected` at least once (see CONNECT_TIMEOUT_MS).
       everConnected?: boolean;
+      /// When this phone last said it could not hear.
+      cantHearAtMs?: number;
     }
   >();
   private polling = false;
@@ -316,6 +328,39 @@ export class ListenerBroadcast {
 
   /// Unconditional, and safe to call at any time — including from an error
   /// path. Never throws.
+  /// One phone reporting that it hears nothing. Always acknowledged — the
+  /// phone says "told" only on this answer — but passed on to the console at
+  /// most once per CANT_HEAR_REPEAT_MS per phone.
+  private noteCantHear(peer: string, channel: RTCDataChannel): void {
+    const entry = this.peers.get(peer);
+    if (!entry) return;
+    const now = this.deps.now?.() ?? Date.now();
+    const fresh =
+      entry.cantHearAtMs === undefined || now - entry.cantHearAtMs >= CANT_HEAR_REPEAT_MS;
+    if (fresh) {
+      entry.cantHearAtMs = now;
+      this.deps.onCantHear?.(entry.language);
+      this.deps.onChange();
+    }
+    try {
+      channel.send(JSON.stringify({ toldDesk: true }));
+    } catch {
+      // The phone's link will come back on its own; nothing was promised.
+    }
+  }
+
+  /// How many connected phones have said they cannot hear within the window,
+  /// by language. Empty when none have.
+  cantHear(nowMs: number): Map<string, number> {
+    const counts = new Map<string, number>();
+    for (const entry of this.peers.values()) {
+      if (entry.cantHearAtMs === undefined) continue;
+      if (nowMs - entry.cantHearAtMs > CANT_HEAR_WINDOW_MS) continue;
+      counts.set(entry.language, (counts.get(entry.language) ?? 0) + 1);
+    }
+    return counts;
+  }
+
   stop(): void {
     const room = this.roomCode;
     const secret = this.hostSecret;
@@ -598,6 +643,10 @@ export class ListenerBroadcast {
       event.channel.onmessage = (message) => {
         try {
           const body = JSON.parse(String(message.data)) as Record<string, unknown>;
+          if (body["cantHear"] === true) {
+            this.noteCantHear(offer.peer, event.channel);
+            return;
+          }
           if (body["resync"] !== true) return;
           const live = this.peers.get(offer.peer);
           if (live) delete live.sentCaptions;
