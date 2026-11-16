@@ -312,7 +312,7 @@ describe("Live band health and the rail's shared clock", () => {
     expect(host.querySelector(".tally")!.textContent).toBe("Quiet");
     // The band gives the time since the feed's last audio, which only grows:
     // a count that had been set back would read as the feed partly answering.
-    expect(sentence()).toBe("English has been quiet for 196s, and the input has had sound.");
+    expect(sentence()).toBe("English has been quiet for 3 min, and the input has had sound.");
     // And the verdict is written down once, not on every return.
     expect(host.querySelector(".log")!.textContent!.split("quiet while the input").length).toBe(2);
   });
@@ -354,7 +354,9 @@ describe("Live band health and the rail's shared clock", () => {
   });
 
   // On a slowed timer sound and stillness are weighed alike. Counted one per
-  // tick against sound's ten, the set-back never came behind the slides.
+  // tick against sound's ten, three quiet ticks were three seconds, the
+  // set-back never came, and fifteen noises caught across an hour added up
+  // to 150 seconds of "sound": a red on a feed with nothing to translate.
   it("sets back on a slowed timer after three quiet ticks, not thirty", () => {
     const { store, channel } = makeStore();
     const screen = new LiveScreen(store);
@@ -367,11 +369,10 @@ describe("Live band health and the rail's shared clock", () => {
       store.noteInputLevel(dbfs);
       store.sampleActivity();
     };
-    // Twenty minutes of communion: a noise caught now and then.
-    for (let i = 0; i < 20; i += 1) slowTick(i % 4 === 0 ? -20 : -70);
-    for (let i = 0; i < 20; i += 1) slowTick(i % 4 === 0 ? -20 : -70);
+    for (let i = 0; i < 60; i += 1) slowTick(i % 4 === 0 ? -20 : -70);
     screen.update();
-    expect(host.querySelector(".tally")!.textContent).not.toBe("Silent");
+    expect(host.querySelector(".tally")!.textContent).toBe("On air");
+    expect(host.querySelector(".log")!.textContent).not.toContain("quiet while");
   });
 
   it("does not let scattered noise across a long quiet add up to a red", () => {
@@ -629,7 +630,7 @@ describe("Live band health and the rail's shared clock", () => {
     for (let i = 0; i < 120; i += 1) second(store, null);
     screen.update();
 
-    expect(sentence()).toBe("English has been quiet for 120s.");
+    expect(sentence()).toBe("English has been quiet for 2 min.");
     expect(host.querySelector(".band-say")!.className).toBe("band-say warn");
     expect(host.querySelector(".trace-speaker .trace-age")!.textContent).toBe("—");
   });

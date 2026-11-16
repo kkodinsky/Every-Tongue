@@ -14,11 +14,14 @@
 /// thirds of a second at 48 kHz — and is read from the store's one-second
 /// timer.
 ///
-/// NOT YET RUN IN A REAL BROWSER (2026-11-13). The known gap: Chrome slows a
-/// timer to once a minute in a page hidden for five minutes that is neither
-/// playing audio nor holding a WebRTC connection. A console with a listener
-/// phone or a paired remote connected holds one; a booth with neither, behind
-/// the slides, with a dead feed, may be sampled once a minute.
+/// MEASURED 2026-11-16, Chrome 157 on macOS: a background tab capturing a
+/// (fake) microphone into an AnalyserNode kept its one-second timer at one
+/// second for eight minutes hidden, with and without an open WebSocket, and
+/// the analyser kept reading throughout. So a console behind the slides is
+/// sampled every second for as long as it holds the capture. The slowed-tick
+/// weighting in the store (sampleActivity) is a guard for what was NOT
+/// measured: other browsers, a laptop waking from sleep, a tab the system
+/// froze. The probe class itself has still not run against a real microphone.
 import { rmsToDbfs } from "./audioMath";
 
 /// 32768 samples: the largest an AnalyserNode accepts, so one read covers most

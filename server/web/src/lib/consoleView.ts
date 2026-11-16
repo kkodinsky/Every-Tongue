@@ -99,9 +99,11 @@ export const STALL_TEXT_S = 6;
 /// Neither threshold has been checked against a real service yet.
 export const QUIET_SPEECH_S = 20;
 
-/// SILENT on the second route: the input has carried this many seconds of
-/// sound since the feed last produced audio, with no QUIET_BREAK_S silence
-/// between them, and the feed has returned nothing at all. Pauses between
+/// SILENT on the second route: the count of sound since the feed last
+/// produced audio has reached this, and the feed has returned nothing at all.
+/// A QUIET_BREAK_S silence on the way sets the count back — to the quiet
+/// threshold once the feed has been called quiet, so red can follow a long
+/// silence by as little as QUIET_ESCALATE_S − QUIET_SPEECH_S of sound. Pauses between
 /// sentences do not reset it, and neither does a reconnect. Audio does, and
 /// a hold. Kyler's call, 2026-11-13: a dead
 /// engine must not sit in amber for the rest of a service, so quiet becomes
@@ -273,19 +275,22 @@ export function sessionHealth(
     typeof f.lastSpokenAtMs === "number" ? (nowMs - f.lastSpokenAtMs) / 1000 : null;
   const longestAge = (subset: FeedFacts[]) =>
     Math.round(Math.max(...subset.map((f) => ageS(f) ?? 0)));
+  /// Seconds as the band prints them: "24s", then whole minutes from two. An
+  /// amber is never withdrawn, so this number can run to half an hour, and
+  /// "1843s" asks an operator glancing over from the slides to do arithmetic.
+  const span = (s: number) => (s < 120 ? `${s}s` : `${Math.floor(s / 60)} min`);
   /// "has been quiet for 24s", or "has not spoken yet" when none of them has.
   const quietFor = (subset: FeedFacts[]) =>
     subset.every((f) => ageS(f) === null)
       ? `${verb(subset, "has", "have")} not spoken yet`
-      : `${verb(subset, "has", "have")} been quiet for ${longestAge(subset)}s`;
+      : `${verb(subset, "has", "have")} been quiet for ${span(longestAge(subset))}`;
   /// How much sound a RED feed has gone through: "2 min", "5 min". Only said
   /// of a red, whose count never goes down. An amber's count is set back by a
   /// long silence on the input, and a number on the band that went down would
   /// read as the feed having partly answered — so amber gives the time since
   /// the feed's last audio instead, which only grows.
   const soundOf = (subset: FeedFacts[]) => {
-    const s = Math.max(...subset.map((f) => f.unansweredSpeechS ?? 0));
-    return s < 120 ? `${s}s` : `${Math.floor(s / 60)} min`;
+    return span(Math.max(...subset.map((f) => f.unansweredSpeechS ?? 0)));
   };
 
   const failed = feeds.filter((f) => f.kind === "failed");

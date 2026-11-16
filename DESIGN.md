@@ -204,8 +204,8 @@ a transmission map, top to bottom:
        text advanced in 6 seconds with no audio behind it. That cannot be a
        pause, a song, or deliberate silence.
      - "Russian has been silent through 2 min of sound on the input." — the
-       input has carried two minutes of sound since the feed last produced
-       audio, with no half-minute silence inside it, and nothing came back. A dead engine must not sit in
+       count of sound since the feed last produced audio has reached two
+       minutes, and nothing came back. A dead engine must not sit in
        amber for a service. The accepted cost is a red on a healthy feed
        through any stretch with two minutes of sound it does not translate: a
        song, a video, a passage in the feed's own language. Hold prevents it,
@@ -226,19 +226,20 @@ a transmission map, top to bottom:
      red is reached, 30 seconds of unbroken silence on the input **sets back
      the progress toward red** — to nothing if the feed was not yet called
      quiet, to the quiet threshold if it was — so that a cough and a door
-     across fifteen quiet minutes do not add up to two minutes of sound. So
-     red needs two minutes of sound with no half-minute silence inside it. An
+     across fifteen quiet minutes do not add up to two minutes of sound. Once
+     a feed is amber, then, a silence leaves it 100 seconds of sound from
+     red, not 120. An
      amber is not withdrawn by a silence, and a red is cleared only by audio
      or a hold. One rule for every feed, one that has not spoken yet included.
    - With nothing measuring the input, only the clock is left: a feed quiet
      past 30 seconds is named, in amber, and the tally stays `ON AIR` — on the
      clock alone every prayer would light the lamp. **Nothing turns red on
      this path.** It is reached when the browser refuses an audio context or
-     the capture has ended. A page hidden long enough for the browser to slow
-     its timer is NOT on this path: the probe still reads, and a slow tick's
-     sound or silence is weighed by the time it stands for, up to ten seconds —
-     an extrapolation from the last fraction of a second it heard, so verdicts
-     there arrive in minutes rather than seconds (unverified in a browser).
+     the capture has ended. A slowed timer is NOT this path: the probe
+     still reads, and a slow tick's sound or silence is weighed by the time
+     it stands for, up to ten seconds. That is a guard, not the expected
+     case — measured 2026-11-16 on Chrome 157/macOS, a hidden tab capturing a
+     microphone kept its one-second timer for eight minutes.
    - Otherwise it says only what was measured: "The input has sound." (a
      level is sound, not a speaker), "Waiting for the speaker." when the input
      is under the gate, "On air." when nothing is measuring.
@@ -271,9 +272,8 @@ a transmission map, top to bottom:
    different shape, not only a different colour (amber hatching for a feed
    that is only quiet). The input is read off the audio graph
    (`lib/inputProbe`), not off the painted meter, so it does not depend on a
-   screen being painted: it is read on Settings, and behind another window
-   for as long as the browser keeps the page's one-second timer running (not
-   yet run in a real browser; see the probe's own note on hidden pages). A second nobody measured is not
+   screen being painted: it is read on Settings and behind another window
+   (measured for a hidden tab in Chrome on macOS; see the probe's note). A second nobody measured is not
    counted for or against a feed; the row draws it the same as a pause, since
    it has no third state. At standby there is no clock:
    the rows are the configured feeds and where they go. A phone-only feed has
