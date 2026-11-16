@@ -408,7 +408,8 @@ describe("Live band health and the rail's shared clock", () => {
     expect(host.querySelector(".log")!.textContent).not.toContain("no audio is coming out");
   });
 
-  // A browser slows a hidden page's timer to as little as once a minute.
+  // The guard for a slowed timer (not the measured case for a capturing
+  // Chrome tab; see lib/inputProbe): a tick can come once a minute.
   // Counted as one second each, two minutes of sound took two hours there.
   it("weighs a tick by the time it stands for when the browser slows the timer", () => {
     const { store, channel } = makeStore();
@@ -429,7 +430,7 @@ describe("Live band health and the rail's shared clock", () => {
     slowTick();
     screen.update();
     expect(host.querySelector(".tally")!.textContent).toBe("Quiet");
-    // Red in minutes behind the slides, not the two hours a tick-per-second
+    // Red in minutes on a slowed timer, not the two hours a tick-per-second
     // count took.
     for (let i = 0; i < 10; i += 1) slowTick();
     screen.update();

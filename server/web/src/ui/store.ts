@@ -1828,15 +1828,15 @@ export class AppStore {
   sampleActivity(): void {
     if (this.channels.length === 0) return;
     const now = this.now();
-    // How many seconds this tick stands for. One, normally. A browser slows
-    // the timer of a page hidden for minutes to as little as once a minute,
-    // and counting that tick as one second made "two minutes of sound" take
-    // two hours behind the slides. The sample still only heard the last
-    // fraction of a second, so this is an extrapolation, and it is capped at
-    // SLOW_TICK_WEIGHT_S: enough that a dead feed behind the slides is red in
-    // minutes rather than hours, small enough that one cough is not amber and
-    // two are not a red reading "2 min of sound". It also bounds a laptop
-    // waking from sleep and a clock that jumps.
+    // How many seconds this tick stands for. One, normally: a hidden Chrome
+    // tab that is capturing a microphone was measured keeping its one-second
+    // timer (lib/inputProbe). This is the guard for when a timer is slowed
+    // anyway — another browser, a laptop waking from sleep, a frozen tab —
+    // where a tick counted as one second would make "two minutes of sound"
+    // take hours. The sample still only heard the last fraction of a second,
+    // so it is an extrapolation, capped at SLOW_TICK_WEIGHT_S: small enough
+    // that one cough is not amber and two are not a red reading "2 min of
+    // sound". On that path a verdict can still take many minutes.
     const weight =
       this.lastSampleMs === null
         ? 1
@@ -1931,8 +1931,8 @@ export class AppStore {
       // Weighed exactly as sound is, by the same capped weight, so the two
       // are counted in one unit: on a slowed timer three quiet ticks make the
       // thirty seconds, and one breath (at most ten) cannot. Counted one per
-      // tick while sound counted ten, the set-back never came behind the
-      // slides and scattered noise there added up to a red.
+      // tick while sound counted ten, the set-back never came on a slowed
+      // timer and scattered noise there added up to a red.
       held.stillS += weight;
       // A real silence on the input sets back the progress toward red, so
       // scattered noise across a long quiet does not add up to one

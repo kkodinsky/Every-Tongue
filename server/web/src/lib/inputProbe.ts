@@ -14,14 +14,17 @@
 /// thirds of a second at 48 kHz — and is read from the store's one-second
 /// timer.
 ///
-/// MEASURED 2026-11-16, Chrome 157 on macOS: a background tab capturing a
-/// (fake) microphone into an AnalyserNode kept its one-second timer at one
-/// second for eight minutes hidden, with and without an open WebSocket, and
-/// the analyser kept reading throughout. So a console behind the slides is
-/// sampled every second for as long as it holds the capture. The slowed-tick
-/// weighting in the store (sampleActivity) is a guard for what was NOT
-/// measured: other browsers, a laptop waking from sleep, a tab the system
-/// froze. The probe class itself has still not run against a real microphone.
+/// MEASURED 2026-11-16, Chrome 157 on macOS, eight minutes: a hidden
+/// background tab capturing Chrome's FAKE microphone into an AnalyserNode
+/// kept its one-second timer at one second, with and without an open
+/// WebSocket, and its AudioContext stayed running. A control tab with no
+/// capture, in the same window, was slowed to once a minute after about five
+/// minutes — so capture is what exempts the page. Not measured: that the
+/// analyser's buffer stayed fresh (the fake device gave the same level every
+/// read); a whole Chrome window behind a full-screen slides app, which also
+/// involves the system's own app throttling; longer than eight minutes; any
+/// other browser or OS; a real microphone. The slowed-tick weighting in the
+/// store (sampleActivity) is a guard for those.
 import { rmsToDbfs } from "./audioMath";
 
 /// 32768 samples: the largest an AnalyserNode accepts, so one read covers most

@@ -238,8 +238,10 @@ a transmission map, top to bottom:
      the capture has ended. A slowed timer is NOT this path: the probe
      still reads, and a slow tick's sound or silence is weighed by the time
      it stands for, up to ten seconds. That is a guard, not the expected
-     case — measured 2026-11-16 on Chrome 157/macOS, a hidden tab capturing a
-     microphone kept its one-second timer for eight minutes.
+     case — measured 2026-11-16 on Chrome 157/macOS, a hidden background tab
+     capturing Chrome's fake microphone kept its one-second timer for eight
+     minutes, while a control tab without capture was slowed to once a
+     minute.
    - Otherwise it says only what was measured: "The input has sound." (a
      level is sound, not a speaker), "Waiting for the speaker." when the input
      is under the gate, "On air." when nothing is measuring.
@@ -272,8 +274,9 @@ a transmission map, top to bottom:
    different shape, not only a different colour (amber hatching for a feed
    that is only quiet). The input is read off the audio graph
    (`lib/inputProbe`), not off the painted meter, so it does not depend on a
-   screen being painted: it is read on Settings and behind another window
-   (measured for a hidden tab in Chrome on macOS; see the probe's note). A second nobody measured is not
+   screen being painted: it is read on Settings, and in a hidden tab (measured in Chrome on macOS
+   with a fake microphone; a whole window behind a full-screen slides app was
+   not measured — see the probe's note). A second nobody measured is not
    counted for or against a feed; the row draws it the same as a pause, since
    it has no third state. At standby there is no clock:
    the rows are the configured feeds and where they go. A phone-only feed has
