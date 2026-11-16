@@ -240,7 +240,7 @@ describe("Live band health and the rail's shared clock", () => {
     for (let i = 0; i < 24; i += 1) second(store, -20);
     screen.update();
 
-    expect(sentence()).toMatch(/^English has been quiet through 2\ds of sound on the input\.$/);
+    expect(sentence()).toMatch(/^English has been quiet for 2\ds, and the input has had sound\.$/);
     expect(band().className).toBe("statusband");
     expect(host.querySelector(".band-say")!.className).toBe("band-say warn");
     // Not ON AIR: the lamp is the largest thing on the band.
@@ -310,26 +310,68 @@ describe("Live band health and the rail's shared clock", () => {
     for (let i = 0; i < 60; i += 1) second(store, -20);
     screen.update();
     expect(host.querySelector(".tally")!.textContent).toBe("Quiet");
+    // The band gives the time since the feed's last audio, which only grows:
+    // a count that had been set back would read as the feed partly answering.
+    expect(sentence()).toBe("English has been quiet for 196s, and the input has had sound.");
     // And the verdict is written down once, not on every return.
     expect(host.querySelector(".log")!.textContent!.split("quiet while the input").length).toBe(2);
   });
 
-  // Sound with no answer since Go Live is the strongest evidence there is.
-  // No silence sets it back: it reaches red on the total.
-  it("does not set back a feed that has never produced audio", () => {
+  // One rule for every feed. A feed that has not spoken yet keeps its amber
+  // through the gaps between a song, a reading and a silence — it is never
+  // sent back to ON AIR — and reaches red on a real stretch of sound.
+  it("holds amber on a feed that has never spoken, and reddens on the sermon", () => {
     const { store } = makeStore();
     const screen = new LiveScreen(store);
     screen.mount(host);
     store.goLive();
     second(store, -70);
-    // An opening song, a transition, a reading, a silence, and on.
     for (let round = 0; round < 3; round += 1) {
       for (let i = 0; i < 45; i += 1) second(store, -20);
       for (let i = 0; i < 40; i += 1) second(store, -70);
+      screen.update();
+      expect(host.querySelector(".tally")!.textContent).toBe("Quiet");
     }
+    expect(sentence()).toBe("English has not spoken yet, and the input has had sound.");
+    expect(host.querySelector(".log")!.textContent!.split("quiet while the input").length).toBe(2);
+
+    for (let i = 0; i < 120; i += 1) second(store, i % 10 === 0 ? -70 : -20);
     screen.update();
     expect(host.querySelector(".tally")!.textContent).toBe("Silent");
     expect(sentence()).toBe("English has stayed silent through 2 min of sound on the input.");
+  });
+
+  // Before anyone preaches: scattered room noise with long gaps must not add
+  // up on a feed that has had nothing to translate.
+  it("does not redden a never-spoken feed on scattered pre-service noise", () => {
+    const { store } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    for (let i = 0; i < 1200; i += 1) second(store, i % 45 < 5 ? -20 : -70);
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).not.toBe("Silent");
+  });
+
+  // On a slowed timer sound and stillness are weighed alike. Counted one per
+  // tick against sound's ten, the set-back never came behind the slides.
+  it("sets back on a slowed timer after three quiet ticks, not thirty", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    channel.lastUtteranceAtMs = Date.now();
+    second(store, -70);
+    const slowTick = (dbfs: number) => {
+      vi.setSystemTime(Date.now() + 60_000);
+      store.noteInputLevel(dbfs);
+      store.sampleActivity();
+    };
+    // Twenty minutes of communion: a noise caught now and then.
+    for (let i = 0; i < 20; i += 1) slowTick(i % 4 === 0 ? -20 : -70);
+    for (let i = 0; i < 20; i += 1) slowTick(i % 4 === 0 ? -20 : -70);
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).not.toBe("Silent");
   });
 
   it("does not let scattered noise across a long quiet add up to a red", () => {
@@ -451,13 +493,18 @@ describe("Live band health and the rail's shared clock", () => {
     second(store, -20);
     screen.update();
 
-    // 25 before, one after, and none of the ten in between.
-    expect(sentence()).toBe("English has been quiet through 26s of sound on the input.");
     expect(host.querySelector(".tally")!.textContent).toBe("Quiet");
+    // 25 before, one after, and none of the ten in between: 94 more reach
+    // red, and 93 do not.
+    for (let i = 0; i < 93; i += 1) second(store, -20);
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("Quiet");
+    second(store, -20);
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("Silent");
     expect(host.querySelector(".log")!.textContent).not.toContain("speaking again");
 
     // And a red survives one too.
-    for (let i = 0; i < 100; i += 1) second(store, -20);
     channel.state = { kind: "reconnecting", attempt: 1 };
     second(store, -20);
     channel.state = { kind: "live" };
@@ -619,7 +666,7 @@ describe("Live band health and the rail's shared clock", () => {
     }
     screen.update();
 
-    expect(sentence()).toMatch(/^Russian has been quiet through (2\d|30)s of sound on the input\.$/);
+    expect(sentence()).toMatch(/^Russian has been quiet for (2\d|30)s, and the input has had sound\.$/);
     const states = [...host.querySelectorAll(".feed-row .feed-state")].map((n) => n.textContent);
     expect(states).toEqual(["live", "quiet"]);
 

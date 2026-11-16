@@ -254,6 +254,9 @@ export class AppStore {
     {
       /// Where this feed's audio had reached when the count began.
       heardMs: number | null;
+      /// Progress toward a verdict: what the thresholds are read against. A
+      /// long silence on the input sets it back until red is reached, so the
+      /// band prints it only for a red (lib/consoleView.sessionHealth).
       soundS: number;
       textS: number;
       /// Consecutive measured seconds with the input under the gate.
@@ -1883,8 +1886,8 @@ export class AppStore {
   }
 
   /// One tick of a feed's silence: clear it on audio or a hold, otherwise add
-  /// what the tick showed — sound by the time the tick stands for, text and
-  /// stillness by one — and write down a verdict the first time it is reached.
+  /// what the tick showed — sound and stillness by the time the tick stands
+  /// for, text by one — and write down a verdict the first time it is reached.
   ///
   /// "Speaking again" is logged only when AUDIO cleared it. A feed that
   /// failed, reconnected or was held has not recovered, and the state change
@@ -1925,17 +1928,20 @@ export class AppStore {
       held.soundS += weight;
       held.stillS = 0;
     } else if (measured) {
-      // One per tick, never the tick's weight: a slowed timer hears a
-      // fraction of a second, and one breath must not stand for a minute of
-      // silence and break a stretch.
-      held.stillS += 1;
+      // Weighed exactly as sound is, by the same capped weight, so the two
+      // are counted in one unit: on a slowed timer three quiet ticks make the
+      // thirty seconds, and one breath (at most ten) cannot. Counted one per
+      // tick while sound counted ten, the set-back never came behind the
+      // slides and scattered noise there added up to a red.
+      held.stillS += weight;
       // A real silence on the input sets back the progress toward red, so
       // scattered noise across a long quiet does not add up to one
       // (lib/consoleView QUIET_BREAK_S). It does not withdraw an amber
-      // already said, it never touches a red, and it does not apply to a feed
-      // that has produced no audio at all.
+      // already said, and it never touches a red. One rule for every feed,
+      // including one that has not spoken yet: before a service, scattered
+      // sound must not add up either.
       const judged = held.logged === "dead" || held.logged === "text";
-      if (held.stillS >= QUIET_BREAK_S && !judged && held.heardMs !== null) {
+      if (held.stillS >= QUIET_BREAK_S && !judged) {
         held.soundS = held.logged === "quiet" ? QUIET_SPEECH_S : 0;
         held.stillS = 0;
       }

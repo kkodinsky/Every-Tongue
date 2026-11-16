@@ -100,10 +100,10 @@ export const STALL_TEXT_S = 6;
 export const QUIET_SPEECH_S = 20;
 
 /// SILENT on the second route: the input has carried this many seconds of
-/// sound, in total, since the feed last produced audio, and the feed has
-/// returned nothing at all. A total: pauses between sentences do not reset
-/// it, and neither does a reconnect. Audio does, and a hold. Until red is
-/// reached, QUIET_BREAK_S of silence on the input sets it back (below). Kyler's call, 2026-11-13: a dead
+/// sound since the feed last produced audio, with no QUIET_BREAK_S silence
+/// between them, and the feed has returned nothing at all. Pauses between
+/// sentences do not reset it, and neither does a reconnect. Audio does, and
+/// a hold. Kyler's call, 2026-11-13: a dead
 /// engine must not sit in amber for the rest of a service, so quiet becomes
 /// red at two minutes of sound. The accepted cost is a red during a song, a
 /// video or an interpreter's stretch longer than that, unless the operator
@@ -115,8 +115,7 @@ export const QUIET_ESCALATE_S = 120;
 /// has not yet reached red to be set back: to zero if the feed had not yet
 /// been called quiet, and to the quiet threshold if it had — amber, once
 /// said, is not withdrawn by a silent room, only the progress toward red is.
-/// A feed that has NEVER produced audio is not set back at all: sound with no
-/// answer since Go Live is the strongest evidence there is.
+/// The same rule for every feed, one that has not spoken yet included.
 /// Without it the total had no time
 /// in it at all: a cough, a door and a few bars of quiet piano spread over
 /// fifteen minutes of communion added up to two minutes of "sound" and a red
@@ -279,9 +278,11 @@ export function sessionHealth(
     subset.every((f) => ageS(f) === null)
       ? `${verb(subset, "has", "have")} not spoken yet`
       : `${verb(subset, "has", "have")} been quiet for ${longestAge(subset)}s`;
-  /// How much sound went unanswered, as counted: "22s", "2 min". Said as a
-  /// total, never as "the input has sound" — the count is held until audio
-  /// returns, and the room may have been silent for minutes since.
+  /// How much sound a RED feed has gone through: "2 min", "5 min". Only said
+  /// of a red, whose count never goes down. An amber's count is set back by a
+  /// long silence on the input, and a number on the band that went down would
+  /// read as the feed having partly answered — so amber gives the time since
+  /// the feed's last audio instead, which only grows.
   const soundOf = (subset: FeedFacts[]) => {
     const s = Math.max(...subset.map((f) => f.unansweredSpeechS ?? 0));
     return s < 120 ? `${s}s` : `${Math.floor(s / 60)} min`;
@@ -331,10 +332,9 @@ export function sessionHealth(
     return {
       level: "warn",
       quiet: true,
-      sentence:
-        `${named(quiet)} ${verb(quiet, "has", "have")} ` +
-        `${quiet.every((f) => ageS(f) === null) ? "not spoken" : "been quiet"} ` +
-        `through ${soundOf(quiet)} of sound on the input.`,
+      // "Has had", not "has": the count is held, and the room may have gone
+      // silent since.
+      sentence: `${named(quiet)} ${quietFor(quiet)}, and the input has had sound.`,
     };
   }
 

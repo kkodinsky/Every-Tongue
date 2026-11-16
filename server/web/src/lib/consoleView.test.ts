@@ -217,7 +217,7 @@ describe("sessionHealth", () => {
     expect(sessionHealth(feeds, talking, now)).toEqual({
       level: "warn",
       quiet: true,
-      sentence: "Russian has been quiet through 22s of sound on the input.",
+      sentence: "Russian has been quiet for 24s, and the input has had sound.",
     });
     expect(feedView(feeds[1]!)).toMatchObject({ stateWord: "quiet", cls: "warn" });
     expect(isStalled(feeds[1]!)).toBe(false);
@@ -254,7 +254,7 @@ describe("sessionHealth", () => {
     expect(sessionHealth(feeds, talking, now)).toEqual({
       level: "warn",
       quiet: true,
-      sentence: "Russian has not spoken through 25s of sound on the input.",
+      sentence: "Russian has not spoken yet, and the input has had sound.",
     });
   });
 

@@ -204,8 +204,8 @@ a transmission map, top to bottom:
        text advanced in 6 seconds with no audio behind it. That cannot be a
        pause, a song, or deliberate silence.
      - "Russian has been silent through 2 min of sound on the input." — the
-       input has carried two minutes of sound in total since the feed last
-       produced audio, and nothing came back. A dead engine must not sit in
+       input has carried two minutes of sound since the feed last produced
+       audio, with no half-minute silence inside it, and nothing came back. A dead engine must not sit in
        amber for a service. The accepted cost is a red on a healthy feed
        through any stretch with two minutes of sound it does not translate: a
        song, a video, a passage in the feed's own language. Hold prevents it,
@@ -213,30 +213,31 @@ a transmission map, top to bottom:
        while the other works. There is no per-feed remedy.
 
      A silent feed is said ahead of a hold or another feed's reconnect.
-   - **Amber, tally `QUIET`:** "Russian has been quiet through 24s of sound
-     on the input." — 20 seconds of sound in total with nothing back. Not yet
-     called a failure, because the console cannot tell why: music through the
-     desk, an interpreter in the room, and speech already in the feed's own
-     language all look like this.
-   - The counts are **totals since the feed last produced audio**. A
-     preacher's pause does not reset them and neither does a reconnect — a
-     dead feed that reconnects is the same dead feed. Audio clears them, and
-     a hold. Until red is reached, 30 seconds of unbroken silence on the
-     input **sets back the progress toward red** — to nothing if the feed was
-     not yet called quiet, to the quiet threshold if it was — so that a cough
-     and a door across fifteen quiet minutes do not add up to two minutes of
-     sound. It does not withdraw an amber, it does not apply to a feed that
-     has produced no audio at all, and it never touches a red, which is
-     cleared only by audio or a hold. The sentence gives the total, never "the input has sound": the
-     room may have been silent for minutes since.
+   - **Amber, tally `QUIET`:** "Russian has been quiet for 24s, and the input
+     has had sound." — 20 seconds of sound with nothing back. Not yet called
+     a failure, because the console cannot tell why: music through the desk,
+     an interpreter in the room, and speech already in the feed's own
+     language all look like this. The number is the time since the feed's
+     last audio, which only grows; the count of sound is not printed for an
+     amber, because a silence can set it back.
+   - The counts run **from the feed's last audio**. A preacher's pause does
+     not reset them and neither does a reconnect — a dead feed that
+     reconnects is the same dead feed. Audio clears them, and a hold. Until
+     red is reached, 30 seconds of unbroken silence on the input **sets back
+     the progress toward red** — to nothing if the feed was not yet called
+     quiet, to the quiet threshold if it was — so that a cough and a door
+     across fifteen quiet minutes do not add up to two minutes of sound. So
+     red needs two minutes of sound with no half-minute silence inside it. An
+     amber is not withdrawn by a silence, and a red is cleared only by audio
+     or a hold. One rule for every feed, one that has not spoken yet included.
    - With nothing measuring the input, only the clock is left: a feed quiet
      past 30 seconds is named, in amber, and the tally stays `ON AIR` — on the
      clock alone every prayer would light the lamp. **Nothing turns red on
      this path.** It is reached when the browser refuses an audio context or
      the capture has ended. A page hidden long enough for the browser to slow
      its timer is NOT on this path: the probe still reads, and a slow tick's
-     sound is weighed by the time it stands for, up to ten seconds — an
-     extrapolation from the last fraction of a second it heard, so verdicts
+     sound or silence is weighed by the time it stands for, up to ten seconds —
+     an extrapolation from the last fraction of a second it heard, so verdicts
      there arrive in minutes rather than seconds (unverified in a browser).
    - Otherwise it says only what was measured: "The input has sound." (a
      level is sound, not a speaker), "Waiting for the speaker." when the input
