@@ -167,71 +167,476 @@ describe("Live rail log stability (the drawer-collapse regression)", () => {
   });
 });
 
-// The OUTPUT readout is the console's answer to "is the room hearing
-// anything?", and it answered "no utterance data on this engine" on every
-// remaining engine between the Azure removal and the Gemini counter — which is
-// what a silent production session was met with on 2026-08-17.
-describe("Live rail output telemetry", () => {
+// The band and the rail's clock are the console's answer to "is the room
+// hearing anything?". They replaced the OUTPUT section's Flowing / Silent
+// word (2026-11-13), which measured the same thing and said it in a corner —
+// and which could not tell a feed that had died from a preacher who had paused.
+describe("Live band health and the rail's shared clock", () => {
   let host: HTMLElement;
   beforeEach(() => {
     host = document.createElement("div");
     document.body.replaceChildren(host);
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-15T10:00:00Z"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
-  /// The state the console spends most of the week in, and the one a refactor
-  /// silently broke on 2026-09-08: deriving the readout from the CONFIGURED
-  /// feeds (which exist before Go Live, so routing can be confirmed) instead of
-  /// the RUNNING ones made a console in standby report "Silent" — the word this
-  /// product exists to make alarming.
-  it("says Standby, not Silent, before anything has started", () => {
+  const sentence = () => host.querySelector(".band-sentence")!.textContent;
+  const band = () => host.querySelector(".statusband")!;
+
+  /// One second of service: the speaker at `dbfs` (null = the meter is not
+  /// reporting, as when the console is behind the slides), then the tick.
+  const second = (store: AppStore, dbfs: number | null) => {
+    vi.setSystemTime(Date.now() + 1000);
+    if (dbfs !== null) store.noteInputLevel(dbfs);
+    store.sampleActivity();
+  };
+
+  /// The state the console spends most of the week in. A console in standby
+  /// must not print a health sentence, an empty timeline, or any word that
+  /// reads as silence.
+  it("shows the route, and no clock, before anything has started", () => {
     const { store } = makeStore();
     const screen = new LiveScreen(store);
     screen.mount(host);
     screen.update();
 
-    expect(host.querySelector(".outstate")!.textContent).toContain("Standby");
-    expect(host.querySelector(".outdetail")!.textContent).toBe("audio starts on Go Live");
-    // And no signal colour, because green here would read as live.
-    expect(host.querySelector(".outstate")!.className).toBe("outstate");
+    expect(host.querySelector<HTMLElement>(".band-say")!.style.display).toBe("none");
+    expect(host.querySelector<HTMLElement>(".route-summary")!.style.display).toBe("");
+    expect(host.querySelector<HTMLElement>(".trace-axis")!.style.display).toBe("none");
+    expect(host.querySelector(".feed-row .feed-state")!.textContent).toBe("standby");
+    expect(band().className).toBe("statusband state-idle");
   });
 
-  it("reads Flowing off a feed that is reporting spoken utterances", () => {
+  it("says the language is being spoken while it is", () => {
     const { store, channel } = makeStore();
-    channel.utterancesSpoken = 7;
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    for (let i = 0; i < 5; i += 1) {
+      channel.lastUtteranceAtMs = Date.now();
+      second(store, -20);
+    }
+    screen.update();
+
+    expect(sentence()).toBe("English is being spoken.");
+    expect(band().className).toBe("statusband");
+    // Both rows have something drawn on the clock.
+    expect(host.querySelectorAll(".trace-in i").length).toBeGreaterThan(0);
+    expect(host.querySelectorAll(".feed-row .trace i").length).toBeGreaterThan(0);
+  });
+
+  // Sound with nothing back is NAMED, not called a failure: a level cannot
+  // tell a preacher from a song or an interpreter (review, 2026-11-13).
+  it("names a feed the input has out-talked in amber, and writes it down", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
     channel.lastUtteranceAtMs = Date.now();
-    const screen = new LiveScreen(store);
-    screen.mount(host);
-    store.goLive();
+    second(store, -20);
+    for (let i = 0; i < 24; i += 1) second(store, -20);
     screen.update();
 
-    expect(host.querySelector(".outstate")!.textContent).toContain("Flowing");
-    expect(host.querySelector(".outdetail")!.textContent).toContain("7 spoken");
+    expect(sentence()).toMatch(/^English has been quiet for 2\ds, and the input has had sound\.$/);
+    expect(band().className).toBe("statusband");
+    expect(host.querySelector(".band-say")!.className).toBe("band-say warn");
+    // Not ON AIR: the lamp is the largest thing on the band.
+    expect(host.querySelector(".tally")!.textContent).toBe("Quiet");
+    expect(host.querySelector(".tally")!.className).toBe("tally warn");
+    expect(host.querySelector(".feed-row")!.className).toBe("feed-row trace-row warn");
+    expect(host.querySelector(".feed-row .feed-state")!.textContent).toBe("quiet");
+    expect(host.querySelector(".feed-row .trace .gap-warn")).not.toBeNull();
+    expect(host.querySelector(".log")!.textContent).toContain(
+      "English: quiet while the input has sound",
+    );
+
+    // It comes back: the band clears and the log says so.
+    channel.lastUtteranceAtMs = Date.now();
+    second(store, -20);
+    screen.update();
+    expect(host.querySelector(".band-say")!.className).toBe("band-say ok");
+    expect(host.querySelector(".log")!.textContent).toContain("English: speaking again");
   });
 
-  it("reads Silent when a live feed has spoken nothing for too long", () => {
+  // RED needs proof. Translated text arriving with no audio behind it is the
+  // 2026-08-17 service: healthy captions, a silent house.
+  it("turns the band and the tally red when text arrives with no audio", () => {
     const { store, channel } = makeStore();
-    channel.utterancesSpoken = 2;
-    channel.lastUtteranceAtMs = Date.now() - 120_000;
     const screen = new LiveScreen(store);
     screen.mount(host);
     store.goLive();
+    channel.lastUtteranceAtMs = Date.now();
+    second(store, -20);
+    for (let i = 0; i < 7; i += 1) {
+      channel.captions.lines = [{ id: 1, text: "word ".repeat(i + 1), isFinal: false }];
+      second(store, -20);
+    }
     screen.update();
 
-    expect(host.querySelector(".outstate")!.textContent).toContain("Silent");
+    expect(sentence()).toBe("English is translating, but no audio is coming out.");
+    expect(band().className).toBe("statusband failed");
+    expect(host.querySelector(".tally")!.textContent).toBe("Silent");
+    expect(host.querySelector(".tally")!.className).toBe("tally danger");
+    // A remote page left open across a deploy reads only this.
+    expect(store.remoteSnapshot().output.state).toBe("silent");
+    expect(store.remoteSnapshot().transport.health?.level).toBe("bad");
+    expect(host.querySelector(".feed-row .feed-state")!.textContent).toBe("silent");
+    expect(host.querySelector(".feed-row .trace .gap")!.className).toBe("gap");
+    expect(host.querySelector(".log")!.textContent).toContain(
+      "English: translating, but no audio is coming out",
+    );
   });
 
-  it("still refuses to invent a zero for an engine that counts nothing", () => {
+  // Before red, a real silence on the input sets back the progress toward
+  // it. It does NOT withdraw an amber already said: the feed has still not
+  // answered, and a silent room is not a recovery.
+  it("sets back progress toward red after thirty seconds of silence, and keeps the amber", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    channel.lastUtteranceAtMs = Date.now();
+    second(store, -20);
+    for (let i = 0; i < 100; i += 1) second(store, -20);
+    for (let i = 0; i < 35; i += 1) second(store, -70);
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("Quiet");
+    expect(host.querySelector(".log")!.textContent).not.toContain("speaking again");
+
+    // The hundred seconds before the silence no longer count toward red.
+    for (let i = 0; i < 60; i += 1) second(store, -20);
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("Quiet");
+    // The band gives the time since the feed's last audio, which only grows:
+    // a count that had been set back would read as the feed partly answering.
+    expect(sentence()).toBe("English has been quiet for 3 min, and the input has had sound.");
+    // And the verdict is written down once, not on every return.
+    expect(host.querySelector(".log")!.textContent!.split("quiet while the input").length).toBe(2);
+  });
+
+  // One rule for every feed. A feed that has not spoken yet keeps its amber
+  // through the gaps between a song, a reading and a silence — it is never
+  // sent back to ON AIR — and reaches red on a real stretch of sound.
+  it("holds amber on a feed that has never spoken, and reddens on the sermon", () => {
     const { store } = makeStore();
     const screen = new LiveScreen(store);
     screen.mount(host);
     store.goLive();
-    screen.update();
+    second(store, -70);
+    for (let round = 0; round < 3; round += 1) {
+      for (let i = 0; i < 45; i += 1) second(store, -20);
+      for (let i = 0; i < 40; i += 1) second(store, -70);
+      screen.update();
+      expect(host.querySelector(".tally")!.textContent).toBe("Quiet");
+    }
+    expect(sentence()).toBe("English has not spoken yet, and the input has had sound.");
+    expect(host.querySelector(".log")!.textContent!.split("quiet while the input").length).toBe(2);
 
-    // A dash for the count and no recency: the fake reports neither.
-    expect(host.querySelector(".outdetail")!.textContent).toBe("— spoken · none yet");
+    for (let i = 0; i < 120; i += 1) second(store, i % 10 === 0 ? -70 : -20);
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("Silent");
+    expect(sentence()).toBe("English has stayed silent through 2 min of sound on the input.");
   });
 
-  /// Two feeds, one dead. The readout used to sum the counts and take the
+  // Before anyone preaches: scattered room noise with long gaps must not add
+  // up on a feed that has had nothing to translate.
+  it("does not redden a never-spoken feed on scattered pre-service noise", () => {
+    const { store } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    for (let i = 0; i < 1200; i += 1) second(store, i % 45 < 5 ? -20 : -70);
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).not.toBe("Silent");
+  });
+
+  // On a slowed timer sound and stillness are weighed alike. Counted one per
+  // tick against sound's ten, three quiet ticks were three seconds, the
+  // set-back never came, and fifteen noises caught across an hour added up
+  // to 150 seconds of "sound": a red on a feed with nothing to translate.
+  it("sets back on a slowed timer after three quiet ticks, not thirty", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    channel.lastUtteranceAtMs = Date.now();
+    second(store, -70);
+    const slowTick = (dbfs: number) => {
+      vi.setSystemTime(Date.now() + 60_000);
+      store.noteInputLevel(dbfs);
+      store.sampleActivity();
+    };
+    for (let i = 0; i < 60; i += 1) slowTick(i % 4 === 0 ? -20 : -70);
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("On air");
+    expect(host.querySelector(".log")!.textContent).not.toContain("quiet while");
+  });
+
+  it("does not let scattered noise across a long quiet add up to a red", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    channel.lastUtteranceAtMs = Date.now();
+    second(store, -20);
+    // Forty minutes: one loud second, then forty quiet ones, over and over.
+    for (let i = 0; i < 2400; i += 1) second(store, i % 41 === 0 ? -20 : -70);
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("On air");
+    expect(host.querySelector(".log")!.textContent).not.toContain("silent through");
+  });
+
+  // Text ordinarily leads its audio by a moment. On a slowed timer that one
+  // observation was weighed as a minute of text with no audio: a false red on
+  // the route that is meant to be proof.
+  it("counts a caption change as one observation however slow the timer", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    channel.lastUtteranceAtMs = Date.now();
+    second(store, -70);
+    vi.setSystemTime(Date.now() + 60_000);
+    channel.captions.lines = [{ id: 1, text: "A new sentence", isFinal: false }];
+    store.noteInputLevel(-70);
+    store.sampleActivity();
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("On air");
+    expect(host.querySelector(".log")!.textContent).not.toContain("no audio is coming out");
+  });
+
+  // The guard for a slowed timer (not the measured case for a capturing
+  // Chrome tab; see lib/inputProbe): a tick can come once a minute.
+  // Counted as one second each, two minutes of sound took two hours there.
+  it("weighs a tick by the time it stands for when the browser slows the timer", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    channel.lastUtteranceAtMs = Date.now();
+    second(store, -20);
+    const slowTick = () => {
+      vi.setSystemTime(Date.now() + 60_000);
+      store.noteInputLevel(-20);
+      store.sampleActivity();
+    };
+    // One loud sample is not a verdict: it heard a fraction of a second.
+    slowTick();
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("On air");
+    slowTick();
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("Quiet");
+    // Red in minutes on a slowed timer, not the two hours a tick-per-second
+    // count took.
+    for (let i = 0; i < 10; i += 1) slowTick();
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("Silent");
+  });
+
+  it("escalates quiet to red at two minutes of input sound, and holds it", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    channel.lastUtteranceAtMs = Date.now();
+    second(store, -20);
+    for (let i = 0; i < 119; i += 1) second(store, -20);
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("Quiet");
+
+    for (let i = 0; i < 2; i += 1) second(store, -20);
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("Silent");
+    expect(band().className).toBe("statusband failed");
+    expect(sentence()).toBe("English has been silent through 2 min of sound on the input.");
+    expect(host.querySelector(".log")!.textContent).toContain(
+      "English: silent through two minutes of sound on the input",
+    );
+
+    // Five quiet minutes later it is still red: nothing came back.
+    for (let i = 0; i < 300; i += 1) second(store, -70);
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("Silent");
+    expect(host.querySelector(".log")!.textContent).not.toContain("speaking again");
+  });
+
+  // "Two minutes of sound" is a TOTAL. Counted inside the rail's three-minute
+  // window it meant two thirds of the last three, and a preacher who pauses
+  // never got there.
+  it("reaches red on a slowly paced sermon, where sound is half the seconds", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    channel.lastUtteranceAtMs = Date.now();
+    second(store, -20);
+    for (let i = 0; i < 250; i += 1) second(store, i % 2 === 0 ? -20 : -70);
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("Silent");
+  });
+
+  // Feeds reconnect about every ten minutes as a matter of course. A dead
+  // feed that reconnects is the same dead feed.
+  it("carries a count through a reconnect, and adds nothing during it", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    channel.lastUtteranceAtMs = Date.now();
+    second(store, -20);
+    for (let i = 0; i < 25; i += 1) second(store, -20);
+    channel.state = { kind: "reconnecting", attempt: 1 };
+    for (let i = 0; i < 10; i += 1) second(store, -20);
+    channel.state = { kind: "live" };
+    second(store, -20);
+    screen.update();
+
+    expect(host.querySelector(".tally")!.textContent).toBe("Quiet");
+    // 25 before, one after, and none of the ten in between: 94 more reach
+    // red, and 93 do not.
+    for (let i = 0; i < 93; i += 1) second(store, -20);
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("Quiet");
+    second(store, -20);
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("Silent");
+    expect(host.querySelector(".log")!.textContent).not.toContain("speaking again");
+
+    // And a red survives one too.
+    channel.state = { kind: "reconnecting", attempt: 1 };
+    second(store, -20);
+    channel.state = { kind: "live" };
+    second(store, -20);
+    screen.update();
+    expect(host.querySelector(".tally")!.textContent).toBe("Silent");
+  });
+
+  // Hold is how an operator tells the console a song is a song.
+  it("clears a verdict on a hold, without calling it a recovery", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    channel.lastUtteranceAtMs = Date.now();
+    second(store, -20);
+    for (let i = 0; i < 125; i += 1) second(store, -20);
+    channel.state = { kind: "holding" };
+    second(store, -20);
+    channel.state = { kind: "live" };
+    for (let i = 0; i < 5; i += 1) second(store, -20);
+    screen.update();
+
+    expect(host.querySelector(".tally")!.textContent).toBe("On air");
+    expect(host.querySelector(".log")!.textContent).not.toContain("speaking again");
+  });
+
+  it("holds red through a stretch with no text, and never downgrades it to amber", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    channel.lastUtteranceAtMs = Date.now();
+    second(store, -20);
+    for (let i = 0; i < 7; i += 1) {
+      channel.captions.lines = [{ id: 1, text: "word ".repeat(i + 1), isFinal: false }];
+      second(store, -20);
+    }
+    // A four-minute song: sound on the input, no text from the engine.
+    for (let i = 0; i < 240; i += 1) second(store, -20);
+    screen.update();
+
+    expect(host.querySelector(".tally")!.textContent).toBe("Silent");
+    expect(host.querySelector(".feed-row .feed-state")!.textContent).toBe("silent");
+    expect(host.querySelector(".log")!.textContent).not.toContain("quiet while");
+  });
+
+  // The log explains the service afterwards. A feed that stopped being quiet
+  // because it FAILED has not recovered.
+  it("does not log a recovery for a feed that failed while quiet", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    channel.lastUtteranceAtMs = Date.now();
+    for (let i = 0; i < 26; i += 1) second(store, -20);
+    channel.state = { kind: "failed", message: "gave up" };
+    second(store, -20);
+    screen.update();
+
+    expect(host.querySelector(".log")!.textContent).not.toContain("speaking again");
+  });
+
+  // With nothing measuring, the seconds are not counted for or against a
+  // feed and do not disturb what was measured before them. (They are DRAWN
+  // the same as a pause: the row has no third state.)
+  it("does not let unmeasured seconds rewrite what was measured before them", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    channel.lastUtteranceAtMs = Date.now();
+    for (let i = 0; i < 5; i += 1) second(store, -20);
+    for (let i = 0; i < 60; i += 1) second(store, null);
+    screen.update();
+    // The speech before the gap is still one unbroken run on the row.
+    expect(host.querySelectorAll(".trace-in i")).toHaveLength(1);
+  });
+
+  it("does not call a quiet room a fault", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    channel.lastUtteranceAtMs = Date.now();
+    second(store, -20);
+    // Two minutes of prayer: the meter reads, under the speech level.
+    for (let i = 0; i < 120; i += 1) second(store, -70);
+    screen.update();
+
+    expect(sentence()).toBe("Waiting for the speaker.");
+    expect(band().className).toBe("statusband");
+    expect(host.querySelector(".feed-row .feed-state")!.textContent).toBe("live");
+  });
+
+  it("does not count speech during a hold against the feed", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    channel.lastUtteranceAtMs = Date.now();
+    second(store, -20);
+    channel.state = { kind: "holding" };
+    for (let i = 0; i < 60; i += 1) second(store, -20);
+    channel.state = { kind: "live" };
+    for (let i = 0; i < 5; i += 1) second(store, -20);
+    screen.update();
+
+    expect(band().className).toBe("statusband");
+    expect(host.querySelector(".feed-row .feed-state")!.textContent).toBe("live");
+  });
+
+  /// The console behind the slides: the meter stops reporting, so there is no
+  /// speaker to compare against. The band must still name a feed that has been
+  /// quiet a long time, as the old readout did, rather than assume a pause.
+  it("falls back to the clock when the input is not being measured", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    channel.lastUtteranceAtMs = Date.now();
+    for (let i = 0; i < 120; i += 1) second(store, null);
+    screen.update();
+
+    expect(sentence()).toBe("English has been quiet for 2 min.");
+    expect(host.querySelector(".band-say")!.className).toBe("band-say warn");
+    expect(host.querySelector(".trace-speaker .trace-age")!.textContent).toBe("—");
+  });
+
+  /// Two feeds, one dead. The old readout once summed the counts and took the
   /// newest timestamp, so the healthy feed kept it green for both.
   it("names the feed that has gone quiet instead of averaging it away", () => {
     const settings = new Settings(fakeStorage());
@@ -256,25 +661,25 @@ describe("Live rail output telemetry", () => {
     const screen = new LiveScreen(store);
     screen.mount(host);
     store.goLive();
-    const now = Date.now();
-    feeds[0]!.utterancesSpoken = 40;
-    feeds[0]!.lastUtteranceAtMs = now - 2_000;
-    feeds[1]!.utterancesSpoken = 3;
-    feeds[1]!.lastUtteranceAtMs = now - 300_000;
+    feeds[1]!.lastUtteranceAtMs = Date.now();
+    for (let i = 0; i < 30; i += 1) {
+      feeds[0]!.lastUtteranceAtMs = Date.now();
+      second(store, -20);
+    }
     screen.update();
 
-    expect(host.querySelector(".outstate")!.textContent).toContain("Silent");
-    expect(host.querySelector(".outdetail")!.textContent).toBe(
-      "43 spoken · last 2s ago · silent: Russian",
-    );
+    expect(sentence()).toMatch(/^Russian has been quiet for (2\d|30)s, and the input has had sound\.$/);
+    const states = [...host.querySelectorAll(".feed-row .feed-state")].map((n) => n.textContent);
+    expect(states).toEqual(["live", "quiet"]);
 
-    // And the band: the second feed failing turns the whole strip.
+    // And a feed that gives up outright still turns the whole strip.
     feeds[1]!.state = { kind: "failed", message: "gave up" };
     feeds[1]!.lastError = "gave up";
     feeds[1]!.onChange?.();
     screen.update();
     expect(host.querySelector(".tally")!.textContent).toBe("Failed");
     expect(host.querySelector(".band-error")!.textContent).toBe("Russian: gave up");
+    expect(sentence()).toBe("Russian has stopped translating.");
   });
 });
 
@@ -409,7 +814,11 @@ describe("Live rail on-demand feeds", () => {
     // Where a configured feed names a Dante channel, this names the truth: it
     // is not going anywhere in the building.
     expect(rows[1]?.textContent).toContain("on request · phones");
-    expect(rows[1]?.textContent).toContain("7 utt");
+    // It reports when it last spoke like any feed, but has no row on the
+    // speaker's clock: it is not held to the room's speaker.
+    expect(rows[1]?.querySelector(".trace-age")?.textContent).toBe("—");
+    expect(rows[1]?.querySelector<HTMLElement>(".trace")?.style.visibility).toBe("hidden");
+    expect(rows[0]?.querySelector<HTMLElement>(".trace")?.style.visibility).toBe("");
   });
 
   it("names the extras against the ceiling in the Listeners card", async () => {

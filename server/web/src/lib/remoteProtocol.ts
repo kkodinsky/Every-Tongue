@@ -137,6 +137,10 @@ export interface RemoteSnapshot {
     /// the console's tally shows, for the same reason: with two languages on
     /// air, following the first one lets the second die behind a green light.
     kind: string;
+    /// The console's band sentence and its level (lib/consoleView
+    /// SessionHealth). Optional: an older console does not send it, and the
+    /// remote then falls back to the tally and OUTPUT reading alone.
+    health?: { level: "idle" | "ok" | "warn" | "bad"; sentence: string; quiet?: true };
     /// Reconnect attempt, when that is the state.
     attempt?: number;
     live: boolean;

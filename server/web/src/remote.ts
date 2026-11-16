@@ -667,10 +667,26 @@ function render(snapshot: RemoteSnapshot): void {
   latest = snapshot;
   showAwaiting(false);
 
-  const { cls, label } = tallyFor(snapshot.transport.kind, snapshot.transport.attempt);
+  // The console's own band reading, when it sends one (lib/remoteProtocol).
+  // Read defensively like everything else off the wire; absent on an older
+  // console, and then the tally and OUTPUT below stand alone as before.
+  const sent = snapshot.transport.health;
+  const health =
+    sent && typeof sent.sentence === "string" && ["idle", "ok", "warn", "bad"].includes(sent.level)
+      ? {
+          level: sent.level,
+          sentence: sent.sentence,
+          ...(sent.quiet === true ? { quiet: true as const } : {}),
+        }
+      : null;
+  const { cls, label } = tallyFor(
+    snapshot.transport.kind,
+    snapshot.transport.attempt,
+    health ?? undefined,
+  );
   tally.className = `tally ${cls}`;
   tally.textContent = label;
-  const failed = snapshot.transport.kind === "failed";
+  const failed = snapshot.transport.kind === "failed" || health?.level === "bad";
   band.className = `statusband${snapshot.transport.live ? "" : " state-idle"}${failed ? " failed" : ""}`;
 
   // The transport is one slot, exactly as on the console: armed while idle,
@@ -724,12 +740,49 @@ function render(snapshot: RemoteSnapshot): void {
   // the two surfaces must not disagree about which controls a standby console
   // has.
   volumeRow.hidden = !snapshot.transport.live;
-  const word = { standby: "Standby", flowing: "Flowing", silent: "Silent" }[snapshot.output.state];
-  outState.className = `outstate${
-    snapshot.output.state === "standby" ? "" : snapshot.output.state === "flowing" ? " ok" : " warn"
-  }`;
+  // OUTPUT says the band's verdict in the band's own words, so the device
+  // cannot show one word over a sentence that means another. "Flowing" is
+  // only ever said when audio flowed (the console's wall-clock reading), and
+  // "Silent" is kept for the red alarm alone. With no band reading — an older
+  // console — the old three words stand.
+  const live = snapshot.transport.live && health !== null && health.level !== "idle";
+  const old = {
+    word: { standby: "Standby", flowing: "Flowing", silent: "Silent" }[snapshot.output.state],
+    cls:
+      snapshot.output.state === "standby"
+        ? ""
+        : snapshot.output.state === "flowing"
+          ? " ok"
+          : " warn",
+  };
+  const { word, cls: outCls } = !live
+    ? old
+    : health.level === "bad"
+      ? // The tally's own word, so a feed that FAILED is not called Silent
+        // here under a tally that says Failed.
+        { word: label, cls: " bad" }
+      : health.quiet === true
+        ? { word: "Quiet", cls: " warn" }
+        : health.level === "warn"
+          ? // A hold or a reconnect has the tally's own word. The one warn
+            // with a lit ON AIR tally is a feed quiet on the clock alone, and
+            // "On air" over that sentence would be the contradiction again.
+            // A hold is asked for before any feed reports holding, so it is
+            // read from the hold itself, not from the feeds' state.
+            {
+              word: snapshot.transport.holding
+                ? "On hold"
+                : snapshot.transport.kind === "live"
+                  ? "Quiet"
+                  : label,
+              cls: " warn",
+            }
+          : snapshot.output.state === "flowing"
+            ? { word: "Flowing", cls: " ok" }
+            : { word: "Waiting", cls: "" };
+  outState.className = `outstate${outCls}`;
   outWord.textContent = word;
-  outDetail.textContent = snapshot.output.detail;
+  outDetail.textContent = live ? health.sentence : snapshot.output.detail;
 
   renderFeeds(snapshot);
   // A setup block this build cannot read (a later console's shape) must not

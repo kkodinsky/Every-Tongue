@@ -868,6 +868,42 @@ label.hint,
   font-weight: 400;
 }
 
+/* The band's sentence: what the session is doing, in the Hand, at a size that
+   reads from arm's length. The line under it is the configuration the route
+   summary used to carry alone. */
+.band-say {
+  flex: 1;
+  min-width: 280px;
+}
+
+.band-sentence {
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.005em;
+  color: var(--text);
+  transition: color var(--t-state) var(--ease-out);
+}
+
+.band-say.warn .band-sentence {
+  color: var(--warn);
+}
+
+/* --danger as INK on the band's panel is 4.3:1; this lift of the same red is
+   6.1:1, for a sentence that has to be read, not just noticed. */
+.band-say.bad .band-sentence {
+  color: #ef7a66;
+}
+
+.band-facts {
+  margin-top: 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  letter-spacing: 0.04em;
+  color: var(--dim-text);
+}
+
 .band-controls {
   margin-left: auto;
   display: flex;
@@ -883,22 +919,20 @@ label.hint,
 /* The rail: the whole signal path in one dense strip — INPUT · ENGINE ·
    OUTPUT · LISTENERS in signal order, under the loom it supports. */
 .signal-chain {
-  grid-template-columns: 1.3fr 1fr 0.9fr 1fr;
+  grid-template-columns: 1.15fr 2fr 1fr;
   margin-bottom: 12px;
 }
 
+/* Narrower, the clock keeps its width: INPUT beside TRANSLATION, and
+   LISTENERS under both. A three-minute scale squeezed into a third of a
+   laptop screen stops showing a twenty-second gap. */
 @media (max-width: 1360px) {
   .signal-chain {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr 1.7fr;
   }
-  .signal-chain > .chassis-section {
+  .signal-chain > .sec-listeners {
+    grid-column: 1 / -1;
     border-left: none;
-    border-top: none;
-  }
-  .signal-chain > .chassis-section:nth-child(even) {
-    border-left: 1px solid var(--hairline);
-  }
-  .signal-chain > .chassis-section:nth-child(n + 3) {
     border-top: 1px solid var(--hairline);
   }
 }
@@ -1100,12 +1134,152 @@ label.hint,
 
 /* MARK: - Feeds */
 
-/* Feeds are compact chips on the rail, not cards competing with the loom. */
+/* Feeds are rows on the rail's shared clock, one under the other so their
+   timelines line up with the speaker's. */
 .feed-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 8px;
   margin-bottom: 4px;
+}
+
+/* MARK: - The shared clock
+
+   Speaker and feeds on one three-minute scale. A pause is a gap in every row;
+   a fault is a gap in one. Nothing here animates: the bars are redrawn once a
+   second, which is a reading changing, not motion. */
+.trace-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.trace-engine {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+.trace-engine .engine-line,
+.trace-engine .key-line {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dim-text);
+}
+
+.trace-row {
+  display: grid;
+  grid-template-columns: 132px 1fr 84px;
+  gap: 14px;
+  align-items: center;
+}
+
+.trace-row .feed-head {
+  display: block;
+  margin: 0;
+  min-width: 0;
+}
+
+.trace-row .feed-chan {
+  display: block;
+  margin-top: 3px;
+}
+
+.trace-row .feed-foot {
+  display: block;
+  text-align: right;
+}
+
+.trace-row .feed-state {
+  justify-content: flex-end;
+}
+
+/* The speaker is not a feed: no tile, no lamp. Padded to the tiles' own inset
+   so its bars sit on the same scale as theirs. */
+.trace-speaker {
+  padding: 8px 12px 9px;
+  border: 1px solid transparent;
+  margin-bottom: 8px;
+}
+
+.trace-age {
+  display: block;
+  margin-top: 3px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dim-text);
+}
+
+.trace {
+  position: relative;
+  height: 12px;
+  background: var(--well);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.trace i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 2px;
+  background: var(--signal);
+}
+
+/* The speaker's bars are unlit ink: lamp gold is for what is on air. */
+.trace-in i {
+  background: #8f8b80;
+}
+
+/* Where a stalled feed stopped. Hatched so it is a different SHAPE from sound
+   and from silence, not only a different colour. */
+.trace i.gap {
+  background: repeating-linear-gradient(
+    135deg,
+    rgba(217, 85, 63, 0.7) 0 3px,
+    transparent 3px 6px
+  );
+  outline: 1px solid var(--danger);
+  outline-offset: -1px;
+}
+
+.trace i.gap-warn {
+  background: repeating-linear-gradient(
+    135deg,
+    rgba(240, 180, 41, 0.6) 0 3px,
+    transparent 3px 6px
+  );
+  outline-color: var(--warn);
+}
+
+.trace-axis {
+  display: grid;
+  grid-template-columns: 132px 1fr 84px;
+  gap: 14px;
+  padding: 0 12px;
+  margin: 2px 0 8px;
+}
+
+.trace-axis div {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--dim-text);
+}
+
+@media (max-width: 880px) {
+  .trace-row,
+  .trace-axis {
+    grid-template-columns: 96px 1fr 68px;
+    gap: 10px;
+  }
 }
 
 .feed-row {
@@ -1672,6 +1846,21 @@ input[type="checkbox"] {
   font-size: 12.5px;
   line-height: 1.5;
   color: var(--muted);
+}
+
+/* The control that satisfies the step, under the sentence that asks for it. */
+.setup-act {
+  display: block;
+  margin-top: 8px;
+}
+
+/* What the step was passed on. Telemetry, so the Meter. */
+.setup-proof {
+  margin-top: 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--dim-text);
 }
 
 /* MARK: - The walkthrough

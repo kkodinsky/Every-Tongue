@@ -98,8 +98,18 @@ export interface SetupStep {
   /// where the explanation lives, so a first run reads as instructions and a
   /// ready console reads as a status list.
   fix: string | null;
+  /// The control that satisfies an unmet step, carried by the step itself so
+  /// the screen puts it where the problem is named. A step that only told the
+  /// volunteer which other screen to go to made the newest person in the booth
+  /// learn the console's layout before they could finish a soundcheck.
+  action?: SetupAction;
+  /// What was measured, on a step that completes on evidence: the level the
+  /// meter saw. Never on a step that is merely configured.
+  proof?: string;
   state: StepState;
 }
+
+export type SetupAction = "refresh-devices" | "test-output";
 
 /// A flattened reading of settings + probed device state. Flat and plain so
 /// the rules below can be unit-tested without a store, an AudioContext, or a
@@ -123,6 +133,9 @@ export interface SetupSnapshot {
   /// The input meter has seen signal this session. Proof, not configuration:
   /// a device can be selected correctly and still be carrying nothing.
   inputHasSignal: boolean;
+  /// The loudest level the meter has seen, for the step's proof line. Optional
+  /// so snapshots that predate it (tests, the remote's mirror) carry none.
+  inputPeakDbfs?: number | null;
   /// Result of the last "Test audio output" run, or null if it has not been
   /// run since this page loaded. Deliberately not persisted — a pass from last
   /// Sunday says nothing about today's cabling.
@@ -238,6 +251,10 @@ function inputStep(snapshot: SetupSnapshot): SetupStep {
       : snapshot.inputHasSignal
         ? null
         : "No signal yet. Talk into the microphone the desk is sending and watch the meter below.",
+    ...(snapshot.devicesAvailable ? {} : { action: "refresh-devices" as const }),
+    ...(snapshot.inputHasSignal && typeof snapshot.inputPeakDbfs === "number"
+      ? { proof: `heard at ${Math.round(snapshot.inputPeakDbfs)} dBFS` }
+      : {}),
     state: snapshot.inputHasSignal ? "done" : "todo",
   };
 }
@@ -257,12 +274,13 @@ function outputStep(snapshot: SetupSnapshot): SetupStep {
     value: device,
     fix:
       snapshot.outputTest === "muted"
-        ? "The volume fader is at mute, so the test tone had nothing to play. Raise it, then run Test audio output again."
+        ? "The volume fader is at mute, so the test tone had nothing to play. Raise it, then send the tone again."
         : snapshot.outputTest === "fail"
-          ? "The test tone failed. Check the device and its channel in Settings → Audio."
+          ? "The test tone failed. Check the device and its channel in Settings → Audio, then send it again."
           : snapshot.untestedOutputs.length > 0
-            ? `Not tested yet on ${snapshot.untestedOutputs.join(", ")}. Run Test audio output in Settings → Audio — every output beeps at once, so check each headset hears it.`
-            : "Not tested yet. Run Test audio output in Settings → Audio and listen for the beep.",
+            ? `Not tested yet on ${snapshot.untestedOutputs.join(", ")}. Send the test tone — every output beeps at once, so check each headset hears it.`
+            : "Not tested yet. Send the test tone and listen for the beep.",
+    action: "test-output",
     state: "todo",
   };
 }
