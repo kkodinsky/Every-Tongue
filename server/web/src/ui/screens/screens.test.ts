@@ -4,12 +4,7 @@ import { Settings } from "../../lib/settings";
 import { AppStore, type ChannelHandle } from "../store";
 import { SignalClient } from "../../lib/signaling";
 import { fakeStorage, offlineSignal, silentRouter } from "../testing/fakes";
-import {
-  LiveScreen,
-  RESTART_ASKING_WORD,
-  RESTART_CONFIRM_MIN_MS,
-  RESTART_CONFIRM_MS,
-} from "./liveScreen";
+import { LiveScreen, RESTART_CONFIRM_MIN_MS, RESTART_CONFIRM_MS } from "./liveScreen";
 import { SettingsScreen } from "./settingsScreen";
 
 class FakeChannel implements ChannelHandle {
@@ -837,7 +832,7 @@ describe("Live rail per-feed restart", () => {
       const { feeds } = live();
       buttons()[1]!.click();
       expect(feeds.map((f) => f.restarts)).toEqual([0, 0]);
-      expect(buttons().map((b) => b.textContent)).toEqual(["Restart", RESTART_ASKING_WORD]);
+      expect(buttons().map((b) => b.textContent)).toEqual(["Restart", "Use 10 min?"]);
       expect(buttons()[1]!.title).toBe(
         "Press again to restart Korean. This may use up to 10 minutes of included time.",
       );
@@ -855,7 +850,7 @@ describe("Live rail per-feed restart", () => {
       wait(RESTART_CONFIRM_MIN_MS - 1);
       buttons()[1]!.click();
       expect(feeds[1]!.restarts).toBe(0);
-      expect(buttons()[1]!.textContent).toBe(RESTART_ASKING_WORD);
+      expect(buttons()[1]!.textContent).toBe("Use 10 min?");
     });
 
     it("withdraws the question when it is not answered, and asks again", () => {
@@ -867,7 +862,7 @@ describe("Live rail per-feed restart", () => {
       // A late press is a first press, even before a redraw has caught up.
       buttons()[1]!.click();
       expect(feeds[1]!.restarts).toBe(0);
-      expect(buttons()[1]!.textContent).toBe(RESTART_ASKING_WORD);
+      expect(buttons()[1]!.textContent).toBe("Use 10 min?");
     });
 
     it("does not let a press on one language answer for another", () => {
@@ -876,7 +871,7 @@ describe("Live rail per-feed restart", () => {
       wait(1000);
       buttons()[1]!.click();
       expect(feeds.map((f) => f.restarts)).toEqual([0, 0]);
-      expect(buttons().map((b) => b.textContent)).toEqual([RESTART_ASKING_WORD, RESTART_ASKING_WORD]);
+      expect(buttons().map((b) => b.textContent)).toEqual(["Use 10 min?", "Use 10 min?"]);
     });
 
     it("withdraws the question when the feed starts reconnecting by itself", () => {
@@ -888,8 +883,24 @@ describe("Live rail per-feed restart", () => {
       expect(buttons()[1]!.disabled).toBe(true);
     });
 
-    it("says what it may cost in the word itself, where a touch screen shows it", () => {
-      expect(RESTART_ASKING_WORD).toBe("Use 10 min?");
+    it("shows what is left when that is less than a slice, and that nothing is", () => {
+      const { store, screen, feeds } = live();
+      const left = vi.spyOn(store, "included", "get");
+      left.mockReturnValue({ seconds: 4 * 60, trialAvailable: false });
+      buttons()[1]!.click();
+      expect(buttons()[1]!.textContent).toBe("Use 4 min?");
+      expect(buttons()[1]!.title).toBe(
+        "Press again to restart Korean. This may use the last 4 minutes of included time.",
+      );
+      // Another feed renews while the question is up: the word follows.
+      left.mockReturnValue({ seconds: 0, trialAvailable: false });
+      screen.update();
+      expect(buttons()[1]!.textContent).toBe("0 min left");
+      expect(buttons()[1]!.title).toContain("this language will stop unless time has been added");
+      // Shown, not enforced: the reading can be behind.
+      wait(1000);
+      buttons()[1]!.click();
+      expect(feeds[1]!.restarts).toBe(1);
     });
 
     it("does not take a held Enter for the second press", () => {

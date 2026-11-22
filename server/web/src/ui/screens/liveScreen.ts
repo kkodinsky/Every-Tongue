@@ -5,7 +5,7 @@ import { feedViews, spokenAge, tallyFor, type SessionHealth } from "../../lib/co
 import { joinUrl, LISTEN_PATH, qrElement, wifiPayload } from "../../lib/joinQr";
 import { DBFS_FLOOR, faderLabel } from "../../lib/audioMath";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "../../lib/noiseGate";
-import { INCLUDED_SLICE_MINUTES, keyLine } from "../../lib/setup";
+import { keyLine, restartCost } from "../../lib/setup";
 import type { TranslationState } from "../../lib/stateMachine";
 import { clockTime, el, formatElapsed, holdInert, pointerHeld } from "../dom";
 import type { AppStore } from "../store";
@@ -17,8 +17,6 @@ import type { Screen } from "./screen";
 /// second is what stops a double-click from being both presses.
 export const RESTART_CONFIRM_MS = 6_000;
 export const RESTART_CONFIRM_MIN_MS = 400;
-/// What Restart reads while it asks: the most a restart can cost.
-export const RESTART_ASKING_WORD = `Use ${INCLUDED_SLICE_MINUTES} min?`;
 
 /// The operating surface. Built once; `update` patches state in place. The
 /// caption list is reconciled by line id so it never gets rebuilt out from
@@ -1026,11 +1024,14 @@ export class LiveScreen implements Screen {
       const armed = refs.armedAtMs !== 0;
       refs.language = fact.language;
       refs.restart.disabled = !can;
-      const restartWord = armed ? RESTART_ASKING_WORD : "Restart";
+      // What it would cost, read each redraw: the balance moves under a
+      // question that is already up when another feed renews.
+      const cost = restartCost(this.store.included);
+      const restartWord = armed ? cost.word : "Restart";
       if (refs.restart.textContent !== restartWord) refs.restart.textContent = restartWord;
       refs.restart.classList.toggle("asking", armed);
       const restartLabel = armed
-        ? `Restart ${feed.name}: press again to confirm. This may use up to ${INCLUDED_SLICE_MINUTES} minutes of included time.`
+        ? `Restart ${feed.name}: press again to confirm. ${cost.detail}`
         : `Restart ${feed.name}`;
       if (refs.restart.getAttribute("aria-label") !== restartLabel) {
         refs.restart.setAttribute("aria-label", restartLabel);
@@ -1038,7 +1039,7 @@ export class LiveScreen implements Screen {
       // A greyed button says why, in the one place a button can.
       const connecting = fact.kind === "connecting" || fact.kind === "reconnecting";
       const restartTitle = armed
-        ? `Press again to restart ${feed.name}. This may use up to ${INCLUDED_SLICE_MINUTES} minutes of included time.`
+        ? `Press again to restart ${feed.name}. ${cost.detail}`
         : can
         ? `Reconnect ${feed.name} only. Other languages keep going.`
         : connecting

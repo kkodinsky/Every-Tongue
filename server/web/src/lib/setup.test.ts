@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   INCLUDED_SLICE_MINUTES,
+  restartCost,
   canOperate,
   credentialFor,
   formatIncluded,
@@ -231,5 +232,27 @@ describe("INCLUDED_SLICE_MINUTES", () => {
     const { readFileSync } = await import("node:fs");
     const server = readFileSync(new URL("../../../api/gemini-token.ts", import.meta.url), "utf8");
     expect(server).toContain(`const SLICE_SECONDS = ${INCLUDED_SLICE_MINUTES} * 60;`);
+  });
+});
+
+describe("restartCost", () => {
+  const left = (seconds: number) => restartCost({ seconds, trialAvailable: false }).word;
+  it("is a whole slice when the balance covers one or is not known", () => {
+    expect(restartCost(null).word).toBe("Use 10 min?");
+    expect(left(600)).toBe("Use 10 min?");
+    expect(left(541)).toBe("Use 10 min?");
+    expect(left(90 * 60)).toBe("Use 10 min?");
+  });
+  it("is what is left when that is less than a slice", () => {
+    expect(left(540)).toBe("Use 9 min?");
+    expect(left(61)).toBe("Use 2 min?");
+    expect(left(1)).toBe("Use 1 min?");
+    expect(restartCost({ seconds: 30, trialAvailable: false }).detail).toBe(
+      "This may use the last 1 minute of included time.",
+    );
+  });
+  it("says so when nothing is left", () => {
+    expect(left(0)).toBe("0 min left");
+    expect(left(-5)).toBe("0 min left");
   });
 });

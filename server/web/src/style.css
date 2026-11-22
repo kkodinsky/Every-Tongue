@@ -1217,9 +1217,13 @@ label.hint,
   margin-top: 3px;
 }
 
+/* As wide as the longest age ("188m ago"), so Restart does not slide under
+   the pointer between two presses when "now" becomes "2s ago". */
 .feed-meta .trace-age {
   margin-top: 0;
   white-space: nowrap;
+  min-width: 8ch;
+  text-align: right;
 }
 
 /* The quiet button, at the size of the telemetry it sits beside. One per

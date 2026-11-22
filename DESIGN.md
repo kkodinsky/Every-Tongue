@@ -303,7 +303,10 @@ a transmission map, top to bottom:
    Restart says why in its tooltip. On included time a restart may buy a new
    slice (a running feed abandons the one it is on), so it is asked for
    twice: the first press changes the word to `Use 10 min?` (the most a
-   restart can cost) at full text strength and restarts nothing; a second
+   restart can cost; `Use 4 min?` when that is all the balance holds, and
+   `0 min left` when nothing is, where a restart stops the feed) at full
+   text strength and restarts nothing. The balance is shown, never enforced:
+   it is the console's last reading. A second
    press on the same tile, between 0.4 and 6 seconds later, restarts, and
    otherwise the word goes back. A held Enter is one press. No colour, no
    dialog — the word is the warning. The event log says so too, judged the
