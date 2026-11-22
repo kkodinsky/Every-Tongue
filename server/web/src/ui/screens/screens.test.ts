@@ -38,6 +38,8 @@ class FakeChannel implements ChannelHandle {
   restart() {
     this.restarts += 1;
   }
+  /// Undefined, like an engine that leaves the judgement to its state.
+  canRestart?: boolean;
 }
 
 const makeStore = () => {
@@ -779,8 +781,12 @@ describe("Live rail per-feed restart", () => {
       "Restart English",
       "Restart Korean",
     ]);
+    const asked = vi.spyOn(store, "restartFeed");
     buttons()[1]!.click();
     expect(feeds.map((f) => f.restarts)).toEqual([0, 1]);
+    // With the language the tile was drawn with, so a feed that has shifted
+    // position since is not restarted by a press meant for another.
+    expect(asked).toHaveBeenCalledWith(1, "ko");
   });
 
   it("is disabled while that feed is already reconnecting, and only on that tile", () => {
@@ -793,7 +799,12 @@ describe("Live rail per-feed restart", () => {
     expect(buttons().map((b) => b.disabled)).toEqual([false, true]);
     // And the greyed one says why.
     expect(buttons()[0]!.title).toContain("Reconnect English only");
-    expect(buttons()[1]!.title).toContain("already connecting");
+    expect(buttons()[1]!.title).toBe("Korean is already connecting.");
+    // The other reason a channel declines: an on-request feed left empty.
+    feeds[1]!.state = { kind: "live" };
+    feeds[1]!.canRestart = false;
+    screen.update();
+    expect(buttons()[1]!.title).toBe("Nobody is listening to Korean.");
   });
 });
 

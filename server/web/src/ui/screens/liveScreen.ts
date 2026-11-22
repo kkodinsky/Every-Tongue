@@ -979,9 +979,12 @@ export class LiveScreen implements Screen {
         refs.restart.setAttribute("aria-label", restartLabel);
       }
       // A greyed button says why, in the one place a button can.
+      const connecting = fact.kind === "connecting" || fact.kind === "reconnecting";
       const restartTitle = can
         ? `Reconnect ${feed.name} only. Other languages keep going.`
-        : `${feed.name} is already connecting, or nobody is listening to it.`;
+        : connecting
+          ? `${feed.name} is already connecting.`
+          : `Nobody is listening to ${feed.name}.`;
       if (refs.restart.title !== restartTitle) refs.restart.title = restartTitle;
       refs.row.className = `feed-row trace-row ${feed.cls}`.trim();
       // A phone-only feed has no row on the clock: it is not held to the

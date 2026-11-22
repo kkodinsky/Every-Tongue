@@ -1741,21 +1741,17 @@ export class AppStore {
     const channel = [...this.channels, ...this.onDemandChannels][index]!;
     if (language !== undefined && channel.targetLanguage !== language) return;
     // Read before the restart, and said in the log because nothing else on
-    // the screen tells the operator a press costs anything. A RUNNING feed on
-    // included time is on a slice it bought; the restart abandons it and buys
-    // another, always. A failed or connecting one usually buys too, but not
-    // always (a token never used, or a wait before spending more), so of
-    // those the log says "may".
-    const running = channel.state.kind === "live" || channel.state.kind === "holding";
+    // the screen tells the operator a press costs anything. "May", because
+    // the purchase is decided inside the start that follows and does not
+    // always happen: a token never used is reused, a feed that has bought
+    // too much lately waits, and a key added in Settings since takes over.
     const included = typeof channel.paidUntilMs === "number";
     if (channel.restart!() !== false) {
       this.errorLog.record(
         this.now(),
         "state",
         `${geminiTargetName(channel.targetLanguage)}: restarted by the operator` +
-          (included
-            ? ` — this ${running ? "uses" : "may use"} a new slice of included time`
-            : ""),
+          (included ? " — this may use a new slice of included time" : ""),
       );
     }
     this.emit();

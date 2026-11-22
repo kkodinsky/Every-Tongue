@@ -300,9 +300,9 @@ a transmission map, top to bottom:
    of those states, unchanged, for 45 seconds: a start that hangs must not
    grey out the one control for a stuck language. Disabled on an on-request
    feed once the console has marked it as having no listeners. A disabled
-   Restart says why in its tooltip. On included time, restarting a running
-   feed abandons its slice and buys another, and the event log says so; with
-   no time left to buy, that feed stops. At 880px
+   Restart says why in its tooltip. On included time a restart may buy a new
+   slice (a running feed abandons the one it is on), and the event log says
+   so; with no time left to buy, that feed stops. At 880px
    and under the tile stacks Restart over the age, so its height does not
    change when a language first speaks. The paired remote does not have it.
 4. **Routing & devices** — read-only route table + device line folded into

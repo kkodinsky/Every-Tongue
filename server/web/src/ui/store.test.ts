@@ -837,23 +837,20 @@ describe("AppStore with two feeds", () => {
     expect(store.errorLog.entries.map((e) => e.message).join("\n")).not.toContain("restarted");
   });
 
-  it("says in the log that restarting a running feed on included time costs a slice", () => {
+  // "May": the purchase is decided inside the start that follows.
+  it("says in the log that a restart on included time may cost a slice", () => {
     feeds[1]!.paidUntilMs = Date.now() + 60_000;
-    store.restartFeed(1);
-    expect(store.errorLog.entries.map((e) => e.message)).toContain(
-      "Russian: restarted by the operator — this uses a new slice of included time",
-    );
-  });
-
-  // A failed feed may buy nothing: a token never used, or a wait before
-  // spending more. The log must not record a purchase that did not happen.
-  it("says only that it may cost, of a feed that is not running", () => {
-    feeds[1]!.paidUntilMs = Date.now() + 60_000;
-    feeds[1]!.drive({ state: { kind: "failed", message: "gave up" } });
     store.restartFeed(1);
     expect(store.errorLog.entries.map((e) => e.message)).toContain(
       "Russian: restarted by the operator — this may use a new slice of included time",
     );
+  });
+
+  it("says nothing about cost on the organization's own key", () => {
+    store.restartFeed(1);
+    const messages = store.errorLog.entries.map((e) => e.message);
+    expect(messages).toContain("Russian: restarted by the operator");
+    expect(messages.join("\n")).not.toContain("slice");
   });
 
   // On-request feeds leave from the middle of the list. A press on a tile
