@@ -1596,6 +1596,40 @@ describe("AppStore — the stored event log", () => {
     expect(store.eventOutbox.pending).toBe(0);
   });
 
+  /// THE ONE THAT MATTERS. A session's organization used to follow the
+  /// account: sign in as someone else while a service ran and the rest of
+  /// that service's log was filed, under its own session id, where the
+  /// newcomer's operators could read it.
+  it("keeps a running session's lines with the organization that started it, whoever signs in meanwhile", async () => {
+    const { store, sent, signIn, signOut } = rig();
+    store.goLive();
+    signOut();
+    signIn("c2");
+    store.errorLog.record(1, "error", "Korean: stalled");
+    store.stopLive();
+    await settled();
+    // Nothing of it goes to c2, which is who is signed in.
+    expect(sent).toHaveLength(0);
+    const held = store.eventOutbox.pending;
+    expect(held).toBeGreaterThanOrEqual(3);
+
+    // Outside the session, c2's own lines are c2's.
+    store.errorLog.record(2, "state", "theirs");
+    await store.eventOutbox.flush();
+    expect(sent.flatMap((s) => s.batch).map((e) => e.message)).toEqual(["theirs"]);
+    expect(sent.every((s) => s.churchId === "c2")).toBe(true);
+
+    // And the session is delivered whole when its own organization is back.
+    signOut();
+    signIn("c1");
+    await settled();
+    const ours = sent.filter((s) => s.churchId === "c1").flatMap((s) => s.batch);
+    expect(ours.map((e) => e.message)).toContain("Korean: stalled");
+    expect(ours.at(-1)!.message).toBe("session ended");
+    expect(new Set(ours.map((e) => e.sessionId)).size).toBe(1);
+    expect(store.eventOutbox.pending).toBe(0);
+  });
+
   it("does not hand a signed-out session to a different organization that signs in next", async () => {
     const { store, sent, signIn, signOut } = rig();
     store.errorLog.record(1, "state", "ours");

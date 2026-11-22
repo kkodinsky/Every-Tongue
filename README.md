@@ -101,7 +101,7 @@ is at the desk that week.
   closes on any field it does not recognise. There is no second engine to fall
   back to, so the fallback is a human interpreter.
 - **Audio is never recorded or stored.** It passes through and is gone.
-- **The event log is stored, for 90 days, when the console is signed in.** Its
+- **The event log is stored when the console is signed in, and readable for 90 days.** Its
   lines — language names, audio device names, room codes, connection states,
   error messages — are kept with the organization's account so a past service
   can be read back (Live → Event log → Past sessions). Never captions, audio

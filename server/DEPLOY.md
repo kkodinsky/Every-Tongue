@@ -229,11 +229,15 @@ a service can be read back after the laptop that ran it has been reloaded.
 - The function checks membership, takes at most 200 lines a batch and 5,000 a
   day per organization, cuts a line at 500 characters, and ignores a line id
   it already holds, so a batch sent twice stores once.
-- Lines are kept 90 days. An organization's old lines are removed whenever its
-  console sends new ones. If `pg_cron` is enabled (Database → Extensions), the
-  migration also schedules a nightly `prune_console_events()` that reaches
-  organizations which have stopped sending; **enable `pg_cron` before applying
-  the migration** if you want that job, or schedule it by hand afterwards:
+- Lines are kept 90 days. Past that, row-level security stops returning a line
+  to the organization's members whether or not it has been deleted yet.
+  Deleting happens in two places: an organization's old lines are removed
+  whenever its console sends new ones, and a nightly `prune_console_events()`
+  removes everyone's. **The nightly job needs `pg_cron`** (Database →
+  Extensions). Enable it before applying the migration, which then schedules
+  the job; without it, the lines of an organization that has stopped sending
+  stay in the table (unreadable to its members, readable to the service role)
+  until the job is scheduled by hand:
 
   ```sql
   select cron.schedule('prune-console-events', '17 4 * * *', 'select public.prune_console_events()');

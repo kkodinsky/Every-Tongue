@@ -728,10 +728,9 @@ export class Account {
       message: e.message,
     }));
     try {
-      const answer = await withinMs(
-        this.client.rpc("log_console_events", { church: churchId, entries }),
-        EVENTS_TIMEOUT_MS,
-        TIMED_OUT,
+      const client = this.client;
+      const answer = await this.bounded((signal) =>
+        client.rpc("log_console_events", { church: churchId, entries }).abortSignal(signal),
       );
       if (answer === TIMED_OUT) return "retry";
       const { data, error } = answer as { data: unknown; error: { code?: string } | null };
@@ -749,15 +748,16 @@ export class Account {
   async pastSessions(): Promise<PastSession[] | null> {
     if (!this.client || this.state.kind !== "signed-in") return null;
     try {
-      const answer = await withinMs(
-        this.client
+      const client = this.client;
+      const churchId = this.state.church.id;
+      const answer = await this.bounded((signal) =>
+        client
           .from("console_sessions")
           .select("session_id, started_at, ended_at, lines, errors")
-          .eq("church_id", this.state.church.id)
+          .eq("church_id", churchId)
           .order("started_at", { ascending: false })
-          .limit(PAST_SESSIONS_SHOWN),
-        EVENTS_TIMEOUT_MS,
-        TIMED_OUT,
+          .limit(PAST_SESSIONS_SHOWN)
+          .abortSignal(signal),
       );
       if (answer === TIMED_OUT) return null;
       const { data, error } = answer as { data: unknown; error: unknown };
@@ -781,37 +781,60 @@ export class Account {
     }
   }
 
-  /// Every stored line of one session, oldest first; null when unreadable.
-  async sessionLines(sessionId: string): Promise<PastLine[] | null> {
+  /// The stored lines of one session, oldest first; null when unreadable.
+  ///
+  /// Read a page at a time, because the server hands back at most 1,000 rows
+  /// to a request and a session's last lines are the ones that explain it: a
+  /// single read of a long session returned its beginning and silently left
+  /// off the stall and the ending. `truncated` says when even
+  /// PAST_LINES_SHOWN was not all of it, so the screen can.
+  async sessionLines(sessionId: string): Promise<{ lines: PastLine[]; truncated: boolean } | null> {
     if (!this.client || this.state.kind !== "signed-in") return null;
+    const client = this.client;
+    const churchId = this.state.church.id;
+    const lines: PastLine[] = [];
     try {
-      const answer = await withinMs(
-        this.client
-          .from("console_events")
-          .select("at, kind, message")
-          .eq("church_id", this.state.church.id)
-          .eq("session_id", sessionId)
-          .order("at", { ascending: true })
-          .order("seq", { ascending: true })
-          .limit(PAST_LINES_SHOWN),
-        EVENTS_TIMEOUT_MS,
-        TIMED_OUT,
-      );
-      if (answer === TIMED_OUT) return null;
-      const { data, error } = answer as { data: unknown; error: unknown };
-      if (error || !Array.isArray(data)) return null;
-      const lines: PastLine[] = [];
-      for (const row of data as Record<string, unknown>[]) {
-        const atMs = Date.parse(String(row["at"]));
-        const kind = row["kind"];
-        if (Number.isNaN(atMs) || typeof row["message"] !== "string") continue;
-        if (kind !== "state" && kind !== "error" && kind !== "device") continue;
-        lines.push({ atMs, kind, message: row["message"] });
+      for (let from = 0; from < PAST_LINES_SHOWN; from += PAST_LINES_PAGE) {
+        const answer = await this.bounded((signal) =>
+          client
+            .from("console_events")
+            .select("at, kind, message")
+            .eq("church_id", churchId)
+            .eq("session_id", sessionId)
+            .order("at", { ascending: true })
+            .order("seq", { ascending: true })
+            // The id last: two lines with one time and one seq (two tabs)
+            // must still fall on exactly one page.
+            .order("id", { ascending: true })
+            .range(from, from + PAST_LINES_PAGE - 1)
+            .abortSignal(signal),
+        );
+        if (answer === TIMED_OUT) return null;
+        const { data, error } = answer as { data: unknown; error: unknown };
+        if (error || !Array.isArray(data)) return null;
+        for (const row of data as Record<string, unknown>[]) {
+          const atMs = Date.parse(String(row["at"]));
+          const kind = row["kind"];
+          if (Number.isNaN(atMs) || typeof row["message"] !== "string") continue;
+          if (kind !== "state" && kind !== "error" && kind !== "device") continue;
+          lines.push({ atMs, kind, message: row["message"] });
+        }
+        if (data.length < PAST_LINES_PAGE) return { lines, truncated: false };
       }
-      return lines;
+      return { lines, truncated: true };
     } catch {
       return null;
     }
+  }
+
+  /// Run one event-log request with a deadline that ENDS it. withinMs alone
+  /// stops waiting but leaves the request open, and the outbox's next attempt
+  /// would then stack a second one on a connection that is already hung.
+  private async bounded<T>(request: (signal: AbortSignal) => PromiseLike<T>): Promise<T | typeof TIMED_OUT> {
+    const controller = new AbortController();
+    const answer = await withinMs(request(controller.signal), EVENTS_TIMEOUT_MS, TIMED_OUT);
+    if (answer === TIMED_OUT) controller.abort();
+    return answer;
   }
 
   private set(state: AccountState): void {
@@ -833,9 +856,11 @@ const LOOKUP_TIMEOUT_MS = 8000;
 /// write is retried by the outbox; a read says it could not be done.
 const EVENTS_TIMEOUT_MS = 15_000;
 /// How many past sessions the Live screen lists, and how many lines of one it
-/// shows (PostgREST's own row ceiling; a service writes a few hundred).
+/// will read: a page is PostgREST's own row ceiling, and the most is what an
+/// organization can store in a day. A service writes a few hundred.
 const PAST_SESSIONS_SHOWN = 12;
-const PAST_LINES_SHOWN = 1000;
+export const PAST_LINES_PAGE = 1000;
+export const PAST_LINES_SHOWN = 5000;
 
 const TIMED_OUT = Symbol("timed out");
 

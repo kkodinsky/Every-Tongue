@@ -146,6 +146,51 @@ describe("EventOutbox", () => {
     expect(storage.getItem(OUTBOX_KEY)).toBeNull();
   });
 
+  /// THE ONE THAT MATTERS. Every console tab on a laptop shares one storage
+  /// key and holds its own copy in memory; each used to write its copy over
+  /// the key. Tab B's write erased A's unsent line, A's next successful send
+  /// removed the key with B's unsent line in it, and a reload of B found
+  /// nothing.
+  it("two tabs on one storage do not erase each other's unsent lines", async () => {
+    const storage = new MemoryStorage();
+    const a = rig({ storage });
+    const b = rig({ storage });
+    a.state.church = null; // neither can send yet
+    b.state.church = null;
+    b.state.ids = 100; // a different page mints different ids
+    a.outbox.add("church-a", { ...a.line(1), message: "from A" });
+    b.outbox.add("church-a", { ...b.line(2), message: "from B" });
+    const stored = () => (JSON.parse(storage.getItem(OUTBOX_KEY) ?? '{"held":[]}').held as HeldEvent[]).map((e) => e.message);
+    expect(stored()).toEqual(["from A", "from B"]);
+
+    // A sends its line. B's must still be in storage.
+    a.state.church = "church-a";
+    await a.outbox.flush();
+    expect(a.state.uploads.flatMap((u) => u.batch).map((e) => e.message)).toEqual(["from A"]);
+    expect(stored()).toEqual(["from B"]);
+
+    // B is reloaded before it ever sent: the new page finds B's line.
+    const reloaded = rig({ storage });
+    reloaded.state.ids = 200;
+    expect(reloaded.outbox.pending).toBe(1);
+    await reloaded.outbox.flush();
+    expect(reloaded.state.uploads[0]!.batch[0]!.message).toBe("from B");
+    expect(storage.getItem(OUTBOX_KEY)).toBeNull();
+  });
+
+  it("a second tab does not bring back a line the first has already sent", async () => {
+    const storage = new MemoryStorage();
+    const a = rig({ storage });
+    a.outbox.add("church-a", a.line(1));
+    await a.outbox.flush();
+    const b = rig({ storage });
+    b.state.ids = 100;
+    b.outbox.add("church-a", b.line(2));
+    await b.outbox.flush();
+    expect(b.state.uploads.flatMap((u) => u.batch).map((e) => e.message)).toEqual(["line 2"]);
+    expect(storage.getItem(OUTBOX_KEY)).toBeNull();
+  });
+
   it("holds lines through a sign-out and sends them when the organization is back", async () => {
     const { outbox, state, line } = rig();
     state.church = null;

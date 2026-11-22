@@ -54,14 +54,8 @@ alter table public.console_events enable row level security;
 revoke all on public.console_events from anon, authenticated;
 grant select on public.console_events to authenticated;
 
-drop policy if exists console_events_read_own on public.console_events;
-create policy console_events_read_own on public.console_events
-  for select to authenticated
-  using (church_id in (select public.current_user_church_ids()));
-
--- How long a line is kept, and how many an organization may send in a day. A
--- service writes a few hundred lines; the day's limit is there so a console
--- that has gone wrong (or been modified) cannot fill the table.
+-- How long a line is kept. Read by the policy below as the signed-in caller,
+-- so `authenticated` may execute it; it says nothing but a number of days.
 create or replace function public.console_events_retention()
 returns interval
 language sql
@@ -69,13 +63,31 @@ immutable
 set search_path = public
 as $$ select interval '90 days' $$;
 
-revoke all on function public.console_events_retention() from public, anon, authenticated;
+revoke all on function public.console_events_retention() from public, anon;
+grant execute on function public.console_events_retention() to authenticated;
+
+-- A line past its retention cannot be read by a member, whether or not
+-- anything has got round to deleting it yet. Deleting is housekeeping (below,
+-- and it needs pg_cron to reach an organization that has stopped sending);
+-- "kept for 90 days" must not depend on housekeeping having run.
+drop policy if exists console_events_read_own on public.console_events;
+create policy console_events_read_own on public.console_events
+  for select to authenticated
+  using (
+    church_id in (select public.current_user_church_ids())
+    and received_at > now() - public.console_events_retention()
+  );
 
 -- Stores a batch of log lines for `church`, on behalf of the signed-in caller.
 --
 --   'stored'  the batch is in (lines already stored are skipped, not errors)
 --   'limit'   the organization has sent its lines for the day; the console
 --             drops the batch rather than send it again
+--
+-- An organization may store 5,000 lines in any 24 hours. A service writes a
+-- few hundred; the limit is there so a console that has gone wrong (or been
+-- modified) cannot fill the table. It is exact: calls for one organization
+-- take turns, and a batch that would cross the limit is stored up to it.
 --
 -- Raises for a caller who is not signed in or not a member, and for a batch
 -- over 200 lines. A line the console should never have sent (an unknown kind,
@@ -88,6 +100,7 @@ set search_path = public
 as $$
 declare
   caller uuid := auth.uid();
+  room integer;
 begin
   if caller is null then
     raise exception 'not authenticated' using errcode = '28000';
@@ -111,10 +124,13 @@ begin
     where church_id = church
       and received_at < now() - public.console_events_retention();
 
-  if (
-    select count(*) from public.console_events
-      where church_id = church and received_at > now() - interval '1 day'
-  ) >= 5000 then
+  -- One call at a time per organization, until this transaction ends:
+  -- otherwise two batches both count the same room and both fill it.
+  perform pg_advisory_xact_lock(hashtextextended('console_events:' || church::text, 0));
+
+  select 5000 - count(*) into room from public.console_events
+    where church_id = church and received_at > now() - interval '1 day';
+  if room <= 0 then
     return 'limit';
   end if;
 
@@ -137,6 +153,11 @@ begin
     and line.at is not null
     and line.kind in ('state', 'error', 'device')
     and length(line.message) > 0
+    -- A line already stored takes no room, so a batch sent again near the
+    -- limit is not refused for lines that are already in.
+    and not exists (select 1 from public.console_events held where held.id = line.id)
+  order by line.at, line.seq
+  limit room
   on conflict (id) do nothing;
 
   return 'stored';

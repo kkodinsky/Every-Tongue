@@ -1609,10 +1609,16 @@ describe("Live rail — past sessions in the event log's well", () => {
     const { store } = makeStore();
     const reads = {
       sessions: (async () => [SESSION]) as () => Promise<(typeof SESSION)[] | null>,
-      lines: (async () => [
-        { atMs: SESSION.startedAtMs, kind: "state" as const, message: "session started: Korean, English — own key, console 1.7" },
-        { atMs: SESSION.startedAtMs + 60_000, kind: "error" as const, message: "Korean: stalled" },
-      ]) as () => Promise<{ atMs: number; kind: "state" | "error" | "device"; message: string }[] | null>,
+      lines: (async () => ({
+        truncated: false,
+        lines: [
+          { atMs: SESSION.startedAtMs, kind: "state" as const, message: "session started: Korean, English — own key, console 1.7" },
+          { atMs: SESSION.startedAtMs + 60_000, kind: "error" as const, message: "Korean: stalled" },
+        ],
+      })) as () => Promise<{
+        lines: { atMs: number; kind: "state" | "error" | "device"; message: string }[];
+        truncated: boolean;
+      } | null>,
     };
     store.account.pastSessions = () => reads.sessions();
     store.account.sessionLines = () => reads.lines();
@@ -1683,12 +1689,16 @@ describe("Live rail — past sessions in the event log's well", () => {
   });
 
   it("says when it could not read, and when there is nothing yet — never one for the other", async () => {
-    const { reads, button, shown, past, settled } = rig();
+    const { reads, button, shown, past, settled, screen, store } = rig();
     reads.sessions = async () => null;
     button("Past sessions").click();
     await settled();
     expect(past().textContent).toBe("Past sessions could not be read. Check the connection and try again.");
     expect(shown("Past sessions")).toBe(true); // the way to try again
+    // And it stays: a live service redraws this screen every second.
+    store.errorLog.record(Date.now(), "state", "something else happened");
+    screen.update();
+    expect(shown("Past sessions")).toBe(true);
 
     reads.sessions = async () => [];
     button("Past sessions").click();
@@ -1703,6 +1713,21 @@ describe("Live rail — past sessions in the event log's well", () => {
     past().querySelector<HTMLButtonElement>("button.log-session")!.click();
     await settled();
     expect(past().textContent).toBe("This session could not be read. Check the connection and try again.");
+  });
+
+  it("says so when a session has more lines than it can show", async () => {
+    const { reads, button, past, settled } = rig();
+    reads.lines = async () => ({
+      truncated: true,
+      lines: [{ atMs: SESSION.startedAtMs, kind: "state", message: "session started" }],
+    });
+    button("Past sessions").click();
+    await settled();
+    past().querySelector<HTMLButtonElement>("button.log-session")!.click();
+    await settled();
+    const rows = [...past().querySelectorAll(".log-row")];
+    expect(rows.at(-1)!.textContent).toBe("Only the first 1 lines are shown. This session has more.");
+    expect(rows.at(-1)!.className).toBe("log-row device");
   });
 
   it("throws away an answer that arrives after the operator went back to the live log", async () => {

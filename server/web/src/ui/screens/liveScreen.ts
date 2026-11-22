@@ -113,6 +113,10 @@ export class LiveScreen implements Screen {
   /// Counts requests, so an answer that arrives after the operator has moved
   /// on (back to the live log, or to another session) is thrown away.
   private pastRequest = 0;
+  /// The list could not be read. A state of its own because the button that
+  /// tries again is otherwise hidden while the list is up, and syncLogHead
+  /// runs on every store update.
+  private pastListFailed = false;
   private pastPanel!: HTMLElement;
   private logTitle!: HTMLElement;
   private pastButton!: HTMLButtonElement;
@@ -845,7 +849,8 @@ export class LiveScreen implements Screen {
     const signedIn = this.store.account.state.kind === "signed-in";
     if (!signedIn && this.pastView !== "live") this.showLiveLog();
     const past = this.pastView !== "live";
-    this.pastButton.style.display = signedIn && this.pastView !== "list" ? "" : "none";
+    this.pastButton.style.display =
+      signedIn && (this.pastView !== "list" || this.pastListFailed) ? "" : "none";
     this.liveLogButton.style.display = past ? "" : "none";
     this.clearLogButton.style.display = past ? "none" : "";
     this.logList.style.display = past ? "none" : "";
@@ -855,6 +860,7 @@ export class LiveScreen implements Screen {
   private showLiveLog(): void {
     this.pastRequest += 1;
     this.pastView = "live";
+    this.pastListFailed = false;
     this.logTitle.textContent = "Event log";
     this.pastPanel.replaceChildren();
     this.syncLogHead();
@@ -869,6 +875,7 @@ export class LiveScreen implements Screen {
   private async showPastSessions(): Promise<void> {
     const request = (this.pastRequest += 1);
     this.pastView = "list";
+    this.pastListFailed = false;
     this.logTitle.textContent = "Event log · past sessions";
     this.pastPanel.replaceChildren(this.pastNote("Reading…"));
     this.syncLogHead();
@@ -879,7 +886,8 @@ export class LiveScreen implements Screen {
         this.pastNote("Past sessions could not be read. Check the connection and try again."),
       );
       // The way to try again is the button that got here.
-      this.pastButton.style.display = "";
+      this.pastListFailed = true;
+      this.syncLogHead();
       return;
     }
     if (sessions.length === 0) {
@@ -910,21 +918,30 @@ export class LiveScreen implements Screen {
     this.logTitle.textContent = `Event log · ${sessionDay(session.startedAtMs, Date.now())} ${sessionSpan(session)}`;
     this.pastPanel.replaceChildren(this.pastNote("Reading…"));
     this.syncLogHead();
-    const lines = await this.store.account.sessionLines(session.id);
+    const read = await this.store.account.sessionLines(session.id);
     if (request !== this.pastRequest) return;
-    if (lines === null) {
+    if (read === null) {
       this.pastPanel.replaceChildren(
         this.pastNote("This session could not be read. Check the connection and try again."),
       );
       return;
     }
     this.pastPanel.replaceChildren(
-      ...lines.map((line) =>
+      ...read.lines.map((line) =>
         el("div", { class: `log-row ${line.kind}` }, [
           el("span", { class: "log-time" }, [clockTime(line.atMs)]),
           el("span", {}, [line.message]),
         ]),
       ),
+      // Said in the log's own caution colour: a log that stops early and does
+      // not say so reads as a session that ended there.
+      ...(read.truncated
+        ? [
+            el("div", { class: "log-row device" }, [
+              `Only the first ${read.lines.length} lines are shown. This session has more.`,
+            ]),
+          ]
+        : []),
     );
     this.pastPanel.scrollTop = 0;
   }
@@ -1278,5 +1295,6 @@ export class LiveScreen implements Screen {
     // to nodes that are gone.
     this.pastRequest += 1;
     this.pastView = "live";
+    this.pastListFailed = false;
   }
 }
