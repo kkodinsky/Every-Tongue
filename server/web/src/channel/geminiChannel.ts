@@ -990,7 +990,7 @@ export class GeminiChannel implements ChannelHandle {
   ///
   /// It is a drop the operator asked for, so it does what handleDrop does —
   /// cancel any start in flight, close the socket, release what it held — and
-  /// then starts at once from the bottom of the ladder. What a reconnect keeps,
+  /// then starts at once, counted as a first reconnect. What a reconnect keeps,
   /// this keeps: the playback graph (phones stay on their track), the hold, the
   /// captions, the service's totals. A feed that is already on its way up is
   /// left alone: restarting a handshake only makes it later, and on included
@@ -1002,7 +1002,13 @@ export class GeminiChannel implements ChannelHandle {
     this.startEpoch += 1;
     this.dropSocket();
     this.releaseEverything();
-    this.reconnectAttempt = 0;
+    // A feed that was up is COMING BACK, and start() has to know it: at zero
+    // it reads a microphone busy for this one moment as a first Go Live that
+    // failed, and ends the feed for good where a routine drop would retry
+    // (review, 2026-11-22). One, not zero — and not whatever the ladder had
+    // climbed to. A failed feed keeps zero: its own retry (`stalled`) or its
+    // permanent fault already decides what a failure means there.
+    this.reconnectAttempt = kind === "failed" ? 0 : 1;
     void this.start();
   }
 

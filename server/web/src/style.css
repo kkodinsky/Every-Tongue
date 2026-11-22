@@ -1542,12 +1542,16 @@ input[type="checkbox"] {
   /* A set number of rows, not a height that follows the text: the well used
      to grow and shrink with every phrase (128px up to 42vh), and everything
      under it on the screen moved with it (the operator, 2026-11-22). Six rows of the
-     22px/1.55 caption line; older lines scroll off the top. */
+     22px/1.55 caption line, plus the gaps between six one-line captions
+     (without them the sixth was cut off); older lines scroll off the top. */
   --caption-rows: 6;
-  height: calc(var(--caption-rows) * 1.55em);
+  --caption-gap: 8px;
+  height: calc(
+    var(--caption-rows) * 1.55em + (var(--caption-rows) - 1) * var(--caption-gap)
+  );
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--caption-gap);
   font-family: var(--font-serif);
   font-optical-sizing: auto;
   font-size: 22px;

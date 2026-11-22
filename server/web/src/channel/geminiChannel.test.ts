@@ -548,7 +548,7 @@ describe("GeminiChannel restarted by the operator", () => {
     return { ch, r, start, closed };
   };
 
-  it("hangs up and connects again at once, from the bottom of the ladder", () => {
+  it("hangs up and connects again at once, as a first reconnect", () => {
     const { ch, r, start, closed } = live();
     r.reconnectAttempt = 3;
     const epoch = r.startEpoch;
@@ -556,7 +556,7 @@ describe("GeminiChannel restarted by the operator", () => {
     expect(closed).toHaveBeenCalledTimes(1);
     expect(r.ws).toBeNull();
     expect(r.startEpoch).toBeGreaterThan(epoch); // a start in flight is cancelled
-    expect(r.reconnectAttempt).toBe(0);
+    expect(r.reconnectAttempt).toBe(1); // a first reconnect, not the fourth
     expect(start).toHaveBeenCalledTimes(1);
   });
 
@@ -591,10 +591,17 @@ describe("GeminiChannel restarted by the operator", () => {
     expect(closed).not.toHaveBeenCalled();
   });
 
-  // The real start(), not a stub: the old socket's late close must not be
-  // read as a drop of the new session.
-  it("ignores the old socket's close once the new one is up", async () => {
-    FakeSocket.mode = "open";
+  // The real start(), not a stub. A reconnect re-acquires the microphone, and
+  // an interface busy for that one moment must not end the feed: a routine
+  // drop retries it, and a restart the operator pressed has to as well
+  // (review, 2026-11-22 — it went to FAILED with no retry).
+  it("retries when the microphone is busy for the moment of the restart", async () => {
+    let calls = 0;
+    stubDesk(async () => {
+      calls += 1;
+      if (calls === 1) throw Object.assign(new Error("interface busy"), { name: "NotReadableError" });
+      return { getTracks: () => [], getAudioTracks: () => [] };
+    });
     const ch = new GeminiChannel({
       targetLanguage: "ko",
       apiKey: () => "AIzaTest",
@@ -603,15 +610,10 @@ describe("GeminiChannel restarted by the operator", () => {
       inputChannelCount: 1,
       outputDeviceId: null,
     });
-    const r = ch as unknown as Restartable;
-    await ch.start();
-    const old = FakeSocket.made[0]!;
-    r._state = { kind: "live" };
-    r.ws = old;
+    (ch as unknown as Restartable)._state = { kind: "live" };
     ch.restart();
-    expect(ch.state.kind).toBe("connecting");
-    old.onclose?.({ code: 1000, reason: "" });
-    expect(ch.state.kind).toBe("connecting");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls).toBeGreaterThan(1);
     ch.stop();
   });
 });
