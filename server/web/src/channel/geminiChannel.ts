@@ -225,6 +225,13 @@ export class GeminiChannel implements ChannelHandle {
   /// the organization's own key and before the first purchase.
   private paidUntil: number | null = null;
 
+  /// When the feed entered the state it is in now (see `canRestart`).
+  private stateSinceMs = 0;
+  /// Included time left AFTER the slice this feed last bought, as the service
+  /// reported it then; null on the organization's own key. Other feeds draw on
+  /// the same balance, so it can only be too high, never too low.
+  private includedRemaining: number | null = null;
+
   /// Set by the console while no phone is on this (on-request) feed.
   private unattended = false;
   setUnattended(unattended: boolean): void {
@@ -367,6 +374,7 @@ export class GeminiChannel implements ChannelHandle {
             "Included translation time is used up — add your organization's own key in Settings, or ask us for more time.",
           );
         }
+        this.includedRemaining = grant.remaining;
         // Held as spare until a socket actually opens with it (below).
         this.spareGrant = { grant, at: boughtAt };
         if (this.cancelled(epoch)) return;
@@ -967,6 +975,7 @@ export class GeminiChannel implements ChannelHandle {
     this.spareGrant = null;
     this.unpaidSlices = 0;
     this.paidUntil = null;
+    this.includedRemaining = null;
     this.captions.reset();
     // Per-session totals: a reconnect keeps counting, ending the service does not.
     this.spoken = NO_SPOKEN_AUDIO;
@@ -992,12 +1001,22 @@ export class GeminiChannel implements ChannelHandle {
   /// cancel any start in flight, close the socket, release what it held — and
   /// then starts at once, counted as a first reconnect. What a reconnect keeps,
   /// this keeps: the playback graph (phones stay on their track), the hold, the
-  /// captions, the service's totals. A feed that is already on its way up is
-  /// left alone: restarting a handshake only makes it later, and on included
-  /// time each new start can buy another slice.
-  restart(): void {
+  /// captions, the service's totals.
+  ///
+  /// Returns whether it restarted, so the console logs only what happened.
+  restart(): boolean {
+    if (!this.canRestart) return false;
     const kind = this._state.kind;
-    if (kind === "idle" || kind === "connecting" || kind === "reconnecting") return;
+    // On included time a restart throws away the rest of the slice this
+    // session is running on and buys another. With none left to buy, it would
+    // end a feed that still had paid minutes to run (review, 2026-11-22).
+    if (kind !== "failed" && this.onIncluded && (this.includedRemaining ?? 1) <= 0) {
+      this.diag(
+        "not restarted: this feed is on the last of the included time, and a restart would end it now",
+        true,
+      );
+      return false;
+    }
     this.clearSetupTimer();
     this.startEpoch += 1;
     this.dropSocket();
@@ -1010,6 +1029,27 @@ export class GeminiChannel implements ChannelHandle {
     // permanent fault already decides what a failure means there.
     this.reconnectAttempt = kind === "failed" ? 0 : 1;
     void this.start();
+    return true;
+  }
+
+  /// Whether a restart would do anything right now.
+  ///
+  /// Not for a feed already on its way up: restarting a handshake only makes
+  /// it later, and on included time each new start can buy another slice —
+  /// unless it has been on its way up for RESTART_STUCK_MS. Opening the
+  /// microphone and building the audio graph have no timeout of their own, and
+  /// a feed hung there would otherwise sit in "connecting" with the one
+  /// control meant for a stuck language greyed out.
+  ///
+  /// And not for a feed nobody is listening to, for the reason handleDrop does
+  /// not reconnect one: it would open another billed session for no listener.
+  get canRestart(): boolean {
+    const kind = this._state.kind;
+    if (kind === "idle" || this.unattended) return false;
+    if (kind === "connecting" || kind === "reconnecting") {
+      return Date.now() - this.stateSinceMs >= RESTART_STUCK_MS;
+    }
+    return true;
   }
 
   /// Everything a SOCKET held: capture, gate, contexts, pending input. The
@@ -1082,6 +1122,7 @@ export class GeminiChannel implements ChannelHandle {
   }
 
   private setState(state: TranslationState): void {
+    if (state.kind !== this._state.kind) this.stateSinceMs = Date.now();
     this._state = state;
     this.notify();
   }
@@ -1130,6 +1171,11 @@ export interface IncludedGrant {
   seconds: number;
   remaining: number;
 }
+
+/// How long a feed has to have been connecting before Restart is offered on
+/// it again. Longer than every timeout start() does have (the socket's 15 s),
+/// so a handshake that is merely slow is never interrupted.
+export const RESTART_STUCK_MS = 20_000;
 
 /// Below this, every new session says how much included time is left, so the
 /// booth hears about it before a language stops rather than when it does.

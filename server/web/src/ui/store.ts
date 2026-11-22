@@ -117,7 +117,11 @@ export interface ChannelHandle {
   /// Hang up and reconnect this one feed now, leaving the others alone.
   /// Optional so hand-rolled test fakes keep compiling; a feed without it
   /// gets no Restart control.
-  restart?(): void;
+  /// Returns false when it declined (and said why in the log).
+  restart?(): boolean | void;
+  /// Whether a restart would do anything right now. Optional likewise; a feed
+  /// without it is judged from its state.
+  readonly canRestart?: boolean;
   /// Hold as an intent. Optional so hand-rolled test fakes keep compiling.
   setHold?(held: boolean): void;
   /// The hold that was asked for, whatever the socket is doing.
@@ -1703,6 +1707,9 @@ export class AppStore {
   canRestartFeed(index: number): boolean {
     const channel = [...this.channels, ...this.onDemandChannels][index];
     if (!channel?.restart || this.channels.length === 0) return false;
+    // The channel knows more than its state says: how long it has been
+    // connecting, and whether anyone is listening to it.
+    if (channel.canRestart !== undefined) return channel.canRestart;
     const kind = channel.state.kind;
     return kind !== "idle" && kind !== "connecting" && kind !== "reconnecting";
   }
@@ -1713,12 +1720,18 @@ export class AppStore {
   restartFeed(index: number): void {
     if (!this.canRestartFeed(index)) return;
     const channel = [...this.channels, ...this.onDemandChannels][index]!;
-    this.errorLog.record(
-      this.now(),
-      "state",
-      `${geminiTargetName(channel.targetLanguage)}: restarted by the operator`,
-    );
-    channel.restart!();
+    // Read before the restart: a feed on included time is running on a slice
+    // it bought, and the restart buys another. Said in the log, because
+    // nothing else on the screen tells the operator a press costs anything.
+    const included = typeof channel.paidUntilMs === "number";
+    if (channel.restart!() !== false) {
+      this.errorLog.record(
+        this.now(),
+        "state",
+        `${geminiTargetName(channel.targetLanguage)}: restarted by the operator` +
+          (included ? " — this uses a new slice of included time" : ""),
+      );
+    }
     this.emit();
   }
 

@@ -997,6 +997,13 @@ export class LiveScreen implements Screen {
   }
 
   private reconcileCaptions(): void {
+    // The well is as many rows tall as Settings' "Caption lines on screen" —
+    // the one number the console already had for this. A height of its own
+    // here left Settings saying 12 over a well showing 6.
+    const rows = String(this.store.settings.captionLineCount);
+    if (this.captions.style.getPropertyValue("--caption-rows") !== rows) {
+      this.captions.style.setProperty("--caption-rows", rows);
+    }
     const lines = this.store.channel?.captions.lines ?? [];
     if (lines.length === 0) {
       // "Waiting for speech" is only true once a session is running; while

@@ -106,6 +106,22 @@ describe("LiveScreen render stability", () => {
   });
 });
 
+// Settings already had the number: "Caption lines on screen".
+describe("LiveScreen captions well height", () => {
+  it("is as many rows tall as the setting says, and follows a change", () => {
+    const host = document.createElement("div");
+    document.body.replaceChildren(host);
+    const { store } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    const well = host.querySelector<HTMLElement>(".captions")!;
+    expect(well.style.getPropertyValue("--caption-rows")).toBe("6");
+    store.settings.captionLineCount = 10;
+    screen.update();
+    expect(well.style.getPropertyValue("--caption-rows")).toBe("10");
+  });
+});
+
 describe("LiveScreen remount", () => {
   let host: HTMLElement;
   beforeEach(() => {

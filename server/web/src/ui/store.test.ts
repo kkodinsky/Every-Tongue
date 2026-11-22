@@ -58,9 +58,15 @@ class FakeChannel implements ChannelHandle {
     this.volumes.push(volume);
   }
   restarts = 0;
+  /// What the channel answers; false is "declined".
+  restartAnswer: boolean | void = undefined;
   restart() {
     this.restarts += 1;
+    return this.restartAnswer;
   }
+  /// Undefined, like an engine that leaves the judgement to its state.
+  canRestart?: boolean;
+  paidUntilMs?: number | null;
   async listenerStream() {
     return this.feed;
   }
@@ -813,6 +819,30 @@ describe("AppStore with two feeds", () => {
     // A failed feed is the one that most needs it.
     feeds[1]!.drive({ state: { kind: "failed", message: "gave up" } });
     expect(store.canRestartFeed(1)).toBe(true);
+  });
+
+  // The channel knows what its state does not say: nobody listening, or
+  // connecting for too long to be a handshake.
+  it("takes the channel's word on whether a restart would do anything", () => {
+    feeds[1]!.canRestart = false;
+    expect(store.canRestartFeed(1)).toBe(false);
+    feeds[1]!.drive({ state: { kind: "connecting" } });
+    feeds[1]!.canRestart = true;
+    expect(store.canRestartFeed(1)).toBe(true);
+  });
+
+  it("does not log a restart the channel declined", () => {
+    feeds[1]!.restartAnswer = false;
+    store.restartFeed(1);
+    expect(store.errorLog.entries.map((e) => e.message).join("\n")).not.toContain("restarted");
+  });
+
+  it("says in the log that a restart on included time costs a slice", () => {
+    feeds[1]!.paidUntilMs = Date.now() + 60_000;
+    store.restartFeed(1);
+    expect(store.errorLog.entries.map((e) => e.message)).toContain(
+      "Russian: restarted by the operator — this uses a new slice of included time",
+    );
   });
 
   it("has nothing to restart once the session has ended", () => {

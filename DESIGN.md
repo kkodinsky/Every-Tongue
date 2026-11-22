@@ -247,9 +247,11 @@ a transmission map, top to bottom:
      is under the gate, "On air." when nothing is measuring.
 
 2. **The Loom** — full-width captions well directly under the band; the
-   largest region on screen, a fixed six rows of the caption line (it used to
-   grow from 128px to 42vh with the text, and moved everything under it —
-   the operator, 2026-11-22); older lines scroll off the top. Piazzolla 22px,
+   largest region on screen, a fixed height: as many rows of the caption line
+   as Settings' "Caption lines on screen" (six by default), never more than
+   42vh. It used to grow from 128px to 42vh with the text, and moved
+   everything under it (the operator, 2026-11-22). Lines that wrap past the height
+   scroll off the top. Piazzolla 22px,
    newest line brightest, older lines recede through warm grays, ember
    caret on the open phrase. This is the honest health monitor: the
    operator confirms the machine works by watching the words flow.
@@ -289,8 +291,16 @@ a transmission map, top to bottom:
    the telemetry). It hangs up that one language and reconnects it at once;
    the other feeds are not touched. It is a reconnect the operator asked for,
    so it keeps what a reconnect keeps — the phones on that feed, a hold, the
-   captions. Disabled while that feed is already connecting; absent at
-   standby. The paired remote does not have it.
+   captions — and it renews only the session and the microphone capture: a
+   fault in the output path is not something it can clear. Absent at standby.
+   Disabled while that feed is connecting or reconnecting, until it has been
+   for 20 seconds (a hung start must not grey out the one control for a stuck
+   language), and on a phone-only feed nobody is listening to. On included
+   time a restart buys a new slice: the event log says so, and a feed on the
+   last of the included time declines, because the restart would end it. At
+   880px and under the tile stacks Restart over the age, so its height does
+   not change when a language first speaks. The paired remote does not have
+   it.
 4. **Routing & devices** — read-only route table + device line folded into
    a dashed disclosure. Pre-service reading, not mid-service operating;
    editable routing lives only in Settings.

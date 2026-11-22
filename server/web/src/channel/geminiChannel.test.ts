@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GeminiChannel } from "./geminiChannel";
+import { GeminiChannel, RESTART_STUCK_MS } from "./geminiChannel";
 import { MAX_RECONNECT_ATTEMPTS, STALLED_RETRY_MS } from "../lib/geminiLive";
 
 /// A microphone that works, and a socket the test decides the fate of. With
@@ -533,6 +533,9 @@ describe("GeminiChannel restarted by the operator", () => {
   type Restartable = Internals & {
     ws: { close(): void } | null;
     startEpoch: number;
+    stateSinceMs: number;
+    onIncluded: boolean;
+    includedRemaining: number | null;
     holdRequested: boolean;
     listenerTap: unknown;
     playContext: unknown;
@@ -586,9 +589,48 @@ describe("GeminiChannel restarted by the operator", () => {
   it.each(["idle", "connecting", "reconnecting"])("does nothing while %s", (kind) => {
     const { ch, r, start, closed } = live();
     r._state = { kind };
-    ch.restart();
+    r.stateSinceMs = Date.now();
+    expect(ch.canRestart).toBe(false);
+    expect(ch.restart()).toBe(false);
     expect(start).not.toHaveBeenCalled();
     expect(closed).not.toHaveBeenCalled();
+  });
+
+  // Opening the microphone has no timeout. A feed hung there would sit in
+  // "connecting" for good, with the control for a stuck language greyed out.
+  it("can be restarted once it has been connecting for too long to be a handshake", async () => {
+    const { ch, r, start } = live();
+    r._state = { kind: "connecting" };
+    r.stateSinceMs = Date.now();
+    await vi.advanceTimersByTimeAsync(RESTART_STUCK_MS - 1);
+    expect(ch.canRestart).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ch.canRestart).toBe(true);
+    expect(ch.restart()).toBe(true);
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  // handleDrop does not reconnect a feed no phone is on; a press must not
+  // open the billed session that rule exists to prevent.
+  it("is not offered on a feed nobody is listening to", () => {
+    const { ch, start } = live();
+    ch.setUnattended(true);
+    expect(ch.canRestart).toBe(false);
+    expect(ch.restart()).toBe(false);
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  // A restart buys a new slice. With none left, it would end a feed that
+  // still had paid minutes to run.
+  it("declines on the last of the included time, and leaves the session up", () => {
+    const { ch, r, start, closed } = live();
+    r.onIncluded = true;
+    r.includedRemaining = 0;
+    expect(ch.restart()).toBe(false);
+    expect(start).not.toHaveBeenCalled();
+    expect(closed).not.toHaveBeenCalled();
+    r.includedRemaining = 600;
+    expect(ch.restart()).toBe(true);
   });
 
   // The real start(), not a stub. A reconnect re-acquires the microphone, and

@@ -1206,11 +1206,9 @@ label.hint,
   margin-bottom: 8px;
 }
 
-/* Under the state word: this feed's own Restart, then when it last spoke.
-   Wraps to two lines where the column is too narrow for both. */
+/* Under the state word: this feed's own Restart, then when it last spoke. */
 .feed-meta {
   display: flex;
-  flex-wrap: wrap;
   justify-content: flex-end;
   align-items: baseline;
   gap: 0 10px;
@@ -1307,6 +1305,13 @@ button.feed-restart:disabled {
   .trace-axis {
     grid-template-columns: 96px 1fr 68px;
     gap: 10px;
+  }
+  /* 68px holds Restart beside a dash but not beside "12s ago": left to wrap,
+     the tile grew the first time its language spoke. Always two lines here. */
+  .feed-meta {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: flex-end;
   }
 }
 
@@ -1541,13 +1546,17 @@ input[type="checkbox"] {
 .captions {
   /* A set number of rows, not a height that follows the text: the well used
      to grow and shrink with every phrase (128px up to 42vh), and everything
-     under it on the screen moved with it (the operator, 2026-11-22). Six rows of the
-     22px/1.55 caption line, plus the gaps between six one-line captions
-     (without them the sixth was cut off); older lines scroll off the top. */
+     under it on the screen moved with it (the operator, 2026-11-22). The number is
+     Settings' "Caption lines on screen" (liveScreen sets --caption-rows; six
+     is its default): that many rows of the 22px/1.55 caption line, plus the
+     gaps between that many one-line captions. Never taller than the 42vh the
+     well was always capped at, so twenty lines cannot push the rail off a
+     laptop screen. Lines that wrap past the height scroll off the top. */
   --caption-rows: 6;
   --caption-gap: 8px;
-  height: calc(
-    var(--caption-rows) * 1.55em + (var(--caption-rows) - 1) * var(--caption-gap)
+  height: min(
+    calc(var(--caption-rows) * 1.55em + (var(--caption-rows) - 1) * var(--caption-gap)),
+    42vh
   );
   display: flex;
   flex-direction: column;
