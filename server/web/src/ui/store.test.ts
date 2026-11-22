@@ -57,6 +57,16 @@ class FakeChannel implements ChannelHandle {
   setVolume(volume: number) {
     this.volumes.push(volume);
   }
+  restarts = 0;
+  /// What the channel answers; false is "declined".
+  restartAnswer: boolean | void = undefined;
+  restart() {
+    this.restarts += 1;
+    return this.restartAnswer;
+  }
+  /// Undefined, like an engine that leaves the judgement to its state.
+  canRestart?: boolean;
+  paidUntilMs?: number | null;
   async listenerStream() {
     return this.feed;
   }
@@ -788,6 +798,75 @@ describe("AppStore with two feeds", () => {
     feeds[1]!.drive({ state: { kind: "failed", message: "gave up" }, lastError: "gave up" });
     expect(store.worstState.kind).toBe("failed");
     expect(store.bandError).toBe("Russian: gave up");
+  });
+
+  // the operator, 2026-11-22: Korean stopped while English carried on, and the only
+  // restart was End Session for both.
+  it("restarts one feed and leaves the other alone", () => {
+    store.restartFeed(1);
+    expect(feeds.map((f) => f.restarts)).toEqual([0, 1]);
+    expect(feeds.map((f) => f.stopped)).toEqual([false, false]);
+    expect(store.errorLog.entries.map((e) => e.message)).toContain(
+      "Russian: restarted by the operator",
+    );
+  });
+
+  it("does not restart a feed that is already on its way up", () => {
+    feeds[1]!.drive({ state: { kind: "reconnecting", attempt: 1 } });
+    expect(store.canRestartFeed(1)).toBe(false);
+    store.restartFeed(1);
+    expect(feeds[1]!.restarts).toBe(0);
+    // A failed feed is the one that most needs it.
+    feeds[1]!.drive({ state: { kind: "failed", message: "gave up" } });
+    expect(store.canRestartFeed(1)).toBe(true);
+  });
+
+  // The channel knows what its state does not say: nobody listening, or
+  // connecting for too long to be a handshake.
+  it("takes the channel's word on whether a restart would do anything", () => {
+    feeds[1]!.canRestart = false;
+    expect(store.canRestartFeed(1)).toBe(false);
+    feeds[1]!.drive({ state: { kind: "connecting" } });
+    feeds[1]!.canRestart = true;
+    expect(store.canRestartFeed(1)).toBe(true);
+  });
+
+  it("does not log a restart the channel declined", () => {
+    feeds[1]!.restartAnswer = false;
+    store.restartFeed(1);
+    expect(store.errorLog.entries.map((e) => e.message).join("\n")).not.toContain("restarted");
+  });
+
+  // "May": the purchase is decided inside the start that follows.
+  it("says in the log that a restart on included time may cost a slice", () => {
+    feeds[1]!.paidUntilMs = Date.now() + 60_000;
+    store.restartFeed(1);
+    expect(store.errorLog.entries.map((e) => e.message)).toContain(
+      "Russian: restarted by the operator — this may use a new slice of included time",
+    );
+  });
+
+  it("says nothing about cost on the organization's own key", () => {
+    store.restartFeed(1);
+    const messages = store.errorLog.entries.map((e) => e.message);
+    expect(messages).toContain("Russian: restarted by the operator");
+    expect(messages.join("\n")).not.toContain("slice");
+  });
+
+  // On-request feeds leave from the middle of the list. A press on a tile
+  // drawn for one language must not restart whichever feed sits there now.
+  it("does not restart a different language than the tile was drawn with", () => {
+    store.restartFeed(1, "en");
+    expect(feeds.map((f) => f.restarts)).toEqual([0, 0]);
+    store.restartFeed(1, "ru");
+    expect(feeds.map((f) => f.restarts)).toEqual([0, 1]);
+  });
+
+  it("has nothing to restart once the session has ended", () => {
+    store.stopLive();
+    expect(store.canRestartFeed(0)).toBe(false);
+    store.restartFeed(0);
+    expect(feeds[0]!.restarts).toBe(0);
   });
 
   it("logs each feed's own transitions and errors", () => {

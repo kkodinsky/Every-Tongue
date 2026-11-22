@@ -114,6 +114,14 @@ export interface ChannelHandle {
   start(): void;
   stop(): void;
   toggleHold(): void;
+  /// Hang up and reconnect this one feed now, leaving the others alone.
+  /// Optional so hand-rolled test fakes keep compiling; a feed without it
+  /// gets no Restart control.
+  /// Returns false when it declined (and said why in the log).
+  restart?(): boolean | void;
+  /// Whether a restart would do anything right now. Optional likewise; a feed
+  /// without it is judged from its state.
+  readonly canRestart?: boolean;
   /// Hold as an intent. Optional so hand-rolled test fakes keep compiling.
   setHold?(held: boolean): void;
   /// The hold that was asked for, whatever the socket is doing.
@@ -1057,6 +1065,7 @@ export class AppStore {
       );
     }
 
+    this.liveCaptionLines = this.settings.captionLineCount;
     this.channels = slots.map((slot) => this.createChannel(slot, () => this.onChannelChange()));
 
     // Storage is the authority: every fader move writes it, and an account
@@ -1631,6 +1640,7 @@ export class AppStore {
     this.evictionsMs = [];
     for (const channel of this.channels) channel.stop();
     this.channels = [];
+    this.liveCaptionLines = null;
     this.gates.clear(); // each channel closed its own gate in stop()
     this.router?.close();
     this.router = null;
@@ -1643,6 +1653,18 @@ export class AppStore {
     this.volume = this.settings.defaultVolume;
     this.emit();
     void this.startPreview();
+  }
+
+  /// The count the running session's caption buffers were built with; null
+  /// between sessions.
+  private liveCaptionLines: number | null = null;
+
+  /// How many rows tall the captions well is: Settings' "Caption lines on
+  /// screen", as it stood at Go Live while a session runs. The caption buffer
+  /// takes its count then, and a well that followed a mid-service change
+  /// would disagree with it — and move the screen under the operator.
+  get captionRows(): number {
+    return this.liveCaptionLines ?? this.settings.captionLineCount;
   }
 
   /// Whether the session is being held. True when any running feed is — the
@@ -1690,6 +1712,48 @@ export class AppStore {
     }
     // A feed that is reconnecting or failed takes the intent without changing
     // state, so nothing else would redraw the button.
+    this.emit();
+  }
+
+  /// Whether the feed at this position in `feedFacts()` can be restarted right
+  /// now: a session is open, the engine can do it, and the feed is not already
+  /// on its way up (a restart then would only make it later).
+  canRestartFeed(index: number): boolean {
+    const channel = [...this.channels, ...this.onDemandChannels][index];
+    if (!channel?.restart || this.channels.length === 0) return false;
+    // The channel knows more than its state says: how long it has been
+    // connecting, and whether anyone is listening to it.
+    if (channel.canRestart !== undefined) return channel.canRestart;
+    const kind = channel.state.kind;
+    return kind !== "idle" && kind !== "connecting" && kind !== "reconnecting";
+  }
+
+  /// Restart ONE feed, by its position in `feedFacts()` — the others keep
+  /// translating. The channel does the work; this only finds it and logs who
+  /// asked, so the event log reads as a person's action and not a fault.
+  ///
+  /// `language` is the one the pressed tile was drawn with. On-request feeds
+  /// come and go from the middle of the list, so between a feed ending and the
+  /// next redraw a position can belong to a different language; a press then
+  /// does nothing rather than restart the wrong one.
+  restartFeed(index: number, language?: string): void {
+    if (!this.canRestartFeed(index)) return;
+    const channel = [...this.channels, ...this.onDemandChannels][index]!;
+    if (language !== undefined && channel.targetLanguage !== language) return;
+    // Read before the restart, and said in the log because nothing else on
+    // the screen tells the operator a press costs anything. "May", because
+    // the purchase is decided inside the start that follows and does not
+    // always happen: a token never used is reused, a feed that has bought
+    // too much lately waits, and a key added in Settings since takes over.
+    const included = typeof channel.paidUntilMs === "number";
+    if (channel.restart!() !== false) {
+      this.errorLog.record(
+        this.now(),
+        "state",
+        `${geminiTargetName(channel.targetLanguage)}: restarted by the operator` +
+          (included ? " — this may use a new slice of included time" : ""),
+      );
+    }
     this.emit();
   }
 

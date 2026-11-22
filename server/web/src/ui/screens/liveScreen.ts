@@ -107,6 +107,9 @@ export class LiveScreen implements Screen {
     state: HTMLElement;
     count: HTMLElement;
     trace: HTMLElement;
+    restart: HTMLButtonElement;
+    /// The language this tile was last drawn with (see store.restartFeed).
+    language: string;
   }[] = [];
 
   constructor(private readonly store: AppStore) {}
@@ -926,12 +929,28 @@ export class LiveScreen implements Screen {
       const state = el("span", { class: "feed-state" }, [el("span", { class: "dot" }), ""]);
       const count = el("span", { class: "trace-age" }, [""]);
       const trace = el("div", { class: "trace" });
+      // One feed, restarted on its own: Korean stopped in a service while
+      // English carried on, and the only restart on this screen was End
+      // Session for both (the operator, 2026-11-22). Rows are positional and only ever
+      // pushed and popped, so the index a row is built with stays its own.
+      const index = this.feedRows.length;
+      const restart = el(
+        "button",
+        {
+          class: "subtle feed-restart",
+          onclick: () => this.store.restartFeed(index, this.feedRows[index]?.language),
+        },
+        ["Restart"],
+      );
       const row = el("div", { class: "feed-row trace-row" }, [
         el("div", { class: "feed-head" }, [name, channel]),
         trace,
-        el("div", { class: "feed-foot" }, [state, count]),
+        el("div", { class: "feed-foot" }, [
+          state,
+          el("div", { class: "feed-meta" }, [restart, count]),
+        ]),
       ]);
-      this.feedRows.push({ row, name, channel, state, count, trace });
+      this.feedRows.push({ row, name, channel, state, count, trace, restart, language: "" });
       this.feedList.append(row);
     }
     while (this.feedRows.length > feeds.length) {
@@ -948,6 +967,25 @@ export class LiveScreen implements Screen {
       const fact = facts[i]!;
       const age = open ? spokenAge(fact, nowMs) : "";
       if (refs.count.textContent !== age) refs.count.textContent = age;
+      // Absent in standby (there is nothing to restart); present but disabled
+      // while the feed is already on its way up, so the tile does not reflow
+      // and a second press cannot make a reconnect later.
+      refs.restart.style.display = open ? "" : "none";
+      refs.language = fact.language;
+      const can = this.store.canRestartFeed(i);
+      refs.restart.disabled = !can;
+      const restartLabel = `Restart ${feed.name}`;
+      if (refs.restart.getAttribute("aria-label") !== restartLabel) {
+        refs.restart.setAttribute("aria-label", restartLabel);
+      }
+      // A greyed button says why, in the one place a button can.
+      const connecting = fact.kind === "connecting" || fact.kind === "reconnecting";
+      const restartTitle = can
+        ? `Reconnect ${feed.name} only. Other languages keep going.`
+        : connecting
+          ? `${feed.name} is already connecting.`
+          : `Nobody is listening to ${feed.name}.`;
+      if (refs.restart.title !== restartTitle) refs.restart.title = restartTitle;
       refs.row.className = `feed-row trace-row ${feed.cls}`.trim();
       // A phone-only feed has no row on the clock: it is not held to the
       // speaker (store.feedFacts), so its well stays empty.
@@ -973,6 +1011,15 @@ export class LiveScreen implements Screen {
   }
 
   private reconcileCaptions(): void {
+    // The well is as many rows tall as Settings' "Caption lines on screen" —
+    // the one number the console already had for this. A height of its own
+    // here left Settings saying 12 over a well showing 6.
+    // Through a session it is the count as it stood at Go Live
+    // (store.captionRows), which is the one the caption buffer was built with.
+    const rows = String(this.store.captionRows);
+    if (this.captions.style.getPropertyValue("--caption-rows") !== rows) {
+      this.captions.style.setProperty("--caption-rows", rows);
+    }
     const lines = this.store.channel?.captions.lines ?? [];
     if (lines.length === 0) {
       // "Waiting for speech" is only true once a session is running; while

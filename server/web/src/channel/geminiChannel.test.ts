@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GeminiChannel } from "./geminiChannel";
+import { GeminiChannel, RESTART_STUCK_MS } from "./geminiChannel";
 import { MAX_RECONNECT_ATTEMPTS, STALLED_RETRY_MS } from "../lib/geminiLive";
 
 /// A microphone that works, and a socket the test decides the fate of. With
@@ -515,5 +515,164 @@ describe("GeminiChannel when its output stops playing", () => {
     chunk();
     expect(started).toHaveLength(2);
     expect(started[1]! - context.currentTime).toBeLessThan(1); // at the clock, not behind it
+  });
+});
+
+// the operator, 2026-11-22: Korean stopped mid-service while English carried on, and
+// the only restart the console had was End Session, for both.
+describe("GeminiChannel restarted by the operator", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    stubDesk();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  type Restartable = Internals & {
+    ws: { close(): void } | null;
+    startEpoch: number;
+    stateSinceMs: number;
+    holdRequested: boolean;
+    listenerTap: unknown;
+    playContext: unknown;
+  };
+
+  const live = () => {
+    const { ch, inner, start } = channel();
+    const r = inner as unknown as Restartable;
+    r._state = { kind: "live" };
+    r.reconnectAttempt = 0;
+    const closed = vi.fn();
+    r.ws = { close: closed };
+    return { ch, r, start, closed };
+  };
+
+  it("hangs up and connects again at once, as a first reconnect", () => {
+    const { ch, r, start, closed } = live();
+    r.reconnectAttempt = 3;
+    const epoch = r.startEpoch;
+    ch.restart();
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect(r.ws).toBeNull();
+    expect(r.startEpoch).toBeGreaterThan(epoch); // a start in flight is cancelled
+    expect(r.reconnectAttempt).toBe(1); // a first reconnect, not the fourth
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  // What a reconnect keeps, a restart keeps: phones took their track off the
+  // playback graph once, and a hold outlives the socket.
+  it("keeps the phones' playback graph and the operator's hold", () => {
+    const { ch, r } = live();
+    const tap = { label: "listener tap" };
+    r.listenerTap = tap;
+    r.playContext = { close: async () => {} };
+    r.holdRequested = true;
+    ch.restart();
+    expect(r.listenerTap).toBe(tap);
+    expect(ch.holdWanted).toBe(true);
+  });
+
+  it("brings a failed feed back now instead of at its next slow retry", () => {
+    const { ch, inner, start } = channel();
+    inner.handleDrop("socket closed 1006"); // ladder spent: failed, retrying every 30 s
+    expect(ch.state.kind).toBe("failed");
+    ch.restart();
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  // Restarting a handshake only makes it later, and on included time each new
+  // start can buy another slice.
+  it.each(["idle", "connecting", "reconnecting"])("does nothing while %s", (kind) => {
+    const { ch, r, start, closed } = live();
+    r._state = { kind };
+    r.stateSinceMs = Date.now();
+    expect(ch.canRestart).toBe(false);
+    expect(ch.restart()).toBe(false);
+    expect(start).not.toHaveBeenCalled();
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  // Opening the microphone has no timeout. A feed hung there would sit in
+  // "connecting" for good, with the control for a stuck language greyed out.
+  it("can be restarted once it has been connecting for too long to be a handshake", async () => {
+    const { ch, r, start } = live();
+    r._state = { kind: "connecting" };
+    r.stateSinceMs = Date.now();
+    await vi.advanceTimersByTimeAsync(RESTART_STUCK_MS - 1);
+    expect(ch.canRestart).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ch.canRestart).toBe(true);
+    expect(ch.restart()).toBe(true);
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  // handleDrop does not reconnect a feed no phone is on; a press must not
+  // open the billed session that rule exists to prevent.
+  it("is not offered on a feed nobody is listening to", () => {
+    const { ch, start } = live();
+    ch.setUnattended(true);
+    expect(ch.canRestart).toBe(false);
+    expect(ch.restart()).toBe(false);
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  // The real start(), with a microphone that never answers. start() sets
+  // `connecting` from `connecting`, which is no change of state: the restarted
+  // handshake has to get its own clock, or every further press cancels it and
+  // can buy another slice (review, 2026-11-22: three presses, three slices).
+  it("gives the handshake it started its own time before offering Restart again", async () => {
+    let opens = 0;
+    stubDesk(() => {
+      opens += 1;
+      return new Promise(() => {});
+    });
+    const ch = new GeminiChannel({
+      targetLanguage: "ko",
+      apiKey: () => "AIzaTest",
+      inputDeviceId: null,
+      inputChannel: null,
+      inputChannelCount: 1,
+      outputDeviceId: null,
+    });
+    void ch.start();
+    await vi.advanceTimersByTimeAsync(RESTART_STUCK_MS);
+    expect(ch.state.kind).toBe("connecting");
+    expect(ch.restart()).toBe(true);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(ch.canRestart).toBe(false);
+    expect(ch.restart()).toBe(false);
+    expect(ch.restart()).toBe(false);
+    expect(opens).toBe(2); // the first Go Live, and one restart
+    await vi.advanceTimersByTimeAsync(RESTART_STUCK_MS);
+    expect(ch.canRestart).toBe(true);
+    ch.stop();
+  });
+
+  // The real start(), not a stub. A reconnect re-acquires the microphone, and
+  // an interface busy for that one moment must not end the feed: a routine
+  // drop retries it, and a restart the operator pressed has to as well
+  // (review, 2026-11-22 — it went to FAILED with no retry).
+  it("retries when the microphone is busy for the moment of the restart", async () => {
+    let calls = 0;
+    stubDesk(async () => {
+      calls += 1;
+      if (calls === 1) throw Object.assign(new Error("interface busy"), { name: "NotReadableError" });
+      return { getTracks: () => [], getAudioTracks: () => [] };
+    });
+    const ch = new GeminiChannel({
+      targetLanguage: "ko",
+      apiKey: () => "AIzaTest",
+      inputDeviceId: null,
+      inputChannel: null,
+      inputChannelCount: 1,
+      outputDeviceId: null,
+    });
+    (ch as unknown as Restartable)._state = { kind: "live" };
+    ch.restart();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls).toBeGreaterThan(1);
+    ch.stop();
   });
 });

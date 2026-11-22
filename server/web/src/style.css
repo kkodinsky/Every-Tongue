@@ -1173,7 +1173,7 @@ label.hint,
 
 .trace-row {
   display: grid;
-  grid-template-columns: 132px 1fr 84px;
+  grid-template-columns: 132px 1fr 132px;
   gap: 14px;
   align-items: center;
 }
@@ -1204,6 +1204,32 @@ label.hint,
   padding: 8px 12px 9px;
   border: 1px solid transparent;
   margin-bottom: 8px;
+}
+
+/* Under the state word: this feed's own Restart, then when it last spoke. */
+.feed-meta {
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 0 10px;
+  margin-top: 3px;
+}
+
+.feed-meta .trace-age {
+  margin-top: 0;
+}
+
+/* The quiet button, at the size of the telemetry it sits beside. One per
+   tile, so it restarts that language and no other. */
+button.feed-restart {
+  padding: 0 2px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+button.feed-restart:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .trace-age {
@@ -1259,7 +1285,7 @@ label.hint,
 
 .trace-axis {
   display: grid;
-  grid-template-columns: 132px 1fr 84px;
+  grid-template-columns: 132px 1fr 132px;
   gap: 14px;
   padding: 0 12px;
   margin: 2px 0 8px;
@@ -1279,6 +1305,13 @@ label.hint,
   .trace-axis {
     grid-template-columns: 96px 1fr 68px;
     gap: 10px;
+  }
+  /* 68px holds Restart beside a dash but not beside "12s ago": left to wrap,
+     the tile grew the first time its language spoke. Always two lines here. */
+  .feed-meta {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: flex-end;
   }
 }
 
@@ -1511,17 +1544,40 @@ input[type="checkbox"] {
    on the screen after the tally. This block is the honest health monitor:
    the operator confirms the machine works by watching the words flow. */
 .captions {
-  min-height: 128px;
+  /* A set number of rows, not a height that follows the text: the well used
+     to grow and shrink with every phrase (128px up to 42vh), and everything
+     under it on the screen moved with it (the operator, 2026-11-22). The number is
+     Settings' "Caption lines on screen" (liveScreen sets --caption-rows; six
+     is its default): that many rows of the 22px/1.55 caption line, plus the
+     gaps between that many one-line captions. Held between the two bounds
+     the well always had: never under 128px, so a church that keeps one or two
+     lines does not get a slot, and never over 42vh, so twenty cannot push the
+     rail off a laptop screen. Lines that wrap past the height scroll off the
+     top. */
+  --caption-rows: 6;
+  --caption-gap: 8px;
+  height: max(
+    128px,
+    min(
+      calc(var(--caption-rows) * 1.55em + (var(--caption-rows) - 1) * var(--caption-gap)),
+      42vh
+    )
+  );
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
-  gap: 8px;
+  gap: var(--caption-gap);
   font-family: var(--font-serif);
   font-optical-sizing: auto;
   font-size: 22px;
   line-height: 1.55;
   overflow-y: auto;
-  max-height: 42vh;
+}
+
+/* Bottom-anchored while the well is not full. An auto margin rather than
+   justify-content: flex-end, which leaves overflow above the top edge where
+   no scrollbar can reach it. */
+.captions > :first-child {
+  margin-top: auto;
 }
 
 .loom-block .captions-well {

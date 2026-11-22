@@ -247,7 +247,13 @@ a transmission map, top to bottom:
      is under the gate, "On air." when nothing is measuring.
 
 2. **The Loom** — full-width captions well directly under the band; the
-   largest region on screen (min 128px, grows to 42vh). Piazzolla 22px,
+   largest region on screen, a fixed height: as many rows of the caption line
+   as Settings' "Caption lines on screen" (six by default), never under 128px
+   or over 42vh, the bounds it always had. It used to grow between those with
+   the text, and moved everything under it (the operator, 2026-11-22). A change to
+   the setting takes effect at the next Go Live, like the caption buffer's
+   own count. Lines that wrap past the height scroll off the top. Piazzolla
+   22px,
    newest line brightest, older lines recede through warm grays, ember
    caret on the open phrase. This is the honest health monitor: the
    operator confirms the machine works by watching the words flow.
@@ -281,6 +287,24 @@ a transmission map, top to bottom:
    it has no third state. At standby there is no clock:
    the rows are the configured feeds and where they go. A phone-only feed has
    a row and no bars; it is not held to the room's speaker.
+
+   **Restart, per feed.** While a session is open each feed's tile carries a
+   quiet `Restart` beside when it last spoke (`button.subtle`, at the size of
+   the telemetry). It hangs up that one language and reconnects it at once;
+   the other feeds are not touched. It is a reconnect the operator asked for,
+   so it keeps what a reconnect keeps — the phones on that feed, a hold, the
+   captions — and it renews only the session and the microphone capture: a
+   fault in the output path is not something it can clear. Absent at standby.
+   Disabled while that feed is connecting or reconnecting — the reconnect
+   ladder is already doing what a restart would — unless it has sat in one
+   of those states, unchanged, for 45 seconds: a start that hangs must not
+   grey out the one control for a stuck language. Disabled on an on-request
+   feed once the console has marked it as having no listeners. A disabled
+   Restart says why in its tooltip. On included time a restart may buy a new
+   slice (a running feed abandons the one it is on), and the event log says
+   so; with no time left to buy, that feed stops. At 880px
+   and under the tile stacks Restart over the age, so its height does not
+   change when a language first speaks. The paired remote does not have it.
 4. **Routing & devices** — read-only route table + device line folded into
    a dashed disclosure. Pre-service reading, not mid-service operating;
    editable routing lives only in Settings.

@@ -34,6 +34,12 @@ class FakeChannel implements ChannelHandle {
     this.holdWanted = held;
   }
   setVolume() {}
+  restarts = 0;
+  restart() {
+    this.restarts += 1;
+  }
+  /// Undefined, like an engine that leaves the judgement to its state.
+  canRestart?: boolean;
 }
 
 const makeStore = () => {
@@ -99,6 +105,44 @@ describe("LiveScreen render stability", () => {
     expect(host.querySelector(".captions")!.children[0]).toBe(firstNode);
     expect(firstNode.textContent).toBe("Peace be with you.");
     expect(host.querySelectorAll(".captions > div")).toHaveLength(2);
+  });
+});
+
+// Settings already had the number: "Caption lines on screen".
+describe("LiveScreen captions well height", () => {
+  it("is as many rows tall as the setting says, and follows a change", () => {
+    const host = document.createElement("div");
+    document.body.replaceChildren(host);
+    const { store } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    const well = host.querySelector<HTMLElement>(".captions")!;
+    expect(well.style.getPropertyValue("--caption-rows")).toBe("6");
+    store.settings.captionLineCount = 10;
+    screen.update();
+    expect(well.style.getPropertyValue("--caption-rows")).toBe("10");
+  });
+
+  // The caption buffer takes its line count at Go Live. A well resized
+  // mid-service would disagree with it, and move the screen under the operator.
+  it("holds its height through a session, and takes a change when it ends", () => {
+    const host = document.createElement("div");
+    document.body.replaceChildren(host);
+    const { store } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    const well = host.querySelector<HTMLElement>(".captions")!;
+    store.goLive();
+    store.settings.captionLineCount = 12;
+    screen.update();
+    expect(well.style.getPropertyValue("--caption-rows")).toBe("6");
+    // A trip to Settings and back mid-session builds a new well: same height.
+    screen.unmount();
+    screen.mount(host);
+    expect(host.querySelector<HTMLElement>(".captions")!.style.getPropertyValue("--caption-rows")).toBe("6");
+    store.stopLive();
+    screen.update();
+    expect(host.querySelector<HTMLElement>(".captions")!.style.getPropertyValue("--caption-rows")).toBe("12");
   });
 });
 
@@ -685,6 +729,85 @@ describe("Live band health and the rail's shared clock", () => {
 
 // The gate closing over everything the input has ever produced is invisible on
 // a pre-gate meter, so the rail says it in words.
+// the operator, 2026-11-22: Korean stopped while English carried on, and nothing on
+// this screen could restart one language.
+describe("Live rail per-feed restart", () => {
+  let host: HTMLElement;
+  beforeEach(() => {
+    host = document.createElement("div");
+    document.body.replaceChildren(host);
+  });
+
+  const twoFeeds = () => {
+    const settings = new Settings(fakeStorage());
+    settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
+    settings.channelSlots = [
+      { enabled: true, targetLanguage: "en", output: "m0" },
+      { enabled: true, targetLanguage: "ko", output: "m1" },
+    ];
+    const feeds: FakeChannel[] = [];
+    const store = new AppStore({
+      settings,
+      audioElement: document.createElement("audio"),
+      createRouter: silentRouter,
+      createChannel: (slot, onChange) => {
+        const feed = new FakeChannel();
+        feed.targetLanguage = slot.targetLanguage;
+        feed.onChange = onChange;
+        feeds.push(feed);
+        return feed;
+      },
+    });
+    return { store, feeds };
+  };
+  const buttons = () => [...host.querySelectorAll<HTMLButtonElement>(".feed-row .feed-restart")];
+
+  it("offers nothing to restart in standby", () => {
+    const { store } = twoFeeds();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    screen.update();
+    expect(buttons().map((b) => b.style.display)).toEqual(["none", "none"]);
+  });
+
+  it("restarts the language whose tile was pressed, and only that one", () => {
+    const { store, feeds } = twoFeeds();
+    store.goLive();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    screen.update();
+
+    expect(buttons().map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Restart English",
+      "Restart Korean",
+    ]);
+    const asked = vi.spyOn(store, "restartFeed");
+    buttons()[1]!.click();
+    expect(feeds.map((f) => f.restarts)).toEqual([0, 1]);
+    // With the language the tile was drawn with, so a feed that has shifted
+    // position since is not restarted by a press meant for another.
+    expect(asked).toHaveBeenCalledWith(1, "ko");
+  });
+
+  it("is disabled while that feed is already reconnecting, and only on that tile", () => {
+    const { store, feeds } = twoFeeds();
+    store.goLive();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    feeds[1]!.state = { kind: "reconnecting", attempt: 1 };
+    screen.update();
+    expect(buttons().map((b) => b.disabled)).toEqual([false, true]);
+    // And the greyed one says why.
+    expect(buttons()[0]!.title).toContain("Reconnect English only");
+    expect(buttons()[1]!.title).toBe("Korean is already connecting.");
+    // The other reason a channel declines: an on-request feed left empty.
+    feeds[1]!.state = { kind: "live" };
+    feeds[1]!.canRestart = false;
+    screen.update();
+    expect(buttons()[1]!.title).toBe("Nobody is listening to Korean.");
+  });
+});
+
 describe("Live band remote readout", () => {
   let host: HTMLElement;
   beforeEach(() => {
