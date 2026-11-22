@@ -5,7 +5,7 @@ import { feedViews, spokenAge, tallyFor, type SessionHealth } from "../../lib/co
 import { joinUrl, LISTEN_PATH, qrElement, wifiPayload } from "../../lib/joinQr";
 import { DBFS_FLOOR, faderLabel } from "../../lib/audioMath";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "../../lib/noiseGate";
-import { keyLine } from "../../lib/setup";
+import { INCLUDED_SLICE_MINUTES, keyLine } from "../../lib/setup";
 import type { TranslationState } from "../../lib/stateMachine";
 import { clockTime, el, formatElapsed, holdInert, pointerHeld } from "../dom";
 import type { AppStore } from "../store";
@@ -17,6 +17,8 @@ import type { Screen } from "./screen";
 /// second is what stops a double-click from being both presses.
 export const RESTART_CONFIRM_MS = 6_000;
 export const RESTART_CONFIRM_MIN_MS = 400;
+/// What Restart reads while it asks: the most a restart can cost.
+export const RESTART_ASKING_WORD = `Use ${INCLUDED_SLICE_MINUTES} min?`;
 
 /// The operating surface. Built once; `update` patches state in place. The
 /// caption list is reconciled by line id so it never gets rebuilt out from
@@ -907,13 +909,6 @@ export class LiveScreen implements Screen {
       .join(" + ");
   }
 
-  /// One tile per feed, shown even for a single feed: the tile carries the
-  /// output channel and per-feed telemetry that the status band doesn't. While
-  /// idle it describes the *configured* feeds, so routing can be confirmed
-  /// before going live rather than discovered during the service.
-  ///
-  /// The facts come from the store and the view from lib/consoleView, both
-  /// shared with the remote surface — see the note at the top of this file.
   /// Restart, pressed. On the organization's own key it restarts at once. On
   /// included time a restart can buy a new block, a trial is three blocks, and
   /// the button is a small target beside a readout — so the first press only
@@ -936,6 +931,13 @@ export class LiveScreen implements Screen {
     this.update();
   }
 
+  /// One tile per feed, shown even for a single feed: the tile carries the
+  /// output channel and per-feed telemetry that the status band doesn't. While
+  /// idle it describes the *configured* feeds, so routing can be confirmed
+  /// before going live rather than discovered during the service.
+  ///
+  /// The facts come from the store and the view from lib/consoleView, both
+  /// shared with the remote surface — see the note at the top of this file.
   private reconcileFeeds(nowMs: number): void {
     const facts = this.store.feedFacts();
     const feeds = feedViews(facts);
@@ -970,6 +972,12 @@ export class LiveScreen implements Screen {
         {
           class: "subtle feed-restart",
           onclick: () => this.pressRestart(index),
+          // Enter held down clicks a button again on every repeat, and the
+          // repeats outlast the double-click floor: one long press would be
+          // both the question and the answer.
+          onkeydown: (event: Event) => {
+            if ((event as KeyboardEvent).repeat) event.preventDefault();
+          },
         },
         ["Restart"],
       );
@@ -1018,11 +1026,11 @@ export class LiveScreen implements Screen {
       const armed = refs.armedAtMs !== 0;
       refs.language = fact.language;
       refs.restart.disabled = !can;
-      const restartWord = armed ? "Use time?" : "Restart";
+      const restartWord = armed ? RESTART_ASKING_WORD : "Restart";
       if (refs.restart.textContent !== restartWord) refs.restart.textContent = restartWord;
       refs.restart.classList.toggle("asking", armed);
       const restartLabel = armed
-        ? `Restart ${feed.name}: press again to confirm. This may use included time.`
+        ? `Restart ${feed.name}: press again to confirm. This may use up to ${INCLUDED_SLICE_MINUTES} minutes of included time.`
         : `Restart ${feed.name}`;
       if (refs.restart.getAttribute("aria-label") !== restartLabel) {
         refs.restart.setAttribute("aria-label", restartLabel);
@@ -1030,7 +1038,7 @@ export class LiveScreen implements Screen {
       // A greyed button says why, in the one place a button can.
       const connecting = fact.kind === "connecting" || fact.kind === "reconnecting";
       const restartTitle = armed
-        ? `Press again to restart ${feed.name}. This may use a new block of included time.`
+        ? `Press again to restart ${feed.name}. This may use up to ${INCLUDED_SLICE_MINUTES} minutes of included time.`
         : can
         ? `Reconnect ${feed.name} only. Other languages keep going.`
         : connecting

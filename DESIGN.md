@@ -302,10 +302,12 @@ a transmission map, top to bottom:
    feed once the console has marked it as having no listeners. A disabled
    Restart says why in its tooltip. On included time a restart may buy a new
    slice (a running feed abandons the one it is on), so it is asked for
-   twice: the first press changes the word to `Use time?` at full text
-   strength and restarts nothing; a second press on the same tile, between
-   0.4 and 6 seconds later, restarts, and otherwise the word goes back. No
-   colour, no dialog — the word is the warning. The event log still says so;
+   twice: the first press changes the word to `Use 10 min?` (the most a
+   restart can cost) at full text strength and restarts nothing; a second
+   press on the same tile, between 0.4 and 6 seconds later, restarts, and
+   otherwise the word goes back. A held Enter is one press. No colour, no
+   dialog — the word is the warning. The event log says so too, judged the
+   same way (no key of the organization's own);
    with no time left to buy, that feed stops. On the organization's own key
    one press restarts. At 880px
    and under the tile stacks Restart over the age, so its height does not

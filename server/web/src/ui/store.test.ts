@@ -839,7 +839,9 @@ describe("AppStore with two feeds", () => {
 
   // "May": the purchase is decided inside the start that follows.
   it("says in the log that a restart on included time may cost a slice", () => {
-    feeds[1]!.paidUntilMs = Date.now() + 60_000;
+    // Judged by the credential the restart will start on, not by what the
+    // feed is running on now: a feed whose key was taken away buys a slice.
+    store.settings.geminiKeys.selectedId = null;
     store.restartFeed(1);
     expect(store.errorLog.entries.map((e) => e.message)).toContain(
       "Russian: restarted by the operator — this may use a new slice of included time",
@@ -847,6 +849,8 @@ describe("AppStore with two feeds", () => {
   });
 
   it("says nothing about cost on the organization's own key", () => {
+    // Even for a feed still inside a slice it bought before the key was added.
+    feeds[1]!.paidUntilMs = Date.now() + 60_000;
     store.restartFeed(1);
     const messages = store.errorLog.entries.map((e) => e.message);
     expect(messages).toContain("Russian: restarted by the operator");

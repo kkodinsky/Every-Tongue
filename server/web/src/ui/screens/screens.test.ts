@@ -4,7 +4,12 @@ import { Settings } from "../../lib/settings";
 import { AppStore, type ChannelHandle } from "../store";
 import { SignalClient } from "../../lib/signaling";
 import { fakeStorage, offlineSignal, silentRouter } from "../testing/fakes";
-import { LiveScreen, RESTART_CONFIRM_MIN_MS, RESTART_CONFIRM_MS } from "./liveScreen";
+import {
+  LiveScreen,
+  RESTART_ASKING_WORD,
+  RESTART_CONFIRM_MIN_MS,
+  RESTART_CONFIRM_MS,
+} from "./liveScreen";
 import { SettingsScreen } from "./settingsScreen";
 
 class FakeChannel implements ChannelHandle {
@@ -832,9 +837,9 @@ describe("Live rail per-feed restart", () => {
       const { feeds } = live();
       buttons()[1]!.click();
       expect(feeds.map((f) => f.restarts)).toEqual([0, 0]);
-      expect(buttons().map((b) => b.textContent)).toEqual(["Restart", "Use time?"]);
+      expect(buttons().map((b) => b.textContent)).toEqual(["Restart", RESTART_ASKING_WORD]);
       expect(buttons()[1]!.title).toBe(
-        "Press again to restart Korean. This may use a new block of included time.",
+        "Press again to restart Korean. This may use up to 10 minutes of included time.",
       );
       expect(buttons()[1]!.getAttribute("aria-label")).toContain("press again to confirm");
 
@@ -850,7 +855,7 @@ describe("Live rail per-feed restart", () => {
       wait(RESTART_CONFIRM_MIN_MS - 1);
       buttons()[1]!.click();
       expect(feeds[1]!.restarts).toBe(0);
-      expect(buttons()[1]!.textContent).toBe("Use time?");
+      expect(buttons()[1]!.textContent).toBe(RESTART_ASKING_WORD);
     });
 
     it("withdraws the question when it is not answered, and asks again", () => {
@@ -862,7 +867,7 @@ describe("Live rail per-feed restart", () => {
       // A late press is a first press, even before a redraw has caught up.
       buttons()[1]!.click();
       expect(feeds[1]!.restarts).toBe(0);
-      expect(buttons()[1]!.textContent).toBe("Use time?");
+      expect(buttons()[1]!.textContent).toBe(RESTART_ASKING_WORD);
     });
 
     it("does not let a press on one language answer for another", () => {
@@ -871,7 +876,7 @@ describe("Live rail per-feed restart", () => {
       wait(1000);
       buttons()[1]!.click();
       expect(feeds.map((f) => f.restarts)).toEqual([0, 0]);
-      expect(buttons().map((b) => b.textContent)).toEqual(["Use time?", "Use time?"]);
+      expect(buttons().map((b) => b.textContent)).toEqual([RESTART_ASKING_WORD, RESTART_ASKING_WORD]);
     });
 
     it("withdraws the question when the feed starts reconnecting by itself", () => {
@@ -881,6 +886,31 @@ describe("Live rail per-feed restart", () => {
       screen.update();
       expect(buttons()[1]!.textContent).toBe("Restart");
       expect(buttons()[1]!.disabled).toBe(true);
+    });
+
+    it("says what it may cost in the word itself, where a touch screen shows it", () => {
+      expect(RESTART_ASKING_WORD).toBe("Use 10 min?");
+    });
+
+    it("does not take a held Enter for the second press", () => {
+      live();
+      const held = new KeyboardEvent("keydown", { key: "Enter", repeat: true, cancelable: true });
+      buttons()[1]!.dispatchEvent(held);
+      expect(held.defaultPrevented).toBe(true);
+      const pressed = new KeyboardEvent("keydown", { key: "Enter", cancelable: true });
+      buttons()[1]!.dispatchEvent(pressed);
+      expect(pressed.defaultPrevented).toBe(false);
+    });
+
+    it("withdraws the question when the tile becomes another language", () => {
+      const { feeds, screen } = live();
+      buttons()[1]!.click();
+      feeds[1]!.targetLanguage = "ru";
+      screen.update();
+      expect(buttons()[1]!.textContent).toBe("Restart");
+      wait(1000);
+      buttons()[1]!.click();
+      expect(feeds[1]!.restarts).toBe(0);
     });
 
     it("restarts on one press once the organization has a key of its own", () => {

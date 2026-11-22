@@ -35,12 +35,21 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "1.6",
+    date: "2026-11-22",
+    title: "Restart asks before it uses included time",
+    lines: [
+      "On included time, restarting a language can use up to 10 minutes of it. So Restart now asks first: it changes to Use 10 min?, and a second press within a few seconds restarts that language. Leave it alone and it goes back to Restart.",
+      "On your own Google key nothing changes: a restart costs nothing extra and happens on the first press.",
+    ],
+  },
+  {
     version: "1.5",
     date: "2026-11-22",
     title: "Restart one language, and a captions window that holds still",
     lines: [
       "Each language on the Live screen now has its own Restart. If one language stops while the others carry on, press Restart on that language: it reconnects by itself, and the others keep translating. Phones on that language stay connected. It opens a new session with the translator; if the language is still silent afterwards, check the audio output.",
-      "On included time, restarting a language may use a new slice of it, so Restart asks first: it changes to Use time?, and a second press within a few seconds restarts. If your included time has run out, that language stops instead of restarting. On your own Google key a restart costs nothing extra and happens on the first press.",
+      "On included time, restarting a language may use a new slice of it, and the event log says so when you press it. If your included time has run out, that language stops instead of restarting.",
       "The captions window keeps one height instead of growing and shrinking with the text. It is as many rows tall as Caption lines on screen in Settings (six unless you changed it); a change there takes effect at the next Go Live.",
     ],
   },

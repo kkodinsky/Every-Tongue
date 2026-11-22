@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  INCLUDED_SLICE_MINUTES,
   canOperate,
   credentialFor,
   formatIncluded,
@@ -222,5 +223,13 @@ describe("the Live screen's key line", () => {
   it("falls back to the plain labels when the balance is not known", () => {
     expect(keyLine({ ownKeyName: null, included: null, active: true })).toBe("KEY · Included time");
     expect(keyLine({ ownKeyName: null, included: null, active: false })).toBe("KEY · No key");
+  });
+});
+
+describe("INCLUDED_SLICE_MINUTES", () => {
+  it("is the slice the server sells", async () => {
+    const { readFileSync } = await import("node:fs");
+    const server = readFileSync(new URL("../../../api/gemini-token.ts", import.meta.url), "utf8");
+    expect(server).toContain(`const SLICE_SECONDS = ${INCLUDED_SLICE_MINUTES} * 60;`);
   });
 });

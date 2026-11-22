@@ -41,6 +41,11 @@ export type Credential = "own-key" | "included" | null;
 
 /// Included translation time, as the console knows it from the account. Null
 /// when nobody is signed in — included time belongs to an organization.
+/// How much included time one session buys, in minutes. PAIRED with
+/// SLICE_SECONDS in api/gemini-token.ts, which cannot be imported from here
+/// (setup.test.ts reads that file and holds the two together).
+export const INCLUDED_SLICE_MINUTES = 10;
+
 export interface IncludedTime {
   /// Seconds of one-language translation left.
   seconds: number;

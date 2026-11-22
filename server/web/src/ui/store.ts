@@ -1752,7 +1752,7 @@ export class AppStore {
     // the purchase is decided inside the start that follows and does not
     // always happen: a token never used is reused, a feed that has bought
     // too much lately waits, and a key added in Settings since takes over.
-    const included = typeof channel.paidUntilMs === "number";
+    const included = this.restartSpendsIncludedTime;
     if (channel.restart!() !== false) {
       this.errorLog.record(
         this.now(),
