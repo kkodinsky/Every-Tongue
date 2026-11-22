@@ -4,12 +4,7 @@ import { Settings } from "../../lib/settings";
 import { AppStore, type ChannelHandle } from "../store";
 import { SignalClient } from "../../lib/signaling";
 import { fakeStorage, offlineSignal, silentRouter } from "../testing/fakes";
-import {
-  LiveScreen,
-  RESTART_CONFIRM_GRACE_MS,
-  RESTART_CONFIRM_MIN_MS,
-  RESTART_CONFIRM_MS,
-} from "./liveScreen";
+import { LiveScreen, RESTART_CONFIRM_MIN_MS, RESTART_CONFIRM_MS } from "./liveScreen";
 import { SettingsScreen } from "./settingsScreen";
 
 class FakeChannel implements ChannelHandle {
@@ -870,23 +865,20 @@ describe("Live rail per-feed restart", () => {
       expect(buttons()[1]!.textContent).toBe("Use 10 min?");
     });
 
-    it("takes a press while the question is still showing, just past the window", () => {
-      // The redraw that takes the question down is up to a second behind.
-      const { feeds } = live();
-      buttons()[1]!.click();
-      wait(RESTART_CONFIRM_MS + 900);
-      expect(buttons()[1]!.textContent).toBe("Use 10 min?");
-      buttons()[1]!.click();
-      expect(feeds[1]!.restarts).toBe(1);
-    });
-
-    it("does not let a question that was never redrawn stand for long", () => {
-      const { feeds } = live();
-      buttons()[1]!.click();
-      wait(RESTART_CONFIRM_MS + RESTART_CONFIRM_GRACE_MS + 1);
-      buttons()[1]!.click();
-      expect(feeds[1]!.restarts).toBe(0);
-    });
+    // The redraw that takes the question down is a tick, and ticks stall (a
+    // background tab). What the button says is what a press does.
+    it.each([900, 60_000])(
+      "takes a press while the question is still showing, %d ms past the window",
+      (late) => {
+        const { feeds } = live();
+        buttons()[1]!.click();
+        wait(RESTART_CONFIRM_MS + late);
+        expect(buttons()[1]!.textContent).toBe("Use 10 min?");
+        buttons()[1]!.click();
+        expect(feeds[1]!.restarts).toBe(1);
+        expect(buttons()[1]!.textContent).toBe("Restart");
+      },
+    );
 
     it("offers a retry on a language stuck connecting with nothing left", () => {
       const { store, feeds } = live();
