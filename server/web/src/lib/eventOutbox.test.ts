@@ -5,6 +5,7 @@ import {
   MAX_HELD,
   MAX_MESSAGE,
   OUTBOX_PREFIX,
+  STALE_MS,
   storedEvents,
   scrub,
   type HeldEvent,
@@ -150,6 +151,7 @@ describe("EventOutbox", () => {
     first.state.answers.push("retry");
     first.outbox.add("church-a", first.line(1));
     await first.outbox.flush();
+    first.outbox.release(); // pagehide
 
     const second = rig({ storage });
     expect(second.outbox.pending).toBe(1);
@@ -186,6 +188,7 @@ describe("EventOutbox", () => {
     const storage = new MemoryStorage();
     const closed = rig({ storage, church: null });
     closed.outbox.add("church-a", { ...closed.line(1), message: "left behind" });
+    closed.outbox.release();
 
     const next = rig({ storage });
     expect(next.outbox.pending).toBe(1);
@@ -218,11 +221,12 @@ describe("EventOutbox", () => {
     expect(storage.map.size).toBe(0);
   });
 
-  it("taking over a tab that turns out to be alive loses nothing: both send, under one id", async () => {
+  it("a page that released and then lived on (back-forward cache) loses nothing: both send, under one id", async () => {
     const storage = new MemoryStorage();
     const live = rig({ storage, church: null });
     live.outbox.add("church-a", { ...live.line(1), message: "mine" });
-    const opened = rig({ storage }); // adopts the live tab's queue
+    live.outbox.release();
+    const opened = rig({ storage }); // takes the released queue
     await opened.outbox.flush();
     live.state.church = "church-a";
     live.outbox.add("church-a", { ...live.line(2), message: "mine too" });
@@ -233,12 +237,144 @@ describe("EventOutbox", () => {
     expect(storage.map.size).toBe(0);
   });
 
+  /// THE ONE THAT MATTERS. Taking a queue is copy-then-remove, and the remove
+  /// used to be unconditional: a page that opened beside a live one copied
+  /// its queue, the live one wrote a newer line, and the remove deleted the
+  /// key with that line in it.
+  it("never takes a queue that is being written", async () => {
+    const storage = new MemoryStorage();
+    const live = rig({ storage, church: null });
+    live.outbox.add("church-a", { ...live.line(1), message: "b1" });
+    const opened = rig({ storage });
+    expect(opened.outbox.pending).toBe(0);
+    live.outbox.add("church-a", { ...live.line(2), message: "b2" });
+    await opened.outbox.flush();
+    expect(opened.state.uploads).toHaveLength(0);
+    expect(storedEvents(storage).map((e) => e.message)).toEqual(["b1", "b2"]);
+  });
+
+  it("does not remove a queue its owner wrote between the copy and the remove", () => {
+    const storage = new MemoryStorage();
+    const owner = rig({ storage, church: null });
+    owner.outbox.add("church-a", { ...owner.line(1), message: "b1" });
+    owner.outbox.release();
+    // The owner writes b2 at the worst moment: after the taker has read the
+    // key, before it removes it. Staged by answering the taker's second read
+    // of that key with the owner's newer write.
+    const ownerKey = [...storage.map.keys()][0]!;
+    const get = storage.getItem.bind(storage);
+    let reads = 0;
+    storage.getItem = (key: string) => {
+      if (key === ownerKey && ++reads === 2) owner.outbox.add("church-a", { ...owner.line(2), message: "b2" });
+      return get(key);
+    };
+    const taker = rig({ storage });
+    storage.getItem = get;
+    expect(taker.outbox.pending).toBe(1); // it has b1, and will send it
+    expect(storedEvents(storage).map((e) => e.message)).toEqual(["b1", "b2"]); // b2 is still on disk
+    expect(storage.map.has(ownerKey)).toBe(true);
+  });
+
+  /// A page that stays open is the only thing that can send a closed tab's
+  /// lines, and nothing wakes it for them: it has to book its own return.
+  it("comes back by itself for a queue that was too fresh to take", async () => {
+    const storage = new MemoryStorage();
+    const a = rig({ storage });
+    const b = rig({ storage, church: null });
+    b.outbox.add("church-a", { ...b.line(1), message: "B's last line" });
+    // B's tab is killed here: no pagehide, no release.
+    await a.outbox.flush();
+    expect(a.state.uploads).toHaveLength(0);
+    expect(a.state.timers).toHaveLength(1);
+    expect(a.state.timers[0]!.ms).toBe(STALE_MS + 1000);
+
+    a.state.nowMs += a.state.timers[0]!.ms;
+    a.state.timers.shift()!.run();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(a.state.uploads.flatMap((u) => u.batch).map((e) => e.message)).toEqual(["B's last line"]);
+    expect(storage.map.size).toBe(0);
+    expect(a.state.timers).toHaveLength(0);
+  });
+
+  it("a page that opens beside a fresh queue also books its return", () => {
+    const storage = new MemoryStorage();
+    const b = rig({ storage, church: null });
+    b.outbox.add("church-a", b.line(1));
+    const a = rig({ storage });
+    expect(a.state.timers.map((t) => t.ms)).toEqual([STALE_MS + 1000]);
+  });
+
+  it("keeps its own queue fresh while it cannot send, so it is not taken for abandoned", async () => {
+    const storage = new MemoryStorage();
+    const offline = rig({ storage, church: null });
+    offline.outbox.add("church-b", offline.line(1)); // an organization that is not signed in
+    offline.state.church = "church-a";
+    await offline.outbox.flush();
+    expect(offline.state.timers.at(-1)!.ms).toBe(45_000);
+    offline.state.nowMs += STALE_MS - 1;
+    await offline.outbox.flush(); // the heartbeat
+    const other = rig({ storage });
+    other.state.nowMs = offline.state.nowMs + 60_000;
+    await other.outbox.flush();
+    expect(other.outbox.pending).toBe(0);
+    expect(storedEvents(storage)).toHaveLength(1);
+  });
+
+  /// With storage full, a queue taken over cannot be copied, so it is left
+  /// where it is — and used to be taken again on the next pass, and the next:
+  /// the same line uploaded for as long as uploads kept succeeding.
+  it("sends a taken-over line once when storage is full, not on every pass", async () => {
+    const storage = new MemoryStorage();
+    const closed = rig({ storage, church: null });
+    closed.outbox.add("church-a", { ...closed.line(1), message: "x" });
+    closed.outbox.release();
+    storage.setItem = () => {
+      throw new Error("QuotaExceededError");
+    };
+    const next = rig({ storage });
+    await next.outbox.flush();
+    await next.outbox.flush();
+    await next.outbox.flush();
+    expect(next.state.uploads.flatMap((u) => u.batch).map((e) => e.message)).toEqual(["x"]);
+    expect(next.outbox.pending).toBe(0);
+  });
+
+  it("keeps each organization's count of lines let go when it takes queues over", async () => {
+    const storage = new MemoryStorage();
+    const a = rig({ storage, church: null });
+    const b = rig({ storage, church: null });
+    for (let n = 0; n < MAX_HELD + 3; n++) a.outbox.add("church-a", a.line(n));
+    for (let n = 0; n < MAX_HELD + 5; n++) b.outbox.add("church-b", b.line(n));
+    a.outbox.release();
+    b.outbox.release();
+
+    const next = rig({ storage, church: "church-b" });
+    await next.outbox.flush();
+    const toB = next.state.uploads.flatMap((u) => u.batch);
+    // Taking both over lets go of MAX_HELD more; every one is counted, and
+    // against the organization it belonged to.
+    const said = toB.find((e) => e.message.startsWith("event log:"))!.message;
+    next.state.church = "church-a";
+    await next.outbox.flush();
+    const saidA = next.state.uploads
+      .filter((u) => u.churchId === "church-a")
+      .flatMap((u) => u.batch)
+      .find((e) => e.message.startsWith("event log:"))!.message;
+    const count = (m: string) => Number(/event log: (\d+)/.exec(m)![1]);
+    const sentLines = next.state.uploads.flatMap((u) => u.batch).filter((e) => !e.message.startsWith("event log:")).length;
+    expect(count(said) + count(saidA) + sentLines).toBe(2 * MAX_HELD + 8);
+    expect(count(said)).toBeGreaterThanOrEqual(5);
+    expect(count(saidA)).toBeGreaterThanOrEqual(3);
+  });
+
   it("counts what it lets go when the queues it takes over are more than it holds", async () => {
     const storage = new MemoryStorage();
     const a = rig({ storage, church: null });
     const b = rig({ storage, church: null });
     for (let n = 0; n < 1500; n++) a.outbox.add("church-a", a.line(n));
     for (let n = 0; n < 1500; n++) b.outbox.add("church-a", b.line(5000 + n));
+    a.outbox.release();
+    b.outbox.release();
 
     const next = rig({ storage });
     expect(next.outbox.pending).toBe(MAX_HELD);
@@ -262,6 +398,7 @@ describe("EventOutbox", () => {
     const storage = new MemoryStorage();
     const closed = rig({ storage, church: null });
     closed.outbox.add("church-a", closed.line(1));
+    closed.outbox.release();
     const set = storage.setItem.bind(storage);
     storage.setItem = () => {
       throw new Error("QuotaExceededError");

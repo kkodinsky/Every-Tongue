@@ -18,10 +18,12 @@
 ///   server ignores an id it already holds, so sending twice stores once.
 /// - **Tabs do not share a queue.** Each page writes only its own storage
 ///   key, so there is no read-then-write on shared data for two tabs to race
-///   on (localStorage has no transaction). A page takes over the queues other
-///   pages left behind — all of them when it opens, and stale ones before
-///   each send — copying a queue into its own key before removing the other.
-///   The worst a race can do is have two pages send the same line.
+///   on (localStorage has no transaction). A page takes over a queue another
+///   page has LEFT — one that page released as it closed, or one nobody has
+///   written for STALE_MS — copying it into its own key before removing the
+///   other. It never takes a queue that is being written: removing a key
+///   between its owner's two writes is the one way this design could lose a
+///   line, so the only keys removed are ones whose owner has stopped.
 /// - **It is bounded.** A laptop offline for a month keeps the newest
 ///   MAX_HELD lines and says how many it let go.
 ///
@@ -67,17 +69,26 @@ export interface EventOutboxDeps {
 
 /// Each page's queue is stored under this prefix plus an id of its own.
 export const OUTBOX_PREFIX = "eventOutbox.v1.";
-/// How long another page's queue goes unwritten before a page that is
-/// sending takes it over. A live page rewrites its key on every line and
-/// every send; one that has been quiet this long has closed, or has nothing
-/// to say that it would mind being said for it.
-const STALE_MS = 2 * 60_000;
+/// How long another page's queue goes unwritten before it is taken to be
+/// abandoned (a tab that crashed, or closed without saying so). A page with
+/// lines waiting rewrites its key at least this often — see HEARTBEAT_MS.
+export const STALE_MS = 2 * 60_000;
+/// How often a page with lines waiting re-stamps its key, so that a page
+/// which is merely offline is never mistaken for one that has gone.
+const HEARTBEAT_MS = 45_000;
 
 type Dropped = { count: number; churchId: string; sinceMs: number };
 interface StoredQueue {
+  /// When its page last wrote it; 0 once that page has released it.
   savedAtMs: number;
   held: HeldEvent[];
-  dropped: Dropped | null;
+  /// Lines let go for room, counted per organization.
+  dropped: Dropped[];
+}
+
+function isDropped(value: unknown): value is Dropped {
+  const d = value as Partial<Dropped> | null;
+  return !!d && typeof d.count === "number" && typeof d.churchId === "string" && typeof d.sinceMs === "number";
 }
 
 /// The storage keys under OUTBOX_PREFIX. Empty for a storage that cannot list
@@ -93,20 +104,23 @@ function outboxKeys(storage: KeyValueStorage): string[] {
   return keys;
 }
 
-function readQueue(storage: KeyValueStorage, key: string): StoredQueue | null {
+function parseQueue(raw: string | null): StoredQueue | null {
   try {
-    const raw = storage.getItem(key);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { savedAtMs?: unknown; held?: unknown; dropped?: unknown };
-    const d = parsed.dropped as Partial<Dropped> | null;
     return {
       savedAtMs: typeof parsed.savedAtMs === "number" ? parsed.savedAtMs : 0,
       held: Array.isArray(parsed.held) ? parsed.held.filter(isHeldEvent) : [],
-      dropped:
-        d && typeof d.count === "number" && typeof d.churchId === "string" && typeof d.sinceMs === "number"
-          ? { count: d.count, churchId: d.churchId, sinceMs: d.sinceMs }
-          : null,
+      dropped: Array.isArray(parsed.dropped) ? parsed.dropped.filter(isDropped) : [],
     };
+  } catch {
+    return null;
+  }
+}
+
+function readQueue(storage: KeyValueStorage, key: string): StoredQueue | null {
+  try {
+    return parseQueue(storage.getItem(key));
   } catch {
     return null;
   }
@@ -153,10 +167,16 @@ export function scrub(message: string): string {
 
 export class EventOutbox {
   private held: HeldEvent[] = [];
-  /// Lines let go because the queue was full, and when the first one went.
-  /// Said as a line of its own once the queue next reaches the server, so the
-  /// stored log never looks complete when it is not.
-  private dropped: Dropped | null = null;
+  /// Lines let go because the queue was full, per organization, and when the
+  /// first one went. Said as a line of its own once that organization's
+  /// queue next reaches the server, so the stored log never looks complete
+  /// when it is not.
+  private dropped: Dropped[] = [];
+  /// Every line id this page has held, its own or taken over. A queue taken
+  /// over stays in storage if this page could not write its own copy (a full
+  /// disk); without this, each pass would take the same lines again and send
+  /// them again, for as long as the sends kept succeeding.
+  private readonly seen = new Set<string>();
   /// This page's own storage key. Nothing else writes it.
   private readonly key: string;
   private timer: unknown = null;
@@ -173,9 +193,10 @@ export class EventOutbox {
     this.setTimer = deps.setTimer ?? ((run, ms) => setTimeout(run, ms));
     this.clearTimer = deps.clearTimer ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
     this.key = OUTBOX_PREFIX + this.newId();
-    // A page that has just opened takes everything: after a reload the old
-    // page's queue is nobody's, and that is the case this exists for.
-    this.adopt(() => true);
+    // What the last page left when it closed (release) is this one's at once;
+    // anything fresher belongs to a page that may still be open, and is
+    // looked at again once it would be stale.
+    if (this.adopt()) this.schedule(STALE_MS + 1000);
   }
 
   /// How many lines are waiting to be sent.
@@ -193,8 +214,10 @@ export class EventOutbox {
     try {
       const message = scrub(line.message);
       if (message.length === 0) return;
+      const id = this.newId();
+      this.seen.add(id);
       this.held.push({
-        id: this.newId(),
+        id,
         churchId,
         sessionId: line.sessionId,
         atMs: line.atMs,
@@ -210,6 +233,16 @@ export class EventOutbox {
     }
   }
 
+  /// This page is going away (pagehide): mark its queue as nobody's, so the
+  /// page that opens next — the reload — takes it at once instead of waiting
+  /// for it to go stale. A page that turns out not to have gone (restored
+  /// from the back-forward cache) re-stamps the key at its next write; if
+  /// another page took the lines meanwhile, both send them and they store
+  /// once.
+  release(): void {
+    this.save(0);
+  }
+
   /// Send what is held now rather than on the timer: at End Session, on
   /// sign-in, and when the console opens with lines left from last time.
   /// Resolves when this attempt is over, whatever came of it.
@@ -221,17 +254,17 @@ export class EventOutbox {
     if (this.sending) return;
     this.sending = true;
     try {
+      // A tab that closed with lines unsent left them under its own key, and
+      // no page is coming back for them. Once per attempt, not per batch.
+      const othersWaiting = this.adopt();
       // One batch after another, until the queue has nothing for this
       // organization or an attempt fails.
       for (;;) {
         const churchId = this.deps.churchId();
-        if (churchId === null) return;
-        // A tab that closed with lines unsent left them under its own key,
-        // and no page is coming back for them.
-        this.adopt((queue) => this.now() - queue.savedAtMs > STALE_MS);
+        if (churchId === null) break;
         this.noteDropped(churchId);
         const batch = this.held.filter((e) => e.churchId === churchId).slice(0, BATCH_SIZE);
-        if (batch.length === 0) return;
+        if (batch.length === 0) break;
         let result: UploadResult;
         try {
           result = await this.deps.upload(churchId, batch);
@@ -249,6 +282,14 @@ export class EventOutbox {
         this.held = this.held.filter((e) => !sent.has(e.id));
         this.save();
       }
+      // Come back without being asked: for another page's queue once it
+      // would be stale (nothing else will wake this page for it), and to
+      // re-stamp this page's own while it still holds lines it cannot send.
+      if (othersWaiting) this.schedule(STALE_MS + 1000);
+      else if (this.held.length > 0) {
+        this.save();
+        this.schedule(HEARTBEAT_MS);
+      }
     } finally {
       this.sending = false;
     }
@@ -262,23 +303,30 @@ export class EventOutbox {
     }, ms);
   }
 
+  private noteGone(churchId: string, count: number, sinceMs: number): void {
+    const known = this.dropped.find((d) => d.churchId === churchId);
+    if (known) {
+      known.count += count;
+      known.sinceMs = Math.min(known.sinceMs, sinceMs);
+    } else this.dropped.push({ churchId, count, sinceMs });
+  }
+
   private trim(): void {
     const over = this.held.length - MAX_HELD;
     if (over <= 0) return;
-    const gone = this.held.splice(0, over);
-    const first = gone[0]!;
-    if (this.dropped) this.dropped.count += over;
-    else this.dropped = { count: over, churchId: first.churchId, sinceMs: first.atMs };
+    for (const e of this.held.splice(0, over)) this.noteGone(e.churchId, 1, e.atMs);
   }
 
   /// Turn the count of lines let go into a line of its own, at the head of
   /// the queue, once the organization it belongs to is the one sending.
   private noteDropped(churchId: string): void {
-    const dropped = this.dropped;
-    if (!dropped || dropped.churchId !== churchId) return;
-    this.dropped = null;
+    const dropped = this.dropped.find((d) => d.churchId === churchId);
+    if (!dropped) return;
+    this.dropped = this.dropped.filter((d) => d !== dropped);
+    const id = this.newId();
+    this.seen.add(id);
     this.held.unshift({
-      id: this.newId(),
+      id,
       churchId,
       sessionId: null,
       atMs: dropped.sinceMs,
@@ -291,53 +339,70 @@ export class EventOutbox {
     this.save();
   }
 
-  /// Take over other pages' queues that `wanted` picks. The lines are in
-  /// this page's own key BEFORE the other key is removed, so there is no
-  /// moment at which storage does not hold them. If the other page is in fact
-  /// still open it rewrites its key at its next line and both pages send —
-  /// which stores once.
-  private adopt(wanted: (queue: StoredQueue) => boolean): void {
+  /// Take over the queues other pages have left: released, or unwritten for
+  /// STALE_MS. Returns whether a queue was passed over as still in use, so
+  /// the caller can come back for it.
+  ///
+  /// The lines are in this page's own key BEFORE the other key is removed, so
+  /// there is no moment at which storage does not hold them; and the other
+  /// key is removed only if it still reads exactly as it did when it was
+  /// copied — an owner that wrote in between keeps its key, and this page has
+  /// merely sent some of its lines for it.
+  private adopt(): boolean {
+    let othersWaiting = false;
     try {
-      const taken: string[] = [];
-      const have = new Set(this.held.map((e) => e.id));
+      const taken: { key: string; raw: string | null }[] = [];
+      let gained = false;
       for (const key of outboxKeys(this.deps.storage)) {
         if (key === this.key) continue;
-        const queue = readQueue(this.deps.storage, key);
+        const raw = this.deps.storage.getItem(key);
+        const queue = parseQueue(raw);
         if (queue === null) {
-          taken.push(key); // unreadable: nothing in it can ever be sent
+          taken.push({ key, raw }); // unreadable: nothing in it can ever be sent
           continue;
         }
-        if (!wanted(queue)) continue;
+        if (queue.savedAtMs !== 0 && this.now() - queue.savedAtMs <= STALE_MS) {
+          if (queue.held.length > 0 || queue.dropped.length > 0) othersWaiting = true;
+          continue;
+        }
         for (const e of queue.held) {
-          if (have.has(e.id)) continue;
-          have.add(e.id);
+          if (this.seen.has(e.id)) continue;
+          this.seen.add(e.id);
           this.held.push(e);
+          gained = true;
         }
-        if (queue.dropped) {
-          if (!this.dropped) this.dropped = queue.dropped;
-          else if (this.dropped.churchId === queue.dropped.churchId) {
-            this.dropped.count += queue.dropped.count;
-            this.dropped.sinceMs = Math.min(this.dropped.sinceMs, queue.dropped.sinceMs);
-          }
+        for (const d of queue.dropped) {
+          // Counted once: a queue this page could not remove is read again.
+          const mark = `dropped:${key}:${d.churchId}:${d.count}`;
+          if (this.seen.has(mark)) continue;
+          this.seen.add(mark);
+          this.noteGone(d.churchId, d.count, d.sinceMs);
+          gained = true;
         }
-        taken.push(key);
+        taken.push({ key, raw });
       }
-      if (taken.length === 0) return;
-      this.held.sort((a, b) => a.atMs - b.atMs || a.seq - b.seq);
-      this.trim();
-      if (!this.save()) return; // could not write ours: leave theirs where it is
-      for (const key of taken) this.deps.storage.removeItem(key);
+      if (taken.length === 0) return othersWaiting;
+      if (gained) {
+        this.held.sort((a, b) => a.atMs - b.atMs || a.seq - b.seq);
+        this.trim();
+        if (!this.save()) return othersWaiting; // could not write ours: leave theirs where it is
+      }
+      for (const { key, raw } of taken) {
+        if (this.deps.storage.getItem(key) === raw) this.deps.storage.removeItem(key);
+      }
     } catch {
       /* storage is unavailable; whatever is there stays for a page that can read it */
     }
+    return othersWaiting;
   }
 
-  /// Write this page's queue to its own key. False when storage refused.
-  private save(): boolean {
+  /// Write this page's queue to its own key, stamped `at`. False when storage
+  /// refused.
+  private save(at: number = this.now()): boolean {
     try {
-      if (this.held.length === 0 && !this.dropped) this.deps.storage.removeItem(this.key);
+      if (this.held.length === 0 && this.dropped.length === 0) this.deps.storage.removeItem(this.key);
       else {
-        const queue: StoredQueue = { savedAtMs: this.now(), held: this.held, dropped: this.dropped };
+        const queue: StoredQueue = { savedAtMs: at, held: this.held, dropped: this.dropped };
         this.deps.storage.setItem(this.key, JSON.stringify(queue));
       }
       return true;
@@ -347,7 +412,6 @@ export class EventOutbox {
     }
   }
 }
-
 
 function isHeldEvent(value: unknown): value is HeldEvent {
   const e = value as Partial<HeldEvent> | null;

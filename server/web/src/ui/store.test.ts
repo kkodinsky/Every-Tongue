@@ -1670,6 +1670,7 @@ describe("AppStore — the stored event log", () => {
     first.account.storeEvents = async () => "retry";
     first.store.errorLog.record(1, "error", "the stall");
     await first.store.eventOutbox.flush();
+    first.store.eventOutbox.release(); // what the page does as it unloads
 
     const settings = new Settings(first.storage);
     const account = new Account({ storage: first.storage, client: null });
