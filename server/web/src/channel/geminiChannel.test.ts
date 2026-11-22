@@ -517,3 +517,101 @@ describe("GeminiChannel when its output stops playing", () => {
     expect(started[1]! - context.currentTime).toBeLessThan(1); // at the clock, not behind it
   });
 });
+
+// the operator, 2026-11-22: Korean stopped mid-service while English carried on, and
+// the only restart the console had was End Session, for both.
+describe("GeminiChannel restarted by the operator", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    stubDesk();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  type Restartable = Internals & {
+    ws: { close(): void } | null;
+    startEpoch: number;
+    holdRequested: boolean;
+    listenerTap: unknown;
+    playContext: unknown;
+  };
+
+  const live = () => {
+    const { ch, inner, start } = channel();
+    const r = inner as unknown as Restartable;
+    r._state = { kind: "live" };
+    r.reconnectAttempt = 0;
+    const closed = vi.fn();
+    r.ws = { close: closed };
+    return { ch, r, start, closed };
+  };
+
+  it("hangs up and connects again at once, from the bottom of the ladder", () => {
+    const { ch, r, start, closed } = live();
+    r.reconnectAttempt = 3;
+    const epoch = r.startEpoch;
+    ch.restart();
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect(r.ws).toBeNull();
+    expect(r.startEpoch).toBeGreaterThan(epoch); // a start in flight is cancelled
+    expect(r.reconnectAttempt).toBe(0);
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  // What a reconnect keeps, a restart keeps: phones took their track off the
+  // playback graph once, and a hold outlives the socket.
+  it("keeps the phones' playback graph and the operator's hold", () => {
+    const { ch, r } = live();
+    const tap = { label: "listener tap" };
+    r.listenerTap = tap;
+    r.playContext = { close: async () => {} };
+    r.holdRequested = true;
+    ch.restart();
+    expect(r.listenerTap).toBe(tap);
+    expect(ch.holdWanted).toBe(true);
+  });
+
+  it("brings a failed feed back now instead of at its next slow retry", () => {
+    const { ch, inner, start } = channel();
+    inner.handleDrop("socket closed 1006"); // ladder spent: failed, retrying every 30 s
+    expect(ch.state.kind).toBe("failed");
+    ch.restart();
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  // Restarting a handshake only makes it later, and on included time each new
+  // start can buy another slice.
+  it.each(["idle", "connecting", "reconnecting"])("does nothing while %s", (kind) => {
+    const { ch, r, start, closed } = live();
+    r._state = { kind };
+    ch.restart();
+    expect(start).not.toHaveBeenCalled();
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  // The real start(), not a stub: the old socket's late close must not be
+  // read as a drop of the new session.
+  it("ignores the old socket's close once the new one is up", async () => {
+    FakeSocket.mode = "open";
+    const ch = new GeminiChannel({
+      targetLanguage: "ko",
+      apiKey: () => "AIzaTest",
+      inputDeviceId: null,
+      inputChannel: null,
+      inputChannelCount: 1,
+      outputDeviceId: null,
+    });
+    const r = ch as unknown as Restartable;
+    await ch.start();
+    const old = FakeSocket.made[0]!;
+    r._state = { kind: "live" };
+    r.ws = old;
+    ch.restart();
+    expect(ch.state.kind).toBe("connecting");
+    old.onclose?.({ code: 1000, reason: "" });
+    expect(ch.state.kind).toBe("connecting");
+    ch.stop();
+  });
+});

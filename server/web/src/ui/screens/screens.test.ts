@@ -34,6 +34,10 @@ class FakeChannel implements ChannelHandle {
     this.holdWanted = held;
   }
   setVolume() {}
+  restarts = 0;
+  restart() {
+    this.restarts += 1;
+  }
 }
 
 const makeStore = () => {
@@ -685,6 +689,73 @@ describe("Live band health and the rail's shared clock", () => {
 
 // The gate closing over everything the input has ever produced is invisible on
 // a pre-gate meter, so the rail says it in words.
+// the operator, 2026-11-22: Korean stopped while English carried on, and nothing on
+// this screen could restart one language.
+describe("Live rail per-feed restart", () => {
+  let host: HTMLElement;
+  beforeEach(() => {
+    host = document.createElement("div");
+    document.body.replaceChildren(host);
+  });
+
+  const twoFeeds = () => {
+    const settings = new Settings(fakeStorage());
+    settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
+    settings.channelSlots = [
+      { enabled: true, targetLanguage: "en", output: "m0" },
+      { enabled: true, targetLanguage: "ko", output: "m1" },
+    ];
+    const feeds: FakeChannel[] = [];
+    const store = new AppStore({
+      settings,
+      audioElement: document.createElement("audio"),
+      createRouter: silentRouter,
+      createChannel: (slot, onChange) => {
+        const feed = new FakeChannel();
+        feed.targetLanguage = slot.targetLanguage;
+        feed.onChange = onChange;
+        feeds.push(feed);
+        return feed;
+      },
+    });
+    return { store, feeds };
+  };
+  const buttons = () => [...host.querySelectorAll<HTMLButtonElement>(".feed-row .feed-restart")];
+
+  it("offers nothing to restart in standby", () => {
+    const { store } = twoFeeds();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    screen.update();
+    expect(buttons().map((b) => b.style.display)).toEqual(["none", "none"]);
+  });
+
+  it("restarts the language whose tile was pressed, and only that one", () => {
+    const { store, feeds } = twoFeeds();
+    store.goLive();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    screen.update();
+
+    expect(buttons().map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Restart English",
+      "Restart Korean",
+    ]);
+    buttons()[1]!.click();
+    expect(feeds.map((f) => f.restarts)).toEqual([0, 1]);
+  });
+
+  it("is disabled while that feed is already reconnecting, and only on that tile", () => {
+    const { store, feeds } = twoFeeds();
+    store.goLive();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    feeds[1]!.state = { kind: "reconnecting", attempt: 1 };
+    screen.update();
+    expect(buttons().map((b) => b.disabled)).toEqual([false, true]);
+  });
+});
+
 describe("Live band remote readout", () => {
   let host: HTMLElement;
   beforeEach(() => {

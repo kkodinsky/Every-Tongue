@@ -114,6 +114,10 @@ export interface ChannelHandle {
   start(): void;
   stop(): void;
   toggleHold(): void;
+  /// Hang up and reconnect this one feed now, leaving the others alone.
+  /// Optional so hand-rolled test fakes keep compiling; a feed without it
+  /// gets no Restart control.
+  restart?(): void;
   /// Hold as an intent. Optional so hand-rolled test fakes keep compiling.
   setHold?(held: boolean): void;
   /// The hold that was asked for, whatever the socket is doing.
@@ -1690,6 +1694,31 @@ export class AppStore {
     }
     // A feed that is reconnecting or failed takes the intent without changing
     // state, so nothing else would redraw the button.
+    this.emit();
+  }
+
+  /// Whether the feed at this position in `feedFacts()` can be restarted right
+  /// now: a session is open, the engine can do it, and the feed is not already
+  /// on its way up (a restart then would only make it later).
+  canRestartFeed(index: number): boolean {
+    const channel = [...this.channels, ...this.onDemandChannels][index];
+    if (!channel?.restart || this.channels.length === 0) return false;
+    const kind = channel.state.kind;
+    return kind !== "idle" && kind !== "connecting" && kind !== "reconnecting";
+  }
+
+  /// Restart ONE feed, by its position in `feedFacts()` — the others keep
+  /// translating. The channel does the work; this only finds it and logs who
+  /// asked, so the event log reads as a person's action and not a fault.
+  restartFeed(index: number): void {
+    if (!this.canRestartFeed(index)) return;
+    const channel = [...this.channels, ...this.onDemandChannels][index]!;
+    this.errorLog.record(
+      this.now(),
+      "state",
+      `${geminiTargetName(channel.targetLanguage)}: restarted by the operator`,
+    );
+    channel.restart!();
     this.emit();
   }
 

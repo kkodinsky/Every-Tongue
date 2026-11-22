@@ -35,6 +35,15 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "1.5",
+    date: "2026-11-22",
+    title: "Restart one language, and a captions window that holds still",
+    lines: [
+      "Each language on the Live screen now has its own Restart. If one language stops while the others carry on, press Restart on that language: it reconnects by itself, and the others keep translating. Phones on that language stay connected.",
+      "The captions window keeps one height (six rows) instead of growing and shrinking with the text. Older lines scroll off the top.",
+    ],
+  },
+  {
     version: "1.4",
     date: "2026-11-09",
     title: "Plans and billing",

@@ -1173,7 +1173,7 @@ label.hint,
 
 .trace-row {
   display: grid;
-  grid-template-columns: 132px 1fr 84px;
+  grid-template-columns: 132px 1fr 132px;
   gap: 14px;
   align-items: center;
 }
@@ -1204,6 +1204,34 @@ label.hint,
   padding: 8px 12px 9px;
   border: 1px solid transparent;
   margin-bottom: 8px;
+}
+
+/* Under the state word: this feed's own Restart, then when it last spoke.
+   Wraps to two lines where the column is too narrow for both. */
+.feed-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 0 10px;
+  margin-top: 3px;
+}
+
+.feed-meta .trace-age {
+  margin-top: 0;
+}
+
+/* The quiet button, at the size of the telemetry it sits beside. One per
+   tile, so it restarts that language and no other. */
+button.feed-restart {
+  padding: 0 2px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+button.feed-restart:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .trace-age {
@@ -1259,7 +1287,7 @@ label.hint,
 
 .trace-axis {
   display: grid;
-  grid-template-columns: 132px 1fr 84px;
+  grid-template-columns: 132px 1fr 132px;
   gap: 14px;
   padding: 0 12px;
   margin: 2px 0 8px;
@@ -1511,17 +1539,27 @@ input[type="checkbox"] {
    on the screen after the tally. This block is the honest health monitor:
    the operator confirms the machine works by watching the words flow. */
 .captions {
-  min-height: 128px;
+  /* A set number of rows, not a height that follows the text: the well used
+     to grow and shrink with every phrase (128px up to 42vh), and everything
+     under it on the screen moved with it (the operator, 2026-11-22). Six rows of the
+     22px/1.55 caption line; older lines scroll off the top. */
+  --caption-rows: 6;
+  height: calc(var(--caption-rows) * 1.55em);
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
   gap: 8px;
   font-family: var(--font-serif);
   font-optical-sizing: auto;
   font-size: 22px;
   line-height: 1.55;
   overflow-y: auto;
-  max-height: 42vh;
+}
+
+/* Bottom-anchored while the well is not full. An auto margin rather than
+   justify-content: flex-end, which leaves overflow above the top edge where
+   no scrollbar can reach it. */
+.captions > :first-child {
+  margin-top: auto;
 }
 
 .loom-block .captions-well {

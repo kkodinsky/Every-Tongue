@@ -984,6 +984,28 @@ export class GeminiChannel implements ChannelHandle {
     this.closePlayback();
   }
 
+  /// The operator's restart of this one feed: hang up and connect again now,
+  /// without touching any other language (the operator, 2026-11-22: Korean stopped
+  /// while English carried on, and the only restart was End Session for both).
+  ///
+  /// It is a drop the operator asked for, so it does what handleDrop does —
+  /// cancel any start in flight, close the socket, release what it held — and
+  /// then starts at once from the bottom of the ladder. What a reconnect keeps,
+  /// this keeps: the playback graph (phones stay on their track), the hold, the
+  /// captions, the service's totals. A feed that is already on its way up is
+  /// left alone: restarting a handshake only makes it later, and on included
+  /// time each new start can buy another slice.
+  restart(): void {
+    const kind = this._state.kind;
+    if (kind === "idle" || kind === "connecting" || kind === "reconnecting") return;
+    this.clearSetupTimer();
+    this.startEpoch += 1;
+    this.dropSocket();
+    this.releaseEverything();
+    this.reconnectAttempt = 0;
+    void this.start();
+  }
+
   /// Everything a SOCKET held: capture, gate, contexts, pending input. The
   /// playback graph is not here on purpose — see `playContext`.
   private releaseEverything(): void {

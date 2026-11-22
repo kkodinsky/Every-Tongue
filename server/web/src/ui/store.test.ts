@@ -57,6 +57,10 @@ class FakeChannel implements ChannelHandle {
   setVolume(volume: number) {
     this.volumes.push(volume);
   }
+  restarts = 0;
+  restart() {
+    this.restarts += 1;
+  }
   async listenerStream() {
     return this.feed;
   }
@@ -788,6 +792,34 @@ describe("AppStore with two feeds", () => {
     feeds[1]!.drive({ state: { kind: "failed", message: "gave up" }, lastError: "gave up" });
     expect(store.worstState.kind).toBe("failed");
     expect(store.bandError).toBe("Russian: gave up");
+  });
+
+  // the operator, 2026-11-22: Korean stopped while English carried on, and the only
+  // restart was End Session for both.
+  it("restarts one feed and leaves the other alone", () => {
+    store.restartFeed(1);
+    expect(feeds.map((f) => f.restarts)).toEqual([0, 1]);
+    expect(feeds.map((f) => f.stopped)).toEqual([false, false]);
+    expect(store.errorLog.entries.map((e) => e.message)).toContain(
+      "Russian: restarted by the operator",
+    );
+  });
+
+  it("does not restart a feed that is already on its way up", () => {
+    feeds[1]!.drive({ state: { kind: "reconnecting", attempt: 1 } });
+    expect(store.canRestartFeed(1)).toBe(false);
+    store.restartFeed(1);
+    expect(feeds[1]!.restarts).toBe(0);
+    // A failed feed is the one that most needs it.
+    feeds[1]!.drive({ state: { kind: "failed", message: "gave up" } });
+    expect(store.canRestartFeed(1)).toBe(true);
+  });
+
+  it("has nothing to restart once the session has ended", () => {
+    store.stopLive();
+    expect(store.canRestartFeed(0)).toBe(false);
+    store.restartFeed(0);
+    expect(feeds[0]!.restarts).toBe(0);
   });
 
   it("logs each feed's own transitions and errors", () => {
