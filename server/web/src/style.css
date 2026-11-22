@@ -1227,6 +1227,12 @@ button.feed-restart {
   line-height: 1.4;
 }
 
+/* Waiting for the second press (included time only): the question reads at
+   full strength, like a hovered quiet button, and nothing else changes. */
+button.feed-restart.asking {
+  color: var(--text);
+}
+
 button.feed-restart:disabled {
   opacity: 0.45;
   cursor: default;

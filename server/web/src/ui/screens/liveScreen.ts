@@ -12,6 +12,12 @@ import type { AppStore } from "../store";
 import { VuMeter } from "../vuMeter";
 import type { Screen } from "./screen";
 
+/// On included time a Restart is asked for twice (see `pressRestart`): how
+/// long the question stays up, and how soon a second press can answer it. The
+/// second is what stops a double-click from being both presses.
+export const RESTART_CONFIRM_MS = 6_000;
+export const RESTART_CONFIRM_MIN_MS = 400;
+
 /// The operating surface. Built once; `update` patches state in place. The
 /// caption list is reconciled by line id so it never gets rebuilt out from
 /// under a scroll.
@@ -110,6 +116,9 @@ export class LiveScreen implements Screen {
     restart: HTMLButtonElement;
     /// The language this tile was last drawn with (see store.restartFeed).
     language: string;
+    /// When Restart was first pressed on included time and is waiting for the
+    /// second press; 0 when it is not asking.
+    armedAtMs: number;
   }[] = [];
 
   constructor(private readonly store: AppStore) {}
@@ -905,6 +914,28 @@ export class LiveScreen implements Screen {
   ///
   /// The facts come from the store and the view from lib/consoleView, both
   /// shared with the remote surface — see the note at the top of this file.
+  /// Restart, pressed. On the organization's own key it restarts at once. On
+  /// included time a restart can buy a new block, a trial is three blocks, and
+  /// the button is a small target beside a readout — so the first press only
+  /// asks, and the second, on the same tile within a few seconds, restarts.
+  private pressRestart(index: number): void {
+    const refs = this.feedRows[index];
+    if (!refs) return;
+    if (this.store.restartSpendsIncludedTime && this.store.canRestartFeed(index)) {
+      const now = Date.now();
+      const waited = now - refs.armedAtMs;
+      if (refs.armedAtMs === 0 || waited > RESTART_CONFIRM_MS) {
+        refs.armedAtMs = now;
+        this.update();
+        return;
+      }
+      if (waited < RESTART_CONFIRM_MIN_MS) return;
+    }
+    refs.armedAtMs = 0;
+    this.store.restartFeed(index, refs.language);
+    this.update();
+  }
+
   private reconcileFeeds(nowMs: number): void {
     const facts = this.store.feedFacts();
     const feeds = feedViews(facts);
@@ -938,7 +969,7 @@ export class LiveScreen implements Screen {
         "button",
         {
           class: "subtle feed-restart",
-          onclick: () => this.store.restartFeed(index, this.feedRows[index]?.language),
+          onclick: () => this.pressRestart(index),
         },
         ["Restart"],
       );
@@ -950,7 +981,7 @@ export class LiveScreen implements Screen {
           el("div", { class: "feed-meta" }, [restart, count]),
         ]),
       ]);
-      this.feedRows.push({ row, name, channel, state, count, trace, restart, language: "" });
+      this.feedRows.push({ row, name, channel, state, count, trace, restart, language: "", armedAtMs: 0 });
       this.feedList.append(row);
     }
     while (this.feedRows.length > feeds.length) {
@@ -971,16 +1002,36 @@ export class LiveScreen implements Screen {
       // while the feed is already on its way up, so the tile does not reflow
       // and a second press cannot make a reconnect later.
       refs.restart.style.display = open ? "" : "none";
-      refs.language = fact.language;
       const can = this.store.canRestartFeed(i);
+      // The question is about one language, for a few seconds, while a press
+      // would still cost something. Anything else and it is withdrawn.
+      if (
+        refs.armedAtMs !== 0 &&
+        (!open ||
+          !can ||
+          refs.language !== fact.language ||
+          !this.store.restartSpendsIncludedTime ||
+          nowMs - refs.armedAtMs > RESTART_CONFIRM_MS)
+      ) {
+        refs.armedAtMs = 0;
+      }
+      const armed = refs.armedAtMs !== 0;
+      refs.language = fact.language;
       refs.restart.disabled = !can;
-      const restartLabel = `Restart ${feed.name}`;
+      const restartWord = armed ? "Use time?" : "Restart";
+      if (refs.restart.textContent !== restartWord) refs.restart.textContent = restartWord;
+      refs.restart.classList.toggle("asking", armed);
+      const restartLabel = armed
+        ? `Restart ${feed.name}: press again to confirm. This may use included time.`
+        : `Restart ${feed.name}`;
       if (refs.restart.getAttribute("aria-label") !== restartLabel) {
         refs.restart.setAttribute("aria-label", restartLabel);
       }
       // A greyed button says why, in the one place a button can.
       const connecting = fact.kind === "connecting" || fact.kind === "reconnecting";
-      const restartTitle = can
+      const restartTitle = armed
+        ? `Press again to restart ${feed.name}. This may use a new block of included time.`
+        : can
         ? `Reconnect ${feed.name} only. Other languages keep going.`
         : connecting
           ? `${feed.name} is already connecting.`

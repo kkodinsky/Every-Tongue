@@ -1728,6 +1728,13 @@ export class AppStore {
     return kind !== "idle" && kind !== "connecting" && kind !== "reconnecting";
   }
 
+  /// Whether a restart now would be paid for from included time: there is no
+  /// key of the organization's own, which every start tries first. The Live
+  /// screen asks twice when this is so.
+  get restartSpendsIncludedTime(): boolean {
+    return this.settings.geminiKeys.active() === null;
+  }
+
   /// Restart ONE feed, by its position in `feedFacts()` — the others keep
   /// translating. The channel does the work; this only finds it and logs who
   /// asked, so the event log reads as a person's action and not a fault.

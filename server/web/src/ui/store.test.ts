@@ -862,6 +862,12 @@ describe("AppStore with two feeds", () => {
     expect(feeds.map((f) => f.restarts)).toEqual([0, 1]);
   });
 
+  it("knows a restart spends included time only when there is no key of the organization's own", () => {
+    expect(store.restartSpendsIncludedTime).toBe(false);
+    store.settings.geminiKeys.selectedId = null;
+    expect(store.restartSpendsIncludedTime).toBe(true);
+  });
+
   it("has nothing to restart once the session has ended", () => {
     store.stopLive();
     expect(store.canRestartFeed(0)).toBe(false);

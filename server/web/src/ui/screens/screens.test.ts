@@ -4,7 +4,7 @@ import { Settings } from "../../lib/settings";
 import { AppStore, type ChannelHandle } from "../store";
 import { SignalClient } from "../../lib/signaling";
 import { fakeStorage, offlineSignal, silentRouter } from "../testing/fakes";
-import { LiveScreen } from "./liveScreen";
+import { LiveScreen, RESTART_CONFIRM_MIN_MS, RESTART_CONFIRM_MS } from "./liveScreen";
 import { SettingsScreen } from "./settingsScreen";
 
 class FakeChannel implements ChannelHandle {
@@ -805,6 +805,90 @@ describe("Live rail per-feed restart", () => {
     feeds[1]!.canRestart = false;
     screen.update();
     expect(buttons()[1]!.title).toBe("Nobody is listening to Korean.");
+  });
+
+  // A trial is three ten-minute slices and each restart can buy one, so on
+  // included time the first press only asks.
+  describe("on included time", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-11-22T10:00:00Z"));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+    const live = () => {
+      const made = twoFeeds();
+      made.store.goLive();
+      vi.spyOn(made.store, "restartSpendsIncludedTime", "get").mockReturnValue(true);
+      const screen = new LiveScreen(made.store);
+      screen.mount(host);
+      screen.update();
+      return { ...made, screen };
+    };
+    const wait = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+    it("asks on the first press and restarts on the second", () => {
+      const { feeds } = live();
+      buttons()[1]!.click();
+      expect(feeds.map((f) => f.restarts)).toEqual([0, 0]);
+      expect(buttons().map((b) => b.textContent)).toEqual(["Restart", "Use time?"]);
+      expect(buttons()[1]!.title).toBe(
+        "Press again to restart Korean. This may use a new block of included time.",
+      );
+      expect(buttons()[1]!.getAttribute("aria-label")).toContain("press again to confirm");
+
+      wait(1000);
+      buttons()[1]!.click();
+      expect(feeds.map((f) => f.restarts)).toEqual([0, 1]);
+      expect(buttons().map((b) => b.textContent)).toEqual(["Restart", "Restart"]);
+    });
+
+    it("does not take a double-click for both presses", () => {
+      const { feeds } = live();
+      buttons()[1]!.click();
+      wait(RESTART_CONFIRM_MIN_MS - 1);
+      buttons()[1]!.click();
+      expect(feeds[1]!.restarts).toBe(0);
+      expect(buttons()[1]!.textContent).toBe("Use time?");
+    });
+
+    it("withdraws the question when it is not answered, and asks again", () => {
+      const { feeds, screen } = live();
+      buttons()[1]!.click();
+      wait(RESTART_CONFIRM_MS + 1);
+      screen.update();
+      expect(buttons()[1]!.textContent).toBe("Restart");
+      // A late press is a first press, even before a redraw has caught up.
+      buttons()[1]!.click();
+      expect(feeds[1]!.restarts).toBe(0);
+      expect(buttons()[1]!.textContent).toBe("Use time?");
+    });
+
+    it("does not let a press on one language answer for another", () => {
+      const { feeds } = live();
+      buttons()[0]!.click();
+      wait(1000);
+      buttons()[1]!.click();
+      expect(feeds.map((f) => f.restarts)).toEqual([0, 0]);
+      expect(buttons().map((b) => b.textContent)).toEqual(["Use time?", "Use time?"]);
+    });
+
+    it("withdraws the question when the feed starts reconnecting by itself", () => {
+      const { feeds, screen } = live();
+      buttons()[1]!.click();
+      feeds[1]!.state = { kind: "reconnecting", attempt: 1 };
+      screen.update();
+      expect(buttons()[1]!.textContent).toBe("Restart");
+      expect(buttons()[1]!.disabled).toBe(true);
+    });
+
+    it("restarts on one press once the organization has a key of its own", () => {
+      const { feeds, store } = live();
+      vi.spyOn(store, "restartSpendsIncludedTime", "get").mockReturnValue(false);
+      buttons()[1]!.click();
+      expect(feeds[1]!.restarts).toBe(1);
+    });
   });
 });
 
