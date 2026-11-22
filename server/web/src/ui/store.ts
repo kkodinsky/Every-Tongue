@@ -1065,6 +1065,7 @@ export class AppStore {
       );
     }
 
+    this.liveCaptionLines = this.settings.captionLineCount;
     this.channels = slots.map((slot) => this.createChannel(slot, () => this.onChannelChange()));
 
     // Storage is the authority: every fader move writes it, and an account
@@ -1639,6 +1640,7 @@ export class AppStore {
     this.evictionsMs = [];
     for (const channel of this.channels) channel.stop();
     this.channels = [];
+    this.liveCaptionLines = null;
     this.gates.clear(); // each channel closed its own gate in stop()
     this.router?.close();
     this.router = null;
@@ -1651,6 +1653,18 @@ export class AppStore {
     this.volume = this.settings.defaultVolume;
     this.emit();
     void this.startPreview();
+  }
+
+  /// The count the running session's caption buffers were built with; null
+  /// between sessions.
+  private liveCaptionLines: number | null = null;
+
+  /// How many rows tall the captions well is: Settings' "Caption lines on
+  /// screen", as it stood at Go Live while a session runs. The caption buffer
+  /// takes its count then, and a well that followed a mid-service change
+  /// would disagree with it — and move the screen under the operator.
+  get captionRows(): number {
+    return this.liveCaptionLines ?? this.settings.captionLineCount;
   }
 
   /// Whether the session is being held. True when any running feed is — the
@@ -1720,10 +1734,13 @@ export class AppStore {
   restartFeed(index: number): void {
     if (!this.canRestartFeed(index)) return;
     const channel = [...this.channels, ...this.onDemandChannels][index]!;
-    // Read before the restart: a feed on included time is running on a slice
-    // it bought, and the restart buys another. Said in the log, because
-    // nothing else on the screen tells the operator a press costs anything.
-    const included = typeof channel.paidUntilMs === "number";
+    // Read before the restart: a RUNNING feed on included time is on a slice
+    // it bought, and the restart abandons it and buys another. Said in the
+    // log, because nothing else on the screen tells the operator a press costs
+    // anything. Not said of a failed or connecting feed, which may buy nothing
+    // (a token never used, or a wait before spending more).
+    const running = channel.state.kind === "live" || channel.state.kind === "holding";
+    const included = running && typeof channel.paidUntilMs === "number";
     if (channel.restart!() !== false) {
       this.errorLog.record(
         this.now(),

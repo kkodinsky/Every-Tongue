@@ -1000,7 +1000,9 @@ export class LiveScreen implements Screen {
     // The well is as many rows tall as Settings' "Caption lines on screen" —
     // the one number the console already had for this. A height of its own
     // here left Settings saying 12 over a well showing 6.
-    const rows = String(this.store.settings.captionLineCount);
+    // Through a session it is the count as it stood at Go Live
+    // (store.captionRows), which is the one the caption buffer was built with.
+    const rows = String(this.store.captionRows);
     if (this.captions.style.getPropertyValue("--caption-rows") !== rows) {
       this.captions.style.setProperty("--caption-rows", rows);
     }

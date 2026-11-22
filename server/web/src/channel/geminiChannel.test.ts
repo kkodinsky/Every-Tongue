@@ -534,8 +534,6 @@ describe("GeminiChannel restarted by the operator", () => {
     ws: { close(): void } | null;
     startEpoch: number;
     stateSinceMs: number;
-    onIncluded: boolean;
-    includedRemaining: number | null;
     holdRequested: boolean;
     listenerTap: unknown;
     playContext: unknown;
@@ -620,17 +618,36 @@ describe("GeminiChannel restarted by the operator", () => {
     expect(start).not.toHaveBeenCalled();
   });
 
-  // A restart buys a new slice. With none left, it would end a feed that
-  // still had paid minutes to run.
-  it("declines on the last of the included time, and leaves the session up", () => {
-    const { ch, r, start, closed } = live();
-    r.onIncluded = true;
-    r.includedRemaining = 0;
-    expect(ch.restart()).toBe(false);
-    expect(start).not.toHaveBeenCalled();
-    expect(closed).not.toHaveBeenCalled();
-    r.includedRemaining = 600;
+  // The real start(), with a microphone that never answers. start() sets
+  // `connecting` from `connecting`, which is no change of state: the restarted
+  // handshake has to get its own clock, or every further press cancels it and
+  // can buy another slice (review, 2026-11-22: three presses, three slices).
+  it("gives the handshake it started its own time before offering Restart again", async () => {
+    let opens = 0;
+    stubDesk(() => {
+      opens += 1;
+      return new Promise(() => {});
+    });
+    const ch = new GeminiChannel({
+      targetLanguage: "ko",
+      apiKey: () => "AIzaTest",
+      inputDeviceId: null,
+      inputChannel: null,
+      inputChannelCount: 1,
+      outputDeviceId: null,
+    });
+    void ch.start();
+    await vi.advanceTimersByTimeAsync(RESTART_STUCK_MS);
+    expect(ch.state.kind).toBe("connecting");
     expect(ch.restart()).toBe(true);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(ch.canRestart).toBe(false);
+    expect(ch.restart()).toBe(false);
+    expect(ch.restart()).toBe(false);
+    expect(opens).toBe(2); // the first Go Live, and one restart
+    await vi.advanceTimersByTimeAsync(RESTART_STUCK_MS);
+    expect(ch.canRestart).toBe(true);
+    ch.stop();
   });
 
   // The real start(), not a stub. A reconnect re-acquires the microphone, and

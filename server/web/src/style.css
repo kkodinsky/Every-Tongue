@@ -1549,14 +1549,19 @@ input[type="checkbox"] {
      under it on the screen moved with it (the operator, 2026-11-22). The number is
      Settings' "Caption lines on screen" (liveScreen sets --caption-rows; six
      is its default): that many rows of the 22px/1.55 caption line, plus the
-     gaps between that many one-line captions. Never taller than the 42vh the
-     well was always capped at, so twenty lines cannot push the rail off a
-     laptop screen. Lines that wrap past the height scroll off the top. */
+     gaps between that many one-line captions. Held between the two bounds
+     the well always had: never under 128px, so a church that keeps one or two
+     lines does not get a slot, and never over 42vh, so twenty cannot push the
+     rail off a laptop screen. Lines that wrap past the height scroll off the
+     top. */
   --caption-rows: 6;
   --caption-gap: 8px;
-  height: min(
-    calc(var(--caption-rows) * 1.55em + (var(--caption-rows) - 1) * var(--caption-gap)),
-    42vh
+  height: max(
+    128px,
+    min(
+      calc(var(--caption-rows) * 1.55em + (var(--caption-rows) - 1) * var(--caption-gap)),
+      42vh
+    )
   );
   display: flex;
   flex-direction: column;

@@ -156,7 +156,10 @@ class App {
       // The rail's clock ticks whichever screen is up: an operator who spent
       // the sermon in Settings must come back to three minutes of history.
       if (this.store.sessionOpen) this.store.sampleActivity();
-      if (this.store.channel?.isActive) this.mounted?.screen.update();
+      // While a session is open, not while the FIRST feed is up: with that
+      // feed failed, nothing redrew the second one's clock, its timeline, or
+      // the moment its Restart becomes available.
+      if (this.store.sessionOpen) this.mounted?.screen.update();
     }, 1000);
 
     document.addEventListener("visibilitychange", () => {

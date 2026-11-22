@@ -248,10 +248,12 @@ a transmission map, top to bottom:
 
 2. **The Loom** — full-width captions well directly under the band; the
    largest region on screen, a fixed height: as many rows of the caption line
-   as Settings' "Caption lines on screen" (six by default), never more than
-   42vh. It used to grow from 128px to 42vh with the text, and moved
-   everything under it (the operator, 2026-11-22). Lines that wrap past the height
-   scroll off the top. Piazzolla 22px,
+   as Settings' "Caption lines on screen" (six by default), never under 128px
+   or over 42vh, the bounds it always had. It used to grow between those with
+   the text, and moved everything under it (the operator, 2026-11-22). A change to
+   the setting takes effect at the next Go Live, like the caption buffer's
+   own count. Lines that wrap past the height scroll off the top. Piazzolla
+   22px,
    newest line brightest, older lines recede through warm grays, ember
    caret on the open phrase. This is the honest health monitor: the
    operator confirms the machine works by watching the words flow.
@@ -293,14 +295,14 @@ a transmission map, top to bottom:
    so it keeps what a reconnect keeps — the phones on that feed, a hold, the
    captions — and it renews only the session and the microphone capture: a
    fault in the output path is not something it can clear. Absent at standby.
-   Disabled while that feed is connecting or reconnecting, until it has been
-   for 20 seconds (a hung start must not grey out the one control for a stuck
-   language), and on a phone-only feed nobody is listening to. On included
-   time a restart buys a new slice: the event log says so, and a feed on the
-   last of the included time declines, because the restart would end it. At
-   880px and under the tile stacks Restart over the age, so its height does
-   not change when a language first speaks. The paired remote does not have
-   it.
+   Disabled while that feed is connecting or reconnecting — the reconnect
+   ladder is already doing what a restart would — unless it has sat in one
+   of those states, unchanged, for 30 seconds: a start that hangs must not
+   grey out the one control for a stuck language. Disabled on a phone-only
+   feed nobody is listening to. On included time, restarting a running feed
+   abandons its slice and buys another, and the event log says so. At 880px
+   and under the tile stacks Restart over the age, so its height does not
+   change when a language first speaks. The paired remote does not have it.
 4. **Routing & devices** — read-only route table + device line folded into
    a dashed disclosure. Pre-service reading, not mid-service operating;
    editable routing lives only in Settings.

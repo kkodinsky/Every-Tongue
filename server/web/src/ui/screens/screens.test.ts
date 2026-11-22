@@ -120,6 +120,28 @@ describe("LiveScreen captions well height", () => {
     screen.update();
     expect(well.style.getPropertyValue("--caption-rows")).toBe("10");
   });
+
+  // The caption buffer takes its line count at Go Live. A well resized
+  // mid-service would disagree with it, and move the screen under the operator.
+  it("holds its height through a session, and takes a change when it ends", () => {
+    const host = document.createElement("div");
+    document.body.replaceChildren(host);
+    const { store } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    const well = host.querySelector<HTMLElement>(".captions")!;
+    store.goLive();
+    store.settings.captionLineCount = 12;
+    screen.update();
+    expect(well.style.getPropertyValue("--caption-rows")).toBe("6");
+    // A trip to Settings and back mid-session builds a new well: same height.
+    screen.unmount();
+    screen.mount(host);
+    expect(host.querySelector<HTMLElement>(".captions")!.style.getPropertyValue("--caption-rows")).toBe("6");
+    store.stopLive();
+    screen.update();
+    expect(host.querySelector<HTMLElement>(".captions")!.style.getPropertyValue("--caption-rows")).toBe("12");
+  });
 });
 
 describe("LiveScreen remount", () => {
