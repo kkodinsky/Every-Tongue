@@ -19,15 +19,25 @@ const MAX_ENTRIES = 50;
 export class ErrorLog {
   private log: LogEntry[] = [];
   private nextSeq = 0;
+  /// Told of every line as it is written, before the cap can evict it: this is
+  /// how the log reaches the organization's account (lib/eventOutbox.ts).
+  /// Clearing the screen's log does not un-tell it.
+  onRecord: ((entry: LogEntry) => void) | null = null;
 
   get entries(): LogEntry[] {
     return this.log.slice();
   }
 
   record(atMs: number, kind: ErrorKind, message: string): void {
-    this.log.push({ seq: this.nextSeq++, atMs, kind, message });
+    const entry = { seq: this.nextSeq++, atMs, kind, message };
+    this.log.push(entry);
     if (this.log.length > MAX_ENTRIES) {
       this.log.splice(0, this.log.length - MAX_ENTRIES);
+    }
+    try {
+      this.onRecord?.(entry);
+    } catch {
+      /* a listener's fault must never cost the console its own log */
     }
   }
 

@@ -10,6 +10,8 @@ import { LOG_TAIL } from "../lib/remoteProtocol";
 import { SignalClient } from "../lib/signaling";
 import { encodeOutputSpec, formatOutputSpec, type OutputSpec } from "../lib/outputChannels";
 import { TEST_TONE_SECONDS } from "../lib/testTone";
+import { Account } from "../lib/account";
+import { OUTBOX_KEY, type HeldEvent } from "../lib/eventOutbox";
 
 // A hand-drivable channel: the store only reads these fields and calls these
 // methods, so this stands in for TranslationChannel without a peer connection.
@@ -1483,5 +1485,166 @@ describe("AppStore — the paired remote", () => {
       store.stopRemote();
       expect(() => store.stopRemote()).not.toThrow();
     });
+  });
+});
+
+describe("AppStore — the stored event log", () => {
+  /// A signed-in console whose account records what it is asked to store.
+  function rig(options: { signedIn?: boolean } = {}) {
+    const storage = fakeStorage();
+    const settings = new Settings(storage);
+    settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
+    const account = new Account({ storage, client: null });
+    const sent: { churchId: string; batch: HeldEvent[] }[] = [];
+    account.storeEvents = async (churchId, batch) => {
+      sent.push({ churchId, batch });
+      return "stored";
+    };
+    const signIn = (id = "c1") => {
+      account.state = { kind: "signed-in", church: { id, name: "Example Church" }, email: "operator@example.org" };
+      account.onChange?.();
+    };
+    const signOut = () => {
+      account.state = { kind: "signed-out" };
+      account.onChange?.();
+    };
+    const channel = new FakeChannel();
+    let ticks = 1000;
+    const store = new AppStore({
+      settings,
+      account,
+      audioElement: document.createElement("audio"),
+      now: () => (ticks += 1000),
+      createChannel: (slot, onChange) => {
+        channel.targetLanguage = slot.targetLanguage;
+        channel.onChange = onChange;
+        return channel;
+      },
+    });
+    if (options.signedIn !== false) signIn();
+    const lines = () => sent.flatMap((s) => s.batch);
+    return { store, account, channel, sent, lines, signIn, signOut, storage };
+  }
+  const settled = () => new Promise((r) => setTimeout(r, 0));
+
+  it("stores a whole session under one id, headed by what was started, when the session ends", async () => {
+    const { store, channel, sent, lines } = rig();
+    store.goLive();
+    channel.drive({ state: { kind: "live" } });
+    channel.drive({ lastError: "Gemini socket closed (1011)" });
+    expect(sent).toHaveLength(0); // batched, not one request per line
+    store.stopLive();
+    await settled();
+
+    const stored = lines();
+    expect(stored[0]!.message).toMatch(/^session started: English — own key, console \d/);
+    expect(stored.map((e) => e.message)).toContain("English: Gemini socket closed (1011)");
+    expect(stored.at(-1)!.message).toBe("session ended");
+    const ids = new Set(stored.map((e) => e.sessionId));
+    expect(ids.size).toBe(1);
+    expect([...ids][0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(sent.every((s) => s.churchId === "c1")).toBe(true);
+    expect(store.eventOutbox.pending).toBe(0);
+  });
+
+  it("gives the next session a different id, and lines between sessions none", async () => {
+    const { store, lines } = rig();
+    store.goLive();
+    store.stopLive();
+    store.errorLog.record(5, "device", "between services");
+    store.goLive();
+    store.stopLive();
+    await settled();
+    await store.eventOutbox.flush();
+
+    const stored = lines();
+    const between = stored.find((e) => e.message === "between services")!;
+    expect(between.sessionId).toBeNull();
+    const ids = new Set(stored.filter((e) => e.sessionId !== null).map((e) => e.sessionId));
+    expect(ids.size).toBe(2);
+  });
+
+  it("keeps more than the screen does: the 51st line is stored though the log shows 50", async () => {
+    const { store, lines } = rig();
+    for (let n = 0; n < 60; n++) store.errorLog.record(n, "state", `line ${n}`);
+    expect(store.errorLog.entries).toHaveLength(50);
+    await store.eventOutbox.flush();
+    expect(lines()).toHaveLength(60);
+  });
+
+  it("still stores a line the operator cleared off the screen", async () => {
+    const { store, lines } = rig();
+    store.errorLog.record(1, "error", "the one that mattered");
+    store.errorLog.clear();
+    await store.eventOutbox.flush();
+    expect(lines().map((e) => e.message)).toEqual(["the one that mattered"]);
+  });
+
+  it("records a session that outlives its sign-in, and sends it when the account is back", async () => {
+    const { store, sent, lines, signIn, signOut } = rig();
+    store.goLive();
+    signOut();
+    store.errorLog.record(1, "error", "written while signed out");
+    store.stopLive();
+    await settled();
+    expect(sent).toHaveLength(0);
+    expect(store.eventOutbox.pending).toBeGreaterThan(0);
+
+    signIn();
+    await settled();
+    expect(lines().map((e) => e.message)).toContain("written while signed out");
+    expect(store.eventOutbox.pending).toBe(0);
+  });
+
+  it("does not hand a signed-out session to a different organization that signs in next", async () => {
+    const { store, sent, signIn, signOut } = rig();
+    store.errorLog.record(1, "state", "ours");
+    signOut();
+    signIn("c2");
+    await settled();
+    expect(sent).toHaveLength(0);
+    expect(store.eventOutbox.pending).toBe(1);
+  });
+
+  it("stores nothing for a console that has never had an account", async () => {
+    const { store, sent, storage } = rig({ signedIn: false });
+    store.goLive();
+    store.stopLive();
+    await settled();
+    expect(sent).toHaveLength(0);
+    expect(store.eventOutbox.pending).toBe(0);
+    expect(storage.getItem(OUTBOX_KEY)).toBeNull();
+  });
+
+  it("survives a reload: lines not yet sent are sent by the next page", async () => {
+    const first = rig();
+    first.account.storeEvents = async () => "retry";
+    first.store.errorLog.record(1, "error", "the stall");
+    await first.store.eventOutbox.flush();
+
+    const settings = new Settings(first.storage);
+    const account = new Account({ storage: first.storage, client: null });
+    const sent: HeldEvent[] = [];
+    account.storeEvents = async (_church, batch) => {
+      sent.push(...batch);
+      return "stored";
+    };
+    const reloaded = new AppStore({ settings, account, audioElement: document.createElement("audio") });
+    account.state = { kind: "signed-in", church: { id: "c1", name: "Example Church" }, email: "operator@example.org" };
+    account.onChange?.();
+    await settled();
+    expect(sent.map((e) => e.message)).toEqual(["the stall"]);
+    expect(reloaded.eventOutbox.pending).toBe(0);
+  });
+
+  it("goes on with the service when storing throws", () => {
+    const { store, account } = rig();
+    account.storeEvents = async () => {
+      throw new Error("boom");
+    };
+    expect(() => {
+      store.goLive();
+      store.stopLive();
+    }).not.toThrow();
   });
 });

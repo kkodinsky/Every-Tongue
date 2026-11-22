@@ -83,6 +83,8 @@ import {
 import { InputProbe } from "../lib/inputProbe";
 import type { TranslationState } from "../lib/stateMachine";
 import { ErrorLog } from "./errorLog";
+import { EventOutbox } from "../lib/eventOutbox";
+import { RELEASE_NOTES } from "../lib/releaseNotes";
 import { initialScreen, resolveScreen, type ScreenId } from "./router";
 
 /// The subset of TranslationChannel the store drives. Declared as an interface
@@ -169,6 +171,16 @@ export interface StoreDeps {
   createRouter?: () => OutputRouter;
 }
 
+/// A fresh id for a session's stored log lines. `randomUUID` needs a secure
+/// context, which the console always has (https, or localhost); the fallback
+/// is for a test host without it.
+function newSessionId(): string {
+  const c = globalThis.crypto as Crypto | undefined;
+  if (c && typeof c.randomUUID === "function") return c.randomUUID();
+  const hex = (n: number) => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join("");
+  return `${hex(8)}-${hex(4)}-4${hex(3)}-8${hex(3)}-${hex(12)}`;
+}
+
 /// App-level state that outlives any single screen. Crucially the channel and
 /// the <audio> sink live here, not in a screen, so navigating between Live /
 /// Settings / Diagnostics during a service never tears down translation.
@@ -192,6 +204,16 @@ export class AppStore {
   /// tests build a store with no UI around it at all.
   tour: { start(): void; readonly isRunning: boolean } | null = null;
   readonly errorLog = new ErrorLog();
+  /// Every log line, held until the organization's account has it — the log
+  /// above is 50 lines in this page's memory, and a reload empties it.
+  readonly eventOutbox: EventOutbox;
+  /// The organization log lines are written under: the one signed in now, or
+  /// the last one that was. Kept through a sign-out so a session that outlives
+  /// its sign-in is still recorded, and sent once the account is back.
+  private logChurchId: string | null = null;
+  private logSignedIn = false;
+  /// Names the running session in the stored log; null between sessions.
+  private logSessionId: string | null = null;
   /// Every running translation feed the operator configured: one per enabled
   /// slot, each on its own Dante channel. Empty when idle.
   channels: ChannelHandle[] = [];
@@ -796,6 +818,15 @@ export class AppStore {
       // passphrase with the session and leaves the keys in the browser.
       if (this.account.state.kind === "signed-in") void this.keySync.refresh();
       else this.keySync.forget();
+      // The moment an organization is signed in is the moment lines held for
+      // it can go: from a session that ran signed out, or from last Sunday on
+      // a network that never came back.
+      if (this.account.state.kind === "signed-in") {
+        const arrived = this.logChurchId !== this.account.state.church.id || !this.logSignedIn;
+        this.logChurchId = this.account.state.church.id;
+        if (arrived) void this.eventOutbox.flush();
+      }
+      this.logSignedIn = this.account.state.kind === "signed-in";
       // Signing in may have brought the church's saved volume into storage.
       // Adopted only while idle — a token refresh mid-service must not move
       // the level under the room; Go Live re-reads it anyway.
@@ -810,6 +841,18 @@ export class AppStore {
     };
     this.audioElement = deps.audioElement;
     this.now = deps.now ?? (() => Date.now());
+    this.eventOutbox = new EventOutbox({
+      storage: deps.settings.storage,
+      churchId: () => (this.account.state.kind === "signed-in" ? this.account.state.church.id : null),
+      upload: (churchId, batch) => this.account.storeEvents(churchId, batch),
+      now: this.now,
+    });
+    this.errorLog.onRecord = (entry) => {
+      // Read here as well as on account changes: an account that was already
+      // signed in when this store was built never announces it.
+      if (this.account.state.kind === "signed-in") this.logChurchId = this.account.state.church.id;
+      this.eventOutbox.add(this.logChurchId, { ...entry, sessionId: this.logSessionId });
+    };
     this.volume = deps.settings.defaultVolume;
     this.requestedScreen = initialScreen(this.canOperate);
     this.createChannel = deps.createChannel ?? ((slot, onChange) => this.buildChannel(slot, onChange));
@@ -1005,6 +1048,9 @@ export class AppStore {
     // church's own key alone since 2026-08-19, and this line must never grow a
     // second condition a new church cannot meet.
     if (!this.canOperate || this.channels.length > 0) return;
+    // Before the first line this press writes, so the stored log files every
+    // one of them under the session they explain.
+    this.logSessionId = newSessionId();
     // Written down at the moment it matters. The console has always known this
     // and never said it: the operator who goes live into a closed gate reads
     // the log afterwards, and it used to hold no trace of the one fact that
@@ -1033,9 +1079,18 @@ export class AppStore {
       );
     }
     if (slots.length === 0) {
+      this.logSessionId = null;
       this.emit();
       return;
     }
+    // The stored log's own heading: read weeks later, by someone who was not
+    // there, it has to say what was started and on what.
+    this.errorLog.record(
+      this.now(),
+      "state",
+      `session started: ${[...new Set(slots.map((s) => geminiTargetName(s.targetLanguage)))].join(", ")} — ` +
+        `${this.credential === "included" ? "included time" : "own key"}, console ${RELEASE_NOTES[0]?.version ?? "?"}`,
+    );
     // The router is the playback path whenever a feed names a channel, and also
     // whenever listener streaming is on — the phone feeds are taps off its
     // graph, and a whole-device <audio> path has nothing to tap (the reason
@@ -1651,6 +1706,13 @@ export class AppStore {
     // the room's level); now nothing is live, take it, so the faders and the
     // test beep show what the next Go Live will play.
     this.volume = this.settings.defaultVolume;
+    if (this.logSessionId !== null) {
+      this.errorLog.record(this.now(), "state", "session ended");
+      this.logSessionId = null;
+      // Now, not on the timer: End Session is the last thing an operator does
+      // before closing the laptop.
+      void this.eventOutbox.flush();
+    }
     this.emit();
     void this.startPreview();
   }

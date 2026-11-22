@@ -833,3 +833,132 @@ describe("the steps around creating an account", () => {
     expect(account.state).toMatchObject({ kind: "signed-in", church: { id: "c1" } });
   });
 });
+
+describe("the stored event log", () => {
+  const line = (n: number) => ({
+    id: `e${n}`,
+    churchId: "c1",
+    sessionId: "s1",
+    atMs: Date.UTC(2026, 10, 22, 10, 0, n),
+    seq: n,
+    kind: "state" as const,
+    message: `line ${n}`,
+  });
+
+  async function signedIn(rpc?: (name: string, args: unknown) => unknown) {
+    const fake = fakeClient();
+    const calls: { name: string; args: Record<string, unknown> }[] = [];
+    (fake.client as unknown as { rpc: unknown }).rpc = async (name: string, args: Record<string, unknown>) => {
+      calls.push({ name, args });
+      return rpc ? rpc(name, args) : { data: "stored", error: null };
+    };
+    const account = new Account({ storage: storage(), client: fake.client as never });
+    await account.init();
+    fake.fire("SIGNED_IN", "operator@example.org");
+    await settle();
+    expect(account.state.kind).toBe("signed-in");
+    return { account, fake, calls };
+  }
+
+  it("sends a batch through the one function, in the shape it reads", async () => {
+    const { account, calls } = await signedIn();
+    expect(await account.storeEvents("c1", [line(1)])).toBe("stored");
+    expect(calls).toEqual([
+      {
+        name: "log_console_events",
+        args: {
+          church: "c1",
+          entries: [
+            { id: "e1", session_id: "s1", at: "2026-11-22T10:00:01.000Z", seq: 1, kind: "state", message: "line 1" },
+          ],
+        },
+      },
+    ]);
+  });
+
+  it("asks for a retry whenever the answer might be different later", async () => {
+    // Offline: supabase-js reports a failed fetch as an error with no code.
+    let { account } = await signedIn(() => ({ data: null, error: { message: "TypeError: Failed to fetch" } }));
+    expect(await account.storeEvents("c1", [line(1)])).toBe("retry");
+    // A database that has not had the migration yet.
+    ({ account } = await signedIn(() => ({ data: null, error: { message: "not found", code: "PGRST202" } })));
+    expect(await account.storeEvents("c1", [line(1)])).toBe("retry");
+    // The sign-in lapsed, or the membership is not (yet) there.
+    ({ account } = await signedIn(() => ({ data: null, error: { message: "denied", code: "42501" } })));
+    expect(await account.storeEvents("c1", [line(1)])).toBe("retry");
+    // A request that throws rather than answering.
+    ({ account } = await signedIn(() => {
+      throw new Error("network");
+    }));
+    expect(await account.storeEvents("c1", [line(1)])).toBe("retry");
+    // An answer this build does not know.
+    ({ account } = await signedIn(() => ({ data: null, error: null })));
+    expect(await account.storeEvents("c1", [line(1)])).toBe("retry");
+  });
+
+  it("gives up on a request that never answers", async () => {
+    const { account } = await signedIn(() => new Promise(() => {}));
+    const answer = account.storeEvents("c1", [line(1)]);
+    await vi.advanceTimersByTimeAsync(15_100);
+    expect(await answer).toBe("retry");
+  });
+
+  it("drops only what the server will refuse every time", async () => {
+    let { account } = await signedIn(() => ({ data: "limit", error: null }));
+    expect(await account.storeEvents("c1", [line(1)])).toBe("drop");
+    ({ account } = await signedIn(() => ({ data: null, error: { message: "bad uuid", code: "22P02" } })));
+    expect(await account.storeEvents("c1", [line(1)])).toBe("drop");
+  });
+
+  it("does not send one organization's lines while another is signed in, or while signed out", async () => {
+    const { account, calls, fake } = await signedIn();
+    expect(await account.storeEvents("someone-else", [line(1)])).toBe("retry");
+    fake.fire("SIGNED_OUT", null);
+    await settle();
+    expect(await account.storeEvents("c1", [line(1)])).toBe("retry");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("reads the organization's past sessions and one session's lines", async () => {
+    const { account, fake } = await signedIn();
+    fake.db.tables.set("console_sessions", [
+      { church_id: "c1", session_id: "s1", started_at: "2026-11-22T10:00:00Z", ended_at: "2026-11-22T11:30:00Z", lines: 42, errors: 3 },
+      { church_id: "c1", session_id: null, started_at: "nonsense", ended_at: "nonsense", lines: 1, errors: 0 },
+      { church_id: "c2", session_id: "other", started_at: "2026-11-22T10:00:00Z", ended_at: "2026-11-22T11:30:00Z", lines: 9, errors: 0 },
+    ]);
+    fake.db.tables.set("console_events", [
+      { church_id: "c1", session_id: "s1", at: "2026-11-22T10:00:00Z", kind: "state", message: "session started" },
+      { church_id: "c1", session_id: "s1", at: "2026-11-22T10:20:00Z", kind: "error", message: "Korean: stalled" },
+      { church_id: "c1", session_id: "s1", at: "2026-11-22T10:21:00Z", kind: "mystery", message: "from a newer build" },
+      { church_id: "c1", session_id: "s2", at: "2026-11-22T10:00:00Z", kind: "state", message: "another session" },
+    ]);
+
+    expect(await account.pastSessions()).toEqual([
+      {
+        id: "s1",
+        startedAtMs: Date.parse("2026-11-22T10:00:00Z"),
+        endedAtMs: Date.parse("2026-11-22T11:30:00Z"),
+        lines: 42,
+        errors: 3,
+      },
+    ]);
+    expect(await account.sessionLines("s1")).toEqual([
+      { atMs: Date.parse("2026-11-22T10:00:00Z"), kind: "state", message: "session started" },
+      { atMs: Date.parse("2026-11-22T10:20:00Z"), kind: "error", message: "Korean: stalled" },
+    ]);
+  });
+
+  it("says it could not read, rather than that there is nothing", async () => {
+    const { account, fake } = await signedIn();
+    fake.client.from = () => ({
+      select: () => {
+        throw new Error("offline");
+      },
+    });
+    expect(await account.pastSessions()).toBeNull();
+    expect(await account.sessionLines("s1")).toBeNull();
+    fake.fire("SIGNED_OUT", null);
+    await settle();
+    expect(await account.pastSessions()).toBeNull();
+  });
+});
