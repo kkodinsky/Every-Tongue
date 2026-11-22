@@ -108,6 +108,8 @@ export class LiveScreen implements Screen {
     count: HTMLElement;
     trace: HTMLElement;
     restart: HTMLButtonElement;
+    /// The language this tile was last drawn with (see store.restartFeed).
+    language: string;
   }[] = [];
 
   constructor(private readonly store: AppStore) {}
@@ -934,7 +936,10 @@ export class LiveScreen implements Screen {
       const index = this.feedRows.length;
       const restart = el(
         "button",
-        { class: "subtle feed-restart", onclick: () => this.store.restartFeed(index) },
+        {
+          class: "subtle feed-restart",
+          onclick: () => this.store.restartFeed(index, this.feedRows[index]?.language),
+        },
         ["Restart"],
       );
       const row = el("div", { class: "feed-row trace-row" }, [
@@ -945,7 +950,7 @@ export class LiveScreen implements Screen {
           el("div", { class: "feed-meta" }, [restart, count]),
         ]),
       ]);
-      this.feedRows.push({ row, name, channel, state, count, trace, restart });
+      this.feedRows.push({ row, name, channel, state, count, trace, restart, language: "" });
       this.feedList.append(row);
     }
     while (this.feedRows.length > feeds.length) {
@@ -966,12 +971,18 @@ export class LiveScreen implements Screen {
       // while the feed is already on its way up, so the tile does not reflow
       // and a second press cannot make a reconnect later.
       refs.restart.style.display = open ? "" : "none";
-      refs.restart.disabled = !this.store.canRestartFeed(i);
+      refs.language = fact.language;
+      const can = this.store.canRestartFeed(i);
+      refs.restart.disabled = !can;
       const restartLabel = `Restart ${feed.name}`;
       if (refs.restart.getAttribute("aria-label") !== restartLabel) {
         refs.restart.setAttribute("aria-label", restartLabel);
-        refs.restart.title = `Reconnect ${feed.name} only. Other languages keep going.`;
       }
+      // A greyed button says why, in the one place a button can.
+      const restartTitle = can
+        ? `Reconnect ${feed.name} only. Other languages keep going.`
+        : `${feed.name} is already connecting, or nobody is listening to it.`;
+      if (refs.restart.title !== restartTitle) refs.restart.title = restartTitle;
       refs.row.className = `feed-row trace-row ${feed.cls}`.trim();
       // A phone-only feed has no row on the clock: it is not held to the
       // speaker (store.feedFacts), so its well stays empty.

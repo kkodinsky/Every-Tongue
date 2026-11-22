@@ -297,10 +297,12 @@ a transmission map, top to bottom:
    fault in the output path is not something it can clear. Absent at standby.
    Disabled while that feed is connecting or reconnecting — the reconnect
    ladder is already doing what a restart would — unless it has sat in one
-   of those states, unchanged, for 30 seconds: a start that hangs must not
-   grey out the one control for a stuck language. Disabled on a phone-only
-   feed nobody is listening to. On included time, restarting a running feed
-   abandons its slice and buys another, and the event log says so. At 880px
+   of those states, unchanged, for 45 seconds: a start that hangs must not
+   grey out the one control for a stuck language. Disabled on an on-request
+   feed once the console has marked it as having no listeners. A disabled
+   Restart says why in its tooltip. On included time, restarting a running
+   feed abandons its slice and buys another, and the event log says so; with
+   no time left to buy, that feed stops. At 880px
    and under the tile stacks Restart over the age, so its height does not
    change when a language first speaks. The paired remote does not have it.
 4. **Routing & devices** — read-only route table + device line folded into

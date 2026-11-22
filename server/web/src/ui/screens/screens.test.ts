@@ -791,6 +791,9 @@ describe("Live rail per-feed restart", () => {
     feeds[1]!.state = { kind: "reconnecting", attempt: 1 };
     screen.update();
     expect(buttons().map((b) => b.disabled)).toEqual([false, true]);
+    // And the greyed one says why.
+    expect(buttons()[0]!.title).toContain("Reconnect English only");
+    expect(buttons()[1]!.title).toContain("already connecting");
   });
 });
 

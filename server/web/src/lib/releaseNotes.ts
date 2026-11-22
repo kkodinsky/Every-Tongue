@@ -40,7 +40,7 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
     title: "Restart one language, and a captions window that holds still",
     lines: [
       "Each language on the Live screen now has its own Restart. If one language stops while the others carry on, press Restart on that language: it reconnects by itself, and the others keep translating. Phones on that language stay connected. It opens a new session with the translator; if the language is still silent afterwards, check the audio output.",
-      "On included time, restarting a language that is running uses a new slice of it. The event log says so when you press it.",
+      "On included time, restarting a language uses a new slice of it, and the event log says so when you press it. If your included time has run out, that language stops instead of restarting.",
       "The captions window keeps one height instead of growing and shrinking with the text. It is as many rows tall as Caption lines on screen in Settings (six unless you changed it); a change there takes effect at the next Go Live.",
     ],
   },

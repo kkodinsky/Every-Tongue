@@ -1731,22 +1731,31 @@ export class AppStore {
   /// Restart ONE feed, by its position in `feedFacts()` — the others keep
   /// translating. The channel does the work; this only finds it and logs who
   /// asked, so the event log reads as a person's action and not a fault.
-  restartFeed(index: number): void {
+  ///
+  /// `language` is the one the pressed tile was drawn with. On-request feeds
+  /// come and go from the middle of the list, so between a feed ending and the
+  /// next redraw a position can belong to a different language; a press then
+  /// does nothing rather than restart the wrong one.
+  restartFeed(index: number, language?: string): void {
     if (!this.canRestartFeed(index)) return;
     const channel = [...this.channels, ...this.onDemandChannels][index]!;
-    // Read before the restart: a RUNNING feed on included time is on a slice
-    // it bought, and the restart abandons it and buys another. Said in the
-    // log, because nothing else on the screen tells the operator a press costs
-    // anything. Not said of a failed or connecting feed, which may buy nothing
-    // (a token never used, or a wait before spending more).
+    if (language !== undefined && channel.targetLanguage !== language) return;
+    // Read before the restart, and said in the log because nothing else on
+    // the screen tells the operator a press costs anything. A RUNNING feed on
+    // included time is on a slice it bought; the restart abandons it and buys
+    // another, always. A failed or connecting one usually buys too, but not
+    // always (a token never used, or a wait before spending more), so of
+    // those the log says "may".
     const running = channel.state.kind === "live" || channel.state.kind === "holding";
-    const included = running && typeof channel.paidUntilMs === "number";
+    const included = typeof channel.paidUntilMs === "number";
     if (channel.restart!() !== false) {
       this.errorLog.record(
         this.now(),
         "state",
         `${geminiTargetName(channel.targetLanguage)}: restarted by the operator` +
-          (included ? " — this uses a new slice of included time" : ""),
+          (included
+            ? ` — this ${running ? "uses" : "may use"} a new slice of included time`
+            : ""),
       );
     }
     this.emit();

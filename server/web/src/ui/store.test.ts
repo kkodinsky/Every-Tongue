@@ -847,13 +847,22 @@ describe("AppStore with two feeds", () => {
 
   // A failed feed may buy nothing: a token never used, or a wait before
   // spending more. The log must not record a purchase that did not happen.
-  it("does not claim a cost for restarting a feed that is not running", () => {
+  it("says only that it may cost, of a feed that is not running", () => {
     feeds[1]!.paidUntilMs = Date.now() + 60_000;
     feeds[1]!.drive({ state: { kind: "failed", message: "gave up" } });
     store.restartFeed(1);
-    const messages = store.errorLog.entries.map((e) => e.message);
-    expect(messages).toContain("Russian: restarted by the operator");
-    expect(messages.join("\n")).not.toContain("slice");
+    expect(store.errorLog.entries.map((e) => e.message)).toContain(
+      "Russian: restarted by the operator — this may use a new slice of included time",
+    );
+  });
+
+  // On-request feeds leave from the middle of the list. A press on a tile
+  // drawn for one language must not restart whichever feed sits there now.
+  it("does not restart a different language than the tile was drawn with", () => {
+    store.restartFeed(1, "en");
+    expect(feeds.map((f) => f.restarts)).toEqual([0, 0]);
+    store.restartFeed(1, "ru");
+    expect(feeds.map((f) => f.restarts)).toEqual([0, 1]);
   });
 
   it("has nothing to restart once the session has ended", () => {

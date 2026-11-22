@@ -1029,8 +1029,9 @@ export class GeminiChannel implements ChannelHandle {
   /// microphone and building the audio graph have no timeout of their own, and
   /// a feed hung there would otherwise sit in "connecting" with the one
   /// control meant for a stuck language greyed out. A feed working through the
-  /// reconnect ladder changes state at every attempt and so never qualifies:
-  /// the ladder is already doing what a restart would.
+  /// reconnect ladder changes state at every attempt, so its attempts are each
+  /// timed on their own and one qualifies only if it has itself gone on that
+  /// long: the ladder is already doing what a restart would.
   ///
   /// And not for a feed nobody is listening to, for the reason handleDrop does
   /// not reconnect one: it would open another billed session for no listener.
@@ -1164,12 +1165,14 @@ export interface IncludedGrant {
 }
 
 /// How long a feed has to have sat in `connecting` before Restart is offered
-/// on it again. Longer than the timeouts start() does have, end to end — 15 s
-/// for the socket to open, then SETUP_ACK_TIMEOUT_MS for the setup to be
-/// acknowledged — so a handshake those would have ended anyway is not cut
-/// short. The steps with no timeout (the microphone, the included-time
-/// request) come on top, which is the hang this exists for.
-export const RESTART_STUCK_MS = 30_000;
+/// on it again. Longer than the timeouts a start does have, end to end — 15 s
+/// for the included-time request (the store's), 15 s for the socket to open,
+/// then SETUP_ACK_TIMEOUT_MS for the setup to be acknowledged: 40 s — so a
+/// handshake those would have ended anyway is not cut short, and its token is
+/// not thrown away for a second one. The steps with no timeout (the
+/// microphone, the audio graph) come on top, which is the hang this exists
+/// for; a start slowed by those AND by the network can still pass it.
+export const RESTART_STUCK_MS = 45_000;
 
 /// Below this, every new session says how much included time is left, so the
 /// booth hears about it before a language stops rather than when it does.
