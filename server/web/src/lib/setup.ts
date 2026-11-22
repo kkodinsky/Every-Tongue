@@ -67,7 +67,15 @@ export interface IncludedTime {
 /// The balance is the console's last reading of it, so this is what to SHOW
 /// before a restart, never a reason to refuse one: time bought on another
 /// device a minute ago is not in it yet.
-export function restartCost(included: IncludedTime | null | undefined): {
+///
+/// `stopped` is a feed that is not translating (failed, or stuck on its way
+/// up). With nothing left
+/// there is nothing a restart could stop, and it is the one press that brings
+/// the language back once time has been added — so the word offers that.
+export function restartCost(
+  included: IncludedTime | null | undefined,
+  stopped = false,
+): {
   word: string;
   detail: string;
 } {
@@ -77,6 +85,12 @@ export function restartCost(included: IncludedTime | null | undefined): {
   };
   if (!included || included.trialAvailable) return whole;
   if (included.seconds <= 0) {
+    if (stopped) {
+      return {
+        word: "Retry?",
+        detail: "No included time is showing as left: this language probably will not start unless time has been added.",
+      };
+    }
     return {
       word: "Stop it?",
       detail: "No included time is left: restarting will stop this language unless time has been added.",

@@ -261,6 +261,12 @@ describe("restartCost", () => {
     expect(left(-5)).toBe("Stop it?");
     expect(restartCost({ seconds: 0, trialAvailable: false }).detail).toContain("will stop this language");
   });
+  it("offers a retry on a stopped feed with nothing left, and only then", () => {
+    expect(restartCost({ seconds: 0, trialAvailable: false }, true).word).toBe("Retry?");
+    expect(restartCost({ seconds: 240, trialAvailable: false }, true).word).toBe("Use 4 min?");
+    expect(restartCost(null, true).word).toBe("Use 10 min?");
+  });
+
   it("counts a trial not yet granted as a slice, whatever the balance reads", () => {
     expect(restartCost({ seconds: 0, trialAvailable: true }).word).toBe("Use 10 min?");
   });

@@ -42,7 +42,7 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
     date: "2026-11-23",
     title: "Restart asks before it uses included time",
     lines: [
-      "On included time, restarting a language can use up to 10 minutes of it. So Restart now asks first: it changes to Use 10 min?, and a second press within a few seconds restarts that language. Leave it alone and it goes back to Restart. With less than 10 minutes left it shows what is left. With none left it asks Stop it?, because a restart then stops that language unless time has been added.",
+      "On included time, restarting a language can use up to 10 minutes of it. So Restart now asks first: it changes to Use 10 min?, and a second press within a few seconds restarts that language. Leave it alone and it goes back to Restart. With less than 10 minutes left it shows what is left. With none left it asks Stop it?, because a restart then stops that language unless time has been added (or Retry? on a language that has already stopped).",
       "On your own Google key nothing changes: a restart costs nothing extra and happens on the first press.",
     ],
   },

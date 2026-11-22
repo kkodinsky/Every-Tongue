@@ -304,11 +304,14 @@ a transmission map, top to bottom:
    slice (a running feed abandons the one it is on), so it is asked for
    twice: the first press changes the word to `Use 10 min?` (the most a
    restart can cost; `Use 4 min?` when that is all the balance holds, and
-   `Stop it?` when nothing is, because a restart then stops the feed) at full
+   `Stop it?` when nothing is, because a restart then stops the feed — or
+   `Retry?` if that feed is not translating: failed, or stuck connecting) at full
    text strength and restarts nothing. The balance is shown, never enforced:
    it is the console's last reading. A second
    press on the same tile, between 0.4 and 6 seconds later, restarts, and
-   otherwise the word goes back. A held Enter is one press. No colour, no
+   otherwise the word goes back on the next redraw. The word is the state: a
+   press on a question that is still showing answers it, and a press after
+   it has gone back asks again. A held Enter is one press. No colour, no
    dialog — the word is the warning. The event log says so too, judged the
    same way (no key of the organization's own);
    with no time left to buy, that feed stops. On the organization's own key

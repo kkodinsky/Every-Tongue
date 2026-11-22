@@ -859,10 +859,48 @@ describe("Live rail per-feed restart", () => {
       wait(RESTART_CONFIRM_MS + 1);
       screen.update();
       expect(buttons()[1]!.textContent).toBe("Restart");
-      // A late press is a first press, even before a redraw has caught up.
+      // A late press is a first press.
       buttons()[1]!.click();
       expect(feeds[1]!.restarts).toBe(0);
       expect(buttons()[1]!.textContent).toBe("Use 10 min?");
+    });
+
+    // The redraw that takes the question down is a tick, and ticks stall (a
+    // background tab). What the button says is what a press does.
+    it.each([900, 60_000])(
+      "takes a press while the question is still showing, %d ms past the window",
+      (late) => {
+        const { feeds } = live();
+        buttons()[1]!.click();
+        wait(RESTART_CONFIRM_MS + late);
+        expect(buttons()[1]!.textContent).toBe("Use 10 min?");
+        buttons()[1]!.click();
+        expect(feeds[1]!.restarts).toBe(1);
+        expect(buttons()[1]!.textContent).toBe("Restart");
+      },
+    );
+
+    it("offers a retry on a language stuck connecting with nothing left", () => {
+      const { store, feeds } = live();
+      vi.spyOn(store, "included", "get").mockReturnValue({ seconds: 0, trialAvailable: false });
+      feeds[1]!.state = { kind: "connecting" };
+      feeds[1]!.canRestart = true; // stuck long enough that the channel allows it
+      buttons()[1]!.click();
+      expect(buttons()[1]!.textContent).toBe("Retry?");
+    });
+
+    it("offers a retry, not a stop, on a language that has already stopped with nothing left", () => {
+      const { store, feeds } = live();
+      vi.spyOn(store, "included", "get").mockReturnValue({ seconds: 0, trialAvailable: false });
+      feeds[1]!.state = { kind: "failed", message: "Included translation time is used up" };
+      buttons()[1]!.click();
+      expect(buttons()[1]!.textContent).toBe("Retry?");
+      expect(buttons()[1]!.title).toBe(
+        "Press again to restart Korean. No included time is showing as left: this language probably will not start unless time has been added.",
+      );
+      wait(1000);
+      buttons()[1]!.click();
+      expect(feeds[1]!.restarts).toBe(1);
     });
 
     it("does not let a press on one language answer for another", () => {
