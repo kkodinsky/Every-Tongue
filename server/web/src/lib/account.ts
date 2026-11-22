@@ -821,7 +821,25 @@ export class Account {
         }
         if (data.length < PAST_LINES_PAGE) return { lines, truncated: false };
       }
-      return { lines, truncated: true };
+      // Every page came back full. Whether that was all of it is a question
+      // for the server, not an assumption: a session of exactly this many
+      // lines is complete, and must not be told it has more.
+      const more = await this.bounded((signal) =>
+        client
+          .from("console_events")
+          .select("id")
+          .eq("church_id", churchId)
+          .eq("session_id", sessionId)
+          .order("at", { ascending: true })
+          .order("seq", { ascending: true })
+          .order("id", { ascending: true })
+          .range(PAST_LINES_SHOWN, PAST_LINES_SHOWN)
+          .abortSignal(signal),
+      );
+      if (more === TIMED_OUT) return null;
+      const probe = more as { data: unknown; error: unknown };
+      if (probe.error || !Array.isArray(probe.data)) return null;
+      return { lines, truncated: probe.data.length > 0 };
     } catch {
       return null;
     }

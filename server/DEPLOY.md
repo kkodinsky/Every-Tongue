@@ -223,7 +223,9 @@ The console's event log is kept with the organization's account, in
 a service can be read back after the laptop that ran it has been reloaded.
 
 - The console holds every line in an outbox in `localStorage`
-  (`web/src/lib/eventOutbox.ts`) and sends batches through one database
+  (`web/src/lib/eventOutbox.ts`, one key per open tab under `eventOutbox.v1.`;
+  a tab takes over the queue of one that closed) and sends batches through
+  one database
   function, `log_console_events`. The browser has read access to its own
   organization's rows and no write access to the table at all.
 - The function checks membership, takes at most 200 lines a batch and 5,000 a

@@ -4,7 +4,8 @@ import {
   EventOutbox,
   MAX_HELD,
   MAX_MESSAGE,
-  OUTBOX_KEY,
+  OUTBOX_PREFIX,
+  storedEvents,
   scrub,
   type HeldEvent,
   type UploadResult,
@@ -21,11 +22,21 @@ class MemoryStorage {
   removeItem(key: string): void {
     this.map.delete(key);
   }
+  get length(): number {
+    return this.map.size;
+  }
+  key(index: number): string | null {
+    return [...this.map.keys()][index] ?? null;
+  }
 }
 
+let rigs = 0;
 function rig(options: { storage?: MemoryStorage; church?: string | null } = {}) {
   const storage = options.storage ?? new MemoryStorage();
+  // Every page mints its own ids, as crypto.randomUUID does.
+  const page = `p${rigs++}`;
   const state = {
+    nowMs: 1_000_000,
     church: options.church === undefined ? "church-a" : options.church,
     answers: [] as UploadResult[],
     uploads: [] as { churchId: string; batch: HeldEvent[] }[],
@@ -41,7 +52,8 @@ function rig(options: { storage?: MemoryStorage; church?: string | null } = {}) 
       if ((answer as string) === "throw") throw new Error("network");
       return answer;
     },
-    newId: () => `id-${state.ids++}`,
+    newId: () => `${page}-${state.ids++}`,
+    now: () => state.nowMs,
     setTimer: (run, ms) => {
       const timer = { run, ms };
       state.timers.push(timer);
@@ -66,7 +78,7 @@ describe("EventOutbox", () => {
     const { outbox, storage, state, line } = rig();
     outbox.add("church-a", line(1));
     expect(outbox.pending).toBe(1);
-    expect(JSON.parse(storage.getItem(OUTBOX_KEY)!).held).toHaveLength(1);
+    expect(storedEvents(storage)).toHaveLength(1);
     expect(state.timers).toHaveLength(1);
     expect(state.timers[0]!.ms).toBe(10_000);
 
@@ -76,7 +88,7 @@ describe("EventOutbox", () => {
     expect(state.uploads).toHaveLength(1);
     expect(state.uploads[0]!.batch[0]).toMatchObject({ churchId: "church-a", sessionId: "s1", seq: 1, message: "line 1" });
     expect(outbox.pending).toBe(0);
-    expect(storage.getItem(OUTBOX_KEY)).toBeNull();
+    expect(storage.map.size).toBe(0);
   });
 
   it("batches lines that arrive together into one send", async () => {
@@ -92,7 +104,7 @@ describe("EventOutbox", () => {
     const { outbox, storage, state, line } = rig();
     outbox.add(null, line(1));
     expect(outbox.pending).toBe(0);
-    expect(storage.getItem(OUTBOX_KEY)).toBeNull();
+    expect(storage.map.size).toBe(0);
     expect(state.timers).toHaveLength(0);
   });
 
@@ -143,52 +155,121 @@ describe("EventOutbox", () => {
     expect(second.outbox.pending).toBe(1);
     await second.outbox.flush();
     expect(second.state.uploads[0]!.batch[0]!.message).toBe("line 1");
-    expect(storage.getItem(OUTBOX_KEY)).toBeNull();
+    expect(storage.map.size).toBe(0);
   });
 
-  /// THE ONE THAT MATTERS. Every console tab on a laptop shares one storage
-  /// key and holds its own copy in memory; each used to write its copy over
-  /// the key. Tab B's write erased A's unsent line, A's next successful send
-  /// removed the key with B's unsent line in it, and a reload of B found
-  /// nothing.
-  it("two tabs on one storage do not erase each other's unsent lines", async () => {
+  /// THE ONE THAT MATTERS. Console tabs on one laptop used to share one
+  /// storage key, each writing its whole queue over it: tab B's write erased
+  /// A's unsent line, and A's next successful send removed the key with B's
+  /// line in it. localStorage has no transaction to make a shared key safe,
+  /// so each page now writes only a key of its own.
+  it("two tabs never write each other's storage, so neither can erase the other's lines", async () => {
     const storage = new MemoryStorage();
     const a = rig({ storage });
     const b = rig({ storage });
     a.state.church = null; // neither can send yet
     b.state.church = null;
-    b.state.ids = 100; // a different page mints different ids
     a.outbox.add("church-a", { ...a.line(1), message: "from A" });
     b.outbox.add("church-a", { ...b.line(2), message: "from B" });
-    const stored = () => (JSON.parse(storage.getItem(OUTBOX_KEY) ?? '{"held":[]}').held as HeldEvent[]).map((e) => e.message);
-    expect(stored()).toEqual(["from A", "from B"]);
+    a.outbox.add("church-a", { ...a.line(3), message: "from A again" });
+    expect(storage.map.size).toBe(2);
+    expect(storedEvents(storage).map((e) => e.message)).toEqual(["from A", "from B", "from A again"]);
 
-    // A sends its line. B's must still be in storage.
+    // A sends. B's line is still in storage, under B's key.
     a.state.church = "church-a";
     await a.outbox.flush();
-    expect(a.state.uploads.flatMap((u) => u.batch).map((e) => e.message)).toEqual(["from A"]);
-    expect(stored()).toEqual(["from B"]);
-
-    // B is reloaded before it ever sent: the new page finds B's line.
-    const reloaded = rig({ storage });
-    reloaded.state.ids = 200;
-    expect(reloaded.outbox.pending).toBe(1);
-    await reloaded.outbox.flush();
-    expect(reloaded.state.uploads[0]!.batch[0]!.message).toBe("from B");
-    expect(storage.getItem(OUTBOX_KEY)).toBeNull();
+    expect(a.state.uploads.flatMap((u) => u.batch).map((e) => e.message)).toEqual(["from A", "from A again"]);
+    expect(storedEvents(storage).map((e) => e.message)).toEqual(["from B"]);
   });
 
-  it("a second tab does not bring back a line the first has already sent", async () => {
+  it("a page that opens takes over what a closed page left, and sends it", async () => {
+    const storage = new MemoryStorage();
+    const closed = rig({ storage, church: null });
+    closed.outbox.add("church-a", { ...closed.line(1), message: "left behind" });
+
+    const next = rig({ storage });
+    expect(next.outbox.pending).toBe(1);
+    // In its own key before the other was removed: one queue, not zero.
+    expect(storage.map.size).toBe(1);
+    expect(storedEvents(storage).map((e) => e.message)).toEqual(["left behind"]);
+    await next.outbox.flush();
+    expect(next.state.uploads[0]!.batch[0]!.message).toBe("left behind");
+    expect(storage.map.size).toBe(0);
+  });
+
+  /// The other half: B closes with a line unsent while A stays open. Nothing
+  /// reloads, so nothing "opens" to find B's queue — A has to, when it sends.
+  it("a page that stays open sends the lines of a tab that closed beside it", async () => {
     const storage = new MemoryStorage();
     const a = rig({ storage });
-    a.outbox.add("church-a", a.line(1));
+    const b = rig({ storage, church: null });
+    b.outbox.add("church-a", { ...b.line(1), message: "B's last line" });
+    // B is closed here: it never runs again.
+
+    a.outbox.add("church-a", { ...a.line(2), message: "A's line" });
     await a.outbox.flush();
-    const b = rig({ storage });
-    b.state.ids = 100;
-    b.outbox.add("church-a", b.line(2));
-    await b.outbox.flush();
-    expect(b.state.uploads.flatMap((u) => u.batch).map((e) => e.message)).toEqual(["line 2"]);
-    expect(storage.getItem(OUTBOX_KEY)).toBeNull();
+    // Too soon to call B gone: it may be a live tab about to send for itself.
+    expect(a.state.uploads.flatMap((u) => u.batch).map((e) => e.message)).toEqual(["A's line"]);
+    expect(storedEvents(storage).map((e) => e.message)).toEqual(["B's last line"]);
+
+    a.state.nowMs += 2 * 60_000 + 1;
+    await a.outbox.flush();
+    expect(a.state.uploads.flatMap((u) => u.batch).map((e) => e.message)).toEqual(["A's line", "B's last line"]);
+    expect(storage.map.size).toBe(0);
+  });
+
+  it("taking over a tab that turns out to be alive loses nothing: both send, under one id", async () => {
+    const storage = new MemoryStorage();
+    const live = rig({ storage, church: null });
+    live.outbox.add("church-a", { ...live.line(1), message: "mine" });
+    const opened = rig({ storage }); // adopts the live tab's queue
+    await opened.outbox.flush();
+    live.state.church = "church-a";
+    live.outbox.add("church-a", { ...live.line(2), message: "mine too" });
+    await live.outbox.flush();
+    const sent = [...opened.state.uploads, ...live.state.uploads].flatMap((u) => u.batch);
+    expect(sent.map((e) => e.message).sort()).toEqual(["mine", "mine", "mine too"]);
+    expect(new Set(sent.filter((e) => e.message === "mine").map((e) => e.id)).size).toBe(1);
+    expect(storage.map.size).toBe(0);
+  });
+
+  it("counts what it lets go when the queues it takes over are more than it holds", async () => {
+    const storage = new MemoryStorage();
+    const a = rig({ storage, church: null });
+    const b = rig({ storage, church: null });
+    for (let n = 0; n < 1500; n++) a.outbox.add("church-a", a.line(n));
+    for (let n = 0; n < 1500; n++) b.outbox.add("church-a", b.line(5000 + n));
+
+    const next = rig({ storage });
+    expect(next.outbox.pending).toBe(MAX_HELD);
+    await next.outbox.flush();
+    const sent = next.state.uploads.flatMap((u) => u.batch);
+    expect(sent[0]!.message).toBe(
+      "event log: 1000 earlier lines were not stored — this console was offline for too long",
+    );
+    expect(sent).toHaveLength(MAX_HELD + 1);
+  });
+
+  it("removes a stored queue nobody could ever read", () => {
+    const storage = new MemoryStorage();
+    storage.setItem(`${OUTBOX_PREFIX}broken`, "{not json");
+    storage.setItem("unrelated", "kept");
+    expect(rig({ storage }).outbox.pending).toBe(0);
+    expect([...storage.map.keys()]).toEqual(["unrelated"]);
+  });
+
+  it("leaves another page's queue where it is when it cannot write its own", () => {
+    const storage = new MemoryStorage();
+    const closed = rig({ storage, church: null });
+    closed.outbox.add("church-a", closed.line(1));
+    const set = storage.setItem.bind(storage);
+    storage.setItem = () => {
+      throw new Error("QuotaExceededError");
+    };
+    const next = rig({ storage });
+    expect(next.outbox.pending).toBe(1); // held in memory, will be sent
+    expect(storedEvents(storage)).toHaveLength(1); // and still on disk if this page dies
+    storage.setItem = set;
   });
 
   it("holds lines through a sign-out and sends them when the organization is back", async () => {
@@ -268,9 +349,9 @@ describe("EventOutbox", () => {
 
   it("ignores a stored queue it cannot read", () => {
     const storage = new MemoryStorage();
-    storage.setItem(OUTBOX_KEY, "{not json");
+    storage.setItem(`${OUTBOX_PREFIX}x`, "{not json");
     expect(rig({ storage }).outbox.pending).toBe(0);
-    storage.setItem(OUTBOX_KEY, JSON.stringify({ held: [{ id: 1 }, null, "x"] }));
+    storage.setItem(`${OUTBOX_PREFIX}y`, JSON.stringify({ held: [{ id: 1 }, null, "x"] }));
     expect(rig({ storage }).outbox.pending).toBe(0);
   });
 });

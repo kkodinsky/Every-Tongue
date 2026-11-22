@@ -12,6 +12,10 @@ export interface KeyValueStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
   removeItem(key: string): void;
+  /// Listing keys, as localStorage does. Optional: only the event outbox needs
+  /// it (to find queues another tab left), and a storage without it works.
+  readonly length?: number;
+  key?(index: number): string | null;
 }
 
 const KEYS = {

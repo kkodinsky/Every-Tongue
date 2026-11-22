@@ -16,6 +16,12 @@
 ///   localStorage on every change, and sent when the console is next open,
 ///   signed in and connected. Each line carries an id minted here, and the
 ///   server ignores an id it already holds, so sending twice stores once.
+/// - **Tabs do not share a queue.** Each page writes only its own storage
+///   key, so there is no read-then-write on shared data for two tabs to race
+///   on (localStorage has no transaction). A page takes over the queues other
+///   pages left behind — all of them when it opens, and stale ones before
+///   each send — copying a queue into its own key before removing the other.
+///   The worst a race can do is have two pages send the same line.
 /// - **It is bounded.** A laptop offline for a month keeps the newest
 ///   MAX_HELD lines and says how many it let go.
 ///
@@ -59,7 +65,62 @@ export interface EventOutboxDeps {
   clearTimer?: (handle: unknown) => void;
 }
 
-export const OUTBOX_KEY = "eventOutbox.v1";
+/// Each page's queue is stored under this prefix plus an id of its own.
+export const OUTBOX_PREFIX = "eventOutbox.v1.";
+/// How long another page's queue goes unwritten before a page that is
+/// sending takes it over. A live page rewrites its key on every line and
+/// every send; one that has been quiet this long has closed, or has nothing
+/// to say that it would mind being said for it.
+const STALE_MS = 2 * 60_000;
+
+type Dropped = { count: number; churchId: string; sinceMs: number };
+interface StoredQueue {
+  savedAtMs: number;
+  held: HeldEvent[];
+  dropped: Dropped | null;
+}
+
+/// The storage keys under OUTBOX_PREFIX. Empty for a storage that cannot list
+/// its keys (a test double): such a page still keeps and reloads nothing of
+/// another's, and keeps its own in memory.
+function outboxKeys(storage: KeyValueStorage): string[] {
+  const keys: string[] = [];
+  if (typeof storage.length !== "number" || typeof storage.key !== "function") return keys;
+  for (let i = 0; i < storage.length; i++) {
+    const key = storage.key(i);
+    if (typeof key === "string" && key.startsWith(OUTBOX_PREFIX)) keys.push(key);
+  }
+  return keys;
+}
+
+function readQueue(storage: KeyValueStorage, key: string): StoredQueue | null {
+  try {
+    const raw = storage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { savedAtMs?: unknown; held?: unknown; dropped?: unknown };
+    const d = parsed.dropped as Partial<Dropped> | null;
+    return {
+      savedAtMs: typeof parsed.savedAtMs === "number" ? parsed.savedAtMs : 0,
+      held: Array.isArray(parsed.held) ? parsed.held.filter(isHeldEvent) : [],
+      dropped:
+        d && typeof d.count === "number" && typeof d.churchId === "string" && typeof d.sinceMs === "number"
+          ? { count: d.count, churchId: d.churchId, sinceMs: d.sinceMs }
+          : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/// Every line any page has waiting in `storage`, oldest first. For tests and
+/// diagnostics; the outbox itself never reads storage as one queue.
+export function storedEvents(storage: KeyValueStorage): HeldEvent[] {
+  const byId = new Map<string, HeldEvent>();
+  for (const key of outboxKeys(storage)) {
+    for (const e of readQueue(storage, key)?.held ?? []) byId.set(e.id, e);
+  }
+  return [...byId.values()].sort((a, b) => a.atMs - b.atMs || a.seq - b.seq);
+}
 /// The most lines held for sending. A service writes a few hundred.
 export const MAX_HELD = 2000;
 /// The server's own limit on one batch (log_console_events).
@@ -95,13 +156,9 @@ export class EventOutbox {
   /// Lines let go because the queue was full, and when the first one went.
   /// Said as a line of its own once the queue next reaches the server, so the
   /// stored log never looks complete when it is not.
-  private dropped: { count: number; churchId: string; sinceMs: number } | null = null;
-  /// Ids this page let go for room since its last save, so the merge in
-  /// save() does not bring them back from storage.
-  private readonly trimmed = new Set<string>();
-  /// This page has just turned the stored count of dropped lines into a line;
-  /// the next save must clear it rather than keep storage's copy.
-  private droppedTold = false;
+  private dropped: Dropped | null = null;
+  /// This page's own storage key. Nothing else writes it.
+  private readonly key: string;
   private timer: unknown = null;
   private sending = false;
   private failures = 0;
@@ -115,7 +172,10 @@ export class EventOutbox {
     this.newId = deps.newId ?? (() => crypto.randomUUID());
     this.setTimer = deps.setTimer ?? ((run, ms) => setTimeout(run, ms));
     this.clearTimer = deps.clearTimer ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
-    this.load();
+    this.key = OUTBOX_PREFIX + this.newId();
+    // A page that has just opened takes everything: after a reload the old
+    // page's queue is nobody's, and that is the case this exists for.
+    this.adopt(() => true);
   }
 
   /// How many lines are waiting to be sent.
@@ -166,6 +226,9 @@ export class EventOutbox {
       for (;;) {
         const churchId = this.deps.churchId();
         if (churchId === null) return;
+        // A tab that closed with lines unsent left them under its own key,
+        // and no page is coming back for them.
+        this.adopt((queue) => this.now() - queue.savedAtMs > STALE_MS);
         this.noteDropped(churchId);
         const batch = this.held.filter((e) => e.churchId === churchId).slice(0, BATCH_SIZE);
         if (batch.length === 0) return;
@@ -184,7 +247,7 @@ export class EventOutbox {
         // By id, not by position: lines were added while the batch was away.
         const sent = new Set(batch.map((e) => e.id));
         this.held = this.held.filter((e) => !sent.has(e.id));
-        this.save(sent);
+        this.save();
       }
     } finally {
       this.sending = false;
@@ -203,7 +266,6 @@ export class EventOutbox {
     const over = this.held.length - MAX_HELD;
     if (over <= 0) return;
     const gone = this.held.splice(0, over);
-    for (const e of gone) this.trimmed.add(e.id);
     const first = gone[0]!;
     if (this.dropped) this.dropped.count += over;
     else this.dropped = { count: over, churchId: first.churchId, sinceMs: first.atMs };
@@ -215,7 +277,6 @@ export class EventOutbox {
     const dropped = this.dropped;
     if (!dropped || dropped.churchId !== churchId) return;
     this.dropped = null;
-    this.droppedTold = true;
     this.held.unshift({
       id: this.newId(),
       churchId,
@@ -230,58 +291,63 @@ export class EventOutbox {
     this.save();
   }
 
-  private stored(): { held: HeldEvent[]; dropped: EventOutbox["dropped"] } {
+  /// Take over other pages' queues that `wanted` picks. The lines are in
+  /// this page's own key BEFORE the other key is removed, so there is no
+  /// moment at which storage does not hold them. If the other page is in fact
+  /// still open it rewrites its key at its next line and both pages send —
+  /// which stores once.
+  private adopt(wanted: (queue: StoredQueue) => boolean): void {
     try {
-      const raw = this.deps.storage.getItem(OUTBOX_KEY);
-      if (!raw) return { held: [], dropped: null };
-      const parsed = JSON.parse(raw) as { held?: unknown; dropped?: unknown };
-      const held = Array.isArray(parsed.held) ? parsed.held.filter(isHeldEvent) : [];
-      const d = parsed.dropped as { count?: unknown; churchId?: unknown; sinceMs?: unknown } | null;
-      const dropped =
-        d && typeof d.count === "number" && typeof d.churchId === "string" && typeof d.sinceMs === "number"
-          ? { count: d.count, churchId: d.churchId, sinceMs: d.sinceMs }
-          : null;
-      return { held, dropped };
+      const taken: string[] = [];
+      const have = new Set(this.held.map((e) => e.id));
+      for (const key of outboxKeys(this.deps.storage)) {
+        if (key === this.key) continue;
+        const queue = readQueue(this.deps.storage, key);
+        if (queue === null) {
+          taken.push(key); // unreadable: nothing in it can ever be sent
+          continue;
+        }
+        if (!wanted(queue)) continue;
+        for (const e of queue.held) {
+          if (have.has(e.id)) continue;
+          have.add(e.id);
+          this.held.push(e);
+        }
+        if (queue.dropped) {
+          if (!this.dropped) this.dropped = queue.dropped;
+          else if (this.dropped.churchId === queue.dropped.churchId) {
+            this.dropped.count += queue.dropped.count;
+            this.dropped.sinceMs = Math.min(this.dropped.sinceMs, queue.dropped.sinceMs);
+          }
+        }
+        taken.push(key);
+      }
+      if (taken.length === 0) return;
+      this.held.sort((a, b) => a.atMs - b.atMs || a.seq - b.seq);
+      this.trim();
+      if (!this.save()) return; // could not write ours: leave theirs where it is
+      for (const key of taken) this.deps.storage.removeItem(key);
     } catch {
-      return { held: [], dropped: null };
+      /* storage is unavailable; whatever is there stays for a page that can read it */
     }
   }
 
-  /// Everything storage holds becomes this page's to send — including what
-  /// another tab left, or is still holding. Two pages sending the same line
-  /// store it once: the server goes by the line's id.
-  private load(): void {
-    const { held, dropped } = this.stored();
-    this.held = held.slice(-MAX_HELD);
-    this.dropped = dropped;
-  }
-
-  /// Write the queue back WITHOUT losing what another tab put there.
-  ///
-  /// The storage key is shared by every console tab on this laptop, and each
-  /// holds its own copy in memory. Writing this copy over the key erased the
-  /// other tab's unsent lines (and its next successful send erased ours). So
-  /// a save is a merge, read and written in one synchronous step: what is
-  /// stored, minus what this page has just finished with (`gone`: sent,
-  /// refused, or let go for room), plus what this page holds.
-  private save(gone: ReadonlySet<string> = NONE): void {
+  /// Write this page's queue to its own key. False when storage refused.
+  private save(): boolean {
     try {
-      const stored = this.stored();
-      const mine = new Set(this.held.map((e) => e.id));
-      const theirs = stored.held.filter((e) => !mine.has(e.id) && !gone.has(e.id) && !this.trimmed.has(e.id));
-      this.trimmed.clear();
-      const held = [...theirs, ...this.held].sort((a, b) => a.atMs - b.atMs || a.seq - b.seq).slice(-MAX_HELD);
-      const dropped = this.dropped ?? (this.droppedTold ? null : stored.dropped);
-      this.droppedTold = false;
-      if (held.length === 0 && !dropped) this.deps.storage.removeItem(OUTBOX_KEY);
-      else this.deps.storage.setItem(OUTBOX_KEY, JSON.stringify({ held, dropped }));
+      if (this.held.length === 0 && !this.dropped) this.deps.storage.removeItem(this.key);
+      else {
+        const queue: StoredQueue = { savedAtMs: this.now(), held: this.held, dropped: this.dropped };
+        this.deps.storage.setItem(this.key, JSON.stringify(queue));
+      }
+      return true;
     } catch {
       /* a full or forbidden localStorage: the queue lives in memory for this page */
+      return false;
     }
   }
 }
 
-const NONE: ReadonlySet<string> = new Set();
 
 function isHeldEvent(value: unknown): value is HeldEvent {
   const e = value as Partial<HeldEvent> | null;

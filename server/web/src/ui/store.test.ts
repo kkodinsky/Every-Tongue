@@ -11,7 +11,7 @@ import { SignalClient } from "../lib/signaling";
 import { encodeOutputSpec, formatOutputSpec, type OutputSpec } from "../lib/outputChannels";
 import { TEST_TONE_SECONDS } from "../lib/testTone";
 import { Account } from "../lib/account";
-import { OUTBOX_KEY, type HeldEvent } from "../lib/eventOutbox";
+import { storedEvents, type HeldEvent } from "../lib/eventOutbox";
 
 // A hand-drivable channel: the store only reads these fields and calls these
 // methods, so this stands in for TranslationChannel without a peer connection.
@@ -1662,7 +1662,7 @@ describe("AppStore — the stored event log", () => {
     await settled();
     expect(sent).toHaveLength(0);
     expect(store.eventOutbox.pending).toBe(0);
-    expect(storage.getItem(OUTBOX_KEY)).toBeNull();
+    expect(storedEvents(storage)).toHaveLength(0);
   });
 
   it("survives a reload: lines not yet sent are sent by the next page", async () => {

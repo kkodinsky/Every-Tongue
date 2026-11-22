@@ -1016,6 +1016,19 @@ describe("the stored event log", () => {
     expect(read.truncated).toBe(true);
   });
 
+  it("does not claim there is more when a session is exactly as long as it will read", async () => {
+    const { account, fake } = await signedIn();
+    fake.db.tables.set(
+      "console_events",
+      Array.from({ length: PAST_LINES_SHOWN }, (_, n) => ({
+        church_id: "c1", session_id: "exact", at: "2026-11-22T10:00:00Z", kind: "state", message: `line ${n}`,
+      })),
+    );
+    const read = (await account.sessionLines("exact"))!;
+    expect(read.lines).toHaveLength(PAST_LINES_SHOWN);
+    expect(read.truncated).toBe(false);
+  });
+
   it("gives no partial session when a later page cannot be read", async () => {
     const { account, fake } = await signedIn();
     fake.db.tables.set(
