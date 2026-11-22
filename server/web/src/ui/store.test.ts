@@ -1606,6 +1606,21 @@ describe("AppStore — the stored event log", () => {
     expect(store.eventOutbox.pending).toBe(1);
   });
 
+  it("keeps nothing written at the sign-in door once the session is over", async () => {
+    const { store, signIn, signOut, sent } = rig();
+    store.goLive();
+    signOut();
+    store.stopLive();
+    await new Promise((r) => setTimeout(r, 0));
+    const held = store.eventOutbox.pending;
+    // Whoever is at the laptop now has not said who they are.
+    store.errorLog.record(1, "device", "device access denied");
+    expect(store.eventOutbox.pending).toBe(held);
+    signIn("c2");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sent).toHaveLength(0);
+  });
+
   it("stores nothing for a console that has never had an account", async () => {
     const { store, sent, storage } = rig({ signedIn: false });
     store.goLive();

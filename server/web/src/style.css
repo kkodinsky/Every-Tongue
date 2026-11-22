@@ -1797,6 +1797,47 @@ input[type="checkbox"] {
   padding: 6px 0;
 }
 
+.log-actions {
+  display: flex;
+  gap: 2px;
+}
+
+/* Past sessions, in the log's own well and the log's own type: a stored
+   session is a row of the same telemetry, pressed to open. */
+button.log-session {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  width: 100%;
+  padding: 6px 0;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  border-radius: 0;
+  box-shadow: none;
+  font: inherit;
+  text-align: left;
+  color: var(--muted);
+  transition: color var(--t-state) var(--ease-out);
+}
+
+button.log-session:hover {
+  color: var(--text);
+}
+
+.log-session-day {
+  flex: 0 0 11ch;
+}
+
+.log-session-counts {
+  margin-left: auto;
+  color: var(--dim-text);
+}
+
+.log-session-errors {
+  color: var(--danger);
+}
+
 /* MARK: - Misc */
 
 .sub {

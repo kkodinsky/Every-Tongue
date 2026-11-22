@@ -84,7 +84,7 @@ import { InputProbe } from "../lib/inputProbe";
 import type { TranslationState } from "../lib/stateMachine";
 import { ErrorLog } from "./errorLog";
 import { EventOutbox } from "../lib/eventOutbox";
-import { RELEASE_NOTES } from "../lib/releaseNotes";
+import { appVersion } from "../lib/releaseNotes";
 import { initialScreen, resolveScreen, type ScreenId } from "./router";
 
 /// The subset of TranslationChannel the store drives. Declared as an interface
@@ -207,9 +207,10 @@ export class AppStore {
   /// Every log line, held until the organization's account has it — the log
   /// above is 50 lines in this page's memory, and a reload empties it.
   readonly eventOutbox: EventOutbox;
-  /// The organization log lines are written under: the one signed in now, or
-  /// the last one that was. Kept through a sign-out so a session that outlives
-  /// its sign-in is still recorded, and sent once the account is back.
+  /// The organization log lines are written under: the one signed in now, or,
+  /// while a session it started is still running, the last one that was — so
+  /// a session that outlives its sign-in is still recorded, and sent once the
+  /// account is back. Signed out with no session, there is none.
   private logChurchId: string | null = null;
   private logSignedIn = false;
   /// Names the running session in the stored log; null between sessions.
@@ -851,6 +852,11 @@ export class AppStore {
       // Read here as well as on account changes: an account that was already
       // signed in when this store was built never announces it.
       if (this.account.state.kind === "signed-in") this.logChurchId = this.account.state.church.id;
+      // Signed out, a line belongs to the last organization only while the
+      // session it started is still running. Anything else written at the
+      // sign-in door is nobody's: the next person to sign in on this laptop
+      // may be from somewhere else.
+      else if (this.logSessionId === null) this.logChurchId = null;
       this.eventOutbox.add(this.logChurchId, { ...entry, sessionId: this.logSessionId });
     };
     this.volume = deps.settings.defaultVolume;
@@ -1089,7 +1095,7 @@ export class AppStore {
       this.now(),
       "state",
       `session started: ${[...new Set(slots.map((s) => geminiTargetName(s.targetLanguage)))].join(", ")} — ` +
-        `${this.credential === "included" ? "included time" : "own key"}, console ${RELEASE_NOTES[0]?.version ?? "?"}`,
+        `${this.credential === "included" ? "included time" : "own key"}, console ${appVersion() ?? "?"}`,
     );
     // The router is the playback path whenever a feed names a channel, and also
     // whenever listener streaming is on — the phone feeds are taps off its
