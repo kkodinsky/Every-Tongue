@@ -4,7 +4,12 @@ import { Settings } from "../../lib/settings";
 import { AppStore, type ChannelHandle } from "../store";
 import { SignalClient } from "../../lib/signaling";
 import { fakeStorage, offlineSignal, silentRouter } from "../testing/fakes";
-import { LiveScreen, RESTART_CONFIRM_MIN_MS, RESTART_CONFIRM_MS } from "./liveScreen";
+import {
+  LiveScreen,
+  RESTART_CONFIRM_GRACE_MS,
+  RESTART_CONFIRM_MIN_MS,
+  RESTART_CONFIRM_MS,
+} from "./liveScreen";
 import { SettingsScreen } from "./settingsScreen";
 
 class FakeChannel implements ChannelHandle {
@@ -859,10 +864,42 @@ describe("Live rail per-feed restart", () => {
       wait(RESTART_CONFIRM_MS + 1);
       screen.update();
       expect(buttons()[1]!.textContent).toBe("Restart");
-      // A late press is a first press, even before a redraw has caught up.
+      // A late press is a first press.
       buttons()[1]!.click();
       expect(feeds[1]!.restarts).toBe(0);
       expect(buttons()[1]!.textContent).toBe("Use 10 min?");
+    });
+
+    it("takes a press while the question is still showing, just past the window", () => {
+      // The redraw that takes the question down is up to a second behind.
+      const { feeds } = live();
+      buttons()[1]!.click();
+      wait(RESTART_CONFIRM_MS + 900);
+      expect(buttons()[1]!.textContent).toBe("Use 10 min?");
+      buttons()[1]!.click();
+      expect(feeds[1]!.restarts).toBe(1);
+    });
+
+    it("does not let a question that was never redrawn stand for long", () => {
+      const { feeds } = live();
+      buttons()[1]!.click();
+      wait(RESTART_CONFIRM_MS + RESTART_CONFIRM_GRACE_MS + 1);
+      buttons()[1]!.click();
+      expect(feeds[1]!.restarts).toBe(0);
+    });
+
+    it("offers a retry, not a stop, on a language that has already stopped with nothing left", () => {
+      const { store, feeds } = live();
+      vi.spyOn(store, "included", "get").mockReturnValue({ seconds: 0, trialAvailable: false });
+      feeds[1]!.state = { kind: "failed", message: "Included translation time is used up" };
+      buttons()[1]!.click();
+      expect(buttons()[1]!.textContent).toBe("Retry?");
+      expect(buttons()[1]!.title).toBe(
+        "Press again to restart Korean. No included time is showing as left: this language will only start if time has been added.",
+      );
+      wait(1000);
+      buttons()[1]!.click();
+      expect(feeds[1]!.restarts).toBe(1);
     });
 
     it("does not let a press on one language answer for another", () => {

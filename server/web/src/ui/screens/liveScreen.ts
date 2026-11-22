@@ -17,6 +17,9 @@ import type { Screen } from "./screen";
 /// second is what stops a double-click from being both presses.
 export const RESTART_CONFIRM_MS = 6_000;
 export const RESTART_CONFIRM_MIN_MS = 400;
+/// The question comes down on a redraw, and redraws are a second apart. A
+/// press while it is still showing answers it, for this long past the window.
+export const RESTART_CONFIRM_GRACE_MS = 1_500;
 
 /// The operating surface. Built once; `update` patches state in place. The
 /// caption list is reconciled by line id so it never gets rebuilt out from
@@ -917,7 +920,7 @@ export class LiveScreen implements Screen {
     if (this.store.restartSpendsIncludedTime && this.store.canRestartFeed(index)) {
       const now = Date.now();
       const waited = now - refs.armedAtMs;
-      if (refs.armedAtMs === 0 || waited > RESTART_CONFIRM_MS) {
+      if (refs.armedAtMs === 0 || waited > RESTART_CONFIRM_MS + RESTART_CONFIRM_GRACE_MS) {
         refs.armedAtMs = now;
         this.update();
         return;
@@ -1026,7 +1029,7 @@ export class LiveScreen implements Screen {
       refs.restart.disabled = !can;
       // What it would cost, read each redraw: the balance moves under a
       // question that is already up when another feed renews.
-      const cost = restartCost(this.store.included);
+      const cost = restartCost(this.store.included, fact.kind === "failed");
       const restartWord = armed ? cost.word : "Restart";
       if (refs.restart.textContent !== restartWord) refs.restart.textContent = restartWord;
       refs.restart.classList.toggle("asking", armed);
