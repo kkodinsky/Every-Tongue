@@ -888,6 +888,15 @@ describe("Live rail per-feed restart", () => {
       expect(feeds[1]!.restarts).toBe(0);
     });
 
+    it("offers a retry on a language stuck connecting with nothing left", () => {
+      const { store, feeds } = live();
+      vi.spyOn(store, "included", "get").mockReturnValue({ seconds: 0, trialAvailable: false });
+      feeds[1]!.state = { kind: "connecting" };
+      feeds[1]!.canRestart = true; // stuck long enough that the channel allows it
+      buttons()[1]!.click();
+      expect(buttons()[1]!.textContent).toBe("Retry?");
+    });
+
     it("offers a retry, not a stop, on a language that has already stopped with nothing left", () => {
       const { store, feeds } = live();
       vi.spyOn(store, "included", "get").mockReturnValue({ seconds: 0, trialAvailable: false });
@@ -895,7 +904,7 @@ describe("Live rail per-feed restart", () => {
       buttons()[1]!.click();
       expect(buttons()[1]!.textContent).toBe("Retry?");
       expect(buttons()[1]!.title).toBe(
-        "Press again to restart Korean. No included time is showing as left: this language will only start if time has been added.",
+        "Press again to restart Korean. No included time is showing as left: this language probably will not start unless time has been added.",
       );
       wait(1000);
       buttons()[1]!.click();

@@ -68,7 +68,8 @@ export interface IncludedTime {
 /// before a restart, never a reason to refuse one: time bought on another
 /// device a minute ago is not in it yet.
 ///
-/// `stopped` is a feed that is not translating (failed). With nothing left
+/// `stopped` is a feed that is not translating (failed, or stuck on its way
+/// up). With nothing left
 /// there is nothing a restart could stop, and it is the one press that brings
 /// the language back once time has been added — so the word offers that.
 export function restartCost(
@@ -87,7 +88,7 @@ export function restartCost(
     if (stopped) {
       return {
         word: "Retry?",
-        detail: "No included time is showing as left: this language will only start if time has been added.",
+        detail: "No included time is showing as left: this language probably will not start unless time has been added.",
       };
     }
     return {

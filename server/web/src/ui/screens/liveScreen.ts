@@ -1029,7 +1029,9 @@ export class LiveScreen implements Screen {
       refs.restart.disabled = !can;
       // What it would cost, read each redraw: the balance moves under a
       // question that is already up when another feed renews.
-      const cost = restartCost(this.store.included, fact.kind === "failed");
+      // Restartable and not translating: failed, or stuck on its way up.
+      const connecting = fact.kind === "connecting" || fact.kind === "reconnecting";
+      const cost = restartCost(this.store.included, fact.kind === "failed" || connecting);
       const restartWord = armed ? cost.word : "Restart";
       if (refs.restart.textContent !== restartWord) refs.restart.textContent = restartWord;
       refs.restart.classList.toggle("asking", armed);
@@ -1040,7 +1042,6 @@ export class LiveScreen implements Screen {
         refs.restart.setAttribute("aria-label", restartLabel);
       }
       // A greyed button says why, in the one place a button can.
-      const connecting = fact.kind === "connecting" || fact.kind === "reconnecting";
       const restartTitle = armed
         ? `Press again to restart ${feed.name}. ${cost.detail}`
         : can

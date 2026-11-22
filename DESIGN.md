@@ -305,7 +305,7 @@ a transmission map, top to bottom:
    twice: the first press changes the word to `Use 10 min?` (the most a
    restart can cost; `Use 4 min?` when that is all the balance holds, and
    `Stop it?` when nothing is, because a restart then stops the feed — or
-   `Retry?` if that feed has already stopped) at full
+   `Retry?` if that feed is not translating: failed, or stuck connecting) at full
    text strength and restarts nothing. The balance is shown, never enforced:
    it is the console's last reading. A second
    press on the same tile, between 0.4 and 6 seconds later, restarts, and
