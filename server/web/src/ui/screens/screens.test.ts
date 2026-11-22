@@ -895,8 +895,10 @@ describe("Live rail per-feed restart", () => {
       // Another feed renews while the question is up: the word follows.
       left.mockReturnValue({ seconds: 0, trialAvailable: false });
       screen.update();
-      expect(buttons()[1]!.textContent).toBe("0 min left");
-      expect(buttons()[1]!.title).toContain("this language will stop unless time has been added");
+      expect(buttons()[1]!.textContent).toBe("Stop it?");
+      expect(buttons()[1]!.title).toBe(
+        "Press again to restart Korean. No included time is left: restarting will stop this language unless time has been added.",
+      );
       // Shown, not enforced: the reading can be behind.
       wait(1000);
       buttons()[1]!.click();
@@ -921,6 +923,16 @@ describe("Live rail per-feed restart", () => {
       expect(buttons()[1]!.textContent).toBe("Restart");
       wait(1000);
       buttons()[1]!.click();
+      expect(feeds[1]!.restarts).toBe(0);
+    });
+
+    it("withdraws the question when a key is added while it is up", () => {
+      const { feeds, store, screen } = live();
+      buttons()[1]!.click();
+      vi.spyOn(store, "restartSpendsIncludedTime", "get").mockReturnValue(false);
+      screen.update();
+      expect(buttons()[1]!.textContent).toBe("Restart");
+      expect(buttons()[1]!.classList.contains("asking")).toBe(false);
       expect(feeds[1]!.restarts).toBe(0);
     });
 

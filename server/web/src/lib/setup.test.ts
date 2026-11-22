@@ -240,19 +240,28 @@ describe("restartCost", () => {
   it("is a whole slice when the balance covers one or is not known", () => {
     expect(restartCost(null).word).toBe("Use 10 min?");
     expect(left(600)).toBe("Use 10 min?");
-    expect(left(541)).toBe("Use 10 min?");
     expect(left(90 * 60)).toBe("Use 10 min?");
   });
-  it("is what is left when that is less than a slice", () => {
-    expect(left(540)).toBe("Use 9 min?");
-    expect(left(61)).toBe("Use 2 min?");
-    expect(left(1)).toBe("Use 1 min?");
-    expect(restartCost({ seconds: 30, trialAvailable: false }).detail).toBe(
+  it("is what is left when that is less than a slice, counted as the KEY line counts it", () => {
+    for (const seconds of [599, 570, 540, 61, 60]) {
+      const minutes = Number(formatIncluded(seconds).replace(" min", ""));
+      expect(left(seconds)).toBe(`Use ${minutes} min?`);
+    }
+    expect(left(570)).toBe("Use 9 min?");
+    expect(restartCost({ seconds: 119, trialAvailable: false }).detail).toBe(
       "This may use the last 1 minute of included time.",
     );
   });
-  it("says so when nothing is left", () => {
-    expect(left(0)).toBe("0 min left");
-    expect(left(-5)).toBe("0 min left");
+  it("does not call under a minute nothing", () => {
+    expect(left(59)).toBe("Use <1 min?");
+    expect(left(1)).toBe("Use <1 min?");
+  });
+  it("asks about the stop when nothing is left", () => {
+    expect(left(0)).toBe("Stop it?");
+    expect(left(-5)).toBe("Stop it?");
+    expect(restartCost({ seconds: 0, trialAvailable: false }).detail).toContain("will stop this language");
+  });
+  it("counts a trial not yet granted as a slice, whatever the balance reads", () => {
+    expect(restartCost({ seconds: 0, trialAvailable: true }).word).toBe("Use 10 min?");
   });
 });

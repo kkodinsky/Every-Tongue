@@ -56,8 +56,13 @@ export interface IncludedTime {
 /// What restarting a feed on included time would take from the balance, as
 /// far as the console can tell: a whole slice, the last of the balance (the
 /// server sells a short slice when that is all there is), or nothing because
-/// nothing is left — and then the feed stops instead of restarting. `null`
-/// minutes means the balance is not known (signed out, or not read yet).
+/// nothing is left — and then the feed stops instead of restarting, so the
+/// word asks about that. A balance that is not known (signed out, or not read
+/// yet) and a trial not yet granted (the server grants it on the request)
+/// both read as a whole slice.
+///
+/// Minutes are counted the way `formatIncluded` counts them, so the button
+/// and the KEY line on the same screen never give two readings of one balance.
 ///
 /// The balance is the console's last reading of it, so this is what to SHOW
 /// before a restart, never a reason to refuse one: time bought on another
@@ -66,16 +71,22 @@ export function restartCost(included: IncludedTime | null | undefined): {
   word: string;
   detail: string;
 } {
-  const slice = `This may use up to ${INCLUDED_SLICE_MINUTES} minutes of included time.`;
-  if (!included) return { word: `Use ${INCLUDED_SLICE_MINUTES} min?`, detail: slice };
+  const whole = {
+    word: `Use ${INCLUDED_SLICE_MINUTES} min?`,
+    detail: `This may use up to ${INCLUDED_SLICE_MINUTES} minutes of included time.`,
+  };
+  if (!included || included.trialAvailable) return whole;
   if (included.seconds <= 0) {
     return {
-      word: "0 min left",
-      detail: "No included time is left: this language will stop unless time has been added.",
+      word: "Stop it?",
+      detail: "No included time is left: restarting will stop this language unless time has been added.",
     };
   }
-  const minutes = Math.ceil(included.seconds / 60);
-  if (minutes >= INCLUDED_SLICE_MINUTES) return { word: `Use ${INCLUDED_SLICE_MINUTES} min?`, detail: slice };
+  const minutes = Math.floor(included.seconds / 60);
+  if (minutes >= INCLUDED_SLICE_MINUTES) return whole;
+  if (minutes < 1) {
+    return { word: "Use <1 min?", detail: "This may use the last of the included time, under a minute." };
+  }
   const unit = minutes === 1 ? "minute" : "minutes";
   return {
     word: `Use ${minutes} min?`,
