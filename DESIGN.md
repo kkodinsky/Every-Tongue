@@ -301,8 +301,18 @@ a transmission map, top to bottom:
    grey out the one control for a stuck language. Disabled on an on-request
    feed once the console has marked it as having no listeners. A disabled
    Restart says why in its tooltip. On included time a restart may buy a new
-   slice (a running feed abandons the one it is on), and the event log says
-   so; with no time left to buy, that feed stops. At 880px
+   slice (a running feed abandons the one it is on), so it is asked for
+   twice: the first press changes the word to `Use 10 min?` (the most a
+   restart can cost; `Use 4 min?` when that is all the balance holds, and
+   `Stop it?` when nothing is, because a restart then stops the feed) at full
+   text strength and restarts nothing. The balance is shown, never enforced:
+   it is the console's last reading. A second
+   press on the same tile, between 0.4 and 6 seconds later, restarts, and
+   otherwise the word goes back. A held Enter is one press. No colour, no
+   dialog — the word is the warning. The event log says so too, judged the
+   same way (no key of the organization's own);
+   with no time left to buy, that feed stops. On the organization's own key
+   one press restarts. At 880px
    and under the tile stacks Restart over the age, so its height does not
    change when a language first speaks. The paired remote does not have it.
 4. **Routing & devices** — read-only route table + device line folded into

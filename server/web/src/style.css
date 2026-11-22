@@ -1211,12 +1211,19 @@ label.hint,
   display: flex;
   justify-content: flex-end;
   align-items: baseline;
-  gap: 0 10px;
+  /* 8px, and nothing in here wraps: "Use 10 min?" beside "188m ago" is the
+     widest pair this holds, and it fits the 132px column by a pixel. */
+  gap: 0 8px;
   margin-top: 3px;
 }
 
+/* As wide as the longest age ("188m ago"), so Restart does not slide under
+   the pointer between two presses when "now" becomes "2s ago". */
 .feed-meta .trace-age {
   margin-top: 0;
+  white-space: nowrap;
+  min-width: 8ch;
+  text-align: right;
 }
 
 /* The quiet button, at the size of the telemetry it sits beside. One per
@@ -1225,6 +1232,13 @@ button.feed-restart {
   padding: 0 2px;
   font-size: 11px;
   line-height: 1.4;
+  white-space: nowrap;
+}
+
+/* Waiting for the second press (included time only): the question reads at
+   full strength, like a hovered quiet button, and nothing else changes. */
+button.feed-restart.asking {
+  color: var(--text);
 }
 
 button.feed-restart:disabled {
@@ -1312,6 +1326,10 @@ button.feed-restart:disabled {
     flex-direction: column;
     flex-wrap: nowrap;
     align-items: flex-end;
+  }
+  /* "Use 10 min?" is 66px of text in a 68px column: no side padding here. */
+  button.feed-restart {
+    padding: 0;
   }
 }
 

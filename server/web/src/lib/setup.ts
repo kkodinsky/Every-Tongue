@@ -39,6 +39,11 @@ export const SPEECH_LEVEL_DBFS = -40;
 /// the included time it holds with us (trial, Event Pass, Managed plan).
 export type Credential = "own-key" | "included" | null;
 
+/// How much included time one session buys, in minutes. PAIRED with
+/// SLICE_SECONDS in api/gemini-token.ts, which cannot be imported from here
+/// (setup.test.ts reads that file and holds the two together).
+export const INCLUDED_SLICE_MINUTES = 10;
+
 /// Included translation time, as the console knows it from the account. Null
 /// when nobody is signed in — included time belongs to an organization.
 export interface IncludedTime {
@@ -46,6 +51,47 @@ export interface IncludedTime {
   seconds: number;
   /// The organization has never had its trial; the first session grants it.
   trialAvailable: boolean;
+}
+
+/// What restarting a feed on included time would take from the balance, as
+/// far as the console can tell: a whole slice, the last of the balance (the
+/// server sells a short slice when that is all there is), or nothing because
+/// nothing is left — and then the feed stops instead of restarting, so the
+/// word asks about that. A balance that is not known (signed out, or not read
+/// yet) and a trial not yet granted (the server grants it on the request)
+/// both read as a whole slice.
+///
+/// Minutes are counted the way `formatIncluded` counts them, so the button
+/// and the KEY line on the same screen never give two readings of one balance.
+///
+/// The balance is the console's last reading of it, so this is what to SHOW
+/// before a restart, never a reason to refuse one: time bought on another
+/// device a minute ago is not in it yet.
+export function restartCost(included: IncludedTime | null | undefined): {
+  word: string;
+  detail: string;
+} {
+  const whole = {
+    word: `Use ${INCLUDED_SLICE_MINUTES} min?`,
+    detail: `This may use up to ${INCLUDED_SLICE_MINUTES} minutes of included time.`,
+  };
+  if (!included || included.trialAvailable) return whole;
+  if (included.seconds <= 0) {
+    return {
+      word: "Stop it?",
+      detail: "No included time is left: restarting will stop this language unless time has been added.",
+    };
+  }
+  const minutes = Math.floor(included.seconds / 60);
+  if (minutes >= INCLUDED_SLICE_MINUTES) return whole;
+  if (minutes < 1) {
+    return { word: "Use <1 min?", detail: "This may use the last of the included time, under a minute." };
+  }
+  const unit = minutes === 1 ? "minute" : "minutes";
+  return {
+    word: `Use ${minutes} min?`,
+    detail: `This may use the last ${minutes} ${unit} of included time.`,
+  };
 }
 
 /// "27 min", "1 h 05 min" — what the console and remote say is left.
