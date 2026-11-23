@@ -362,8 +362,10 @@ describe("EventOutbox", () => {
     };
     const page = rig({ storage, church: null });
     for (let n = 0; n < 500; n++) page.outbox.add("church-a", page.line(n));
-    // While full: a slice that saves nothing books no further slice.
-    expect(runDrain(page.state)).toBeLessThanOrEqual(1);
+    // While full: once round every line without saving one, and it stops.
+    const round = runDrain(page.state);
+    expect(round).toBeGreaterThanOrEqual(500 / 40);
+    expect(round).toBeLessThanOrEqual(500 / 40 + 2);
 
     full = false;
     attempts = 0;
@@ -399,8 +401,17 @@ describe("EventOutbox", () => {
     page.state.answers.push("retry");
     await page.outbox.flush();
     expect(attempts).toBe(0); // nothing in the attempt itself
-    runDrain(page.state);
-    expect(attempts).toBeLessThanOrEqual(40);
+    // Then slices of forty, with the page given back between them.
+    let most = 0;
+    for (;;) {
+      const index = page.state.timers.findIndex((t) => t.ms === 250);
+      if (index < 0) break;
+      const before = attempts;
+      page.state.timers.splice(index, 1)[0]!.run();
+      most = Math.max(most, attempts - before);
+    }
+    expect(most).toBeLessThanOrEqual(40);
+    expect(attempts).toBeLessThanOrEqual(MAX_HELD + 40); // once round, then it stops
   });
 
   it("gets past lines that keep being refused to ones further on that fit", () => {
@@ -418,11 +429,31 @@ describe("EventOutbox", () => {
     runDrain(page.state);
     expect(storedEvents(storage)).toHaveLength(0);
     full = false;
-    // Each pass starts where the last stopped; three passes cover all 110.
-    page.outbox.release();
-    page.outbox.release();
-    page.outbox.release();
-    expect(storedEvents(storage)).toHaveLength(10);
+    // Room for short lines appears. The next line in wakes the drain, which
+    // does not give up at a slice of long ones: it goes once round.
+    page.outbox.add("church-a", { ...page.line(110), message: "short 110" });
+    runDrain(page.state);
+    expect(storedEvents(storage)).toHaveLength(11);
+  });
+
+  /// Reload while lines are still waiting for room that has just appeared.
+  /// Nothing booked for later runs on a page that is gone, so the page
+  /// writes all of them as it leaves.
+  it("writes every unsaved line when the page goes, in the one call it gets", () => {
+    const storage = new MemoryStorage();
+    const set = storage.setItem.bind(storage);
+    let full = true;
+    storage.setItem = (key: string, value: string) => {
+      if (full || (key.includes(".e.") && value.length > 300)) throw new Error("QuotaExceededError");
+      set(key, value);
+    };
+    const page = rig({ storage, church: null });
+    for (let n = 0; n < 200; n++) page.outbox.add("church-a", { ...page.line(n), message: "x".repeat(450) });
+    for (let n = 200; n < 300; n++) page.outbox.add("church-a", { ...page.line(n), message: `short ${n}` });
+    full = false;
+    page.outbox.release(); // exactly once, and no timer runs after it
+    expect(storedEvents(storage)).toHaveLength(100);
+    expect(rig({ storage, church: null }).outbox.pending).toBe(100);
   });
 
   /// An abandoned page held lines for two organizations and a count of lines

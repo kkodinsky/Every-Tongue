@@ -226,6 +226,8 @@ export class EventOutbox {
   private drainTimer: unknown = null;
   /// Where the next pass over unsaved lines starts.
   private drainFrom = 0;
+  /// Attempts since a slice last saved anything.
+  private drainFruitless = 0;
   private sending = false;
   private failures = 0;
   private readonly now: () => number;
@@ -296,8 +298,13 @@ export class EventOutbox {
   /// (restored from the back-forward cache) re-stamps at its next write; if
   /// another page took the lines meanwhile, both send them and they store
   /// once.
+  ///
+  /// Every unsaved line is tried here, all at once — the one place that is
+  /// right. Nothing this page books for later will run once it is gone, so a
+  /// line not written now is a line lost; and the page being held up is one
+  /// that is on its way out.
   release(): void {
-    this.persistUnsaved(DRAIN_SLICE);
+    this.persistUnsaved(MAX_HELD);
     this.stamp(0);
   }
 
@@ -569,15 +576,22 @@ export class EventOutbox {
   }
 
   /// Write the backlog of unsaved lines a slice at a time, giving the page
-  /// back between slices, for as long as slices keep saving something. When
-  /// one saves nothing the disk is still full, and this stops until the next
-  /// thing that might have made room.
-  private drainLater(): void {
+  /// back between slices. It goes on until nothing is unsaved, or until it
+  /// has been once round every unsaved line without saving any — one slice
+  /// that saves nothing proves little, because the lines it met may only be
+  /// longer than ones further on. Then it stops until the next thing that
+  /// might have made room (`again`: a new line, a send, a retry).
+  private drainLater(again = true): void {
+    if (again) this.drainFruitless = 0;
     if (this.drainTimer !== null || !this.unsaved) return;
     this.drainTimer = this.setTimer(() => {
       this.drainTimer = null;
       try {
-        if (this.persistUnsaved(DRAIN_SLICE) > 0) this.drainLater();
+        const unsaved = this.held.filter((e) => !this.keyOf.has(e.id) && !this.foreignKey.has(e.id)).length;
+        const tried = Math.min(DRAIN_SLICE, unsaved);
+        if (this.persistUnsaved(DRAIN_SLICE) > 0) this.drainFruitless = 0;
+        else this.drainFruitless += tried;
+        if (this.drainFruitless < unsaved) this.drainLater(false);
       } catch {
         /* the lines stay in memory */
       }
