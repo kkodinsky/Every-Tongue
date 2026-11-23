@@ -16,19 +16,16 @@
 ///   localStorage on every change, and sent when the console is next open,
 ///   signed in and connected. Each line carries an id minted here, and the
 ///   server ignores an id it already holds, so sending twice stores once.
-/// - **Tabs do not share a queue.** Each page writes only its own storage
-///   key, so there is no read-then-write on shared data for two tabs to race
-///   on (localStorage has no transaction). And a key is never rewritten:
-///   every save goes to a NEW key (the page's id plus a generation), and the
-///   page then removes its previous one. So a stored key's content never
-///   changes, which is what makes taking a queue over safe — a page takes a
-///   queue another has LEFT (released as it closed, or unwritten for
-///   STALE_MS) by copying it into its own key and removing exactly the key it
-///   read. If the owner was alive after all and wrote meanwhile, that write
-///   is under a different key, untouched. The worst any interleaving can do
-///   is have two pages send the same line.
-/// - **It is bounded.** A laptop offline for a month keeps the newest
-///   MAX_HELD lines and says how many it let go.
+/// - **Tabs do not share a queue, and a stored line is never rewritten.**
+///   Each line is one storage key of its own, under its page's id, written
+///   once and removed once. Nothing reads-then-writes shared data, so there
+///   is nothing for two tabs to race on (localStorage has no transaction),
+///   and saving a line costs the space of that line, not of the whole queue
+///   again. A page takes over lines another has LEFT (released as it closed,
+///   or untouched for STALE_MS) one at a time: write its own copy, then
+///   remove exactly the key it read. If the owner was alive after all, what
+///   it wrote meanwhile is under other keys, untouched. The worst any
+///   interleaving can do is have two pages send the same line.
 ///
 /// Pure of the DOM and of Supabase: the store hands it a clock, a storage and
 /// an `upload`, which is what makes the retry rules testable.
@@ -70,24 +67,31 @@ export interface EventOutboxDeps {
   clearTimer?: (handle: unknown) => void;
 }
 
-/// Each page's queue is stored under this prefix plus an id of its own.
+/// Everything the outbox stores is under this prefix, then the page's id:
+/// `<prefix><page>.e.<n>` is one line, `<prefix><page>.meta` is the page's
+/// stamp (when it last showed it was alive) and its counts of lines let go.
 export const OUTBOX_PREFIX = "eventOutbox.v1.";
-/// How long another page's queue goes unwritten before it is taken to be
+/// How long another page's lines go untouched before they are taken to be
 /// abandoned (a tab that crashed, or closed without saying so). A page with
-/// lines waiting re-stamps its queue on every attempt to send, and attempts
-/// are at most MAX_BACKOFF_MS apart; this is three of those, so a background
-/// tab whose timers the browser has slowed is still not mistaken for gone.
-/// A page that closes normally releases its queue and is not waited for.
+/// lines waiting re-stamps on every attempt to send, and attempts are at most
+/// MAX_BACKOFF_MS apart; this is three of those, so a background tab whose
+/// timers the browser has slowed is still not mistaken for gone. A page that
+/// closes normally releases its lines and is not waited for.
 export const STALE_MS = 15 * 60_000;
 /// How often a page holding lines it has nobody to send to (their
-/// organization is not the one signed in) re-stamps its queue.
+/// organization is not the one signed in) re-stamps.
 const HEARTBEAT_MS = 5 * 60_000;
 
 type Dropped = { count: number; churchId: string; sinceMs: number };
-interface StoredQueue {
-  /// When its page last wrote it; 0 once that page has released it.
+/// A stored line: the line, and when its page wrote it (the page's stamp of
+/// last resort, for a page whose meta key is missing).
+interface StoredLine {
+  w: number;
+  e: HeldEvent;
+}
+interface StoredMeta {
+  /// When its page last showed it was alive; 0 once the page has released.
   savedAtMs: number;
-  held: HeldEvent[];
   /// Lines let go for room, counted per organization.
   dropped: Dropped[];
 }
@@ -98,8 +102,8 @@ function isDropped(value: unknown): value is Dropped {
 }
 
 /// The storage keys under OUTBOX_PREFIX. Empty for a storage that cannot list
-/// its keys (a test double): such a page still keeps and reloads nothing of
-/// another's, and keeps its own in memory.
+/// its keys (a test double): such a page keeps its own lines and finds nobody
+/// else's.
 function outboxKeys(storage: KeyValueStorage): string[] {
   const keys: string[] = [];
   if (typeof storage.length !== "number" || typeof storage.key !== "function") return keys;
@@ -110,13 +114,24 @@ function outboxKeys(storage: KeyValueStorage): string[] {
   return keys;
 }
 
-function parseQueue(raw: string | null): StoredQueue | null {
+function parseLine(raw: string | null): StoredLine | null {
   try {
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as { savedAtMs?: unknown; held?: unknown; dropped?: unknown };
+    const parsed = JSON.parse(raw) as { w?: unknown; e?: unknown };
+    if (!isHeldEvent(parsed.e)) return null;
+    return { w: typeof parsed.w === "number" ? parsed.w : 0, e: parsed.e };
+  } catch {
+    return null;
+  }
+}
+
+function parseMeta(raw: string | null): StoredMeta | null {
+  try {
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { savedAtMs?: unknown; dropped?: unknown };
+    if (typeof parsed.savedAtMs !== "number") return null;
     return {
-      savedAtMs: typeof parsed.savedAtMs === "number" ? parsed.savedAtMs : 0,
-      held: Array.isArray(parsed.held) ? parsed.held.filter(isHeldEvent) : [],
+      savedAtMs: parsed.savedAtMs,
       dropped: Array.isArray(parsed.dropped) ? parsed.dropped.filter(isDropped) : [],
     };
   } catch {
@@ -124,12 +139,16 @@ function parseQueue(raw: string | null): StoredQueue | null {
   }
 }
 
-function readQueue(storage: KeyValueStorage, key: string): StoredQueue | null {
-  try {
-    return parseQueue(storage.getItem(key));
-  } catch {
-    return null;
-  }
+/// Splits a key into its page and what it is, or null for one that is not
+/// the outbox's shape.
+function keyParts(key: string): { page: string; kind: "line" | "meta" } | null {
+  const rest = key.slice(OUTBOX_PREFIX.length);
+  const dot = rest.indexOf(".");
+  if (dot <= 0) return null;
+  const tail = rest.slice(dot + 1);
+  if (tail === "meta") return { page: rest.slice(0, dot), kind: "meta" };
+  if (tail.startsWith("e.")) return { page: rest.slice(0, dot), kind: "line" };
+  return null;
 }
 
 /// Every line any page has waiting in `storage`, oldest first. For tests and
@@ -137,7 +156,9 @@ function readQueue(storage: KeyValueStorage, key: string): StoredQueue | null {
 export function storedEvents(storage: KeyValueStorage): HeldEvent[] {
   const byId = new Map<string, HeldEvent>();
   for (const key of outboxKeys(storage)) {
-    for (const e of readQueue(storage, key)?.held ?? []) byId.set(e.id, e);
+    if (keyParts(key)?.kind !== "line") continue;
+    const line = parseLine(storage.getItem(key));
+    if (line) byId.set(line.e.id, line.e);
   }
   return [...byId.values()].sort((a, b) => a.atMs - b.atMs || a.seq - b.seq);
 }
@@ -178,17 +199,15 @@ export class EventOutbox {
   /// queue next reaches the server, so the stored log never looks complete
   /// when it is not.
   private dropped: Dropped[] = [];
-  /// Every line id this page has held, its own or taken over. A queue taken
+  /// Every line id this page has held, its own or taken over. A line taken
   /// over stays in storage if this page could not write its own copy (a full
-  /// disk); without this, each pass would take the same lines again and send
-  /// them again, for as long as the sends kept succeeding.
+  /// disk); without this, each pass would take it again and send it again.
   private readonly seen = new Set<string>();
-  /// This page's keys all start with this. Nothing else writes under it.
-  private readonly ownPrefix: string;
-  /// The key holding this page's queue now, or null when it holds nothing.
-  /// Replaced, never rewritten: see the file header.
-  private currentKey: string | null = null;
-  private generation = 0;
+  /// Which storage key holds each line this page has on disk. A line that
+  /// could not be written (a full disk) is held in memory and absent here.
+  private readonly keyOf = new Map<string, string>();
+  private readonly page: string;
+  private lineCount = 0;
   private timer: unknown = null;
   private sending = false;
   private failures = 0;
@@ -202,7 +221,8 @@ export class EventOutbox {
     this.newId = deps.newId ?? (() => crypto.randomUUID());
     this.setTimer = deps.setTimer ?? ((run, ms) => setTimeout(run, ms));
     this.clearTimer = deps.clearTimer ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
-    this.ownPrefix = `${OUTBOX_PREFIX}${this.newId()}.`;
+    // No dots: a key is split at its first one (keyParts).
+    this.page = this.newId().replace(/\./g, "-");
     // What the last page left when it closed (release) is this one's at once;
     // anything fresher belongs to a page that may still be open, and is
     // looked at again once it would be stale.
@@ -224,33 +244,34 @@ export class EventOutbox {
     try {
       const message = scrub(line.message);
       if (message.length === 0) return;
-      const id = this.newId();
-      this.seen.add(id);
-      this.held.push({
-        id,
+      const event: HeldEvent = {
+        id: this.newId(),
         churchId,
         sessionId: line.sessionId,
         atMs: line.atMs,
         seq: line.seq,
         kind: line.kind,
         message,
-      });
+      };
+      this.seen.add(event.id);
+      this.held.push(event);
+      this.persist(event);
       this.trim();
-      this.save();
+      this.stamp();
       this.schedule(FLUSH_DELAY_MS);
     } catch {
       /* the log on screen is unaffected; this line is simply not stored */
     }
   }
 
-  /// This page is going away (pagehide): mark its queue as nobody's, so the
-  /// page that opens next — the reload — takes it at once instead of waiting
-  /// for it to go stale. A page that turns out not to have gone (restored
-  /// from the back-forward cache) re-stamps the key at its next write; if
+  /// This page is going away (pagehide): mark its lines as nobody's, so the
+  /// page that opens next — the reload — takes them at once instead of
+  /// waiting for them to go stale. A page that turns out not to have gone
+  /// (restored from the back-forward cache) re-stamps at its next write; if
   /// another page took the lines meanwhile, both send them and they store
   /// once.
   release(): void {
-    this.save(0);
+    this.stamp(0);
   }
 
   /// Send what is held now rather than on the timer: at End Session, on
@@ -264,7 +285,7 @@ export class EventOutbox {
     if (this.sending) return;
     this.sending = true;
     try {
-      // A tab that closed with lines unsent left them under its own key, and
+      // A tab that closed with lines unsent left them under its own keys, and
       // no page is coming back for them. Once per attempt, not per batch.
       const othersWaiting = this.adopt();
       // One batch after another, until the queue has nothing for this
@@ -285,7 +306,7 @@ export class EventOutbox {
           this.failures += 1;
           // Still here, still trying: say so in storage, so the wait before
           // the next attempt is not read by another page as abandonment.
-          this.save();
+          this.stamp();
           this.schedule(Math.min(FLUSH_DELAY_MS * 2 ** this.failures, MAX_BACKOFF_MS));
           return;
         }
@@ -293,14 +314,15 @@ export class EventOutbox {
         // By id, not by position: lines were added while the batch was away.
         const sent = new Set(batch.map((e) => e.id));
         this.held = this.held.filter((e) => !sent.has(e.id));
-        this.save();
+        this.forget(sent);
+        this.stamp();
       }
-      // Come back without being asked: for another page's queue once it
-      // would be stale (nothing else will wake this page for it), and to
+      // Come back without being asked: for another page's lines once they
+      // would be stale (nothing else will wake this page for them), and to
       // re-stamp this page's own while it still holds lines it cannot send.
       if (othersWaiting) this.schedule(STALE_MS + 1000);
       else if (this.held.length > 0) {
-        this.save();
+        this.stamp();
         this.schedule(HEARTBEAT_MS);
       }
     } finally {
@@ -327,7 +349,9 @@ export class EventOutbox {
   private trim(): void {
     const over = this.held.length - MAX_HELD;
     if (over <= 0) return;
-    for (const e of this.held.splice(0, over)) this.noteGone(e.churchId, 1, e.atMs);
+    const gone = this.held.splice(0, over);
+    for (const e of gone) this.noteGone(e.churchId, 1, e.atMs);
+    this.forget(gone.map((e) => e.id));
   }
 
   /// Turn the count of lines let go into a line of its own, at the head of
@@ -336,10 +360,8 @@ export class EventOutbox {
     const dropped = this.dropped.find((d) => d.churchId === churchId);
     if (!dropped) return;
     this.dropped = this.dropped.filter((d) => d !== dropped);
-    const id = this.newId();
-    this.seen.add(id);
-    this.held.unshift({
-      id,
+    const event: HeldEvent = {
+      id: this.newId(),
       churchId,
       sessionId: null,
       atMs: dropped.sinceMs,
@@ -348,85 +370,146 @@ export class EventOutbox {
       message:
         `event log: ${dropped.count} earlier ${dropped.count === 1 ? "line was" : "lines were"} ` +
         "not stored — this console was offline for too long",
-    });
-    this.save();
+    };
+    this.seen.add(event.id);
+    this.held.unshift(event);
+    this.persist(event);
+    this.stamp();
   }
 
-  /// Take over the queues other pages have left: released, or unwritten for
-  /// STALE_MS. Returns whether a queue was passed over as still in use, so
-  /// the caller can come back for it.
+  /// Take over the lines other pages have left: released, or untouched for
+  /// STALE_MS. Returns whether a page was passed over as still in use, so the
+  /// caller can come back for it.
   ///
-  /// Copy, save, then remove — and the remove happens only after THIS pass's
-  /// save succeeded, whether or not the pass gained anything: a queue this
-  /// page read earlier but could not copy to disk (storage was full) is
-  /// already in memory, and must not lose its only durable copy because a
-  /// later pass found nothing new in it.
+  /// One line at a time: write this page's own copy, then remove the key
+  /// that was read. A line whose copy could not be written (a full disk)
+  /// keeps its key, because that key is then its only durable copy; a line
+  /// this page has already sent has its key removed without one.
   private adopt(): boolean {
     let othersWaiting = false;
     try {
-      const taken: string[] = [];
-      let readable = false;
-      for (const key of outboxKeys(this.deps.storage)) {
-        if (key.startsWith(this.ownPrefix)) continue;
-        const queue = readQueue(this.deps.storage, key);
-        if (queue === null) {
-          taken.push(key); // unreadable: nothing in it can ever be sent
+      const storage = this.deps.storage;
+      const pages = new Map<
+        string,
+        { metaKey: string | null; metaRaw: string | null; meta: StoredMeta | null; lines: { key: string; line: StoredLine }[] }
+      >();
+      const junk: string[] = [];
+      for (const key of outboxKeys(storage)) {
+        const parts = keyParts(key);
+        if (parts === null) {
+          junk.push(key);
           continue;
         }
-        if (queue.savedAtMs !== 0 && this.now() - queue.savedAtMs <= STALE_MS) {
-          if (queue.held.length > 0 || queue.dropped.length > 0) othersWaiting = true;
-          continue;
+        if (parts.page === this.page) continue;
+        let entry = pages.get(parts.page);
+        if (!entry) pages.set(parts.page, (entry = { metaKey: null, metaRaw: null, meta: null, lines: [] }));
+        const raw = storage.getItem(key);
+        if (parts.kind === "meta") {
+          entry.metaKey = key;
+          entry.metaRaw = raw;
+          entry.meta = parseMeta(raw);
+        } else {
+          const line = parseLine(raw);
+          if (line) entry.lines.push({ key, line });
+          else junk.push(key); // unreadable: nothing in it can ever be sent
         }
-        readable = true;
-        for (const e of queue.held) {
-          if (this.seen.has(e.id)) continue;
-          this.seen.add(e.id);
-          this.held.push(e);
-        }
-        for (const d of queue.dropped) {
-          // Counted once: a queue this page could not remove is read again.
-          const mark = `dropped:${key}:${d.churchId}`;
-          if (this.seen.has(mark)) continue;
-          this.seen.add(mark);
-          this.noteGone(d.churchId, d.count, d.sinceMs);
-        }
-        taken.push(key);
       }
-      if (taken.length === 0) return othersWaiting;
-      if (readable) {
+      for (const key of junk) storage.removeItem(key);
+
+      const heldIds = new Set(this.held.map((e) => e.id));
+      let gained = false;
+      for (const entry of pages.values()) {
+        // The page's stamp; without one, its newest line stands in for it.
+        const stampMs = entry.meta ? entry.meta.savedAtMs : Math.max(0, ...entry.lines.map((l) => l.line.w));
+        const released = entry.meta !== null && entry.meta.savedAtMs === 0;
+        if (!released && this.now() - stampMs <= STALE_MS) {
+          if (entry.lines.length > 0 || (entry.meta?.dropped.length ?? 0) > 0) othersWaiting = true;
+          continue;
+        }
+        let left = 0;
+        for (const { key, line } of entry.lines) {
+          const e = line.e;
+          if (!this.seen.has(e.id)) {
+            this.seen.add(e.id);
+            this.held.push(e);
+            heldIds.add(e.id);
+            gained = true;
+          }
+          // Removed when this page no longer needs it (already sent), or has
+          // its own copy on disk — made now if it was not before.
+          if (!heldIds.has(e.id) || this.keyOf.has(e.id) || this.persist(e)) storage.removeItem(key);
+          else left += 1;
+        }
+        if (entry.metaKey !== null) {
+          let counted = true;
+          if (entry.meta && entry.meta.dropped.length > 0) {
+            // Counted once: a meta this page could not remove is read again.
+            const mark = `dropped:${entry.metaKey}:${entry.metaRaw}`;
+            if (!this.seen.has(mark)) {
+              this.seen.add(mark);
+              for (const d of entry.meta.dropped) this.noteGone(d.churchId, d.count, d.sinceMs);
+            }
+            counted = this.stamp();
+          }
+          // Kept while any of its lines are still there (it is what says the
+          // page released them), or while its counts are not safely ours.
+          if (left === 0 && counted) storage.removeItem(entry.metaKey);
+        }
+      }
+      if (gained) {
         this.held.sort((a, b) => a.atMs - b.atMs || a.seq - b.seq);
         this.trim();
-        if (!this.save()) return othersWaiting; // could not write ours: leave theirs where it is
+        this.stamp();
       }
-      // Safe whatever the owner is doing: a key's content never changes, so
-      // this removes exactly what was copied. Anything the owner wrote since
-      // is under another key.
-      for (const key of taken) this.deps.storage.removeItem(key);
     } catch {
       /* storage is unavailable; whatever is there stays for a page that can read it */
     }
     return othersWaiting;
   }
 
-  /// Write this page's queue to a new key stamped `at`, then remove the key
-  /// it replaces. False when storage refused — the previous key, if any, is
-  /// then left as the best durable copy there is.
-  private save(at: number = this.now()): boolean {
+  /// Write one line under a key of its own. Written once, never again. False
+  /// when storage refused: the line is then in memory only.
+  private persist(event: HeldEvent): boolean {
     try {
-      const previous = this.currentKey;
-      if (this.held.length === 0 && this.dropped.length === 0) {
-        if (previous !== null) this.deps.storage.removeItem(previous);
-        this.currentKey = null;
-        return true;
-      }
-      const queue: StoredQueue = { savedAtMs: at, held: this.held, dropped: this.dropped };
-      const next = `${this.ownPrefix}${++this.generation}`;
-      this.deps.storage.setItem(next, JSON.stringify(queue));
-      this.currentKey = next;
-      if (previous !== null) this.deps.storage.removeItem(previous);
+      const key = `${OUTBOX_PREFIX}${this.page}.e.${++this.lineCount}`;
+      const stored: StoredLine = { w: this.now(), e: event };
+      this.deps.storage.setItem(key, JSON.stringify(stored));
+      this.keyOf.set(event.id, key);
       return true;
     } catch {
-      /* a full or forbidden localStorage: the queue lives in memory for this page */
+      return false;
+    }
+  }
+
+  /// Remove the stored copies of lines this page is finished with.
+  private forget(ids: Iterable<string>): void {
+    for (const id of ids) {
+      const key = this.keyOf.get(id);
+      if (key === undefined) continue;
+      this.keyOf.delete(id);
+      try {
+        this.deps.storage.removeItem(key);
+      } catch {
+        /* left behind; a later page will send it again and it stores once */
+      }
+    }
+  }
+
+  /// Say this page was alive at `at`, and record its counts of lines let go;
+  /// with nothing held and nothing counted, say nothing at all. This small
+  /// key is the only one ever rewritten, and losing it loses no line: a page
+  /// without one is judged by its newest line instead. False when storage
+  /// refused.
+  private stamp(at: number = this.now()): boolean {
+    const key = `${OUTBOX_PREFIX}${this.page}.meta`;
+    try {
+      if (this.held.length === 0 && this.dropped.length === 0) this.deps.storage.removeItem(key);
+      else {
+        const meta: StoredMeta = { savedAtMs: at, dropped: this.dropped };
+        this.deps.storage.setItem(key, JSON.stringify(meta));
+      }
+      return true;
+    } catch {
       return false;
     }
   }

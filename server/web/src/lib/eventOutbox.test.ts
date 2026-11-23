@@ -174,7 +174,9 @@ describe("EventOutbox", () => {
     a.outbox.add("church-a", { ...a.line(1), message: "from A" });
     b.outbox.add("church-a", { ...b.line(2), message: "from B" });
     a.outbox.add("church-a", { ...a.line(3), message: "from A again" });
-    expect(storage.map.size).toBe(2);
+    // Three lines and two stamps, every key under its own page's id.
+    expect(storage.map.size).toBe(5);
+    expect(new Set([...storage.map.keys()].map((k) => k.split(".")[2])).size).toBe(2);
     expect(storedEvents(storage).map((e) => e.message)).toEqual(["from A", "from B", "from A again"]);
 
     // A sends. B's line is still in storage, under B's key.
@@ -192,8 +194,8 @@ describe("EventOutbox", () => {
 
     const next = rig({ storage });
     expect(next.outbox.pending).toBe(1);
-    // In its own key before the other was removed: one queue, not zero.
-    expect(storage.map.size).toBe(1);
+    // Under its own id now, and the closed page's keys are gone.
+    expect(storage.map.size).toBe(2); // the line and this page's stamp
     expect(storedEvents(storage).map((e) => e.message)).toEqual(["left behind"]);
     await next.outbox.flush();
     expect(next.state.uploads[0]!.batch[0]!.message).toBe("left behind");
@@ -287,16 +289,74 @@ describe("EventOutbox", () => {
     expect(storage.map.size).toBe(0);
   });
 
-  it("writes each save to a new key and leaves one key per page", () => {
+  it("writes each line once, under a key of its own, and never rewrites it", () => {
     const storage = new MemoryStorage();
+    const writes = new Map<string, number>();
+    const set = storage.setItem.bind(storage);
+    storage.setItem = (key: string, value: string) => {
+      writes.set(key, (writes.get(key) ?? 0) + 1);
+      set(key, value);
+    };
     const a = rig({ storage, church: null });
-    a.outbox.add("church-a", a.line(1));
-    const first = [...storage.map.keys()];
-    a.outbox.add("church-a", a.line(2));
-    const second = [...storage.map.keys()];
-    expect(first).toHaveLength(1);
-    expect(second).toHaveLength(1);
-    expect(second[0]).not.toBe(first[0]);
+    for (let n = 0; n < 5; n++) a.outbox.add("church-a", a.line(n));
+    const lineKeys = [...writes.keys()].filter((k) => k.includes(".e."));
+    expect(lineKeys).toHaveLength(5);
+    expect(lineKeys.every((k) => writes.get(k) === 1)).toBe(true);
+  });
+
+  /// THE ONE THAT MATTERS. The queue used to be one key, written whole on
+  /// every line — and, to be safe to take over, written to a new key before
+  /// the old one was removed. So a save needed room for two whole queues, and
+  /// in a long outage the moment came when one fitted and two did not: every
+  /// save after that failed, and the newest lines of the outage (the ones
+  /// that explain it) were in memory only and died with the page.
+  it("goes on saving new lines when the disk has room for one queue but not two", () => {
+    const storage = new MemoryStorage();
+    const LIMIT = 60_000; // characters, standing in for the browser's quota
+    const used = () => [...storage.map.entries()].reduce((n, [k, v]) => n + k.length + v.length, 0);
+    const set = storage.setItem.bind(storage);
+    storage.setItem = (key: string, value: string) => {
+      const before = storage.map.get(key);
+      const after = used() - (before === undefined ? 0 : key.length + before.length) + key.length + value.length;
+      if (after > LIMIT) throw new Error("QuotaExceededError");
+      set(key, value);
+    };
+    const page = rig({ storage, church: null });
+    const long = "x".repeat(400);
+    // Fill past half: from here a second copy of the queue could not be written.
+    let n = 0;
+    while (used() < LIMIT * 0.6) page.outbox.add("church-a", { ...page.line(n++), message: `${long} ${n}` });
+    const atSixty = storedEvents(storage).length;
+    expect(atSixty).toBe(n);
+    // Every further line that fits is still saved as it is written.
+    for (let more = 0; more < 20; more++) page.outbox.add("church-a", { ...page.line(n++), message: `${long} ${n}` });
+    expect(storedEvents(storage).length).toBe(atSixty + 20);
+    expect(used()).toBeGreaterThan(LIMIT * 0.6);
+
+    // And a reload finds all of them.
+    page.outbox.release();
+    storage.setItem = set;
+    expect(rig({ storage }).outbox.pending).toBe(n);
+  });
+
+  it("keeps a line in memory when the disk is truly full, and saves later ones once there is room", async () => {
+    const storage = new MemoryStorage();
+    const set = storage.setItem.bind(storage);
+    let full = true;
+    storage.setItem = (key: string, value: string) => {
+      if (full) throw new Error("QuotaExceededError");
+      set(key, value);
+    };
+    const page = rig({ storage, church: null });
+    page.outbox.add("church-a", { ...page.line(1), message: "memory only" });
+    full = false;
+    page.outbox.add("church-a", { ...page.line(2), message: "on disk" });
+    expect(page.outbox.pending).toBe(2);
+    expect(storedEvents(storage).map((e) => e.message)).toEqual(["on disk"]);
+    page.state.church = "church-a";
+    await page.outbox.flush();
+    expect(page.state.uploads.flatMap((u) => u.batch).map((e) => e.message)).toEqual(["memory only", "on disk"]);
+    expect(storage.map.size).toBe(0);
   });
 
   /// Storage full when a queue is taken over: it is in memory, not on disk,
