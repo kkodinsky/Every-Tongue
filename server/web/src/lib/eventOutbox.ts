@@ -173,6 +173,12 @@ export const MAX_MESSAGE = 500;
 /// How many older lines without a copy on disk one new line will try to
 /// save on its way in. Small: add() runs inside the console's logging call.
 const ADD_RETRY_BUDGET = 8;
+/// How many such lines are tried in one go anywhere else, and how long the
+/// page is given back before the next go. Everything here runs on the
+/// console's one thread, beside the audio and the sockets: a backlog of
+/// thousands is written a slice at a time, never in one sitting.
+const DRAIN_SLICE = 40;
+const DRAIN_GAP_MS = 250;
 /// How long a new line waits for company before it is sent.
 const FLUSH_DELAY_MS = 10_000;
 /// The longest wait between attempts while the network is away.
@@ -217,6 +223,9 @@ export class EventOutbox {
   private readonly page: string;
   private lineCount = 0;
   private timer: unknown = null;
+  private drainTimer: unknown = null;
+  /// Where the next pass over unsaved lines starts.
+  private drainFrom = 0;
   private sending = false;
   private failures = 0;
   private readonly now: () => number;
@@ -273,6 +282,7 @@ export class EventOutbox {
       // (flush, release).
       this.persist(event);
       this.persistUnsaved(ADD_RETRY_BUDGET);
+      this.drainLater();
       this.stamp();
       this.schedule(FLUSH_DELAY_MS);
     } catch {
@@ -287,7 +297,7 @@ export class EventOutbox {
   /// another page took the lines meanwhile, both send them and they store
   /// once.
   release(): void {
-    this.persistUnsaved(MAX_HELD);
+    this.persistUnsaved(DRAIN_SLICE);
     this.stamp(0);
   }
 
@@ -330,7 +340,7 @@ export class EventOutbox {
             this.failures += 1;
             // Still here, still trying: say so in storage, so the wait before
             // the next attempt is not read by another page as abandonment.
-            this.persistUnsaved(MAX_HELD);
+            this.drainLater();
             this.stamp();
             this.schedule(Math.min(FLUSH_DELAY_MS * 2 ** this.failures, MAX_BACKOFF_MS));
             return;
@@ -342,7 +352,7 @@ export class EventOutbox {
           if (batch.some((e) => this.foreignKey.has(e.id))) sentForeign = true;
           this.forget(sent);
           // Sending freed room on disk; lines that had none may have it now.
-          this.persistUnsaved(MAX_HELD);
+          this.drainLater();
           this.stamp();
         }
         if (!sentForeign) break;
@@ -352,7 +362,7 @@ export class EventOutbox {
       // re-stamp this page's own while it still holds lines it cannot send.
       if (othersWaiting) this.schedule(STALE_MS + 1000);
       else if (this.held.length > 0) {
-        this.persistUnsaved(MAX_HELD);
+        this.drainLater();
         this.stamp();
         this.schedule(HEARTBEAT_MS);
       }
@@ -475,19 +485,35 @@ export class EventOutbox {
             storage.removeItem(key);
           }
         }
-        // A page's stamp outlives its lines only to hand over its counts.
-        if (entry.metaKey !== null && left === 0) {
-          let counted = true;
+        if (entry.metaKey !== null) {
+          // Its counts of lines let go are taken at once, whatever becomes of
+          // its lines: an organization's "N lines were not stored" must not
+          // wait on another organization's line that this page cannot send.
+          let handed = true;
           if (entry.meta && entry.meta.dropped.length > 0) {
-            // Counted once: a stamp this page could not remove is read again.
+            // Counted once here even if the hand-over below cannot be written.
             const mark = `dropped:${entry.metaKey}:${entry.metaRaw}`;
             if (!this.seen.has(mark)) {
               this.seen.add(mark);
               for (const d of entry.meta.dropped) this.noteGone(d.churchId, d.count, d.sinceMs);
             }
-            counted = this.stamp();
+            // Ours on disk first, then theirs cleared: the counts are never
+            // on no disk. (If the other page is alive after all it writes
+            // its stamp again from memory and they are counted twice, which
+            // overstates a loss rather than hiding one.)
+            handed = this.stamp();
+            if (handed && left > 0) {
+              const cleared: StoredMeta = { savedAtMs: entry.meta.savedAtMs, dropped: [] };
+              try {
+                storage.setItem(entry.metaKey, JSON.stringify(cleared));
+              } catch {
+                /* read again next pass; the mark above keeps it counted once */
+              }
+            }
           }
-          if (counted) storage.removeItem(entry.metaKey);
+          // The stamp itself stays while any of its lines do: it is what
+          // says the page released them.
+          if (left === 0 && handed) storage.removeItem(entry.metaKey);
         }
       }
       if (gained) {
@@ -519,14 +545,43 @@ export class EventOutbox {
   /// storage was full, and worth another attempt whenever room may have
   /// appeared (a line let go, a batch sent, another tab clearing its own).
   /// At most `budget` attempts, and a refusal does not end the pass: the
-  /// line that was refused may simply be bigger than the one after it.
-  private persistUnsaved(budget: number): void {
-    for (const event of this.held) {
-      if (budget <= 0) return;
+  /// line that was refused may simply be bigger than the one after it. Each
+  /// pass starts where the last stopped, so lines that keep being refused do
+  /// not use up every pass. Returns how many it saved.
+  private persistUnsaved(budget: number): number {
+    let saved = 0;
+    const total = this.held.length;
+    if (total === 0) return 0;
+    const start = this.drainFrom % total;
+    for (let step = 0; step < total && budget > 0; step++) {
+      const index = (start + step) % total;
+      const event = this.held[index]!;
       if (this.keyOf.has(event.id) || this.foreignKey.has(event.id)) continue;
       budget -= 1;
-      this.persist(event);
+      this.drainFrom = index + 1;
+      if (this.persist(event)) saved += 1;
     }
+    return saved;
+  }
+
+  private get unsaved(): boolean {
+    return this.held.some((e) => !this.keyOf.has(e.id) && !this.foreignKey.has(e.id));
+  }
+
+  /// Write the backlog of unsaved lines a slice at a time, giving the page
+  /// back between slices, for as long as slices keep saving something. When
+  /// one saves nothing the disk is still full, and this stops until the next
+  /// thing that might have made room.
+  private drainLater(): void {
+    if (this.drainTimer !== null || !this.unsaved) return;
+    this.drainTimer = this.setTimer(() => {
+      this.drainTimer = null;
+      try {
+        if (this.persistUnsaved(DRAIN_SLICE) > 0) this.drainLater();
+      } catch {
+        /* the lines stay in memory */
+      }
+    }, DRAIN_GAP_MS);
   }
 
   /// Remove the stored copies of lines this page is finished with: its own,

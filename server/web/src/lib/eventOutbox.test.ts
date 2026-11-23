@@ -74,6 +74,20 @@ function rig(options: { storage?: MemoryStorage; church?: string | null } = {}) 
   return { outbox, storage, state, line };
 }
 
+/// Run the outbox's own "write the backlog a slice at a time" timers until it
+/// stops booking them. Returns how many slices ran.
+function runDrain(state: { timers: { run: () => void; ms: number }[] }): number {
+  let slices = 0;
+  for (;;) {
+    const index = state.timers.findIndex((t) => t.ms === 250);
+    if (index < 0) return slices;
+    const [timer] = state.timers.splice(index, 1);
+    timer!.run();
+    slices += 1;
+    if (slices > 1000) throw new Error("the drain never stops");
+  }
+}
+
 describe("EventOutbox", () => {
   it("holds a line, mirrors it to storage and sends it on the timer", async () => {
     const { outbox, storage, state, line } = rig();
@@ -329,26 +343,116 @@ describe("EventOutbox", () => {
     expect(storedEvents(storage).map((e) => e.message)).toEqual(["short", "also short"]);
   });
 
-  /// add() runs inside the console's logging call. When room comes back after
-  /// a long stretch without any, the backlog is not written there.
-  it("writes only a few lines of a backlog on the way in, and the rest off to the side", async () => {
+  /// Everything here runs on the console's one thread, beside the audio and
+  /// the sockets. When room comes back after a long stretch without any, a
+  /// backlog of thousands is written a slice at a time with the page given
+  /// back in between — not inside the logging call, and not in one sitting
+  /// on a timer either.
+  it("writes a backlog in small slices, never all at once", () => {
     const storage = new MemoryStorage();
     const set = storage.setItem.bind(storage);
     let full = true;
     let writes = 0;
+    let attempts = 0;
     storage.setItem = (key: string, value: string) => {
+      if (key.includes(".e.")) attempts += 1;
       if (full) throw new Error("QuotaExceededError");
       if (key.includes(".e.")) writes += 1;
       set(key, value);
     };
     const page = rig({ storage, church: null });
     for (let n = 0; n < 500; n++) page.outbox.add("church-a", page.line(n));
+    // While full: a slice that saves nothing books no further slice.
+    expect(runDrain(page.state)).toBeLessThanOrEqual(1);
+
     full = false;
+    attempts = 0;
     page.outbox.add("church-a", page.line(500));
-    expect(writes).toBeLessThanOrEqual(10);
-    page.state.church = "church-b"; // signed in, but these are not this organization's to send
-    await page.outbox.flush();
+    expect(attempts).toBeLessThanOrEqual(10); // inside the logging call
+    let most = 0;
+    let slices = 0;
+    for (;;) {
+      const index = page.state.timers.findIndex((t) => t.ms === 250);
+      if (index < 0) break;
+      const before = attempts;
+      page.state.timers.splice(index, 1)[0]!.run();
+      most = Math.max(most, attempts - before);
+      slices += 1;
+    }
+    expect(most).toBeLessThanOrEqual(40);
+    expect(slices).toBeGreaterThan(10);
+    expect(writes).toBe(501);
     expect(storedEvents(storage)).toHaveLength(501);
+  });
+
+  it("a failed send on a full disk tries a slice, not the whole backlog", async () => {
+    const storage = new MemoryStorage();
+    let attempts = 0;
+    storage.setItem = (key: string) => {
+      if (key.includes(".e.")) attempts += 1;
+      throw new Error("QuotaExceededError");
+    };
+    const page = rig({ storage });
+    for (let n = 0; n < MAX_HELD; n++) page.outbox.add("church-a", page.line(n));
+    runDrain(page.state);
+    attempts = 0;
+    page.state.answers.push("retry");
+    await page.outbox.flush();
+    expect(attempts).toBe(0); // nothing in the attempt itself
+    runDrain(page.state);
+    expect(attempts).toBeLessThanOrEqual(40);
+  });
+
+  it("gets past lines that keep being refused to ones further on that fit", () => {
+    const storage = new MemoryStorage();
+    const set = storage.setItem.bind(storage);
+    let full = true;
+    storage.setItem = (key: string, value: string) => {
+      if (key.includes(".e.") && (full || value.length > 300)) throw new Error("QuotaExceededError");
+      set(key, value);
+    };
+    const page = rig({ storage, church: null });
+    // A hundred long lines that will never fit, then some short ones.
+    for (let n = 0; n < 100; n++) page.outbox.add("church-a", { ...page.line(n), message: "x".repeat(450) });
+    for (let n = 100; n < 110; n++) page.outbox.add("church-a", { ...page.line(n), message: `short ${n}` });
+    runDrain(page.state);
+    expect(storedEvents(storage)).toHaveLength(0);
+    full = false;
+    // Each pass starts where the last stopped; three passes cover all 110.
+    page.outbox.release();
+    page.outbox.release();
+    page.outbox.release();
+    expect(storedEvents(storage)).toHaveLength(10);
+  });
+
+  /// An abandoned page held lines for two organizations and a count of lines
+  /// let go for one of them. The count used to wait until every line of that
+  /// page was gone — which, with the other organization never signed in, was
+  /// never.
+  it("reports an organization's lost lines even while another organization's line cannot be sent", async () => {
+    const storage = new MemoryStorage();
+    const gone = rig({ storage, church: null });
+    for (let n = 0; n < MAX_HELD + 4; n++) gone.outbox.add("church-a", gone.line(n));
+    gone.outbox.add("church-b", { ...gone.line(9000), message: "B's line" });
+    gone.outbox.release();
+
+    const next = rig({ storage }); // signed in to church-a, and only ever to it
+    await next.outbox.flush();
+    const sent = next.state.uploads.flatMap((u) => u.batch);
+    const note = sent.filter((e) => e.message.startsWith("event log:"));
+    expect(note).toHaveLength(1);
+    expect(note[0]!.message).toMatch(/^event log: 5 earlier lines were not stored/);
+    expect(sent.every((e) => e.churchId === "church-a")).toBe(true);
+    // B's line is still held and still on disk, and the count is not told twice.
+    expect(storedEvents(storage).map((e) => e.message)).toEqual(["B's line"]);
+    await next.outbox.flush();
+    expect(next.state.uploads.flatMap((u) => u.batch).filter((e) => e.message.startsWith("event log:"))).toHaveLength(1);
+    // Nor by the page after this one.
+    next.outbox.release();
+    const later = rig({ storage });
+    await later.outbox.flush();
+    expect(later.state.uploads).toHaveLength(0);
+    expect(later.outbox.pending).toBe(1);
   });
 
   it("writes each line once, under a key of its own, and never rewrites it", () => {
@@ -438,7 +542,8 @@ describe("EventOutbox", () => {
     page.outbox.add("church-a", { ...page.line(1), message: "no room yet" });
     expect(storedEvents(storage)).toHaveLength(0);
     full = false; // another tab sent its lines and freed the space
-    await page.outbox.flush(); // offline: the attempt fails, but it saves
+    await page.outbox.flush(); // offline: the attempt fails, but it books a save
+    runDrain(page.state);
     expect(storedEvents(storage).map((e) => e.message)).toEqual(["no room yet"]);
   });
 
