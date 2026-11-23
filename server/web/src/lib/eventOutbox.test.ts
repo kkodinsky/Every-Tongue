@@ -352,11 +352,73 @@ describe("EventOutbox", () => {
     full = false;
     page.outbox.add("church-a", { ...page.line(2), message: "on disk" });
     expect(page.outbox.pending).toBe(2);
-    expect(storedEvents(storage).map((e) => e.message)).toEqual(["on disk"]);
+    // The earlier line is saved too, now that it can be: a reload during the
+    // outage finds both.
+    expect(storedEvents(storage).map((e) => e.message)).toEqual(["memory only", "on disk"]);
+    page.outbox.release();
+    const reloaded = rig({ storage, church: null });
+    expect(reloaded.outbox.pending).toBe(2);
     page.state.church = "church-a";
     await page.outbox.flush();
     expect(page.state.uploads.flatMap((u) => u.batch).map((e) => e.message)).toEqual(["memory only", "on disk"]);
-    expect(storage.map.size).toBe(0);
+  });
+
+  it("saves a line that had no room as soon as a later attempt finds some", async () => {
+    const storage = new MemoryStorage();
+    const set = storage.setItem.bind(storage);
+    let full = true;
+    storage.setItem = (key: string, value: string) => {
+      if (full) throw new Error("QuotaExceededError");
+      set(key, value);
+    };
+    const page = rig({ storage });
+    page.state.answers.push("retry");
+    page.outbox.add("church-a", { ...page.line(1), message: "no room yet" });
+    expect(storedEvents(storage)).toHaveLength(0);
+    full = false; // another tab sent its lines and freed the space
+    await page.outbox.flush(); // offline: the attempt fails, but it saves
+    expect(storedEvents(storage).map((e) => e.message)).toEqual(["no room yet"]);
+  });
+
+  it("on a full disk, lets the oldest line go to make room for the newest", () => {
+    const storage = new MemoryStorage();
+    const set = storage.setItem.bind(storage);
+    // Room for exactly MAX_HELD lines (and the stamp).
+    storage.setItem = (key: string, value: string) => {
+      const lines = [...storage.map.keys()].filter((k) => k.includes(".e.")).length;
+      if (key.includes(".e.") && !storage.map.has(key) && lines >= MAX_HELD) throw new Error("QuotaExceededError");
+      set(key, value);
+    };
+    const page = rig({ storage, church: null });
+    for (let n = 0; n < MAX_HELD + 1; n++) page.outbox.add("church-a", page.line(n));
+    const stored = storedEvents(storage).map((e) => e.message);
+    expect(stored).toHaveLength(MAX_HELD);
+    expect(stored.at(-1)).toBe(`line ${MAX_HELD}`);
+    expect(stored[0]).toBe("line 1");
+  });
+
+  /// A releases on pagehide, B takes its line and removes A's key, B closes
+  /// offline. A comes back from the back-forward cache still remembering the
+  /// key B removed — and, taking B's line over in turn, used to remove B's
+  /// copy on the strength of that memory. The line was then on no disk.
+  it("a page back from the back-forward cache does not trust its memory of a key another page removed", async () => {
+    const storage = new MemoryStorage();
+    const a = rig({ storage });
+    a.state.answers.push("retry", "retry", "retry");
+    a.outbox.add("church-a", { ...a.line(1), message: "the line" });
+    a.outbox.release(); // pagehide, into the back-forward cache
+
+    const b = rig({ storage, church: null }); // takes it, cannot send
+    expect(b.outbox.pending).toBe(1);
+    b.outbox.release(); // B closes
+
+    // A is restored, offline: it takes B's lines over and fails to send.
+    await a.outbox.flush();
+    expect(a.outbox.pending).toBe(1);
+    expect(storedEvents(storage).map((e) => e.message)).toEqual(["the line"]);
+    // And a reload of A still finds it.
+    a.outbox.release();
+    expect(rig({ storage }).outbox.pending).toBe(1);
   });
 
   /// Storage full when a queue is taken over: it is in memory, not on disk,

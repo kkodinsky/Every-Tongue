@@ -255,8 +255,10 @@ export class EventOutbox {
       };
       this.seen.add(event.id);
       this.held.push(event);
-      this.persist(event);
+      // Room first: on a full disk, letting the oldest line go is what makes
+      // space for this one.
       this.trim();
+      this.persistUnsaved();
       this.stamp();
       this.schedule(FLUSH_DELAY_MS);
     } catch {
@@ -271,6 +273,7 @@ export class EventOutbox {
   /// another page took the lines meanwhile, both send them and they store
   /// once.
   release(): void {
+    this.persistUnsaved();
     this.stamp(0);
   }
 
@@ -306,6 +309,7 @@ export class EventOutbox {
           this.failures += 1;
           // Still here, still trying: say so in storage, so the wait before
           // the next attempt is not read by another page as abandonment.
+          this.persistUnsaved();
           this.stamp();
           this.schedule(Math.min(FLUSH_DELAY_MS * 2 ** this.failures, MAX_BACKOFF_MS));
           return;
@@ -315,6 +319,8 @@ export class EventOutbox {
         const sent = new Set(batch.map((e) => e.id));
         this.held = this.held.filter((e) => !sent.has(e.id));
         this.forget(sent);
+        // Sending freed room on disk; lines that had none may have it now.
+        this.persistUnsaved();
         this.stamp();
       }
       // Come back without being asked: for another page's lines once they
@@ -322,6 +328,7 @@ export class EventOutbox {
       // re-stamp this page's own while it still holds lines it cannot send.
       if (othersWaiting) this.schedule(STALE_MS + 1000);
       else if (this.held.length > 0) {
+        this.persistUnsaved();
         this.stamp();
         this.schedule(HEARTBEAT_MS);
       }
@@ -436,8 +443,12 @@ export class EventOutbox {
             gained = true;
           }
           // Removed when this page no longer needs it (already sent), or has
-          // its own copy on disk — made now if it was not before.
-          if (!heldIds.has(e.id) || this.keyOf.has(e.id) || this.persist(e)) storage.removeItem(key);
+          // its own copy on disk — made now if it was not before. "Has" is
+          // read from the disk, not remembered: a page restored from the
+          // back-forward cache remembers keys that another page took and
+          // removed while it was away, and trusting that memory here would
+          // remove the line's last copy.
+          if (!heldIds.has(e.id) || this.onDisk(e.id) || this.persist(e)) storage.removeItem(key);
           else left += 1;
         }
         if (entry.metaKey !== null) {
@@ -478,6 +489,31 @@ export class EventOutbox {
       return true;
     } catch {
       return false;
+    }
+  }
+
+  /// Whether this page's own copy of a line is really in storage.
+  private onDisk(id: string): boolean {
+    const key = this.keyOf.get(id);
+    if (key === undefined) return false;
+    try {
+      if (this.deps.storage.getItem(key) !== null) return true;
+    } catch {
+      return false;
+    }
+    this.keyOf.delete(id);
+    return false;
+  }
+
+  /// Try again for every held line that has no copy on disk: written while
+  /// storage was full, and worth another attempt whenever room may have
+  /// appeared (a line let go, a batch sent, another tab clearing its own).
+  /// Stops at the first refusal — the disk is still full.
+  private persistUnsaved(): void {
+    if (this.keyOf.size >= this.held.length) return;
+    for (const event of this.held) {
+      if (this.keyOf.has(event.id)) continue;
+      if (!this.persist(event)) return;
     }
   }
 
