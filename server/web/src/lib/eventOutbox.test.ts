@@ -194,8 +194,10 @@ describe("EventOutbox", () => {
 
     const next = rig({ storage });
     expect(next.outbox.pending).toBe(1);
-    // Under its own id now, and the closed page's keys are gone.
-    expect(storage.map.size).toBe(2); // the line and this page's stamp
+    // Not moved: the line is still under the closed page's key, the one
+    // durable copy there has been all along, until it is sent.
+    expect(storedEvents(storage).map((e) => e.message)).toEqual(["left behind"]);
+    expect([...storage.map.keys()].filter((k) => k.includes(".e."))).toHaveLength(1);
     expect(storedEvents(storage).map((e) => e.message)).toEqual(["left behind"]);
     await next.outbox.flush();
     expect(next.state.uploads[0]!.batch[0]!.message).toBe("left behind");
@@ -255,38 +257,98 @@ describe("EventOutbox", () => {
     expect(storedEvents(storage).map((e) => e.message)).toEqual(["b1", "b2"]);
   });
 
-  /// The last instant a takeover can go wrong: the owner, taken for gone,
-  /// writes a line after the taker has copied its queue and just before the
-  /// taker removes it. No check-then-remove can close that gap, so there is
-  /// none: a key is never rewritten, the owner's new line is under a new key,
-  /// and the taker removes only the key it copied.
-  it("loses nothing when the owner writes at the moment its queue is removed", async () => {
+  /// A page taken for gone that was not: it writes a line while another
+  /// page is sending the ones it took. Nothing of the owner's is removed
+  /// except the keys of lines the server now has, so the new line stays.
+  it("loses nothing when the owner writes while its lines are being sent for it", async () => {
     const storage = new MemoryStorage();
     const owner = rig({ storage, church: null });
     owner.outbox.add("church-a", { ...owner.line(1), message: "b1" });
     owner.outbox.release();
-    const copied = [...storage.map.keys()][0]!;
+    const taker = rig({ storage });
     const remove = storage.removeItem.bind(storage);
     let staged = false;
     storage.removeItem = (key: string) => {
-      if (key === copied && !staged) {
+      if (key.includes(".e.") && !staged) {
         staged = true;
         owner.outbox.add("church-a", { ...owner.line(2), message: "b2" }); // the owner was alive
       }
       remove(key);
     };
-    const taker = rig({ storage });
+    await taker.outbox.flush();
     storage.removeItem = remove;
     expect(staged).toBe(true);
-    expect(taker.outbox.pending).toBe(1); // b1, which it will send
-    // b2 is on disk, under the owner's new key, with b1 beside it.
-    expect(storedEvents(storage).map((e) => e.message)).toEqual(["b1", "b2"]);
-    await taker.outbox.flush();
+    expect(taker.state.uploads.flatMap((u) => u.batch).map((e) => e.message)).toEqual(["b1"]);
+    expect(storedEvents(storage).map((e) => e.message)).toEqual(["b2"]);
     owner.state.church = "church-a";
     await owner.outbox.flush();
     const sent = [...taker.state.uploads, ...owner.state.uploads].flatMap((u) => u.batch).map((e) => e.message);
     expect(new Set(sent)).toEqual(new Set(["b1", "b2"]));
     expect(storage.map.size).toBe(0);
+  });
+
+  /// Two pages take the same abandoned line, both go into the back-forward
+  /// cache, both come back and find each other released. With copies, each
+  /// saw its own and removed the other's. There are no copies now: the line
+  /// has one key, and it goes when the line is sent.
+  it("two pages that took the same line cannot remove it between them", async () => {
+    const storage = new MemoryStorage();
+    const dead = rig({ storage, church: null });
+    dead.outbox.add("church-a", { ...dead.line(1), message: "the line" });
+    dead.outbox.release();
+    const x = rig({ storage });
+    const y = rig({ storage });
+    x.state.answers.push("retry", "retry", "retry");
+    y.state.answers.push("retry", "retry", "retry");
+    expect(x.outbox.pending).toBe(1);
+    expect(y.outbox.pending).toBe(1);
+    x.outbox.release();
+    y.outbox.release();
+    await x.outbox.flush(); // both resume, offline, and read each other's stamps
+    await y.outbox.flush();
+    await x.outbox.flush();
+    expect(storedEvents(storage).map((e) => e.message)).toEqual(["the line"]);
+    expect(rig({ storage }).outbox.pending).toBe(1);
+  });
+
+  /// A big line that will not fit must not stand in front of a small one
+  /// that will.
+  it("saves a short line when an earlier, longer one has no room", () => {
+    const storage = new MemoryStorage();
+    const set = storage.setItem.bind(storage);
+    storage.setItem = (key: string, value: string) => {
+      if (key.includes(".e.") && value.length > 300) throw new Error("QuotaExceededError");
+      set(key, value);
+    };
+    const page = rig({ storage, church: null });
+    page.outbox.add("church-a", { ...page.line(1), message: "x".repeat(450) });
+    page.outbox.add("church-a", { ...page.line(2), message: "short" });
+    page.outbox.add("church-a", { ...page.line(3), message: "also short" });
+    expect(storedEvents(storage).map((e) => e.message)).toEqual(["short", "also short"]);
+    page.outbox.release();
+    expect(storedEvents(storage).map((e) => e.message)).toEqual(["short", "also short"]);
+  });
+
+  /// add() runs inside the console's logging call. When room comes back after
+  /// a long stretch without any, the backlog is not written there.
+  it("writes only a few lines of a backlog on the way in, and the rest off to the side", async () => {
+    const storage = new MemoryStorage();
+    const set = storage.setItem.bind(storage);
+    let full = true;
+    let writes = 0;
+    storage.setItem = (key: string, value: string) => {
+      if (full) throw new Error("QuotaExceededError");
+      if (key.includes(".e.")) writes += 1;
+      set(key, value);
+    };
+    const page = rig({ storage, church: null });
+    for (let n = 0; n < 500; n++) page.outbox.add("church-a", page.line(n));
+    full = false;
+    page.outbox.add("church-a", page.line(500));
+    expect(writes).toBeLessThanOrEqual(10);
+    page.state.church = "church-b"; // signed in, but these are not this organization's to send
+    await page.outbox.flush();
+    expect(storedEvents(storage)).toHaveLength(501);
   });
 
   it("writes each line once, under a key of its own, and never rewrites it", () => {
@@ -515,21 +577,21 @@ describe("EventOutbox", () => {
 
     const next = rig({ storage, church: "church-b" });
     await next.outbox.flush();
-    const toB = next.state.uploads.flatMap((u) => u.batch);
-    // Taking both over lets go of MAX_HELD more; every one is counted, and
-    // against the organization it belonged to.
-    const said = toB.find((e) => e.message.startsWith("event log:"))!.message;
     next.state.church = "church-a";
     await next.outbox.flush();
-    const saidA = next.state.uploads
-      .filter((u) => u.churchId === "church-a")
-      .flatMap((u) => u.batch)
-      .find((e) => e.message.startsWith("event log:"))!.message;
+    // Taking both over lets go of MAX_HELD more. Every line is either sent or
+    // counted in a note, and each note goes to the organization it is about.
     const count = (m: string) => Number(/event log: (\d+)/.exec(m)![1]);
-    const sentLines = next.state.uploads.flatMap((u) => u.batch).filter((e) => !e.message.startsWith("event log:")).length;
-    expect(count(said) + count(saidA) + sentLines).toBe(2 * MAX_HELD + 8);
-    expect(count(said)).toBeGreaterThanOrEqual(5);
-    expect(count(saidA)).toBeGreaterThanOrEqual(3);
+    const tally = (church: string) => {
+      const sent = next.state.uploads.filter((u) => u.churchId === church).flatMap((u) => u.batch);
+      const notes = sent.filter((e) => e.message.startsWith("event log:"));
+      return { lines: sent.length - notes.length, counted: notes.reduce((n, e) => n + count(e.message), 0) };
+    };
+    const forA = tally("church-a");
+    const forB = tally("church-b");
+    expect(forA.lines + forA.counted).toBe(MAX_HELD + 3);
+    expect(forB.lines + forB.counted).toBe(MAX_HELD + 5);
+    expect(storage.map.size).toBe(0);
   });
 
   it("counts what it lets go when the queues it takes over are more than it holds", async () => {

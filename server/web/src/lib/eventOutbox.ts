@@ -22,10 +22,12 @@
 ///   is nothing for two tabs to race on (localStorage has no transaction),
 ///   and saving a line costs the space of that line, not of the whole queue
 ///   again. A page takes over lines another has LEFT (released as it closed,
-///   or untouched for STALE_MS) one at a time: write its own copy, then
-///   remove exactly the key it read. If the owner was alive after all, what
-///   it wrote meanwhile is under other keys, untouched. The worst any
-///   interleaving can do is have two pages send the same line.
+///   or untouched for STALE_MS) WITHOUT moving them: it reads them into
+///   memory, sends them, and removes each key only once the server has the
+///   line. There is no copy-then-delete, so no interleaving of two pages —
+///   both taking the same lines, one coming back from the back-forward
+///   cache — can remove a line's last copy before it is sent. The worst any
+///   of them can do is have two pages send the same line.
 ///
 /// Pure of the DOM and of Supabase: the store hands it a clock, a storage and
 /// an `upload`, which is what makes the retry rules testable.
@@ -168,6 +170,9 @@ export const MAX_HELD = 2000;
 export const BATCH_SIZE = 200;
 /// The server's limit on one line.
 export const MAX_MESSAGE = 500;
+/// How many older lines without a copy on disk one new line will try to
+/// save on its way in. Small: add() runs inside the console's logging call.
+const ADD_RETRY_BUDGET = 8;
 /// How long a new line waits for company before it is sent.
 const FLUSH_DELAY_MS = 10_000;
 /// The longest wait between attempts while the network is away.
@@ -203,9 +208,12 @@ export class EventOutbox {
   /// over stays in storage if this page could not write its own copy (a full
   /// disk); without this, each pass would take it again and send it again.
   private readonly seen = new Set<string>();
-  /// Which storage key holds each line this page has on disk. A line that
-  /// could not be written (a full disk) is held in memory and absent here.
+  /// Which storage key holds each line this page wrote. A line that could
+  /// not be written (a full disk) is held in memory and absent here.
   private readonly keyOf = new Map<string, string>();
+  /// For a line taken over from another page: that page's key, which is the
+  /// line's durable copy and stays where it is until the line is sent.
+  private readonly foreignKey = new Map<string, string>();
   private readonly page: string;
   private lineCount = 0;
   private timer: unknown = null;
@@ -258,7 +266,13 @@ export class EventOutbox {
       // Room first: on a full disk, letting the oldest line go is what makes
       // space for this one.
       this.trim();
-      this.persistUnsaved();
+      // This line first and on its own: an older line too big for the room
+      // that is left must not stand in the way of one that fits. Then a few
+      // of the older ones — a few, because this runs inside the live
+      // console's logging call, and the rest have their turn off to the side
+      // (flush, release).
+      this.persist(event);
+      this.persistUnsaved(ADD_RETRY_BUDGET);
       this.stamp();
       this.schedule(FLUSH_DELAY_MS);
     } catch {
@@ -273,7 +287,7 @@ export class EventOutbox {
   /// another page took the lines meanwhile, both send them and they store
   /// once.
   release(): void {
-    this.persistUnsaved();
+    this.persistUnsaved(MAX_HELD);
     this.stamp(0);
   }
 
@@ -288,47 +302,57 @@ export class EventOutbox {
     if (this.sending) return;
     this.sending = true;
     try {
-      // A tab that closed with lines unsent left them under its own keys, and
-      // no page is coming back for them. Once per attempt, not per batch.
-      const othersWaiting = this.adopt();
-      // One batch after another, until the queue has nothing for this
-      // organization or an attempt fails.
-      for (;;) {
-        const churchId = this.deps.churchId();
-        if (churchId === null) break;
-        this.noteDropped(churchId);
-        const batch = this.held.filter((e) => e.churchId === churchId).slice(0, BATCH_SIZE);
-        if (batch.length === 0) break;
-        let result: UploadResult;
-        try {
-          result = await this.deps.upload(churchId, batch);
-        } catch {
-          result = "retry";
-        }
-        if (result === "retry") {
-          this.failures += 1;
-          // Still here, still trying: say so in storage, so the wait before
-          // the next attempt is not read by another page as abandonment.
-          this.persistUnsaved();
+      let othersWaiting = false;
+      // Twice at most. The second pass is for what the first one finished:
+      // a page whose last lines were just sent still has its stamp in
+      // storage, and with it its counts of lines let go, which become a line
+      // to send in their turn.
+      for (let pass = 0; pass < 2; pass++) {
+        // A tab that closed with lines unsent left them under its own keys,
+        // and no page is coming back for them. Once per pass, not per batch.
+        othersWaiting = this.adopt();
+        let sentForeign = false;
+        // One batch after another, until the queue has nothing for this
+        // organization or an attempt fails.
+        for (;;) {
+          const churchId = this.deps.churchId();
+          if (churchId === null) break;
+          this.noteDropped(churchId);
+          const batch = this.held.filter((e) => e.churchId === churchId).slice(0, BATCH_SIZE);
+          if (batch.length === 0) break;
+          let result: UploadResult;
+          try {
+            result = await this.deps.upload(churchId, batch);
+          } catch {
+            result = "retry";
+          }
+          if (result === "retry") {
+            this.failures += 1;
+            // Still here, still trying: say so in storage, so the wait before
+            // the next attempt is not read by another page as abandonment.
+            this.persistUnsaved(MAX_HELD);
+            this.stamp();
+            this.schedule(Math.min(FLUSH_DELAY_MS * 2 ** this.failures, MAX_BACKOFF_MS));
+            return;
+          }
+          this.failures = 0;
+          // By id, not by position: lines were added while the batch was away.
+          const sent = new Set(batch.map((e) => e.id));
+          this.held = this.held.filter((e) => !sent.has(e.id));
+          if (batch.some((e) => this.foreignKey.has(e.id))) sentForeign = true;
+          this.forget(sent);
+          // Sending freed room on disk; lines that had none may have it now.
+          this.persistUnsaved(MAX_HELD);
           this.stamp();
-          this.schedule(Math.min(FLUSH_DELAY_MS * 2 ** this.failures, MAX_BACKOFF_MS));
-          return;
         }
-        this.failures = 0;
-        // By id, not by position: lines were added while the batch was away.
-        const sent = new Set(batch.map((e) => e.id));
-        this.held = this.held.filter((e) => !sent.has(e.id));
-        this.forget(sent);
-        // Sending freed room on disk; lines that had none may have it now.
-        this.persistUnsaved();
-        this.stamp();
+        if (!sentForeign) break;
       }
       // Come back without being asked: for another page's lines once they
       // would be stale (nothing else will wake this page for them), and to
       // re-stamp this page's own while it still holds lines it cannot send.
       if (othersWaiting) this.schedule(STALE_MS + 1000);
       else if (this.held.length > 0) {
-        this.persistUnsaved();
+        this.persistUnsaved(MAX_HELD);
         this.stamp();
         this.schedule(HEARTBEAT_MS);
       }
@@ -388,10 +412,10 @@ export class EventOutbox {
   /// STALE_MS. Returns whether a page was passed over as still in use, so the
   /// caller can come back for it.
   ///
-  /// One line at a time: write this page's own copy, then remove the key
-  /// that was read. A line whose copy could not be written (a full disk)
-  /// keeps its key, because that key is then its only durable copy; a line
-  /// this page has already sent has its key removed without one.
+  /// Nothing is moved. A line is read into memory and its key remembered;
+  /// the key is removed when the line has been sent (forget), and not before.
+  /// Until then it is exactly as durable as it was, whatever this page or any
+  /// other does.
   private adopt(): boolean {
     let othersWaiting = false;
     try {
@@ -442,19 +466,20 @@ export class EventOutbox {
             heldIds.add(e.id);
             gained = true;
           }
-          // Removed when this page no longer needs it (already sent), or has
-          // its own copy on disk — made now if it was not before. "Has" is
-          // read from the disk, not remembered: a page restored from the
-          // back-forward cache remembers keys that another page took and
-          // removed while it was away, and trusting that memory here would
-          // remove the line's last copy.
-          if (!heldIds.has(e.id) || this.onDisk(e.id) || this.persist(e)) storage.removeItem(key);
-          else left += 1;
+          if (heldIds.has(e.id)) {
+            // Still to be sent: this key goes when the line does.
+            if (!this.foreignKey.has(e.id)) this.foreignKey.set(e.id, key);
+            left += 1;
+          } else {
+            // This page already sent it (or let it go); the key is a leftover.
+            storage.removeItem(key);
+          }
         }
-        if (entry.metaKey !== null) {
+        // A page's stamp outlives its lines only to hand over its counts.
+        if (entry.metaKey !== null && left === 0) {
           let counted = true;
           if (entry.meta && entry.meta.dropped.length > 0) {
-            // Counted once: a meta this page could not remove is read again.
+            // Counted once: a stamp this page could not remove is read again.
             const mark = `dropped:${entry.metaKey}:${entry.metaRaw}`;
             if (!this.seen.has(mark)) {
               this.seen.add(mark);
@@ -462,9 +487,7 @@ export class EventOutbox {
             }
             counted = this.stamp();
           }
-          // Kept while any of its lines are still there (it is what says the
-          // page released them), or while its counts are not safely ours.
-          if (left === 0 && counted) storage.removeItem(entry.metaKey);
+          if (counted) storage.removeItem(entry.metaKey);
         }
       }
       if (gained) {
@@ -492,41 +515,33 @@ export class EventOutbox {
     }
   }
 
-  /// Whether this page's own copy of a line is really in storage.
-  private onDisk(id: string): boolean {
-    const key = this.keyOf.get(id);
-    if (key === undefined) return false;
-    try {
-      if (this.deps.storage.getItem(key) !== null) return true;
-    } catch {
-      return false;
-    }
-    this.keyOf.delete(id);
-    return false;
-  }
-
-  /// Try again for every held line that has no copy on disk: written while
+  /// Try again for held lines that have no copy on disk: written while
   /// storage was full, and worth another attempt whenever room may have
   /// appeared (a line let go, a batch sent, another tab clearing its own).
-  /// Stops at the first refusal — the disk is still full.
-  private persistUnsaved(): void {
-    if (this.keyOf.size >= this.held.length) return;
+  /// At most `budget` attempts, and a refusal does not end the pass: the
+  /// line that was refused may simply be bigger than the one after it.
+  private persistUnsaved(budget: number): void {
     for (const event of this.held) {
-      if (this.keyOf.has(event.id)) continue;
-      if (!this.persist(event)) return;
+      if (budget <= 0) return;
+      if (this.keyOf.has(event.id) || this.foreignKey.has(event.id)) continue;
+      budget -= 1;
+      this.persist(event);
     }
   }
 
-  /// Remove the stored copies of lines this page is finished with.
+  /// Remove the stored copies of lines this page is finished with: its own,
+  /// and the keys of lines it took over.
   private forget(ids: Iterable<string>): void {
     for (const id of ids) {
-      const key = this.keyOf.get(id);
-      if (key === undefined) continue;
-      this.keyOf.delete(id);
-      try {
-        this.deps.storage.removeItem(key);
-      } catch {
-        /* left behind; a later page will send it again and it stores once */
+      for (const keys of [this.keyOf, this.foreignKey]) {
+        const key = keys.get(id);
+        if (key === undefined) continue;
+        keys.delete(id);
+        try {
+          this.deps.storage.removeItem(key);
+        } catch {
+          /* left behind; a later page will send it again and it stores once */
+        }
       }
     }
   }
