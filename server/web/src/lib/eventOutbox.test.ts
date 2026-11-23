@@ -215,7 +215,7 @@ describe("EventOutbox", () => {
     expect(a.state.uploads.flatMap((u) => u.batch).map((e) => e.message)).toEqual(["A's line"]);
     expect(storedEvents(storage).map((e) => e.message)).toEqual(["B's last line"]);
 
-    a.state.nowMs += 2 * 60_000 + 1;
+    a.state.nowMs += STALE_MS + 1;
     await a.outbox.flush();
     expect(a.state.uploads.flatMap((u) => u.batch).map((e) => e.message)).toEqual(["A's line", "B's last line"]);
     expect(storage.map.size).toBe(0);
@@ -253,26 +253,69 @@ describe("EventOutbox", () => {
     expect(storedEvents(storage).map((e) => e.message)).toEqual(["b1", "b2"]);
   });
 
-  it("does not remove a queue its owner wrote between the copy and the remove", () => {
+  /// The last instant a takeover can go wrong: the owner, taken for gone,
+  /// writes a line after the taker has copied its queue and just before the
+  /// taker removes it. No check-then-remove can close that gap, so there is
+  /// none: a key is never rewritten, the owner's new line is under a new key,
+  /// and the taker removes only the key it copied.
+  it("loses nothing when the owner writes at the moment its queue is removed", async () => {
     const storage = new MemoryStorage();
     const owner = rig({ storage, church: null });
     owner.outbox.add("church-a", { ...owner.line(1), message: "b1" });
     owner.outbox.release();
-    // The owner writes b2 at the worst moment: after the taker has read the
-    // key, before it removes it. Staged by answering the taker's second read
-    // of that key with the owner's newer write.
-    const ownerKey = [...storage.map.keys()][0]!;
-    const get = storage.getItem.bind(storage);
-    let reads = 0;
-    storage.getItem = (key: string) => {
-      if (key === ownerKey && ++reads === 2) owner.outbox.add("church-a", { ...owner.line(2), message: "b2" });
-      return get(key);
+    const copied = [...storage.map.keys()][0]!;
+    const remove = storage.removeItem.bind(storage);
+    let staged = false;
+    storage.removeItem = (key: string) => {
+      if (key === copied && !staged) {
+        staged = true;
+        owner.outbox.add("church-a", { ...owner.line(2), message: "b2" }); // the owner was alive
+      }
+      remove(key);
     };
     const taker = rig({ storage });
-    storage.getItem = get;
-    expect(taker.outbox.pending).toBe(1); // it has b1, and will send it
-    expect(storedEvents(storage).map((e) => e.message)).toEqual(["b1", "b2"]); // b2 is still on disk
-    expect(storage.map.has(ownerKey)).toBe(true);
+    storage.removeItem = remove;
+    expect(staged).toBe(true);
+    expect(taker.outbox.pending).toBe(1); // b1, which it will send
+    // b2 is on disk, under the owner's new key, with b1 beside it.
+    expect(storedEvents(storage).map((e) => e.message)).toEqual(["b1", "b2"]);
+    await taker.outbox.flush();
+    owner.state.church = "church-a";
+    await owner.outbox.flush();
+    const sent = [...taker.state.uploads, ...owner.state.uploads].flatMap((u) => u.batch).map((e) => e.message);
+    expect(new Set(sent)).toEqual(new Set(["b1", "b2"]));
+    expect(storage.map.size).toBe(0);
+  });
+
+  it("writes each save to a new key and leaves one key per page", () => {
+    const storage = new MemoryStorage();
+    const a = rig({ storage, church: null });
+    a.outbox.add("church-a", a.line(1));
+    const first = [...storage.map.keys()];
+    a.outbox.add("church-a", a.line(2));
+    const second = [...storage.map.keys()];
+    expect(first).toHaveLength(1);
+    expect(second).toHaveLength(1);
+    expect(second[0]).not.toBe(first[0]);
+  });
+
+  /// Storage full when a queue is taken over: it is in memory, not on disk,
+  /// and the source stays. The next pass found nothing new in the source and
+  /// used to remove it — the only durable copy — without having saved its own.
+  it("does not remove a queue it has read but never managed to save", async () => {
+    const storage = new MemoryStorage();
+    const closed = rig({ storage, church: null });
+    closed.outbox.add("church-a", { ...closed.line(1), message: "x" });
+    closed.outbox.release();
+    storage.setItem = () => {
+      throw new Error("QuotaExceededError");
+    };
+    const next = rig({ storage });
+    next.state.answers.push("retry", "retry");
+    await next.outbox.flush();
+    await next.outbox.flush();
+    // The network is down and the disk is full; this page may yet crash.
+    expect(storedEvents(storage).map((e) => e.message)).toEqual(["x"]);
   });
 
   /// A page that stays open is the only thing that can send a closed tab's
@@ -310,7 +353,7 @@ describe("EventOutbox", () => {
     offline.outbox.add("church-b", offline.line(1)); // an organization that is not signed in
     offline.state.church = "church-a";
     await offline.outbox.flush();
-    expect(offline.state.timers.at(-1)!.ms).toBe(45_000);
+    expect(offline.state.timers.at(-1)!.ms).toBe(5 * 60_000);
     offline.state.nowMs += STALE_MS - 1;
     await offline.outbox.flush(); // the heartbeat
     const other = rig({ storage });
