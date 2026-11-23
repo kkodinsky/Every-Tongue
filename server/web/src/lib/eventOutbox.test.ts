@@ -271,6 +271,24 @@ describe("EventOutbox", () => {
     expect(storedEvents(storage).map((e) => e.message)).toEqual(["b1", "b2"]);
   });
 
+  it("writes the one line over the bound, too, when the page goes", async () => {
+    const storage = new MemoryStorage();
+    const set = storage.setItem.bind(storage);
+    let full = true;
+    storage.setItem = (key: string, value: string) => {
+      if (full) throw new Error("QuotaExceededError");
+      set(key, value);
+    };
+    const page = rig({ storage });
+    for (let n = 0; n < MAX_HELD + 1; n++) page.outbox.add("church-a", page.line(n));
+    page.state.answers.push("retry");
+    await page.outbox.flush(); // offline: the note about the lost line joins a full queue
+    expect(page.outbox.pending).toBe(MAX_HELD + 1);
+    full = false;
+    page.outbox.release(); // before any timer runs
+    expect(storedEvents(storage)).toHaveLength(MAX_HELD + 1);
+  });
+
   /// A page taken for gone that was not: it writes a line while another
   /// page is sending the ones it took. Nothing of the owner's is removed
   /// except the keys of lines the server now has, so the new line stays.

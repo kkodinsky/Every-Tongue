@@ -304,7 +304,9 @@ export class EventOutbox {
   /// line not written now is a line lost; and the page being held up is one
   /// that is on its way out.
   release(): void {
-    this.persistUnsaved(MAX_HELD);
+    // By what is held, not by the bound: a "lines were not stored" note is
+    // held on top of a full queue.
+    this.persistUnsaved(this.held.length);
     this.stamp(0);
   }
 
