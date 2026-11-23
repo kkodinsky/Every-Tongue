@@ -170,6 +170,9 @@ class App {
     window.addEventListener("beforeunload", (event) => {
       if (this.store.channel?.isActive) event.preventDefault();
     });
+    // The event log's unsent lines pass to whichever console page opens next
+    // (lib/eventOutbox.ts): on a reload, that is the page about to load.
+    window.addEventListener("pagehide", () => this.store.eventOutbox.release());
 
     // Wake lock follows the live session.
     let wasActive = false;

@@ -216,6 +216,76 @@ used since) can be bound by whoever asks first while nobody is using it; and on
 a room nobody holds, anyone can still publish a language menu (not answer a
 phone).
 
+## Stored event log
+
+The console's event log is kept with the organization's account, in
+`console_events` (`supabase/migrations/20261122180000_console_events.sql`), so
+a service can be read back after the laptop that ran it has been reloaded.
+
+- The console holds every line in an outbox in `localStorage`
+  (`web/src/lib/eventOutbox.ts`, one key per line under `eventOutbox.v1.<tab>`,
+  written once and removed once sent; a tab takes over the lines of one that
+  closed, at once if it closed normally and after 15 minutes if not) and sends batches through
+  one database
+  function, `log_console_events`. The browser has read access to its own
+  organization's rows and no write access to the table at all.
+- The function checks membership, takes at most 200 lines a batch and 5,000 a
+  day per organization, cuts a line at 500 characters, and ignores a line id
+  it already holds, so a batch sent twice stores once.
+- Lines are kept 90 days. Past that, row-level security stops returning a line
+  to the organization's members whether or not it has been deleted yet.
+  Deleting happens in two places: an organization's old lines are removed
+  whenever its console sends new ones, and a nightly `prune_console_events()`
+  removes everyone's. **The nightly job needs `pg_cron`** (Database →
+  Extensions). Enable it before applying the migration, which then schedules
+  the job; without it, the lines of an organization that has stopped sending
+  stay in the table (unreadable to its members, readable to the service role)
+  until the job is scheduled by hand:
+
+  ```sql
+  select cron.schedule('prune-console-events', '17 4 * * *', 'select public.prune_console_events()');
+  ```
+
+- A line holds language names, audio device labels, room codes, connection
+  states and error text. The console strips anything shaped like a key or a
+  token before sending (`scrub`). No captions, no audio.
+
+**Order: either.** With the code live and no migration, the console keeps
+working and its outbox keeps the newest 2,000 lines per laptop, retrying every
+five minutes; they are sent once the function exists. With the migration and
+no code, the table is empty.
+
+Reading a service back, in the Supabase SQL editor (which runs as the service
+role). The sessions an organization ran:
+
+```sql
+select c.name, s.session_id, s.started_at, s.ended_at, s.lines, s.errors
+from console_sessions s join churches c on c.id = s.church_id
+where c.name ilike '%example-church%'
+order by s.started_at desc limit 20;
+```
+
+One session, in order:
+
+```sql
+select at, kind, message from console_events
+where session_id = '…' order by at, seq;
+```
+
+Everything an organization's consoles wrote in a window, sound checks and
+device warnings outside a session included:
+
+```sql
+select e.at, e.kind, e.session_id, e.message
+from console_events e join churches c on c.id = e.church_id
+where c.name ilike '%example-church%'
+  and e.at between '2026-11-22 08:00+02' and '2026-11-22 14:00+02'
+order by e.at, e.seq;
+```
+
+Operators read the same sessions in the console: Live → Event log → Past
+sessions.
+
 ## Phone relay (Cloudflare TURN, optional)
 
 Phones hear the room over a direct connection to the console laptop. Guest

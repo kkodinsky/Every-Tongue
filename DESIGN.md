@@ -321,7 +321,17 @@ a transmission map, top to bottom:
 4. **Routing & devices** — read-only route table + device line folded into
    a dashed disclosure. Pre-service reading, not mid-service operating;
    editable routing lives only in Settings.
-5. **Event log** — recessed well, bottom.
+5. **Event log** — recessed well, bottom. The log being written is this
+   page's last 50 lines. **Past sessions** (a subtle button in the log's head,
+   beside Clear, and only while an account is signed in) swaps the well's
+   content for the sessions the organization's account holds — one mono row
+   each: day, start–end, line count, and the error count in failure red with
+   its word — and a row opens that session's lines in the same rows the live
+   log uses. The silkscreen says which log is in the well ("Event log · Sun 22
+   Nov 10:02–11:34"); **Live log** returns. No new surface, panel or screen:
+   a past service is the same telemetry in the same well. The live log keeps
+   being written underneath while a past one is read. "Could not be read" and
+   "No sessions stored yet" are different sentences, never one for the other.
 
 **Setup** is the console reading its own readiness back, for the church that
 has nobody in the room who has seen this before. It wears the **Live rail's
@@ -567,3 +577,4 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-11-13 | Setup steps carry their own control | "Run Test audio output in Settings → Audio" made the newest volunteer learn the console's layout to finish a soundcheck |
 | 2026-11-13 | Language rows replace the dropdown once the room is known | The join asked the person least able to cope to open a 21-item native menu that started on English, then find a second button. A scanned QR already carries the room; the one remaining question is the language, so the answer is the button |
 | 2026-11-13 | Listeners can tell the desk they cannot hear | The pews know before the booth does. Reported as an amber line and a log entry, never acted on: one dead earbud must not look like a dead feed. The 21 translations of the three new listener strings were written by Claude and have not been checked by native speakers |
+| 2026-11-22 | The event log is kept, and past sessions are read in its own well | After a service where one language stalled, the log that would have explained it was 50 lines in a browser that had since been reloaded. Lines now go to the organization's account. Reading them back is a button in the log's head, not a screen: Kyler rejects information-heavy UI, and a history page would be a second place to look for the same telemetry. Not built: search, export, and the lines written outside a session (sound check, device warnings), which are stored but only reachable by query |

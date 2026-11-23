@@ -8,6 +8,8 @@ import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "../../lib/noiseGate";
 import { keyLine, restartCost } from "../../lib/setup";
 import type { TranslationState } from "../../lib/stateMachine";
 import { clockTime, el, formatElapsed, holdInert, pointerHeld } from "../dom";
+import type { PastSession } from "../../lib/account";
+import { sessionCounts, sessionDay, sessionSpan } from "../../lib/pastSessions";
 import type { AppStore } from "../store";
 import { VuMeter } from "../vuMeter";
 import type { Screen } from "./screen";
@@ -104,6 +106,22 @@ export class LiveScreen implements Screen {
   /// back on the control they came from rather than on nothing.
   private closeQrSheet: (() => void) | null = null;
   private emptyRow: HTMLElement | null = null;
+  /// The stored log of past sessions, shown in the event log's own well in
+  /// place of the live lines (which keep being written underneath, hidden).
+  /// `list` is the organization's sessions; `session` is one of them opened.
+  private pastView: "live" | "list" | "session" = "live";
+  /// Counts requests, so an answer that arrives after the operator has moved
+  /// on (back to the live log, or to another session) is thrown away.
+  private pastRequest = 0;
+  /// The list could not be read. A state of its own because the button that
+  /// tries again is otherwise hidden while the list is up, and syncLogHead
+  /// runs on every store update.
+  private pastListFailed = false;
+  private pastPanel!: HTMLElement;
+  private logTitle!: HTMLElement;
+  private pastButton!: HTMLButtonElement;
+  private liveLogButton!: HTMLButtonElement;
+  private clearLogButton!: HTMLButtonElement;
   private lastRenderedSeq = -1;
   private readonly lineNodes = new Map<number, HTMLElement>();
   private readonly feedRows: {
@@ -404,6 +422,8 @@ export class LiveScreen implements Screen {
     // reroute a running service.
     this.routeTable = el("table", { class: "routetable" });
     this.logList = el("div", { class: "log" });
+    this.pastPanel = el("div", { class: "log log-past" });
+    this.pastPanel.style.display = "none";
 
     // A printed dBFS ruler under the meter, aligned to the meter's own scale
     // (−80…0, the same mapping the segments and gate marker use). The kind of
@@ -487,20 +507,30 @@ export class LiveScreen implements Screen {
 
     const logBlock = el("div", { class: "chassis chassis-section display-block" }, [
       el("div", { class: "log-head" }, [
-        el("span", { class: "silkscreen" }, ["Event log"]),
-        el(
-          "button",
-          {
-            class: "subtle",
-            onclick: () => {
-              this.store.errorLog.clear();
-              this.store.emit();
+        (this.logTitle = el("span", { class: "silkscreen" }, ["Event log"])),
+        el("div", { class: "log-actions" }, [
+          // Reads what the organization's account holds (lib/eventOutbox.ts):
+          // the log below is this page's last 50 lines, and a reload empties it.
+          (this.pastButton = el("button", { class: "subtle", onclick: () => void this.showPastSessions() }, [
+            "Past sessions",
+          ]) as HTMLButtonElement),
+          (this.liveLogButton = el("button", { class: "subtle", onclick: () => this.showLiveLog() }, [
+            "Live log",
+          ]) as HTMLButtonElement),
+          (this.clearLogButton = el(
+            "button",
+            {
+              class: "subtle",
+              onclick: () => {
+                this.store.errorLog.clear();
+                this.store.emit();
+              },
             },
-          },
-          ["Clear"],
-        ),
+            ["Clear"],
+          ) as HTMLButtonElement),
+        ]),
       ]),
-      el("div", { class: "well log-well" }, [this.logList]),
+      el("div", { class: "well log-well" }, [this.logList, this.pastPanel]),
     ]);
 
     this.configuredView = el("div", {}, [
@@ -776,6 +806,7 @@ export class LiveScreen implements Screen {
     this.reconcileRoute();
     this.reconcileCaptions();
     this.reconcileLog();
+    this.syncLogHead();
   }
 
   /// Read-only routing, so the operator can confirm where audio is going
@@ -808,6 +839,111 @@ export class LiveScreen implements Screen {
   private deviceLabel(id: string | null, devices?: { deviceId: string; label: string }[]): string {
     if (id === null) return "System default";
     return devices?.find((d) => d.deviceId === id)?.label ?? id;
+  }
+
+  /// Which of the log head's buttons are offered. Past sessions belong to an
+  /// account, so a console without one (or signed out) is not shown a button
+  /// that could only fail; if the account goes while they are open, the well
+  /// returns to the live log.
+  private syncLogHead(): void {
+    const signedIn = this.store.account.state.kind === "signed-in";
+    if (!signedIn && this.pastView !== "live") this.showLiveLog();
+    const past = this.pastView !== "live";
+    this.pastButton.style.display =
+      signedIn && (this.pastView !== "list" || this.pastListFailed) ? "" : "none";
+    this.liveLogButton.style.display = past ? "" : "none";
+    this.clearLogButton.style.display = past ? "none" : "";
+    this.logList.style.display = past ? "none" : "";
+    this.pastPanel.style.display = past ? "" : "none";
+  }
+
+  private showLiveLog(): void {
+    this.pastRequest += 1;
+    this.pastView = "live";
+    this.pastListFailed = false;
+    this.logTitle.textContent = "Event log";
+    this.pastPanel.replaceChildren();
+    this.syncLogHead();
+    // The live lines kept arriving while hidden; show the newest.
+    this.logList.scrollTop = this.logList.scrollHeight;
+  }
+
+  private pastNote(text: string): HTMLElement {
+    return el("div", { class: "log-empty" }, [text]);
+  }
+
+  private async showPastSessions(): Promise<void> {
+    const request = (this.pastRequest += 1);
+    this.pastView = "list";
+    this.pastListFailed = false;
+    this.logTitle.textContent = "Event log · past sessions";
+    this.pastPanel.replaceChildren(this.pastNote("Reading…"));
+    this.syncLogHead();
+    const sessions = await this.store.account.pastSessions();
+    if (request !== this.pastRequest) return;
+    if (sessions === null) {
+      this.pastPanel.replaceChildren(
+        this.pastNote("Past sessions could not be read. Check the connection and try again."),
+      );
+      // The way to try again is the button that got here.
+      this.pastListFailed = true;
+      this.syncLogHead();
+      return;
+    }
+    if (sessions.length === 0) {
+      this.pastPanel.replaceChildren(
+        this.pastNote("No sessions stored yet. Each session is kept here once it has run."),
+      );
+      return;
+    }
+    const now = Date.now();
+    this.pastPanel.replaceChildren(
+      ...sessions.map((session) => {
+        const counts = sessionCounts(session);
+        return el("button", { class: "log-session", onclick: () => void this.showPastSession(session) }, [
+          el("span", { class: "log-session-day" }, [sessionDay(session.startedAtMs, now)]),
+          el("span", { class: "log-time" }, [sessionSpan(session)]),
+          el("span", { class: "log-session-counts" }, [
+            counts.lines,
+            ...(counts.errors ? [", ", el("span", { class: "log-session-errors" }, [counts.errors])] : []),
+          ]),
+        ]);
+      }),
+    );
+  }
+
+  private async showPastSession(session: PastSession): Promise<void> {
+    const request = (this.pastRequest += 1);
+    this.pastView = "session";
+    this.logTitle.textContent = `Event log · ${sessionDay(session.startedAtMs, Date.now())} ${sessionSpan(session)}`;
+    this.pastPanel.replaceChildren(this.pastNote("Reading…"));
+    this.syncLogHead();
+    const read = await this.store.account.sessionLines(session.id);
+    if (request !== this.pastRequest) return;
+    if (read === null) {
+      this.pastPanel.replaceChildren(
+        this.pastNote("This session could not be read. Check the connection and try again."),
+      );
+      return;
+    }
+    this.pastPanel.replaceChildren(
+      ...read.lines.map((line) =>
+        el("div", { class: `log-row ${line.kind}` }, [
+          el("span", { class: "log-time" }, [clockTime(line.atMs)]),
+          el("span", {}, [line.message]),
+        ]),
+      ),
+      // Said in the log's own caution colour: a log that stops early and does
+      // not say so reads as a session that ended there.
+      ...(read.truncated
+        ? [
+            el("div", { class: "log-row device" }, [
+              `Only the first ${read.lines.length} lines are shown. This session has more.`,
+            ]),
+          ]
+        : []),
+    );
+    this.pastPanel.scrollTop = 0;
   }
 
   /// Moved verbatim from the old Diagnostics screen. Appends only genuinely-new
@@ -1155,5 +1291,10 @@ export class LiveScreen implements Screen {
     this.feedRows.length = 0;
     this.emptyRow = null;
     this.lastRenderedSeq = -1;
+    // A fresh mount opens on the live log; an answer still on its way belongs
+    // to nodes that are gone.
+    this.pastRequest += 1;
+    this.pastView = "live";
+    this.pastListFailed = false;
   }
 }

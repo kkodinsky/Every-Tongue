@@ -101,6 +101,11 @@ is at the desk that week.
   closes on any field it does not recognise. There is no second engine to fall
   back to, so the fallback is a human interpreter.
 - **Audio is never recorded or stored.** It passes through and is gone.
+- **The event log is stored when the console is signed in, and readable for 90 days.** Its
+  lines — language names, audio device names, room codes, connection states,
+  error messages — are kept with the organization's account so a past service
+  can be read back (Live → Event log → Past sessions). Never captions, audio
+  or keys. A deployment without accounts stores nothing.
 - **The failure this is designed around is silence nobody notices.** That is
   why the console shows a meter, a gate, spoken-utterance counts and an event
   log rather than a green tick, and why the Setup checklist refuses to call an

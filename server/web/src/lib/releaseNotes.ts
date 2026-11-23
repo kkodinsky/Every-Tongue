@@ -35,6 +35,17 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "1.7",
+    date: "2026-11-24",
+    title: "The event log is kept after the service",
+    lines: [
+      "The event log used to be the last 50 lines on this laptop, and a reload emptied it. Every line is now also kept with your organization's account for 90 days, so what happened in a service can still be read the week after.",
+      "Under the event log on the Live screen, Past sessions lists the sessions your organization has run. Press one to read its log; Live log brings back the one being written now.",
+      "The log holds what the console already showed you: language names, audio device names, room codes, connection states and error messages. It never holds captions, audio, or your API key. If the laptop is offline, the lines wait on it and are sent the next time the console is open and signed in.",
+      "Clear still empties the log on screen. It does not remove what has been kept.",
+    ],
+  },
+  {
     version: "1.6",
     // Written on the 22nd, the day 1.5 shipped, and dated the day after: the
     // unread dot compares dates, and a second note on one date would never

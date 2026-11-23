@@ -1589,3 +1589,167 @@ describe("AppStore.bindRoomCode", () => {
     expect(fine.log).not.toContain("reserved");
   });
 });
+
+describe("Live rail — past sessions in the event log's well", () => {
+  let host: HTMLElement;
+  beforeEach(() => {
+    host = document.createElement("div");
+    document.body.replaceChildren(host);
+  });
+
+  const SESSION = {
+    id: "s1",
+    startedAtMs: new Date(2026, 10, 22, 10, 2).getTime(),
+    endedAtMs: new Date(2026, 10, 22, 11, 34).getTime(),
+    lines: 142,
+    errors: 3,
+  };
+
+  function rig(options: { signedIn?: boolean } = {}) {
+    const { store } = makeStore();
+    const reads = {
+      sessions: (async () => [SESSION]) as () => Promise<(typeof SESSION)[] | null>,
+      lines: (async () => ({
+        truncated: false,
+        lines: [
+          { atMs: SESSION.startedAtMs, kind: "state" as const, message: "session started: Korean, English — own key, console 1.7" },
+          { atMs: SESSION.startedAtMs + 60_000, kind: "error" as const, message: "Korean: stalled" },
+        ],
+      })) as () => Promise<{
+        lines: { atMs: number; kind: "state" | "error" | "device"; message: string }[];
+        truncated: boolean;
+      } | null>,
+    };
+    store.account.pastSessions = () => reads.sessions();
+    store.account.sessionLines = () => reads.lines();
+    if (options.signedIn !== false) {
+      store.account.state = { kind: "signed-in", church: { id: "c1", name: "Example Church" }, email: "operator@example.org" };
+    }
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    screen.update();
+    const button = (label: string) =>
+      [...host.querySelectorAll<HTMLButtonElement>(".log-head button")].find((b) => b.textContent === label)!;
+    const shown = (label: string) => button(label).style.display !== "none";
+    const title = () => host.querySelector(".log-head .silkscreen")!.textContent;
+    const past = () => host.querySelector<HTMLElement>(".log-past")!;
+    const live = () => host.querySelector<HTMLElement>(".log:not(.log-past)")!;
+    const settled = () => new Promise((r) => setTimeout(r, 0));
+    return { store, screen, reads, button, shown, title, past, live, settled };
+  }
+
+  it("is not offered to a console with no account signed in", () => {
+    const { shown } = rig({ signedIn: false });
+    expect(shown("Past sessions")).toBe(false);
+    expect(shown("Live log")).toBe(false);
+    expect(shown("Clear")).toBe(true);
+  });
+
+  it("lists the organization's sessions in place of the live log, and opens one", async () => {
+    const { button, shown, title, past, live, settled } = rig();
+    expect(shown("Past sessions")).toBe(true);
+
+    button("Past sessions").click();
+    expect(past().textContent).toBe("Reading…");
+    await settled();
+    expect(title()).toBe("Event log · past sessions");
+    expect(live().style.display).toBe("none");
+    expect(past().style.display).toBe("");
+    expect(shown("Clear")).toBe(false);
+    expect(shown("Live log")).toBe(true);
+    const row = past().querySelector<HTMLButtonElement>("button.log-session")!;
+    expect(row.textContent).toBe("Sun 22 Nov10:02–11:34142 lines, 3 errors");
+
+    row.click();
+    await settled();
+    expect(title()).toBe("Event log · Sun 22 Nov 10:02–11:34");
+    const rows = [...past().querySelectorAll(".log-row")];
+    expect(rows.map((r) => r.className)).toEqual(["log-row state", "log-row error"]);
+    expect(rows[1]!.textContent).toContain("Korean: stalled");
+    // Back to the list from an open session, and back to the live log from either.
+    expect(shown("Past sessions")).toBe(true);
+
+    button("Live log").click();
+    expect(title()).toBe("Event log");
+    expect(live().style.display).toBe("");
+    expect(past().style.display).toBe("none");
+    expect(past().childElementCount).toBe(0);
+    expect(shown("Clear")).toBe(true);
+  });
+
+  it("keeps writing the live log underneath while a past session is open", async () => {
+    const { store, screen, button, live, settled } = rig();
+    button("Past sessions").click();
+    await settled();
+    store.errorLog.record(Date.now(), "error", "happening now");
+    screen.update();
+    expect(live().textContent).toContain("happening now");
+    button("Live log").click();
+    expect(live().style.display).toBe("");
+  });
+
+  it("says when it could not read, and when there is nothing yet — never one for the other", async () => {
+    const { reads, button, shown, past, settled, screen, store } = rig();
+    reads.sessions = async () => null;
+    button("Past sessions").click();
+    await settled();
+    expect(past().textContent).toBe("Past sessions could not be read. Check the connection and try again.");
+    expect(shown("Past sessions")).toBe(true); // the way to try again
+    // And it stays: a live service redraws this screen every second.
+    store.errorLog.record(Date.now(), "state", "something else happened");
+    screen.update();
+    expect(shown("Past sessions")).toBe(true);
+
+    reads.sessions = async () => [];
+    button("Past sessions").click();
+    await settled();
+    expect(past().textContent).toBe("No sessions stored yet. Each session is kept here once it has run.");
+
+    reads.sessions = async () => [SESSION];
+    reads.lines = async () => null;
+    button("Live log").click();
+    button("Past sessions").click();
+    await settled();
+    past().querySelector<HTMLButtonElement>("button.log-session")!.click();
+    await settled();
+    expect(past().textContent).toBe("This session could not be read. Check the connection and try again.");
+  });
+
+  it("says so when a session has more lines than it can show", async () => {
+    const { reads, button, past, settled } = rig();
+    reads.lines = async () => ({
+      truncated: true,
+      lines: [{ atMs: SESSION.startedAtMs, kind: "state", message: "session started" }],
+    });
+    button("Past sessions").click();
+    await settled();
+    past().querySelector<HTMLButtonElement>("button.log-session")!.click();
+    await settled();
+    const rows = [...past().querySelectorAll(".log-row")];
+    expect(rows.at(-1)!.textContent).toBe("Only the first 1 lines are shown. This session has more.");
+    expect(rows.at(-1)!.className).toBe("log-row device");
+  });
+
+  it("throws away an answer that arrives after the operator went back to the live log", async () => {
+    const { reads, button, title, past } = rig();
+    let answer: (sessions: (typeof SESSION)[]) => void = () => {};
+    reads.sessions = () => new Promise((r) => (answer = r));
+    button("Past sessions").click();
+    button("Live log").click();
+    answer([SESSION]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(title()).toBe("Event log");
+    expect(past().childElementCount).toBe(0);
+  });
+
+  it("returns to the live log if the account goes while past sessions are open", async () => {
+    const { store, screen, button, title, live, shown, settled } = rig();
+    button("Past sessions").click();
+    await settled();
+    store.account.state = { kind: "signed-out" };
+    screen.update();
+    expect(title()).toBe("Event log");
+    expect(live().style.display).toBe("");
+    expect(shown("Past sessions")).toBe(false);
+  });
+});
