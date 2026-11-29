@@ -1333,7 +1333,7 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
     // signed in, or this network blocks even that.
     if (pc.connectionState === "failed") {
       log("FAILED — no route to the console: not on the same wifi, and no relay");
-      log("(the console must be signed in for the relay; some networks block it)");
+      log("(some networks or firewalls block the relay)");
       // A FIRST join that fails here never reached the live panel, so nothing
       // above rebuilds it — and the button was disabled when the join began
       // and is re-enabled only by a join that throws. This one did not throw:

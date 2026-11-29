@@ -906,13 +906,23 @@ describe("POST /api/signal — relay", () => {
     delete process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
   });
 
-  it("mints a fresh set for the signed-in holder, cached for the room, without port 53", async () => {
+  it("mints a fresh set for a signed-in holder, cached for the room, without port 53", async () => {
     // GET host (held by us), GET cache (none), INCR account (1), EXPIRE,
-    // INCR deployment (1), EXPIRE, SET cache.
+    // INCR paid tier (1), EXPIRE, SET cache.
     const { commands, turnCalls, userCalls } = routed([HELD, null, 1, 1, 1, 1, "OK"]);
     const res = await POST(ask());
     expect(await res.json()).toEqual({ iceServers: FILTERED });
-    expect(commands.map((c) => c[0])).toEqual(["GET", "GET", "INCR", "EXPIRE", "INCR", "EXPIRE", "SET"]);
+    expect(commands.map((c) => c[0])).toEqual([
+      "GET",
+      "GET",
+      "INCR",
+      "EXPIRE",
+      "INCR",
+      "EXPIRE",
+      "SET",
+    ]);
+    expect(commands[2]).toEqual(["INCR", expect.stringMatching(/^sig:icecap:user-1:/)]);
+    expect(commands[4]).toEqual(["INCR", expect.stringMatching(/^sig:icecap:paid:/)]);
     expect(commands[6]?.slice(0, 2)).toEqual(["SET", `sig:${ROOM}:ice`]);
     expect(commands[6]?.[4]).toBeLessThan(6 * 3600);
     expect(new Headers(userCalls[0]?.init?.headers).get("Authorization")).toBe(`Bearer ${TOKEN}`);
@@ -923,37 +933,32 @@ describe("POST /api/signal — relay", () => {
     expect(JSON.parse(String(turnCalls[0]?.init?.body))).toEqual({ ttl: 6 * 3600 });
   });
 
-  // Every PAID plan carries the relay; the free trial does not (it bills the
-  // owner, and accounts are free). relay_enabled is the hand-set override.
-  it("mints for a paying organization without the override, and never for a trial", async () => {
-    const paying = routed([HELD, null, 1, 1, 1, 1, "OK"], {
-      user: () =>
-        new Response(JSON.stringify([{ user_id: "user-1", churches: { relay_enabled: false, paid_access: true } }])),
-    });
-    expect(await (await POST(ask())).json()).toEqual({ iceServers: FILTERED });
-    expect(paying.turnCalls).toHaveLength(1);
-    const trial = routed([HELD], {
+  it("mints for a trial organization under a separate trial cap, and never for an expired account", async () => {
+    const trial = routed([HELD, null, 1, 1, 1, 1, "OK"], {
       user: () =>
         new Response(
-          JSON.stringify([{ user_id: "user-1", churches: { relay_enabled: false, paid_access: false, room_access: true } }]),
+          JSON.stringify([{ user_id: "user-2", churches: { relay_enabled: false, paid_access: false, room_access: true } }]),
+        ),
+    });
+    expect(await (await POST(ask())).json()).toEqual({ iceServers: FILTERED });
+    expect(trial.turnCalls).toHaveLength(1);
+    expect(trial.commands[2]).toEqual(["INCR", expect.stringMatching(/^sig:icecap:user-2:/)]);
+    expect(trial.commands[4]).toEqual(["INCR", expect.stringMatching(/^sig:icecap:trial:/)]);
+
+    const expired = routed([HELD], {
+      user: () =>
+        new Response(
+          JSON.stringify([{ user_id: "user-3", churches: { relay_enabled: false, paid_access: false, room_access: false } }]),
         ),
     });
     expect(await (await POST(ask())).json()).toEqual({ iceServers: null });
-    expect(trial.turnCalls).toHaveLength(0);
+    expect(expired.turnCalls).toHaveLength(0);
   });
 
-  it("reuses the room's cached set rather than minting again", async () => {
-    const { turnCalls } = routed([HELD, JSON.stringify(FILTERED)]);
-    expect(await (await POST(ask())).json()).toEqual({ iceServers: FILTERED });
-    expect(turnCalls).toHaveLength(0);
-  });
-
-  // The hole this closes: claiming a free code with a self-minted secret
-  // used to be enough. Now the account is checked by Supabase itself.
-  it("gives nothing to a holder that is not signed in", async () => {
+  it("fails closed when signed out or Supabase is unreachable on a configured deployment", async () => {
     for (const auth of [undefined, "short", TOKEN]) {
       const { turnCalls } = routed([HELD], {
-        user: () => new Response("{}", { status: 401 }),
+        user: () => new Response("{}", { status: 503 }),
       });
       const res = await POST(ask({ auth }));
       expect(await res.json()).toEqual({ iceServers: null });
@@ -961,20 +966,19 @@ describe("POST /api/signal — relay", () => {
     }
   });
 
-  // Accounts are free and instant, so being signed in proves nothing about who
-  // pays. Only an organization the owner switched the relay on for gets it.
-  it("gives nothing to a signed-in account whose organization has no relay", async () => {
-    for (const user of [
-      () => memberships(false),
-      () => new Response("[]"),
-      () => new Response(JSON.stringify([{ user_id: "user-1", churches: null }])),
-    ]) {
-      const { commands, turnCalls } = routed([HELD], { user });
-      expect(await (await POST(ask())).json()).toEqual({ iceServers: null });
-      expect(turnCalls).toHaveLength(0);
-      // Turned away before touching the caps, so free accounts cannot drain them.
-      expect(commands.map((c) => c[0])).toEqual(["GET"]);
-    }
+  it("allows self-hosted deployments without Supabase to mint without sign-in", async () => {
+    delete process.env.VITE_SUPABASE_URL;
+    delete process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+    const { turnCalls, userCalls } = routed([HELD, null, 1, 1, 1, 1, "OK"]);
+    expect(await (await POST(ask({ auth: undefined }))).json()).toEqual({ iceServers: FILTERED });
+    expect(userCalls).toHaveLength(0);
+    expect(turnCalls).toHaveLength(1);
+  });
+
+  it("reuses the room's cached set rather than minting again", async () => {
+    const { turnCalls } = routed([HELD, JSON.stringify(FILTERED)]);
+    expect(await (await POST(ask())).json()).toEqual({ iceServers: FILTERED });
+    expect(turnCalls).toHaveLength(0);
   });
 
   it("gives nothing to anyone but the room's holder, and nothing to a phone", async () => {
@@ -990,18 +994,19 @@ describe("POST /api/signal — relay", () => {
     expect(userCalls).toHaveLength(0);
   });
 
-  it("stops minting for an account past its daily cap", async () => {
-    const { turnCalls } = routed([HELD, null, 21]);
+  it("stops minting for an account at its daily cap and rolls back the overshoot", async () => {
+    const { commands, turnCalls } = routed([HELD, null, 21, 19]);
     expect(await (await POST(ask())).json()).toEqual({ iceServers: null });
     expect(turnCalls).toHaveLength(0);
+    expect(commands.map((c) => c[0])).toEqual(["GET", "GET", "INCR", "DECR"]);
   });
 
-  // Accounts are free to make, so the per-account cap alone does not bound a
-  // scripted signup loop. The deployment-wide one does.
-  it("stops minting for everyone past the deployment's daily cap", async () => {
-    const { turnCalls } = routed([HELD, null, 1, 1, 201]);
+  // Separate tier caps ensure trial traffic can never exhaust the relay for paid orgs.
+  it("stops minting past the tier daily cap and rolls back both counters", async () => {
+    const { commands, turnCalls } = routed([HELD, null, 1, 1, 1001, 0, 999]);
     expect(await (await POST(ask())).json()).toEqual({ iceServers: null });
     expect(turnCalls).toHaveLength(0);
+    expect(commands.map((c) => c[0])).toEqual(["GET", "GET", "INCR", "EXPIRE", "INCR", "DECR", "DECR"]);
   });
 
   it("offers nothing, and asks nobody outside, when no relay is configured", async () => {
@@ -1012,11 +1017,15 @@ describe("POST /api/signal — relay", () => {
     expect(userCalls).toHaveLength(0);
   });
 
-  it("falls back to direct connections when the relay service fails", async () => {
-    routed([HELD, null, 1, 1, 1, 1], { turn: () => new Response("nope", { status: 500 }) });
+  it("falls back to direct connections when the relay service fails and rolls back daily quota", async () => {
+    const { commands } = routed([HELD, null, 1, 1, 1, 1, 0, 0], {
+      turn: () => new Response("nope", { status: 500 }),
+    });
     const res = await POST(ask());
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ iceServers: null });
+    // Failed Cloudflare calls roll back both daily counters so outages never lock anyone out.
+    expect(commands.map((c) => c[0])).toEqual(["GET", "GET", "INCR", "EXPIRE", "INCR", "EXPIRE", "DECR", "DECR"]);
   });
 
   it("puts a deadline on both outside calls", async () => {

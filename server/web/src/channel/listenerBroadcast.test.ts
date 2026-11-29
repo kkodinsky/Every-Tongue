@@ -402,18 +402,20 @@ describe("ListenerBroadcast", () => {
     broadcast.stop();
   });
 
-  it("asks for the relay only when signed in, as the room's holder", async () => {
+  it("asks for the relay for every room holder, signed in or signed out", async () => {
     const relay = [{ urls: ["turn:turn.example.com:3478"], username: "u", credential: "c" }];
-    const signedOut = harness();
-    signedOut.broadcast.start();
+    const signedOut = harness({ relay: () => relay });
+    const roomA = signedOut.broadcast.start();
     await settle();
-    expect(signedOut.signal.relayServers).not.toHaveBeenCalled();
+    expect(signedOut.signal.relayServers).toHaveBeenCalledWith(roomA, expect.any(String), undefined);
+    expect(signedOut.broadcast.hasRelay).toBe(true);
     signedOut.broadcast.stop();
+    expect(signedOut.broadcast.hasRelay).toBe(false);
 
     const signedIn = harness({ relayAuth: () => "token", relay: () => relay });
-    const room = signedIn.broadcast.start();
+    const roomB = signedIn.broadcast.start();
     await settle();
-    expect(signedIn.signal.relayServers).toHaveBeenCalledWith(room, expect.any(String), "token");
+    expect(signedIn.signal.relayServers).toHaveBeenCalledWith(roomB, expect.any(String), "token");
     expect(signedIn.broadcast.hasRelay).toBe(true);
     signedIn.broadcast.stop();
     expect(signedIn.broadcast.hasRelay).toBe(false);

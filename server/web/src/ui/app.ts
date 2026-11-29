@@ -46,7 +46,7 @@ class App {
   /// "sign in again" with nowhere to do it until the service was ended —
   /// and included-time feeds stop at their next reconnect without a sign-in.
   private readonly signedOutBanner = el("div", { class: "banner warn signed-out-banner" }, [
-    "Signed out. The session keeps running, but included translation time and the phone relay need the account — sign in again before the next reconnect. ",
+    "Signed out. The session keeps running, but included translation time and room hosting need the account — sign in again before the next reconnect. ",
     el("button", { onclick: () => this.requestGate(true) }, ["Sign in"]),
   ]);
   /// The way back from the door to a session that is still running.

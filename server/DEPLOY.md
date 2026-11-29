@@ -290,17 +290,12 @@ sessions.
 
 Phones hear the room over a direct connection to the console laptop. Guest
 wifi that isolates clients (most hotels and conference venues) and phones on
-cellular cannot make that connection, and without a relay they time out. With
-these two set, `api/signal.ts` (the `ice` action) hands relay credentials to a
-console that holds its room AND is signed in to an organization whose
-`churches.relay_enabled` is true. That flag is off for everyone and only the
-service role can set it (`supabase/migrations/20261108150000_relay_entitlement.sql`),
-because accounts are free and instant and the relay bills this deployment's
-owner. The check reads the caller's own memberships through Supabase with
-their token, so the function needs `VITE_SUPABASE_URL` and
-`VITE_SUPABASE_PUBLISHABLE_KEY` (or `SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY`)
-at runtime. Phones never get credentials; the console's relay candidate is
-enough to reach them:
+cellular cannot make that connection, and without a relay they time out. With these two set, `api/signal.ts` (the `ice` action) hands relay credentials to any
+verified room holder whose account has `room_access`, `paid_access`, or
+`relay_enabled` (free trials included; fails closed on bad tokens or Supabase
+outages; self-hosted deployments without Supabase use the caller address).
+Phones never get credentials; the console's relay candidate is enough to reach
+them:
 
 ```
 CLOUDFLARE_TURN_KEY_ID
@@ -308,18 +303,11 @@ CLOUDFLARE_TURN_API_TOKEN
 ```
 
 The relay bills this deployment's owner, so it is bounded: one credential set
-per room (cached), six-hour credentials, at most 20 fresh sets per account and
-200 across the deployment per day, and 3-second deadlines on the outside calls.
-To switch the relay on for an organization, in the Supabase SQL editor (which
-runs as the service role):
-
-```sql
-update public.churches set relay_enabled = true where name = 'Organization name';
-```
-
-and `false` to switch it off again. A signed-out console gets no
-relay and phones off its network cannot join. Set a spending alert in
-Cloudflare (Billing → Notifications) as well.
+per room (cached for 5 hours), six-hour credentials, at most 20 fresh successful
+mints per verified account per day, and separate daily deployment caps (1,000
+for paid/comped/self-hosted consoles and 200 for trial accounts, so trial
+traffic never starves paying churches; failed Cloudflare calls roll back
+quota). Set a spending alert in Cloudflare (Billing → Notifications) as well.
 
 Create both in the Cloudflare dashboard under Realtime → TURN Server → Create.
 ICE still prefers a direct path, so a network that works without the relay
@@ -389,20 +377,21 @@ What each plan gives, and how it is enforced:
 
 | Product | Price | Gives |
 |---|---|---|
-| Self-serve (`byok`) | $29/month | Phone rooms, relay, remote. Translation on the organization's own key |
+| Self-serve (`byok`) | $29/month | Phone rooms, remote, sync. Translation on the organization's own key |
 | Managed (`managed`) | $149/month | The same, plus 50 language-hours added on each paid invoice (unused hours stay) |
-| Event Pass (`pass`) | $349 once, +$79 per language beyond two | Phone rooms and relay for 30 days, plus 8 hours per language |
+| Event Pass (`pass`) | $349 once, +$79 per language beyond two | Phone rooms for 30 days, plus 8 hours per language |
 | Language-hours (`hours`) | $50 once | 10 more language-hours, for anyone |
-| Trial | free | Phone rooms (direct only, no relay) for 14 days from signup while the 30 included minutes last |
+| Trial | free | Phone rooms for 14 days from signup while the 30 included minutes last |
 | `comp` | set by hand | Everything. The migration comps our own church by id; nobody else |
 
 **Opening a phone room is what a plan pays for.** Translation on an
 organization's own key goes from the browser straight to Google and never
-through this server, so the room (`api/signal.ts`, `roomAccess`) is where it
-is enforced: taking a free room needs `room_access`, and the relay needs
-`paid_access` (the trial does not get it: the relay bills the owner and
-accounts are free to make). Both are Postgres functions in
-`supabase/migrations/20261111100000_billing.sql`, read by the console too.
+through this server, so taking a free room (`api/signal.ts`, `roomAccess`)
+checks `room_access`, while the TURN relay (`action: "ice"`) is open to every
+verified room holder (trial included) when `CLOUDFLARE_TURN_KEY_ID` and
+`CLOUDFLARE_TURN_API_TOKEN` are set. Both `room_access` and `paid_access` are
+Postgres functions in `supabase/migrations/20261111100000_billing.sql`, read by
+the console too.
 
 A room already held is checked again only after 12 hours, so billing never
 interrupts an event, but a console left polling cannot take new phones past

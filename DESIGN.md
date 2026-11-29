@@ -141,8 +141,8 @@ a sign-in form they have already passed.
 (since 2026-11-11, `src/ui/door.ts`). If the account is lost while feeds are
 translating — a sign-in the service refuses to refresh, a sign-out in another
 tab — the console keeps the tally and End Session on screen and shows a warn
-banner above the instrument: what stopped working (included time, the phone
-relay), and a "Sign in" button that opens the door when the operator chooses
+banner above the instrument: what stopped working (included time, room
+hosting), and a "Sign in" button that opens the door when the operator chooses
 to. Under the door, "← Back to the live session" returns. It is not a way
 around the door: no session can be STARTED without an account, Sign out is
 disabled while one is open, and a session already running on included time

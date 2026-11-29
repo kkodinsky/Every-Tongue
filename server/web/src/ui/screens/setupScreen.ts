@@ -170,7 +170,7 @@ export class SetupScreen implements Screen {
         el("span", { class: "plan-choice-note" }, [note]),
       ]);
     this.subscriptionChoices = [
-      choice("byok", "Self-serve", "$29 / month", "Your own Google key. Phones, relay, remote, sync."),
+      choice("byok", "Self-serve", "$29 / month", "Your own Google key. Phone rooms, remote, sync."),
       choice("managed", "Managed", "$149 / month", "No key: 50 language-hours a month on our account."),
     ];
     // The Event Pass is priced by how many languages the event needs: two
@@ -330,8 +330,8 @@ export class SetupScreen implements Screen {
       : this.renaming && this.renameError
         ? `Not saved: ${this.renameError}`
         : state.email;
-    // Not during a session: signing out takes included time and the phone
-    // relay away from feeds that are on air, at their next reconnect.
+    // Not during a session: signing out takes included time and room hosting
+    // away from feeds that are on air, at their next reconnect.
     this.signOutButton.disabled = this.store.sessionOpen;
     this.signOutButton.title = this.store.sessionOpen ? "End the session to sign out" : "";
 
