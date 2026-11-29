@@ -290,9 +290,10 @@ sessions.
 
 Phones hear the room over a direct connection to the console laptop. Guest
 wifi that isolates clients (most hotels and conference venues) and phones on
-cellular cannot make that connection, and without a relay they time out. With
-these two set, `api/signal.ts` (the `ice` action) hands relay credentials to any
-verified room holder (every plan tier, trial, and self-hosted deployment).
+cellular cannot make that connection, and without a relay they time out. With these two set, `api/signal.ts` (the `ice` action) hands relay credentials to any
+verified room holder whose account has `room_access`, `paid_access`, or
+`relay_enabled` (free trials included; fails closed on bad tokens or Supabase
+outages; self-hosted deployments without Supabase use the caller address).
 Phones never get credentials; the console's relay candidate is enough to reach
 them:
 
@@ -303,9 +304,10 @@ CLOUDFLARE_TURN_API_TOKEN
 
 The relay bills this deployment's owner, so it is bounded: one credential set
 per room (cached for 5 hours), six-hour credentials, at most 20 fresh successful
-mints per caller IP and 1,000 across the deployment per day (failed Cloudflare
-calls do not consume quota), and 3-second deadlines on the outside call. Set a
-spending alert in Cloudflare (Billing → Notifications) as well.
+mints per verified account per day, and separate daily deployment caps (1,000
+for paid/comped/self-hosted consoles and 200 for trial accounts, so trial
+traffic never starves paying churches; failed Cloudflare calls roll back
+quota). Set a spending alert in Cloudflare (Billing → Notifications) as well.
 
 Create both in the Cloudflare dashboard under Realtime → TURN Server → Create.
 ICE still prefers a direct path, so a network that works without the relay

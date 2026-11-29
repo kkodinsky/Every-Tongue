@@ -539,29 +539,32 @@ function bad(error: string, status = 400): Response {
 }
 
 /// Cloudflare TURN, configured by two environment variables. Credentials are
-/// handed out to any verified room holder (`check?.verified` — meaning the
-/// console holds the room's host secret, and on Supabase-enabled deployments
-/// has already passed `mayTake` to open/keep the room). Phones never ask: one
-/// side of a connection on the relay is enough to reach a phone on isolated
-/// wifi or cellular, so only the console needs credentials.
+/// handed out to any verified room holder (`check?.verified`) whose account has
+/// room access, relay override, or a paid plan (free trials included; fails
+/// closed on bad tokens or Supabase outages; self-hosted deployments without
+/// Supabase use the caller address). Phones never ask: one side of a
+/// connection on the relay is enough to reach a phone on isolated wifi or
+/// cellular, so only the console needs credentials.
 ///
-/// Bounded three ways: one credential set per room, reused until shortly
-/// before it expires; six hours of life, longer than an event and much shorter
-/// than a standing tab; and daily caps on fresh successful mints (failed
-/// Cloudflare calls never consume quota). Port 53 is filtered out: Cloudflare
-/// documents that browsers block it, and without trickle ICE it would cost
-/// every join a timeout.
+/// Bounded four ways: one credential set per room, reused until shortly before
+/// it expires; six hours of life; a per-verified-account daily cap (IP rotation
+/// cannot bypass it); and separate daily deployment caps for paid/comp vs.
+/// trial accounts so free trials can never starve paying churches. Failed
+/// Cloudflare calls roll back their increments. Port 53 is filtered out:
+/// Cloudflare documents that browsers block it, and without trickle ICE it
+/// would cost every join a timeout.
 const TURN_TTL_SECONDS = 6 * 3600;
 /// Reused for less than the credential lives, so a console handed the cached
 /// set still has an hour of margin.
 const TURN_CACHE_SECONDS = 5 * 3600;
-/// Fresh credential sets per caller IP per day. A real console mints one per
-/// room per five hours; this only bounds an IP that has been scripted.
+/// Fresh credential sets per verified account per day. A real console mints one
+/// per room per five hours; this only bounds a scripted account.
 const TURN_MINTS_PER_ACCOUNT_PER_DAY = 20;
-/// Fresh sets per day across the whole deployment: a backstop so a large-scale
-/// scripted loop cannot run up an open-ended bill, while remaining high enough
-/// that normal weekend church traffic never hits it.
+/// Fresh sets per day across paid/comped/self-hosted consoles.
 const TURN_MINTS_PER_DAY = 1000;
+/// Separate daily ceiling for trial accounts so trial traffic cannot exhaust
+/// the relay for paying churches.
+const TURN_TRIAL_MINTS_PER_DAY = 200;
 /// Outside services get this long. A relay that is slow must cost a console a
 /// few seconds once, never an event.
 const OUTSIDE_TIMEOUT_MS = 3000;
@@ -569,7 +572,7 @@ const OUTSIDE_TIMEOUT_MS = 3000;
 const iceKey = (room: string) => `sig:${room}:ice`;
 const today = () => new Date().toISOString().slice(0, 10);
 const mintKey = (account: string) => `sig:icecap:${account}:${today()}`;
-const globalMintKey = () => `sig:icecap:all:${today()}`;
+const globalMintKey = (tier: "paid" | "trial") => `sig:icecap:${tier}:${today()}`;
 
 function turnConfigured(): boolean {
   return Boolean(process.env.CLOUDFLARE_TURN_KEY_ID && process.env.CLOUDFLARE_TURN_API_TOKEN);
@@ -787,12 +790,59 @@ async function turnServers(): Promise<unknown[] | null> {
   }
 }
 
+/// Verifies the caller's Supabase session for relay access and returns their
+/// account id and tier (`paid` vs `trial`). Fails CLOSED on missing/malformed
+/// tokens or Supabase errors so outages never hand out billed TURN credentials.
+/// On self-hosted deployments without Supabase configured, falls back to the
+/// caller IP/room in the `paid` bucket.
+async function relayAccount(
+  token: unknown,
+  fallbackCaller: string,
+): Promise<{ account: string; tier: "paid" | "trial" } | null> {
+  const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
+  const key = process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+  if (!url || !key) return { account: fallbackCaller, tier: "paid" };
+  if (typeof token !== "string" || token.length > 4096 || !JWT_PATTERN.test(token)) return null;
+  try {
+    const res = await fetch(
+      `${url}/rest/v1/memberships?select=user_id,churches(room_access,relay_enabled,paid_access)&limit=20`,
+      {
+        headers: { apikey: key, Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(OUTSIDE_TIMEOUT_MS),
+      },
+    );
+    if (!res.ok) return null;
+    const rows = (await res.json()) as unknown;
+    if (!Array.isArray(rows)) return null;
+    let trialAccount: string | null = null;
+    for (const row of rows) {
+      const r = row as {
+        user_id?: unknown;
+        churches?: { room_access?: unknown; relay_enabled?: unknown; paid_access?: unknown } | null;
+      };
+      if (typeof r.user_id !== "string") continue;
+      if (r.churches?.relay_enabled === true || r.churches?.paid_access === true) {
+        return { account: r.user_id, tier: "paid" };
+      }
+      if (r.churches?.room_access === true && trialAccount === null) {
+        trialAccount = r.user_id;
+      }
+    }
+    return trialAccount ? { account: trialAccount, tier: "trial" } : null;
+  } catch {
+    return null;
+  }
+}
+
 /// The relay for `room`, for any console already verified as its holder.
-/// Available to every console (free, trial, signed-out, or paid) so phones on
-/// cellular or isolated guest Wi-Fi work everywhere; bounded by per-caller and
-/// deployment-wide daily mint caps plus the 5-hour per-room cache.
-async function relayFor(room: string, caller: string): Promise<unknown[] | null> {
+async function relayFor(
+  room: string,
+  auth: unknown,
+  fallbackCaller: string,
+): Promise<unknown[] | null> {
   if (!turnConfigured()) return null;
+  const caller = await relayAccount(auth, fallbackCaller);
+  if (!caller) return null;
   const cached = await redis(["GET", iceKey(room)]);
   if (typeof cached === "string") {
     try {
@@ -802,28 +852,30 @@ async function relayFor(room: string, caller: string): Promise<unknown[] | null>
       /* re-mint below */
     }
   }
+  const tierKey = globalMintKey(caller.tier);
+  const tierLimit = caller.tier === "paid" ? TURN_MINTS_PER_DAY : TURN_TRIAL_MINTS_PER_DAY;
   // Atomically claim a daily slot BEFORE hitting Cloudflare so concurrent
   // requests cannot overshoot the caps, and roll the counters back if
   // Cloudflare fails so an upstream outage never burns anyone's daily quota.
-  const mints = await redis(["INCR", mintKey(caller)]);
-  if (mints === 1) await redis(["EXPIRE", mintKey(caller), 86_400]);
+  const mints = await redis(["INCR", mintKey(caller.account)]);
+  if (mints === 1) await redis(["EXPIRE", mintKey(caller.account), 86_400]);
   if (typeof mints !== "number" || mints > TURN_MINTS_PER_ACCOUNT_PER_DAY) {
-    if (typeof mints === "number") await redis(["DECR", mintKey(caller)]);
+    if (typeof mints === "number") await redis(["DECR", mintKey(caller.account)]);
     return null;
   }
-  const all = await redis(["INCR", globalMintKey()]);
-  if (all === 1) await redis(["EXPIRE", globalMintKey(), 86_400]);
-  if (typeof all !== "number" || all > TURN_MINTS_PER_DAY) {
-    await redis(["DECR", mintKey(caller)]);
-    if (typeof all === "number") await redis(["DECR", globalMintKey()]);
+  const all = await redis(["INCR", tierKey]);
+  if (all === 1) await redis(["EXPIRE", tierKey, 86_400]);
+  if (typeof all !== "number" || all > tierLimit) {
+    await redis(["DECR", mintKey(caller.account)]);
+    if (typeof all === "number") await redis(["DECR", tierKey]);
     return null;
   }
 
   const servers = await turnServers();
   if (!servers) {
     await Promise.all([
-      redis(["DECR", mintKey(caller)]),
-      redis(["DECR", globalMintKey()]),
+      redis(["DECR", mintKey(caller.account)]),
+      redis(["DECR", tierKey]),
     ]);
     return null;
   }
@@ -1171,8 +1223,8 @@ export async function POST(request: Request): Promise<Response> {
       // then connects directly, as it always has.
       case "ice": {
         if (!check?.verified) return Response.json({ iceServers: null });
-        const caller = clientAddress(request) ?? room;
-        return Response.json({ iceServers: await relayFor(room, caller) });
+        const fallbackCaller = clientAddress(request) ?? room;
+        return Response.json({ iceServers: await relayFor(room, body["auth"], fallbackCaller) });
       }
 
       case "feeds": {
