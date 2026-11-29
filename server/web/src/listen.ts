@@ -887,6 +887,7 @@ langSelect.addEventListener("change", () => {
 });
 
 codeEntry.addEventListener("input", () => {
+  pendingSavedLang = null;
   const room = normalizeRoomCode(codeEntry.value);
   if (room) void refreshLanguages(room);
   renderSavedRooms();
@@ -1186,7 +1187,7 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
   // the words are not coming, not wait for them.
   window.setTimeout(() => {
     if (run !== joinRun) return;
-    if (channel.readyState !== "open") setCaptionPlaceholder("none");
+    if (channel.readyState !== "open" && transcript.size === 0) setCaptionPlaceholder("none");
   }, CAPTION_WAIT_MS);
 
   await pc.setLocalDescription(await pc.createOffer());

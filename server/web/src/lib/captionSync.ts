@@ -4,12 +4,15 @@
 /// entire transcript on every tick would exceed the cross-browser 16 KiB
 /// RTCDataChannel message ceiling after a few minutes of a sermon, so:
 ///   - Initial sync (and full resync) chunks the history under
-///     MAX_CAPTION_CHUNK_BYTES: the first chunk uses `{ lines }` and any
-///     remaining chunks use `{ patch }`. Older cached `/listen` tabs only read
-///     `{ lines }` and ignore `{ patch }` until reloaded, so avoid deploying
-///     mid-service.
+///     MAX_CAPTION_CHUNK_BYTES: when everything fits in one frame it is sent as
+///     `{ lines }`; when chunked, frame 0 sends `{ patch: chunk0, lines: tail }`
+///     and remaining chunks send `{ patch }`.
 ///   - Subsequent ticks send only the lines that changed or were appended since
-///     the peer's last cursor, as `{ patch }` frames.
+///     the peer's last cursor, as `{ patch: delta, lines: tail }`.
+///   - Including the trailing 6-line `lines` window on patch/chunked frames
+///     keeps older cached `/listen` tabs (which only read `lines`) live and
+///     current through a deploy, while updated `/listen` tabs prefer `patch`
+///     and assemble the full 2,000-line scrollable transcript.
 ///   - A waking phone may ask `{ resync: true, fromId }` to catch up from its
 ///     last known line id without re-sending earlier history.
 import { DEFAULT_MAX_HISTORY, type CaptionLine } from "./captionBuffer";
@@ -20,6 +23,10 @@ import { DEFAULT_MAX_HISTORY, type CaptionLine } from "./captionBuffer";
 export const MAX_CAPTION_CHUNK_BYTES = 12_000;
 
 export const MAX_TRANSCRIPT_LINES = DEFAULT_MAX_HISTORY;
+
+/// Trailing sliding window piggybacked as `lines` on patch/chunked frames so
+/// an older cached `/listen` tab that ignores `patch` still renders live captions.
+const LEGACY_WINDOW_LINES = 6;
 
 /// Distance in px from the bottom of the caption box that still counts as
 /// "following live". Matches the console's own scroll-follow tolerance.
@@ -70,25 +77,43 @@ function packFrames(
   firstKey: "lines" | "patch",
   maxBytes: number,
   sessionId?: string,
+  legacyTail?: CaptionLine[],
 ): string[] {
   const sidField = sessionId ? `,"sessionId":${JSON.stringify(sessionId)}` : "";
   const sidBytes = sidField ? utf8Bytes(sidField) : 0;
   if (lines.length === 0) {
     return firstKey === "lines" ? [`{"lines":[]${sidField}}`] : [];
   }
+
+  // Fast path: full sync that fits in a single `{ lines }` frame works natively
+  // for both updated and legacy `/listen` pages.
+  if (firstKey === "lines") {
+    const single = `{"lines":${JSON.stringify(lines)}${sidField}}`;
+    if (utf8Bytes(single) <= maxBytes) {
+      return [single];
+    }
+  }
+
+  // When chunking a full sync or sending incremental patches, carry the latest
+  // 6-line `lines` tail on the first frame (when it fits inside the budget) so
+  // any older cached `/listen` tab keeps showing live captions.
+  const tail = legacyTail && legacyTail.length > 0 ? legacyTail.slice(-LEGACY_WINDOW_LINES) : null;
+  const tailField = tail ? `,"lines":${JSON.stringify(tail)}` : "";
+  const tailBytes = tailField ? utf8Bytes(tailField) : 0;
+
   const frames: string[] = [];
-  let key: "lines" | "patch" = firstKey;
   let chunk: string[] = [];
-  // Wrapper overhead: `{"lines":[]}` or `{"patch":[]}` is 12 ASCII bytes plus optional sessionId.
-  const baseBytes = 12 + sidBytes;
-  let bytes = baseBytes;
+  let includeTail = tailBytes > 0 && 12 + sidBytes + tailBytes < maxBytes;
+  // Wrapper overhead: `{"patch":[]}` is 12 ASCII bytes plus optional fields.
+  let bytes = 12 + sidBytes + (includeTail ? tailBytes : 0);
 
   const flush = () => {
     if (chunk.length === 0) return;
-    frames.push(`{"${key}":[${chunk.join(",")}]${sidField}}`);
-    key = "patch";
+    const extra = includeTail ? tailField : "";
+    frames.push(`{"patch":[${chunk.join(",")}]${extra}${sidField}}`);
+    includeTail = false;
     chunk = [];
-    bytes = baseBytes;
+    bytes = 12 + sidBytes;
   };
 
   for (const line of lines) {
@@ -142,12 +167,12 @@ export function buildCaptionMessages(
         delta.push(...lines);
       }
       if (delta.length === 0) return { messages: [], cursor: next };
-      return { messages: packFrames(delta, "patch", maxBytes, sessionId), cursor: next };
+      return { messages: packFrames(delta, "patch", maxBytes, sessionId, lines), cursor: next };
     }
   }
 
   // Full sync (initial join, resync, or session reset).
-  return { messages: packFrames(lines, "lines", maxBytes, sessionId), cursor: next };
+  return { messages: packFrames(lines, "lines", maxBytes, sessionId, lines), cursor: next };
 }
 
 /// Computes the wire frames for a listener's resync request. When `fromId` is
@@ -164,7 +189,7 @@ export function buildResyncMessages(
     const startIdx = lines.findIndex((l) => l.id >= fromId);
     if (startIdx !== -1 && lines[startIdx]!.id === fromId) {
       return {
-        messages: packFrames(lines.slice(startIdx), "patch", maxBytes, sessionId),
+        messages: packFrames(lines.slice(startIdx), "patch", maxBytes, sessionId, lines),
         cursor: cursorFor(lines),
       };
     }
@@ -195,13 +220,15 @@ export function parseCaptionMessage(data: unknown): CaptionMessage | null {
     if (!parsed || typeof parsed !== "object") return null;
     const rawSid = parsed["sessionId"];
     const sessionId = typeof rawSid === "string" && rawSid.length > 0 ? rawSid : undefined;
-    const snapshot = parseLines(parsed["lines"]);
-    if (snapshot !== null) {
-      return sessionId ? { kind: "snapshot", lines: snapshot, sessionId } : { kind: "snapshot", lines: snapshot };
-    }
+    // Prefer `patch` over `lines` when both are present: `lines` on a patch
+    // frame is the trailing 6-line compatibility window for older `/listen` tabs.
     const patch = parseLines(parsed["patch"]);
     if (patch !== null) {
       return sessionId ? { kind: "patch", lines: patch, sessionId } : { kind: "patch", lines: patch };
+    }
+    const snapshot = parseLines(parsed["lines"]);
+    if (snapshot !== null) {
+      return sessionId ? { kind: "snapshot", lines: snapshot, sessionId } : { kind: "snapshot", lines: snapshot };
     }
     return null;
   } catch {

@@ -52,6 +52,7 @@ describe("buildCaptionMessages", () => {
         { id: 1, text: "Two.", isFinal: true },
         { id: 2, text: "Three", isFinal: false },
       ],
+      lines: t2,
     });
   });
 
@@ -123,6 +124,7 @@ describe("buildResyncMessages", () => {
         { id: 2, text: "Two.", isFinal: true },
         { id: 3, text: "Three.", isFinal: true },
       ],
+      lines,
     });
   });
 

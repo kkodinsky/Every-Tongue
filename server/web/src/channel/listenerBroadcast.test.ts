@@ -702,6 +702,7 @@ describe("ListenerBroadcast", () => {
         { id: 0, text: "Hello world.", isFinal: true },
         { id: 1, text: "Second line.", isFinal: true },
       ],
+      lines,
       sessionId,
     });
 
@@ -710,6 +711,7 @@ describe("ListenerBroadcast", () => {
     await settle();
     expect(JSON.parse(channel.sent[2]!)).toEqual({
       patch: [{ id: 1, text: "Second line.", isFinal: true }],
+      lines,
       sessionId,
     });
     broadcast.stop();
