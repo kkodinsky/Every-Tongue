@@ -417,8 +417,8 @@ export class ListenerBroadcast {
   /// inside the credentials' six, so a console left running for days keeps
   /// handing out live ones.
   private refreshRelay(room: string): void {
-    const auth = this.deps.relayAuth?.() ?? null;
-    if (!auth || !this.hostSecret || this.relayAsking) return;
+    if (!this.hostSecret || this.relayAsking) return;
+    const auth = this.deps.relayAuth?.() ?? undefined;
     const now = this.deps.now?.() ?? Date.now();
     const every = this.relay ? RELAY_REFRESH_MS : RELAY_RETRY_MS;
     if (now - this.relayAskedAt < every) return;

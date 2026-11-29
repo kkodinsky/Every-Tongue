@@ -744,47 +744,6 @@ async function bindCode(
   }
 }
 
-/// The account behind a Supabase access token, when that account belongs to
-/// an organization the owner has switched the relay on for
-/// (`churches.relay_enabled`, writable only with the service role — see
-/// supabase/migrations/20261108150000_relay_entitlement.sql). Signing up is
-/// free and instant, so being signed in proves nothing about who pays; the flag
-/// is the gate.
-///
-/// One request does both jobs: PostgREST checks the token (a bad one is a 401)
-/// and row-level security returns only the caller's own memberships. Null for
-/// no token, a bad one, no organization with the relay on, no Supabase
-/// configured, or Supabase not answering in time.
-async function relayAccount(token: unknown): Promise<string | null> {
-  const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
-  const key = process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
-  if (typeof token !== "string" || token.length < 20 || token.length > 4096 || !url || !key) return null;
-  try {
-    const res = await fetch(
-      `${url}/rest/v1/memberships?select=user_id,churches(relay_enabled,paid_access)&limit=20`,
-      {
-        headers: { apikey: key, Authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(OUTSIDE_TIMEOUT_MS),
-      },
-    );
-    if (!res.ok) return null;
-    const rows = (await res.json()) as unknown;
-    if (!Array.isArray(rows)) return null;
-    for (const row of rows) {
-      const r = row as { user_id?: unknown; churches?: { relay_enabled?: unknown; paid_access?: unknown } | null };
-      // Every PAID plan carries the relay; the free trial does not, because
-      // the relay bills the owner and accounts are free to make.
-      // relay_enabled stays as a hand-set override.
-      if (typeof r.user_id === "string" && (r.churches?.relay_enabled === true || r.churches?.paid_access === true)) {
-        return r.user_id;
-      }
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
 /// Null on any failure: a relay that cannot be reached leaves the console
 /// exactly where it was without one.
 async function turnServers(): Promise<unknown[] | null> {
@@ -801,9 +760,15 @@ async function turnServers(): Promise<unknown[] | null> {
         signal: AbortSignal.timeout(OUTSIDE_TIMEOUT_MS),
       },
     );
-    if (!res.ok) return null;
+    if (!res.ok) {
+      console.warn(`[signal] Cloudflare TURN returned HTTP ${res.status}`);
+      return null;
+    }
     const body = (await res.json()) as { iceServers?: unknown };
-    if (!Array.isArray(body.iceServers)) return null;
+    if (!Array.isArray(body.iceServers)) {
+      console.warn("[signal] Cloudflare TURN returned no iceServers array");
+      return null;
+    }
     const servers = body.iceServers.flatMap((server) => {
       const entry = server as { urls?: unknown; username?: unknown; credential?: unknown };
       const urls = (Array.isArray(entry.urls) ? entry.urls : [entry.urls]).filter(
@@ -819,16 +784,18 @@ async function turnServers(): Promise<unknown[] | null> {
       ];
     });
     return servers.length > 0 ? servers : null;
-  } catch {
+  } catch (e) {
+    console.warn(`[signal] Cloudflare TURN request failed: ${e instanceof Error ? e.name : "error"}`);
     return null;
   }
 }
 
-/// The relay for `room`, for a console already verified as its holder.
-async function relayFor(room: string, auth: unknown): Promise<unknown[] | null> {
+/// The relay for `room`, for any console already verified as its holder.
+/// Available to every console (free, trial, signed-out, or paid) so phones on
+/// cellular or isolated guest Wi-Fi work everywhere; bounded by per-caller and
+/// deployment-wide daily mint caps plus the 5-hour per-room cache.
+async function relayFor(room: string, caller: string): Promise<unknown[] | null> {
   if (!turnConfigured()) return null;
-  const account = await relayAccount(auth);
-  if (!account) return null;
   const cached = await redis(["GET", iceKey(room)]);
   if (typeof cached === "string") {
     try {
@@ -838,8 +805,8 @@ async function relayFor(room: string, auth: unknown): Promise<unknown[] | null> 
       /* re-mint below */
     }
   }
-  const mints = await redis(["INCR", mintKey(account)]);
-  if (mints === 1) await redis(["EXPIRE", mintKey(account), 86_400]);
+  const mints = await redis(["INCR", mintKey(caller)]);
+  if (mints === 1) await redis(["EXPIRE", mintKey(caller), 86_400]);
   if (typeof mints !== "number" || mints > TURN_MINTS_PER_ACCOUNT_PER_DAY) return null;
   const all = await redis(["INCR", globalMintKey()]);
   if (all === 1) await redis(["EXPIRE", globalMintKey(), 86_400]);
@@ -1188,7 +1155,8 @@ export async function POST(request: Request): Promise<Response> {
       // then connects directly, as it always has.
       case "ice": {
         if (!check?.verified) return Response.json({ iceServers: null });
-        return Response.json({ iceServers: await relayFor(room, body["auth"]) });
+        const caller = clientAddress(request) ?? room;
+        return Response.json({ iceServers: await relayFor(room, caller) });
       }
 
       case "feeds": {

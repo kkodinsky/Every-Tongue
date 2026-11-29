@@ -337,14 +337,16 @@ export class SignalClient {
   }
 
   /// Relay (TURN) servers for the room this console holds, or null: no relay
-  /// configured, not signed in, not the room's holder, or the relay slow or
-  /// down. Console only — phones never need credentials, because one side on
-  /// the relay reaches them. Never throws and never waits more than a few
-  /// seconds: without a relay the console simply connects directly.
-  async relayServers(room: string, host: string, auth: string): Promise<RTCIceServer[] | null> {
+  /// configured, not the room's holder, or the relay slow or down. Console
+  /// only — phones never need credentials, because one side on the relay
+  /// reaches them. Never throws and never waits more than a few seconds:
+  /// without a relay the console simply connects directly.
+  async relayServers(room: string, host: string, auth?: string): Promise<RTCIceServer[] | null> {
     try {
+      const body: Record<string, unknown> = { action: "ice", room, host };
+      if (auth) body["auth"] = auth;
       const result = await Promise.race([
-        this.post({ action: "ice", room, host, auth }),
+        this.post(body),
         new Promise<null>((resolve) => setTimeout(() => resolve(null), RELAY_TIMEOUT_MS)),
       ]);
       const servers = result?.["iceServers"];

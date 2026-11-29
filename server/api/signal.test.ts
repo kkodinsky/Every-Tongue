@@ -906,75 +906,27 @@ describe("POST /api/signal — relay", () => {
     delete process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
   });
 
-  it("mints a fresh set for the signed-in holder, cached for the room, without port 53", async () => {
-    // GET host (held by us), GET cache (none), INCR account (1), EXPIRE,
+  it("mints a fresh set for any verified room holder (signed in or signed out), cached for the room, without port 53", async () => {
+    // GET host (held by us), GET cache (none), INCR caller (1), EXPIRE,
     // INCR deployment (1), EXPIRE, SET cache.
     const { commands, turnCalls, userCalls } = routed([HELD, null, 1, 1, 1, 1, "OK"]);
-    const res = await POST(ask());
+    const res = await POST(ask({ auth: undefined }));
     expect(await res.json()).toEqual({ iceServers: FILTERED });
     expect(commands.map((c) => c[0])).toEqual(["GET", "GET", "INCR", "EXPIRE", "INCR", "EXPIRE", "SET"]);
     expect(commands[6]?.slice(0, 2)).toEqual(["SET", `sig:${ROOM}:ice`]);
     expect(commands[6]?.[4]).toBeLessThan(6 * 3600);
-    expect(new Headers(userCalls[0]?.init?.headers).get("Authorization")).toBe(`Bearer ${TOKEN}`);
-    expect(userCalls[0]?.url).toContain("/rest/v1/memberships");
+    // No Supabase entitlement lookup required — relay is open to every room holder.
+    expect(userCalls).toHaveLength(0);
     expect(turnCalls[0]?.url).toBe(
       "https://rtc.live.cloudflare.com/v1/turn/keys/key-id/credentials/generate-ice-servers",
     );
     expect(JSON.parse(String(turnCalls[0]?.init?.body))).toEqual({ ttl: 6 * 3600 });
   });
 
-  // Every PAID plan carries the relay; the free trial does not (it bills the
-  // owner, and accounts are free). relay_enabled is the hand-set override.
-  it("mints for a paying organization without the override, and never for a trial", async () => {
-    const paying = routed([HELD, null, 1, 1, 1, 1, "OK"], {
-      user: () =>
-        new Response(JSON.stringify([{ user_id: "user-1", churches: { relay_enabled: false, paid_access: true } }])),
-    });
-    expect(await (await POST(ask())).json()).toEqual({ iceServers: FILTERED });
-    expect(paying.turnCalls).toHaveLength(1);
-    const trial = routed([HELD], {
-      user: () =>
-        new Response(
-          JSON.stringify([{ user_id: "user-1", churches: { relay_enabled: false, paid_access: false, room_access: true } }]),
-        ),
-    });
-    expect(await (await POST(ask())).json()).toEqual({ iceServers: null });
-    expect(trial.turnCalls).toHaveLength(0);
-  });
-
   it("reuses the room's cached set rather than minting again", async () => {
     const { turnCalls } = routed([HELD, JSON.stringify(FILTERED)]);
     expect(await (await POST(ask())).json()).toEqual({ iceServers: FILTERED });
     expect(turnCalls).toHaveLength(0);
-  });
-
-  // The hole this closes: claiming a free code with a self-minted secret
-  // used to be enough. Now the account is checked by Supabase itself.
-  it("gives nothing to a holder that is not signed in", async () => {
-    for (const auth of [undefined, "short", TOKEN]) {
-      const { turnCalls } = routed([HELD], {
-        user: () => new Response("{}", { status: 401 }),
-      });
-      const res = await POST(ask({ auth }));
-      expect(await res.json()).toEqual({ iceServers: null });
-      expect(turnCalls).toHaveLength(0);
-    }
-  });
-
-  // Accounts are free and instant, so being signed in proves nothing about who
-  // pays. Only an organization the owner switched the relay on for gets it.
-  it("gives nothing to a signed-in account whose organization has no relay", async () => {
-    for (const user of [
-      () => memberships(false),
-      () => new Response("[]"),
-      () => new Response(JSON.stringify([{ user_id: "user-1", churches: null }])),
-    ]) {
-      const { commands, turnCalls } = routed([HELD], { user });
-      expect(await (await POST(ask())).json()).toEqual({ iceServers: null });
-      expect(turnCalls).toHaveLength(0);
-      // Turned away before touching the caps, so free accounts cannot drain them.
-      expect(commands.map((c) => c[0])).toEqual(["GET"]);
-    }
   });
 
   it("gives nothing to anyone but the room's holder, and nothing to a phone", async () => {
@@ -990,14 +942,13 @@ describe("POST /api/signal — relay", () => {
     expect(userCalls).toHaveLength(0);
   });
 
-  it("stops minting for an account past its daily cap", async () => {
+  it("stops minting for a caller past its daily cap", async () => {
     const { turnCalls } = routed([HELD, null, 21]);
     expect(await (await POST(ask())).json()).toEqual({ iceServers: null });
     expect(turnCalls).toHaveLength(0);
   });
 
-  // Accounts are free to make, so the per-account cap alone does not bound a
-  // scripted signup loop. The deployment-wide one does.
+  // The deployment-wide cap bounds total mints across all callers.
   it("stops minting for everyone past the deployment's daily cap", async () => {
     const { turnCalls } = routed([HELD, null, 1, 1, 201]);
     expect(await (await POST(ask())).json()).toEqual({ iceServers: null });
@@ -1019,10 +970,10 @@ describe("POST /api/signal — relay", () => {
     expect(await res.json()).toEqual({ iceServers: null });
   });
 
-  it("puts a deadline on both outside calls", async () => {
+  it("puts a deadline on the Cloudflare TURN call", async () => {
     const { turnCalls, userCalls } = routed([HELD, null, 1, 1, 1, 1, "OK"]);
     await POST(ask());
-    expect(userCalls[0]?.init?.signal).toBeInstanceOf(AbortSignal);
+    expect(userCalls).toHaveLength(0);
     expect(turnCalls[0]?.init?.signal).toBeInstanceOf(AbortSignal);
   });
 });
