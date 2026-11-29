@@ -375,20 +375,21 @@ What each plan gives, and how it is enforced:
 
 | Product | Price | Gives |
 |---|---|---|
-| Self-serve (`byok`) | $29/month | Phone rooms, relay, remote. Translation on the organization's own key |
+| Self-serve (`byok`) | $29/month | Phone rooms, remote, sync. Translation on the organization's own key |
 | Managed (`managed`) | $149/month | The same, plus 50 language-hours added on each paid invoice (unused hours stay) |
-| Event Pass (`pass`) | $349 once, +$79 per language beyond two | Phone rooms and relay for 30 days, plus 8 hours per language |
+| Event Pass (`pass`) | $349 once, +$79 per language beyond two | Phone rooms for 30 days, plus 8 hours per language |
 | Language-hours (`hours`) | $50 once | 10 more language-hours, for anyone |
-| Trial | free | Phone rooms (direct only, no relay) for 14 days from signup while the 30 included minutes last |
+| Trial | free | Phone rooms for 14 days from signup while the 30 included minutes last |
 | `comp` | set by hand | Everything. The migration comps our own church by id; nobody else |
 
 **Opening a phone room is what a plan pays for.** Translation on an
 organization's own key goes from the browser straight to Google and never
-through this server, so the room (`api/signal.ts`, `roomAccess`) is where it
-is enforced: taking a free room needs `room_access`, and the relay needs
-`paid_access` (the trial does not get it: the relay bills the owner and
-accounts are free to make). Both are Postgres functions in
-`supabase/migrations/20261111100000_billing.sql`, read by the console too.
+through this server, so taking a free room (`api/signal.ts`, `roomAccess`)
+checks `room_access`, while the TURN relay (`action: "ice"`) is open to every
+verified room holder (trial included) when `CLOUDFLARE_TURN_KEY_ID` and
+`CLOUDFLARE_TURN_API_TOKEN` are set. Both `room_access` and `paid_access` are
+Postgres functions in `supabase/migrations/20261111100000_billing.sql`, read by
+the console too.
 
 A room already held is checked again only after 12 hours, so billing never
 interrupts an event, but a console left polling cannot take new phones past

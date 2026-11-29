@@ -802,27 +802,32 @@ async function relayFor(room: string, caller: string): Promise<unknown[] | null>
       /* re-mint below */
     }
   }
-  // Check the caller and global caps BEFORE hitting Cloudflare, and only
-  // increment them AFTER Cloudflare returns valid credentials so an upstream
-  // outage never locks out callers for the rest of the UTC day.
-  const [callerRaw, globalRaw] = await Promise.all([
-    redis(["GET", mintKey(caller)]),
-    redis(["GET", globalMintKey()]),
-  ]);
-  const callerCount = callerRaw == null ? 0 : Number(callerRaw);
-  const globalCount = globalRaw == null ? 0 : Number(globalRaw);
-  if (!Number.isFinite(callerCount) || callerCount >= TURN_MINTS_PER_ACCOUNT_PER_DAY) return null;
-  if (!Number.isFinite(globalCount) || globalCount >= TURN_MINTS_PER_DAY) return null;
+  // Atomically claim a daily slot BEFORE hitting Cloudflare so concurrent
+  // requests cannot overshoot the caps, and roll the counters back if
+  // Cloudflare fails so an upstream outage never burns anyone's daily quota.
+  const mints = await redis(["INCR", mintKey(caller)]);
+  if (mints === 1) await redis(["EXPIRE", mintKey(caller), 86_400]);
+  if (typeof mints !== "number" || mints > TURN_MINTS_PER_ACCOUNT_PER_DAY) {
+    if (typeof mints === "number") await redis(["DECR", mintKey(caller)]);
+    return null;
+  }
+  const all = await redis(["INCR", globalMintKey()]);
+  if (all === 1) await redis(["EXPIRE", globalMintKey(), 86_400]);
+  if (typeof all !== "number" || all > TURN_MINTS_PER_DAY) {
+    await redis(["DECR", mintKey(caller)]);
+    if (typeof all === "number") await redis(["DECR", globalMintKey()]);
+    return null;
+  }
 
   const servers = await turnServers();
-  if (!servers) return null;
+  if (!servers) {
+    await Promise.all([
+      redis(["DECR", mintKey(caller)]),
+      redis(["DECR", globalMintKey()]),
+    ]);
+    return null;
+  }
 
-  const [mints, all] = await Promise.all([
-    redis(["INCR", mintKey(caller)]),
-    redis(["INCR", globalMintKey()]),
-  ]);
-  if (mints === 1) await redis(["EXPIRE", mintKey(caller), 86_400]);
-  if (all === 1) await redis(["EXPIRE", globalMintKey(), 86_400]);
   await redis(["SET", iceKey(room), JSON.stringify(servers), "EX", TURN_CACHE_SECONDS]);
   return servers;
 }
