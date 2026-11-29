@@ -31,6 +31,7 @@ import { CAPTION_CHANNEL, ROOM_FULL_ANSWER } from "./channel/listenerBroadcast";
 import { isNearBottom, parseCaptionMessage, TranscriptStore } from "./lib/captionSync";
 import {
   baseLanguage,
+  canonicalLanguage,
   nativeLanguageName,
   stringsFor,
   type ListenerStrings,
@@ -42,6 +43,7 @@ import {
   roomLangNote,
   type LangNote,
 } from "./lib/languagePicker";
+import { loadSavedRooms, removeSavedRoom, saveRoom } from "./lib/savedRooms";
 
 /// FALLBACK ONLY. The picker is normally filled from the room itself — the
 /// console publishes the languages it will serve and the phone offers exactly
@@ -91,6 +93,9 @@ const ROOM_WATCH_MS = 5000;
 const CAPTION_WAIT_MS = 8000;
 
 const codeEntry = document.getElementById("codeEntry") as HTMLInputElement;
+const savedRoomsEl = document.getElementById("savedRooms") as HTMLElement;
+const savedRoomsLabel = document.getElementById("savedRoomsLabel") as HTMLElement;
+const savedRoomsList = document.getElementById("savedRoomsList") as HTMLElement;
 const langSelect = document.getElementById("langSelect") as HTMLSelectElement;
 const cantHearBtn = document.getElementById("cantHear") as HTMLButtonElement;
 const langNote = document.getElementById("langNote") as HTMLElement;
@@ -235,6 +240,7 @@ function applyLanguage(code: string): void {
   greetingAltEl.textContent = others.join(" · ");
 
   codeLabel.textContent = strings.roomCodeLabel;
+  savedRoomsLabel.textContent = strings.recentRoomsLabel;
   langLabel.textContent = strings.languageLabel;
   joinBtn.textContent = strings.joinButton;
   joinNote.textContent = strings.joinNote;
@@ -250,6 +256,7 @@ function applyLanguage(code: string): void {
   setTally(tallyKey);
   setSound(soundOn);
   if (captionKey) setCaptionPlaceholder(captionKey);
+  renderSavedRooms();
   renderCantHear();
 }
 
@@ -372,6 +379,10 @@ function showListening(): void {
   // Someone who reads no English still recognizes their language here.
   liveLang.textContent = selectedLanguageName();
   liveRoom.textContent = room ? `ROOM ${room}` : "";
+  if (room) {
+    saveRoom(room, langSelect.value);
+    renderSavedRooms();
+  }
   // Only on the way onto the panel. This also runs when a connection that
   // wobbled through `disconnected` settles back to `connected` on the same
   // peer, and resetting the pane then wiped the sermon out from under a
@@ -392,6 +403,7 @@ function showJoin(): void {
   captionKey = null;
   autoScroll = true;
   updateJumpLatest();
+  renderSavedRooms();
   // A fresh join starts silent, exactly like the first one: the reason sound
   // is off by default is that a phone must never announce itself in a quiet
   // room, and that is no less true the second time.
@@ -404,6 +416,73 @@ function selectedLanguageName(): string {
   const option = langSelect.selectedOptions[0];
   const fallback = option?.dataset["englishName"] ?? option?.textContent ?? langSelect.value;
   return nativeLanguageName(langSelect.value, fallback);
+}
+/// Language remembered for a saved room the congregant just tapped, held until
+/// that room's feed list arrives so it survives switching away from a room with
+/// a narrower menu.
+let pendingSavedLang: string | null = null;
+
+function findLanguageOption(code: string): string | null {
+  const target = canonicalLanguage(code);
+  for (const option of langSelect.options) {
+    if (option.value === code || canonicalLanguage(option.value) === target) {
+      return option.value;
+    }
+  }
+  return null;
+}
+
+/// MARK: Recent rooms (lib/savedRooms)
+///
+/// Previously joined codes sit under the code input so regulars rejoin in one
+/// tap without retyping every Sunday. Hidden when there is nothing stored.
+function renderSavedRooms(): void {
+  const rooms = loadSavedRooms();
+  savedRoomsEl.hidden = rooms.length === 0;
+  if (rooms.length === 0) {
+    savedRoomsList.replaceChildren();
+    return;
+  }
+  const current = normalizeRoomCode(codeEntry.value);
+  const chips = rooms.map((entry) => {
+    const chip = document.createElement("div");
+    chip.className = entry.code === current ? "saved-room active" : "saved-room";
+
+    const pick = document.createElement("button");
+    pick.type = "button";
+    pick.className = "saved-room-pick";
+    pick.textContent = entry.code;
+    if (entry.code === current) pick.setAttribute("aria-current", "true");
+    pick.addEventListener("click", () => {
+      codeEntry.value = entry.code;
+      if (entry.lang) {
+        pendingSavedLang = entry.lang;
+        const direct = findLanguageOption(entry.lang);
+        if (direct) {
+          langSelect.value = direct;
+          applyLanguage(direct);
+        }
+      } else {
+        pendingSavedLang = null;
+      }
+      void refreshLanguages(entry.code);
+      renderSavedRooms();
+    });
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "saved-room-remove";
+    remove.textContent = "×";
+    remove.setAttribute("aria-label", strings.removeSavedRoom(entry.code));
+    remove.addEventListener("click", () => {
+      removeSavedRoom(entry.code);
+      renderSavedRooms();
+    });
+
+    chip.append(pick, remove);
+    return chip;
+  });
+  savedRoomsList.replaceChildren(...chips);
 }
 
 /// The room whose languages are currently in the picker, so re-typing the same
@@ -419,10 +498,15 @@ let offeredRoom: string | null = null;
 /// they typed the last character of the code would be its own bug.
 function fillLanguages(list: RoomFeed[], note: LangNote): void {
   const chosen = langSelect.value;
+  const savedTarget = pendingSavedLang;
+  pendingSavedLang = null;
   langSelect.replaceChildren(...list.map((l) => el("option", l.code, l.name, l.onDemand === true)));
   // Compared as languages, not as strings: a Norwegian phone says "nb-NO" and
   // the menu says "no", and a prefix match between the two found nothing.
-  const keep = pickSelectedLanguage(list, chosen, navigator.language);
+  const savedMatch = savedTarget
+    ? list.find((l) => l.code === savedTarget || canonicalLanguage(l.code) === canonicalLanguage(savedTarget))
+    : undefined;
+  const keep = savedMatch?.code ?? pickSelectedLanguage(list, chosen, navigator.language);
   if (keep) langSelect.value = keep;
   setLangNote(note);
   // The picker's own selection is what the page speaks, so refilling it can
@@ -781,18 +865,25 @@ setSound(false);
 // Choosing a language chooses the language of the page around it. It also
 // changes what the note under the picker has to say, because that note answers
 // a question about the CHOICE — applyLanguage re-renders it either way.
-langSelect.addEventListener("change", () => applyLanguage(langSelect.value));
+langSelect.addEventListener("change", () => {
+  pendingSavedLang = null;
+  applyLanguage(langSelect.value);
+});
 
 codeEntry.addEventListener("input", () => {
   const room = normalizeRoomCode(codeEntry.value);
   if (room) void refreshLanguages(room);
+  renderSavedRooms();
 });
 
 // Prefill from the join URL the console shows, so scanning or tapping the link
 // is a one-tap join.
 const params = new URLSearchParams(location.search);
 const fromUrl = params.get("room");
-if (fromUrl) codeEntry.value = fromUrl.toUpperCase();
+if (fromUrl) {
+  codeEntry.value = fromUrl.toUpperCase();
+  renderSavedRooms();
+}
 const langFromUrl = params.get("lang");
 if (langFromUrl && LISTEN_LANGUAGES.some((l) => l.code === langFromUrl)) {
   langSelect.value = langFromUrl;
@@ -1156,6 +1247,8 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
     if (answer) {
       await pc.setRemoteDescription({ type: "answer", sdp: answer });
       log("answer applied");
+      saveRoom(room, language);
+      renderSavedRooms();
       return;
     }
     await new Promise((r) => setTimeout(r, ANSWER_POLL_MS));

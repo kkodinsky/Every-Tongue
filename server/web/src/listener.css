@@ -233,6 +233,78 @@ body {
   color: var(--muted);
 }
 
+/* MARK: Recent rooms
+
+   Previously joined codes in JetBrains Mono (telemetry register), calm paper
+   chips so the page's single flame stays on the primary action. Both the code
+   tap target and the remove button stay >=48px tall for thumbs in a pew. */
+.saved-rooms {
+  margin: -4px 0 18px;
+}
+
+.saved-rooms[hidden] {
+  display: none;
+}
+
+.saved-rooms .silkscreen {
+  margin-bottom: 8px;
+}
+
+.saved-rooms-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.saved-room {
+  display: inline-flex;
+  align-items: stretch;
+  background: var(--paper);
+  border: 1.5px solid var(--hairline-strong);
+  border-radius: var(--radius);
+  transition: border-color 140ms var(--ease-out);
+}
+
+.saved-room.active {
+  border-color: var(--ink);
+}
+
+.saved-room-pick {
+  font: 600 16px/1 var(--mono);
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+  color: var(--ink);
+  border: 0;
+  border-radius: calc(var(--radius) - 1.5px) 0 0 calc(var(--radius) - 1.5px);
+  padding: 0 14px;
+  min-height: 48px;
+}
+
+.saved-room-pick:hover {
+  background: var(--surface);
+}
+
+.saved-room-remove {
+  font: 500 18px/1 var(--sans);
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+  border-left: 1px solid var(--hairline);
+  border-radius: 0 calc(var(--radius) - 1.5px) calc(var(--radius) - 1.5px) 0;
+  padding: 0;
+  min-width: 44px;
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.saved-room-remove:hover {
+  color: var(--ink);
+  background: var(--surface);
+}
+
 .lang-select {
   width: 100%;
   font: 500 17px/1.2 var(--sans);
