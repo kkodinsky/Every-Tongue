@@ -524,12 +524,13 @@ internal rigs). Mobile-first, controls ≥56px:
   while reading captions silently (released once sound is on or on leave). On a
   first mobile visit outside standalone mode, a calm paper-on-surface section
   under the join form (never competing with the single flame CTA and hidden on
-  the live panel) offers localized Home Screen guidance — two-step Share
-  instructions on iOS Safari (excluding third-party/in-app webviews) or a
-  one-tap install button on Android Chrome — and stays dismissed once
-  acknowledged. Note: on iOS, standalone Home Screen storage is isolated from
-  Safari, so saved room codes are kept separately inside the installed app and
-  lock-screen audio in standalone mode still awaits non-beta iOS confirmation.
+  on the live panel) offers localized Home Screen guidance — Share → Add to Home
+  Screen on iOS Safari (excluding third-party/in-app webviews) or a one-tap
+  install button on Android Chrome — and stays visible until dismissed
+  ("Got it") or installed. Note: on iOS, standalone Home Screen storage is
+  isolated from Safari, so saved room codes are kept separately inside the
+  installed app and lock-screen audio in standalone mode still awaits non-beta
+  iOS confirmation.
 - There is no test rig on the page. The volunteers' lock-screen tester, once a
   dashed `Diagnostics` disclosure, is gone (2026-08-30, decisions log): its log
   lines went to the browser console, and the page carries only what a
