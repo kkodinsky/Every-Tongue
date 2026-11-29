@@ -576,7 +576,10 @@ describe("ListenerBroadcast", () => {
     await settle();
     const channel = peers[0]!.openCaptions();
     await settle();
-    expect(channel.sent.map((s) => JSON.parse(s))).toContainEqual({ lines });
+    expect(channel.sent.map((s) => JSON.parse(s))).toContainEqual({
+      lines,
+      sessionId: expect.any(String),
+    });
     broadcast.stop();
   });
 
@@ -632,7 +635,43 @@ describe("ListenerBroadcast", () => {
     // Same text, sent again — the phone asked, so the skip is deliberately
     // bypassed rather than trusting an earlier send that may never have landed.
     expect(channel.sent).toHaveLength(2);
-    expect(JSON.parse(channel.sent[1]!)).toEqual({ lines });
+    expect(JSON.parse(channel.sent[1]!)).toEqual({
+      lines,
+      sessionId: expect.any(String),
+    });
+    broadcast.stop();
+  });
+
+  it("ignores repeated resync requests from the same peer within the cooldown window", async () => {
+    let clock = 10_000;
+    const lines: CaptionLine[] = [{ id: 0, text: "steady", isFinal: true }];
+    const { broadcast, peers } = harness({
+      offers: [[offer("aaaaaaaa", "en")]],
+      captions: () => lines,
+      now: () => clock,
+    });
+    broadcast.start();
+    await settle();
+    const channel = peers[0]!.openCaptions();
+    await settle();
+    expect(channel.sent).toHaveLength(1);
+
+    // First resync is accepted.
+    channel.receive(JSON.stringify({ resync: true }));
+    await settle();
+    expect(channel.sent).toHaveLength(2);
+
+    // Second resync 1s later is ignored.
+    clock += 1_000;
+    channel.receive(JSON.stringify({ resync: true }));
+    await settle();
+    expect(channel.sent).toHaveLength(2);
+
+    // After the 5s cooldown expires, resync is accepted again.
+    clock += 5_000;
+    channel.receive(JSON.stringify({ resync: true }));
+    await settle();
+    expect(channel.sent).toHaveLength(3);
     broadcast.stop();
   });
 
@@ -646,7 +685,12 @@ describe("ListenerBroadcast", () => {
     await settle();
     const channel = peers[0]!.openCaptions();
     await settle();
-    expect(JSON.parse(channel.sent[0]!)).toEqual({ lines: [{ id: 0, text: "Hello", isFinal: false }] });
+    const firstFrame = JSON.parse(channel.sent[0]!);
+    expect(firstFrame).toEqual({
+      lines: [{ id: 0, text: "Hello", isFinal: false }],
+      sessionId: expect.any(String),
+    });
+    const sessionId = firstFrame.sessionId;
 
     lines = [
       { id: 0, text: "Hello world.", isFinal: true },
@@ -658,6 +702,7 @@ describe("ListenerBroadcast", () => {
         { id: 0, text: "Hello world.", isFinal: true },
         { id: 1, text: "Second line.", isFinal: true },
       ],
+      sessionId,
     });
 
     // Phone wakes up and asks for a resync from line 1 onward.
@@ -665,6 +710,7 @@ describe("ListenerBroadcast", () => {
     await settle();
     expect(JSON.parse(channel.sent[2]!)).toEqual({
       patch: [{ id: 1, text: "Second line.", isFinal: true }],
+      sessionId,
     });
     broadcast.stop();
   });

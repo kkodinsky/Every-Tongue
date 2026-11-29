@@ -692,6 +692,8 @@ function insertCaptionNode(id: number, node: HTMLElement): void {
 /// Every failure is contained — a malformed payload leaves the last good text
 /// on screen. A reader with no earbuds has nothing else, so the pane must not
 /// be able to blank itself.
+let liveRegionTimer: number | null = null;
+
 function applyCaptions(data: unknown): void {
   const msg = parseCaptionMessage(data);
   if (!msg) return;
@@ -717,6 +719,19 @@ function applyCaptions(data: unknown): void {
   // Real words are on screen now, so a later language change must re-typeset
   // the chrome and leave the sermon alone.
   captionKey = null;
+
+  // Suppress live-region announcements during bulk history hydration (e.g.
+  // late join or multi-line catch-up) so VoiceOver does not queue the entire
+  // sermon backlog to read aloud. Single live utterances still announce.
+  const bulkHydration = result.changed.length > 1;
+  if (bulkHydration) {
+    captionsEl.setAttribute("aria-live", "off");
+    if (liveRegionTimer !== null) clearTimeout(liveRegionTimer);
+    liveRegionTimer = window.setTimeout(() => {
+      liveRegionTimer = null;
+      captionsEl.setAttribute("aria-live", "polite");
+    }, 0);
+  }
 
   for (const id of result.removed) {
     const node = captionNodes.get(id);

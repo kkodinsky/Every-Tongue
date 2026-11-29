@@ -30,6 +30,7 @@ import type { CaptionLine } from "../lib/captionBuffer";
 import {
   buildCaptionMessages,
   buildResyncMessages,
+  MAX_CAPTION_CHUNK_BYTES,
   type CaptionSyncCursor,
 } from "../lib/captionSync";
 import type { KeyValueStorage } from "../lib/settings";
@@ -57,6 +58,11 @@ export const MAX_LISTENERS = 40;
 /// running. Not an SDP, so no phone can mistake it for one; the server only
 /// checks that an answer is a non-empty string.
 export const ROOM_FULL_ANSWER = "x-every-tongue:room-full";
+
+/// Minimum gap between accepted `{ resync: true }` requests from the same peer,
+/// so a looping or misbehaving phone cannot force a full transcript resend
+/// every second.
+export const RESYNC_COOLDOWN_MS = 5_000;
 
 /// How long a joining phone may hold a listener slot without connecting.
 const CONNECT_TIMEOUT_MS = 45_000;
@@ -182,12 +188,18 @@ export class ListenerBroadcast {
       /// value with `resyncPending: true` requests a full chunked sync.
       resyncPending?: boolean;
       resyncFromId?: number;
+      /// When this phone's last resync request was accepted (cooldown guard).
+      lastResyncAtMs?: number;
       /// Reached `connected` at least once (see CONNECT_TIMEOUT_MS).
       everConnected?: boolean;
       /// When this phone last said it could not hear.
       cantHearAtMs?: number;
     }
   >();
+  /// Unique id for this console session's caption stream. Included on every
+  /// caption frame so phones reliably clear prior lines after a console reload
+  /// or room restart without guessing from opening text.
+  private captionSessionId = generateHostSecret();
   private polling = false;
   private roomCode: string | null = null;
   /// The secret this console holds its room with (api/signal.ts, claim-room).
@@ -237,6 +249,7 @@ export class ListenerBroadcast {
     // random code is never reopened, so a secret kept for it would be one more
     // localStorage entry per service, forever — minted here and forgotten.
     this.hostSecret = permanent ? this.hostSecretFor(permanent) : generateHostSecret();
+    this.captionSessionId = generateHostSecret();
     this.permanent = permanent !== null;
     this.polling = true;
     void this.pollLoop();
@@ -569,8 +582,8 @@ export class ListenerBroadcast {
       try {
         const lines = this.deps.captions(entry.language);
         const { messages, cursor } = entry.resyncPending
-          ? buildResyncMessages(lines, entry.resyncFromId)
-          : buildCaptionMessages(lines, entry.sentCaptions);
+          ? buildResyncMessages(lines, entry.resyncFromId, MAX_CAPTION_CHUNK_BYTES, this.captionSessionId)
+          : buildCaptionMessages(lines, entry.sentCaptions, MAX_CAPTION_CHUNK_BYTES, this.captionSessionId);
         // Identical text is not resent: the pane is idle between utterances,
         // and a phone re-rendering the same lines every second would fight the
         // reader's own scroll position.
@@ -666,6 +679,11 @@ export class ListenerBroadcast {
           if (body["resync"] !== true) return;
           const live = this.peers.get(offer.peer);
           if (live) {
+            const now = this.deps.now?.() ?? Date.now();
+            if (live.lastResyncAtMs !== undefined && now - live.lastResyncAtMs < RESYNC_COOLDOWN_MS) {
+              return;
+            }
+            live.lastResyncAtMs = now;
             delete live.sentCaptions;
             live.resyncPending = true;
             if (typeof body["fromId"] === "number") {

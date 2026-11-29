@@ -68,22 +68,26 @@ function packFrames(
   lines: CaptionLine[],
   firstKey: "lines" | "patch",
   maxBytes: number,
+  sessionId?: string,
 ): string[] {
+  const sidField = sessionId ? `,"sessionId":${JSON.stringify(sessionId)}` : "";
+  const sidBytes = sidField ? utf8Bytes(sidField) : 0;
   if (lines.length === 0) {
-    return firstKey === "lines" ? [JSON.stringify({ lines: [] })] : [];
+    return firstKey === "lines" ? [`{"lines":[]${sidField}}`] : [];
   }
   const frames: string[] = [];
   let key: "lines" | "patch" = firstKey;
   let chunk: string[] = [];
-  // Wrapper overhead: `{"lines":[]}` or `{"patch":[]}` is 12 ASCII bytes.
-  let bytes = 12;
+  // Wrapper overhead: `{"lines":[]}` or `{"patch":[]}` is 12 ASCII bytes plus optional sessionId.
+  const baseBytes = 12 + sidBytes;
+  let bytes = baseBytes;
 
   const flush = () => {
     if (chunk.length === 0) return;
-    frames.push(`{"${key}":[${chunk.join(",")}]}`);
+    frames.push(`{"${key}":[${chunk.join(",")}]${sidField}}`);
     key = "patch";
     chunk = [];
-    bytes = 12;
+    bytes = baseBytes;
   };
 
   for (const line of lines) {
@@ -107,12 +111,13 @@ export function buildCaptionMessages(
   lines: CaptionLine[],
   prev?: CaptionSyncCursor,
   maxBytes = MAX_CAPTION_CHUNK_BYTES,
+  sessionId?: string,
 ): { messages: string[]; cursor: CaptionSyncCursor } {
   const next = cursorFor(lines);
 
   if (lines.length === 0) {
     if (prev && prev.count === 0) return { messages: [], cursor: prev };
-    return { messages: [JSON.stringify({ lines: [] })], cursor: next };
+    return { messages: packFrames([], "lines", maxBytes, sessionId), cursor: next };
   }
 
   // Incremental path: the peer already has an earlier prefix of this same
@@ -136,12 +141,12 @@ export function buildCaptionMessages(
         delta.push(...lines);
       }
       if (delta.length === 0) return { messages: [], cursor: next };
-      return { messages: packFrames(delta, "patch", maxBytes), cursor: next };
+      return { messages: packFrames(delta, "patch", maxBytes, sessionId), cursor: next };
     }
   }
 
   // Full sync (initial join, resync, or session reset).
-  return { messages: packFrames(lines, "lines", maxBytes), cursor: next };
+  return { messages: packFrames(lines, "lines", maxBytes, sessionId), cursor: next };
 }
 
 /// Computes the wire frames for a listener's resync request. When `fromId` is
@@ -152,22 +157,23 @@ export function buildResyncMessages(
   lines: CaptionLine[],
   fromId?: number,
   maxBytes = MAX_CAPTION_CHUNK_BYTES,
+  sessionId?: string,
 ): { messages: string[]; cursor: CaptionSyncCursor } {
   if (typeof fromId === "number" && lines.length > 0) {
     const startIdx = lines.findIndex((l) => l.id >= fromId);
     if (startIdx !== -1 && lines[startIdx]!.id === fromId) {
       return {
-        messages: packFrames(lines.slice(startIdx), "patch", maxBytes),
+        messages: packFrames(lines.slice(startIdx), "patch", maxBytes, sessionId),
         cursor: cursorFor(lines),
       };
     }
   }
-  return buildCaptionMessages(lines, undefined, maxBytes);
+  return buildCaptionMessages(lines, undefined, maxBytes, sessionId);
 }
 
 export type CaptionMessage =
-  | { kind: "snapshot"; lines: CaptionLine[] }
-  | { kind: "patch"; lines: CaptionLine[] };
+  | { kind: "snapshot"; lines: CaptionLine[]; sessionId?: string }
+  | { kind: "patch"; lines: CaptionLine[]; sessionId?: string };
 
 function parseLines(raw: unknown): CaptionLine[] | null {
   if (!Array.isArray(raw)) return null;
@@ -186,10 +192,16 @@ export function parseCaptionMessage(data: unknown): CaptionMessage | null {
   try {
     const parsed = JSON.parse(String(data)) as Record<string, unknown>;
     if (!parsed || typeof parsed !== "object") return null;
+    const rawSid = parsed["sessionId"];
+    const sessionId = typeof rawSid === "string" && rawSid.length > 0 ? rawSid : undefined;
     const snapshot = parseLines(parsed["lines"]);
-    if (snapshot !== null) return { kind: "snapshot", lines: snapshot };
+    if (snapshot !== null) {
+      return sessionId ? { kind: "snapshot", lines: snapshot, sessionId } : { kind: "snapshot", lines: snapshot };
+    }
     const patch = parseLines(parsed["patch"]);
-    if (patch !== null) return { kind: "patch", lines: patch };
+    if (patch !== null) {
+      return sessionId ? { kind: "patch", lines: patch, sessionId } : { kind: "patch", lines: patch };
+    }
     return null;
   } catch {
     return null;
@@ -213,6 +225,7 @@ export interface TranscriptApplyResult {
 /// snapshots from an older console.
 export class TranscriptStore {
   private readonly byId = new Map<number, CaptionLine>();
+  private sessionId: string | null = null;
   readonly maxLines: number;
 
   constructor(maxLines = MAX_TRANSCRIPT_LINES) {
@@ -237,11 +250,27 @@ export class TranscriptStore {
 
   clear(): void {
     this.byId.clear();
+    this.sessionId = null;
   }
 
   apply(msg: CaptionMessage): TranscriptApplyResult {
     let reset = false;
     const removed: number[] = [];
+
+    // Authoritative session boundary: when the console sends a new sessionId
+    // (page reload or new room session), clear the previous transcript so old
+    // and new line ids can never interleave — even if both sermons start with
+    // similar words.
+    if (msg.sessionId) {
+      if (this.sessionId !== null && msg.sessionId !== this.sessionId) {
+        if (this.byId.size > 0) {
+          removed.push(...this.byId.keys());
+          this.byId.clear();
+          reset = true;
+        }
+      }
+      this.sessionId = msg.sessionId;
+    }
 
     if (msg.kind === "snapshot" && msg.lines.length === 0) {
       if (this.byId.size > 0) {
@@ -252,10 +281,9 @@ export class TranscriptStore {
       return { changed: [], removed, reset };
     }
 
-    // Detect a fresh session that restarted line ids from 0 (same room code,
-    // new Go Live): if a snapshot reuses an existing id with unrelated text,
-    // clear the previous sermon so the two do not interleave.
-    if (msg.kind === "snapshot" && msg.lines.length > 0 && this.byId.size > 0) {
+    // Legacy fallback for consoles that do not send sessionId: if a snapshot
+    // reuses an existing id with unrelated text, clear the previous sermon.
+    if (!msg.sessionId && msg.kind === "snapshot" && msg.lines.length > 0 && this.byId.size > 0) {
       const first = msg.lines[0]!;
       const existing = this.byId.get(first.id);
       if (

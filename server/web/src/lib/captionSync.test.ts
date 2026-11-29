@@ -193,6 +193,40 @@ describe("TranscriptStore", () => {
     expect(res.removed).toEqual([]);
   });
 
+  it("resets on a new sessionId even when the new opening line is a prefix of the old one", () => {
+    const store = new TranscriptStore();
+    store.apply({
+      kind: "snapshot",
+      sessionId: "sess-a",
+      lines: [
+        { id: 0, text: "Good morning everyone, welcome.", isFinal: true },
+        { id: 1, text: "Please open to Psalm 23.", isFinal: true },
+      ],
+    });
+    const res = store.apply({
+      kind: "snapshot",
+      sessionId: "sess-b",
+      lines: [{ id: 0, text: "Good morning", isFinal: false }],
+    });
+    expect(res.reset).toBe(true);
+    expect(res.removed).toEqual([0, 1]);
+    expect(store.lines).toEqual([{ id: 0, text: "Good morning", isFinal: false }]);
+  });
+
+  it("includes sessionId in packed frames while respecting the byte budget", () => {
+    const lines = [
+      { id: 0, text: "Alpha sentence.", isFinal: true },
+      { id: 1, text: "Beta sentence.", isFinal: true },
+    ];
+    const { messages } = buildCaptionMessages(lines, undefined, 120, "sess-42");
+    expect(messages.length).toBeGreaterThan(0);
+    for (const frame of messages) {
+      expect(new TextEncoder().encode(frame).byteLength).toBeLessThanOrEqual(120);
+      const parsed = parseCaptionMessage(frame);
+      expect(parsed?.sessionId).toBe("sess-42");
+    }
+  });
+
   it("enforces maxLines by trimming the oldest ids", () => {
     const store = new TranscriptStore(3);
     store.apply({
