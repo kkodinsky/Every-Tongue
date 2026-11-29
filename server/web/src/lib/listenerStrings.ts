@@ -141,8 +141,8 @@ const EN: ListenerStrings = {
   capNone: "This event isn’t sending the words — audio only.",
   jumpToLatest: "Jump to latest",
   installTitle: "Add to Home Screen",
-  installIosSteps: "Tap Share, then “Add to Home Screen” to open this in one tap next time.",
-  installAndroidNote: "Add this page to your home screen to open it in one tap next time.",
+  installIosSteps: "Tap Share (or ••• → Share), then “Add to Home Screen” to keep a shortcut on your phone.",
+  installAndroidNote: "Add this page to your home screen for quick access next time.",
   installButton: "Add to Home Screen",
   installDismiss: "Got it",
 };
