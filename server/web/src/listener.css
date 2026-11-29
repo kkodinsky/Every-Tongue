@@ -46,6 +46,9 @@
   --chassis-shadow:
     0 1px 2px rgba(32, 28, 22, 0.05),
     0 12px 32px rgba(32, 28, 22, 0.07);
+  --jump-shadow:
+    0 2px 6px rgba(32, 28, 22, 0.1),
+    0 8px 20px rgba(32, 28, 22, 0.12);
   --flame-glow:
     0 2px 6px rgba(228, 87, 46, 0.25),
     0 10px 28px rgba(228, 87, 46, 0.22);
@@ -115,6 +118,9 @@
     /* Depth stops being a cast shadow and becomes a machined edge catching
        the light, the way the console's chassis does. */
     --chassis-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    --jump-shadow:
+      0 4px 16px rgba(0, 0, 0, 0.45),
+      inset 0 1px 0 rgba(255, 255, 255, 0.06);
     --flame-glow: 0 2px 16px rgba(228, 87, 46, 0.3);
     --lamp-glow:
       0 0 22px rgba(255, 200, 117, 0.28),
@@ -227,6 +233,78 @@ body {
   color: var(--muted);
 }
 
+/* MARK: Recent rooms
+
+   Previously joined codes in JetBrains Mono (telemetry register), calm paper
+   chips so the page's single flame stays on the primary action. Both the code
+   tap target and the remove button stay >=48px tall for thumbs in a pew. */
+.saved-rooms {
+  margin: -4px 0 18px;
+}
+
+.saved-rooms[hidden] {
+  display: none;
+}
+
+.saved-rooms .silkscreen {
+  margin-bottom: 8px;
+}
+
+.saved-rooms-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.saved-room {
+  display: inline-flex;
+  align-items: stretch;
+  background: var(--paper);
+  border: 1.5px solid var(--hairline-strong);
+  border-radius: var(--radius);
+  transition: border-color 140ms var(--ease-out);
+}
+
+.saved-room.active {
+  border-color: var(--ink);
+}
+
+.saved-room-pick {
+  font: 600 16px/1 var(--mono);
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+  color: var(--ink);
+  border: 0;
+  border-radius: calc(var(--radius) - 1.5px) 0 0 calc(var(--radius) - 1.5px);
+  padding: 0 16px;
+  min-height: 56px;
+}
+
+.saved-room-pick:hover {
+  background: var(--surface);
+}
+
+.saved-room-remove {
+  font: 500 20px/1 var(--sans);
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+  border-left: 1px solid var(--hairline);
+  border-radius: 0 calc(var(--radius) - 1.5px) calc(var(--radius) - 1.5px) 0;
+  padding: 0;
+  min-width: 56px;
+  min-height: 56px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.saved-room-remove:hover {
+  color: var(--ink);
+  background: var(--surface);
+}
+
 .lang-select {
   width: 100%;
   font: 500 17px/1.2 var(--sans);
@@ -240,65 +318,8 @@ body {
   transition: border-color 140ms var(--ease-out);
 }
 
-/* MARK: Language rows
-
-   Each language is a button in its own script, and tapping it joins. Set in
-   the Voice: a language's name is spoken language, like the greeting. */
-.lang-list {
-  display: grid;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-
-/* The class sets display, which would otherwise beat the hidden attribute. */
-.lang-list[hidden] {
-  display: none;
-}
-
-.lang-list .lang-row {
-  width: 100%;
-  min-height: 62px;
-  padding: 13px 18px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  text-align: left;
-  font: 600 22px/1.15 var(--serif);
-  font-optical-sizing: auto;
-  letter-spacing: 0;
-}
-
-.lang-row .go {
-  font: 400 22px/1 var(--sans);
-  color: var(--muted);
-}
-
-/* The phone's own language: almost always the answer, so it carries the
-   page's one flame — the role Start listening had. */
-.lang-list .lang-row.mine {
-  background: var(--flame-strong);
-  border-color: var(--flame-strong);
-  color: var(--on-signal);
-  box-shadow: var(--flame-glow);
-}
-
-.lang-row.mine .go {
-  color: var(--on-signal);
-}
-
-.lang-list .lang-row:disabled {
-  background: var(--paper);
-  border-color: var(--hairline);
-  color: var(--dim);
-  box-shadow: none;
-}
-
-.lang-list .lang-more {
-  width: 100%;
-  background: transparent;
-  border-style: dashed;
-  color: var(--muted);
-  font-weight: 500;
+#langNote {
+  margin: -6px 0 16px;
 }
 
 /* MARK: Can't hear?
@@ -522,8 +543,12 @@ select:focus-visible {
    The words are what this page is for, so they are set as reading matter — the
    Voice at the size of a service bulletin, not a caption strip pinned under a
    video. Someone with no earbuds follows the whole sermon here. */
-.listen-captions {
+.captions-wrap {
+  position: relative;
   margin-top: 18px;
+}
+
+.listen-captions {
   padding: 18px 20px;
   max-height: 46vh;
   overflow-y: auto;
@@ -537,6 +562,41 @@ select:focus-visible {
   /* Momentum scrolling without the page rubber-banding behind it. */
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+}
+
+/* Subtle floating button shown only while the reader has scrolled up into
+   earlier lines. Uses paper-on-surface contrast (never a signal color) and
+   standard rectangular radius (pill radius is reserved for the CONNECTED tally),
+   centered via inset-inline so button:active's scale transform never shifts it. */
+.jump-latest {
+  position: absolute;
+  bottom: 12px;
+  inset-inline: 0;
+  margin-inline: auto;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 14px 20px;
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+  border: 1.5px solid var(--hairline-strong);
+  box-shadow: var(--jump-shadow);
+  font: 600 15px/1 var(--sans);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  animation: surface-in var(--t-surface) var(--ease-out);
+}
+
+.jump-latest:hover {
+  border-color: var(--muted);
+}
+
+.jump-latest[hidden] {
+  display: none;
 }
 
 .listen-captions > div + div {

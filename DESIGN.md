@@ -478,13 +478,15 @@ internal rigs). Mobile-first, controls ≥56px:
 - **The greeting speaks first:** enormous Piazzolla *Tere tulemast*, with the
   other scripts on the alt line (*Welcome · Добро пожаловать*). The big line is
   whichever language the page is currently speaking.
-- **Join:** room code (large mono, paper-recessed), then the languages as
-  **rows, each in its own script, in the Voice — tapping one joins**
-  (`lib/languageRows`). The phone's own language comes first and carries the
-  page's one flame; then the languages the service is already speaking; the
-  rest fold behind a dashed "Other languages · N" row. One reassurance line.
-  Until a code is in the field there is no room to join, and the page shows
-  the language select and the flame-filled **Start listening** as before.
+- **Join:** room code (large mono, paper-recessed), an optional **Recent rooms**
+  row directly underneath (hidden until the phone has joined at least once;
+  paper-on-surface chips in mono with a ≥56px code target and ≥56px remove
+  button, filling the code and restoring that room's last-used language on tap),
+  language select (populated from the room once a code is known, each language
+  in its own script), one note line under the picker, and the page's one lit
+  action — a flame-filled **Start listening**. Choosing a language re-typesets
+  the page immediately without joining; tapping **Start listening** joins. One
+  reassurance line below.
 - **A language nobody is speaking yet reads exactly like one that is.** The
   picker offers every language the page can speak, and the console starts a
   feed for whichever is chosen. No badge, no "(not running)" in the option —
@@ -496,10 +498,14 @@ internal rigs). Mobile-first, controls ≥56px:
   broken one.
 - **Listening:** a candle-gold CONNECTED pill (pill radius — the one place
   the system softens fully), "Вы слушаете на языке *Русский*" in big serif,
-  room tag in small mono, ghost **Leave quietly**. The stall watch polls
-  the receiver's real sample counter every 3s: amber `No audio` /
-  `Reconnecting`, red `Lost signal` — silence is as loud here as on the
-  console.
+  room tag in small mono, ghost **Leave quietly**. The caption pane holds the
+  full sermon transcript so congregants can scroll back through earlier
+  sentences; auto-scroll follows live while near the bottom and pauses when
+  reading upward, revealing a rectangular (`var(--radius)`, ≥56px,
+  paper-on-surface) **Jump to latest** button anchored at the bottom of the
+  pane. The stall watch polls the receiver's real sample counter every 3s:
+  amber `No audio` / `Reconnecting`, red `Lost signal` — silence is as loud
+  here as on the console.
 - **"Can't hear?"** — a quiet underlined link under the sound control, shown
   only while sound is on. It tells the console over the caption channel, and
   says "The sound desk has been told" only once the console answers; an older
@@ -578,3 +584,4 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-11-13 | Language rows replace the dropdown once the room is known | The join asked the person least able to cope to open a 21-item native menu that started on English, then find a second button. A scanned QR already carries the room; the one remaining question is the language, so the answer is the button |
 | 2026-11-13 | Listeners can tell the desk they cannot hear | The pews know before the booth does. Reported as an amber line and a log entry, never acted on: one dead earbud must not look like a dead feed. The 21 translations of the three new listener strings were written by Claude and have not been checked by native speakers |
 | 2026-11-22 | The event log is kept, and past sessions are read in its own well | After a service where one language stalled, the log that would have explained it was 50 lines in a browser that had since been reloaded. Lines now go to the organization's account. Reading them back is a button in the log's head, not a screen: Kyler rejects information-heavy UI, and a history page would be a second place to look for the same telemetry. Not built: search, export, and the lines written outside a session (sound check, device warnings), which are stored but only reachable by query |
+| 2026-11-29 | Restore classic language dropdown + Start listening button | The auto-joining language rows (2026-11-13) were confusing in practice: tapping a language joined immediately instead of letting the congregant preview/choose their language and confirm with an explicit Start listening button. Restored the `<select>` + flame-filled **Start listening** flow for all states (room-aware options, live languages first, on-demand note underneath) |

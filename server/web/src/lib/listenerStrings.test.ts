@@ -80,6 +80,9 @@ describe("listener strings", () => {
       // ...and answered in that language, not passed through from English.
       expect(strings.joinButton, code).not.toBe("Start listening");
       expect(strings.tallyConnected, code).not.toBe("Connected");
+      expect(strings.recentRoomsLabel, code).not.toBe("Recent rooms");
+      expect(strings.removeSavedRoom("A3B4C6"), code).toContain("A3B4C6");
+      expect(strings.removeSavedRoom("A3B4C6"), code).not.toBe("Remove A3B4C6");
     }
   });
 

@@ -19,10 +19,9 @@
 export interface ListenerStrings {
   greeting: string;
   roomCodeLabel: string;
+  recentRoomsLabel: string;
+  removeSavedRoom: (code: string) => string;
   languageLabel: string;
-  /// The button that unfolds the languages this service is not already
-  /// speaking (listen.ts, the language rows).
-  otherLanguages: string;
   /// The quiet link under the sound control, and what it says once the
   /// console has confirmed it received the report.
   cantHear: string;
@@ -58,6 +57,9 @@ export interface ListenerStrings {
   capConnecting: string;
   capWaiting: string;
   capNone: string;
+  /// Shown when the listener has scrolled up into earlier transcript lines;
+  /// tapping jumps back to the bottom and resumes auto-scrolling.
+  jumpToLatest: string;
 }
 
 /// How each language writes its own name. Separate from the string tables
@@ -92,8 +94,9 @@ const NATIVE_NAMES: Record<string, string> = {
 const EN: ListenerStrings = {
   greeting: "Welcome",
   roomCodeLabel: "Room code",
+  recentRoomsLabel: "Recent rooms",
+  removeSavedRoom: (code) => `Remove ${code}`,
   languageLabel: "Language",
-  otherLanguages: "Other languages",
   cantHear: "Can’t hear?",
   cantHearSent: "The sound desk has been told.",
   joinButton: "Start listening",
@@ -130,13 +133,15 @@ const EN: ListenerStrings = {
   capConnecting: "Connecting the words…",
   capWaiting: "Waiting for the first words…",
   capNone: "This event isn’t sending the words — audio only.",
+  jumpToLatest: "Jump to latest",
 };
 
 const ET: Partial<ListenerStrings> = {
   greeting: "Tere tulemast",
   roomCodeLabel: "Ruumi kood",
+  recentRoomsLabel: "Viimased ruumid",
+  removeSavedRoom: (code) => `Eemalda ${code}`,
   languageLabel: "Keel",
-  otherLanguages: "Teised keeled",
   cantHear: "Ei kuule?",
   cantHearSent: "Helipulti on teavitatud.",
   joinButton: "Alusta kuulamist",
@@ -173,13 +178,15 @@ const ET: Partial<ListenerStrings> = {
   capConnecting: "Ühendan sõnu…",
   capWaiting: "Ootan esimesi sõnu…",
   capNone: "See üritus ei saada sõnu — ainult heli.",
+  jumpToLatest: "Viimaste juurde",
 };
 
 const RU: Partial<ListenerStrings> = {
   greeting: "Добро пожаловать",
   roomCodeLabel: "Код комнаты",
+  recentRoomsLabel: "Недавние комнаты",
+  removeSavedRoom: (code) => `Удалить ${code}`,
   languageLabel: "Язык",
-  otherLanguages: "Другие языки",
   cantHear: "Не слышно?",
   cantHearSent: "Звукорежиссёру сообщили.",
   joinButton: "Начать слушать",
@@ -216,13 +223,15 @@ const RU: Partial<ListenerStrings> = {
   capConnecting: "Подключаем слова…",
   capWaiting: "Ждём первых слов…",
   capNone: "Это мероприятие не передаёт слова — только звук.",
+  jumpToLatest: "К последнему",
 };
 
 const UK: Partial<ListenerStrings> = {
   greeting: "Ласкаво просимо",
   roomCodeLabel: "Код кімнати",
+  recentRoomsLabel: "Нещодавні кімнати",
+  removeSavedRoom: (code) => `Видалити ${code}`,
   languageLabel: "Мова",
-  otherLanguages: "Інші мови",
   cantHear: "Не чути?",
   cantHearSent: "Звукорежисера повідомлено.",
   joinButton: "Почати слухати",
@@ -259,13 +268,15 @@ const UK: Partial<ListenerStrings> = {
   capConnecting: "Підключаємо слова…",
   capWaiting: "Чекаємо перших слів…",
   capNone: "Цей захід не передає слова — лише звук.",
+  jumpToLatest: "До останнього",
 };
 
 const LV: Partial<ListenerStrings> = {
   greeting: "Laipni lūdzam",
   roomCodeLabel: "Telpas kods",
+  recentRoomsLabel: "Nesenās telpas",
+  removeSavedRoom: (code) => `Noņemt ${code}`,
   languageLabel: "Valoda",
-  otherLanguages: "Citas valodas",
   cantHear: "Nedzird?",
   cantHearSent: "Skaņu pultij ir paziņots.",
   joinButton: "Sākt klausīties",
@@ -302,13 +313,15 @@ const LV: Partial<ListenerStrings> = {
   capConnecting: "Savienojam vārdus…",
   capWaiting: "Gaidām pirmos vārdus…",
   capNone: "Šis pasākums nesūta vārdus — tikai skaņu.",
+  jumpToLatest: "Uz jaunāko",
 };
 
 const LT: Partial<ListenerStrings> = {
   greeting: "Sveiki atvykę",
   roomCodeLabel: "Kambario kodas",
+  recentRoomsLabel: "Naujausi kambariai",
+  removeSavedRoom: (code) => `Pašalinti ${code}`,
   languageLabel: "Kalba",
-  otherLanguages: "Kitos kalbos",
   cantHear: "Negirdite?",
   cantHearSent: "Garso pultui pranešta.",
   joinButton: "Pradėti klausytis",
@@ -345,13 +358,15 @@ const LT: Partial<ListenerStrings> = {
   capConnecting: "Jungiame žodžius…",
   capWaiting: "Laukiame pirmų žodžių…",
   capNone: "Šis renginys nesiunčia žodžių — tik garsą.",
+  jumpToLatest: "Į naujausius",
 };
 
 const FI: Partial<ListenerStrings> = {
   greeting: "Tervetuloa",
   roomCodeLabel: "Huoneen koodi",
+  recentRoomsLabel: "Viimeisimmät huoneet",
+  removeSavedRoom: (code) => `Poista ${code}`,
   languageLabel: "Kieli",
-  otherLanguages: "Muut kielet",
   cantHear: "Etkö kuule?",
   cantHearSent: "Äänipöytään on ilmoitettu.",
   joinButton: "Aloita kuuntelu",
@@ -388,13 +403,15 @@ const FI: Partial<ListenerStrings> = {
   capConnecting: "Yhdistetään sanoja…",
   capWaiting: "Odotetaan ensimmäisiä sanoja…",
   capNone: "Tämä tilaisuus ei lähetä sanoja — vain ääni.",
+  jumpToLatest: "Uusimpiin",
 };
 
 const SV: Partial<ListenerStrings> = {
   greeting: "Välkommen",
   roomCodeLabel: "Rumskod",
+  recentRoomsLabel: "Senaste rum",
+  removeSavedRoom: (code) => `Ta bort ${code}`,
   languageLabel: "Språk",
-  otherLanguages: "Andra språk",
   cantHear: "Hör du inget?",
   cantHearSent: "Ljudbordet har fått veta.",
   joinButton: "Börja lyssna",
@@ -431,13 +448,15 @@ const SV: Partial<ListenerStrings> = {
   capConnecting: "Kopplar upp orden…",
   capWaiting: "Väntar på de första orden…",
   capNone: "Det här evenemanget skickar inga ord — bara ljud.",
+  jumpToLatest: "Till senaste",
 };
 
 const NO: Partial<ListenerStrings> = {
   greeting: "Velkommen",
   roomCodeLabel: "Romkode",
+  recentRoomsLabel: "Nylige rom",
+  removeSavedRoom: (code) => `Fjern ${code}`,
   languageLabel: "Språk",
-  otherLanguages: "Andre språk",
   cantHear: "Hører du ingenting?",
   cantHearSent: "Lydbordet har fått beskjed.",
   joinButton: "Begynn å lytte",
@@ -474,13 +493,15 @@ const NO: Partial<ListenerStrings> = {
   capConnecting: "Kobler til ordene…",
   capWaiting: "Venter på de første ordene…",
   capNone: "Dette arrangementet sender ikke ord — bare lyd.",
+  jumpToLatest: "Til siste",
 };
 
 const DA: Partial<ListenerStrings> = {
   greeting: "Velkommen",
   roomCodeLabel: "Rumkode",
+  recentRoomsLabel: "Seneste rum",
+  removeSavedRoom: (code) => `Fjern ${code}`,
   languageLabel: "Sprog",
-  otherLanguages: "Andre sprog",
   cantHear: "Kan du ikke høre?",
   cantHearSent: "Lydpulten har fået besked.",
   joinButton: "Begynd at lytte",
@@ -517,13 +538,15 @@ const DA: Partial<ListenerStrings> = {
   capConnecting: "Forbinder ordene…",
   capWaiting: "Venter på de første ord…",
   capNone: "Dette arrangement sender ikke ord — kun lyd.",
+  jumpToLatest: "Til seneste",
 };
 
 const DE: Partial<ListenerStrings> = {
   greeting: "Willkommen",
   roomCodeLabel: "Raumcode",
+  recentRoomsLabel: "Letzte Räume",
+  removeSavedRoom: (code) => `${code} entfernen`,
   languageLabel: "Sprache",
-  otherLanguages: "Andere Sprachen",
   cantHear: "Nichts zu hören?",
   cantHearSent: "Die Tontechnik wurde informiert.",
   joinButton: "Zuhören starten",
@@ -560,13 +583,15 @@ const DE: Partial<ListenerStrings> = {
   capConnecting: "Die Worte werden verbunden…",
   capWaiting: "Warte auf die ersten Worte…",
   capNone: "Diese Veranstaltung sendet keine Worte — nur Ton.",
+  jumpToLatest: "Zum Aktuellen",
 };
 
 const ES: Partial<ListenerStrings> = {
   greeting: "Bienvenido",
   roomCodeLabel: "Código de sala",
+  recentRoomsLabel: "Salas recientes",
+  removeSavedRoom: (code) => `Quitar ${code}`,
   languageLabel: "Idioma",
-  otherLanguages: "Otros idiomas",
   cantHear: "¿No se oye?",
   cantHearSent: "Se ha avisado a la mesa de sonido.",
   joinButton: "Empezar a escuchar",
@@ -603,13 +628,15 @@ const ES: Partial<ListenerStrings> = {
   capConnecting: "Conectando las palabras…",
   capWaiting: "Esperando las primeras palabras…",
   capNone: "Este evento no envía las palabras — solo audio.",
+  jumpToLatest: "Ir al final",
 };
 
 const PT: Partial<ListenerStrings> = {
   greeting: "Bem-vindo",
   roomCodeLabel: "Código da sala",
+  recentRoomsLabel: "Salas recentes",
+  removeSavedRoom: (code) => `Remover ${code}`,
   languageLabel: "Idioma",
-  otherLanguages: "Outros idiomas",
   cantHear: "Não se ouve?",
   cantHearSent: "A mesa de som foi avisada.",
   joinButton: "Começar a ouvir",
@@ -646,13 +673,15 @@ const PT: Partial<ListenerStrings> = {
   capConnecting: "Conectando as palavras…",
   capWaiting: "Esperando as primeiras palavras…",
   capNone: "Este evento não envia as palavras — apenas áudio.",
+  jumpToLatest: "Ir para o mais recente",
 };
 
 const FR: Partial<ListenerStrings> = {
   greeting: "Bienvenue",
   roomCodeLabel: "Code de salle",
+  recentRoomsLabel: "Salles récentes",
+  removeSavedRoom: (code) => `Supprimer ${code}`,
   languageLabel: "Langue",
-  otherLanguages: "Autres langues",
   cantHear: "Vous n’entendez rien ?",
   cantHearSent: "La régie son a été prévenue.",
   joinButton: "Commencer à écouter",
@@ -690,13 +719,15 @@ const FR: Partial<ListenerStrings> = {
   capConnecting: "Connexion des mots…",
   capWaiting: "En attente des premiers mots…",
   capNone: "Cet événement n’envoie pas les mots — audio uniquement.",
+  jumpToLatest: "Aller au dernier",
 };
 
 const IT: Partial<ListenerStrings> = {
   greeting: "Benvenuto",
   roomCodeLabel: "Codice sala",
+  recentRoomsLabel: "Sale recenti",
+  removeSavedRoom: (code) => `Rimuovi ${code}`,
   languageLabel: "Lingua",
-  otherLanguages: "Altre lingue",
   cantHear: "Non si sente?",
   cantHearSent: "La regia audio è stata avvisata.",
   joinButton: "Inizia ad ascoltare",
@@ -733,13 +764,15 @@ const IT: Partial<ListenerStrings> = {
   capConnecting: "Collegamento delle parole…",
   capWaiting: "In attesa delle prime parole…",
   capNone: "Questo evento non invia le parole — solo audio.",
+  jumpToLatest: "Vai agli ultimi",
 };
 
 const ZH: Partial<ListenerStrings> = {
   greeting: "欢迎",
   roomCodeLabel: "房间代码",
+  recentRoomsLabel: "最近加入的房间",
+  removeSavedRoom: (code) => `移除 ${code}`,
   languageLabel: "语言",
-  otherLanguages: "其他语言",
   cantHear: "听不到？",
   cantHearSent: "已通知音控台。",
   joinButton: "开始收听",
@@ -774,13 +807,15 @@ const ZH: Partial<ListenerStrings> = {
   capConnecting: "正在接入文字……",
   capWaiting: "等待第一句话……",
   capNone: "本次活动不发送文字——仅有声音。",
+  jumpToLatest: "跳到最新",
 };
 
 const JA: Partial<ListenerStrings> = {
   greeting: "ようこそ",
   roomCodeLabel: "ルームコード",
+  recentRoomsLabel: "最近のルーム",
+  removeSavedRoom: (code) => `${code} を削除`,
   languageLabel: "言語",
-  otherLanguages: "その他の言語",
   cantHear: "聞こえませんか？",
   cantHearSent: "音響卓に知らせました。",
   joinButton: "聴き始める",
@@ -816,13 +851,15 @@ const JA: Partial<ListenerStrings> = {
   capConnecting: "言葉を接続しています…",
   capWaiting: "最初の言葉を待っています…",
   capNone: "このイベントは文字を送っていません——音声のみです。",
+  jumpToLatest: "最新へ",
 };
 
 const KO: Partial<ListenerStrings> = {
   greeting: "환영합니다",
   roomCodeLabel: "방 코드",
+  recentRoomsLabel: "최근 방",
+  removeSavedRoom: (code) => `${code} 삭제`,
   languageLabel: "언어",
-  otherLanguages: "다른 언어",
   cantHear: "들리지 않나요?",
   cantHearSent: "음향 담당자에게 알렸습니다.",
   joinButton: "듣기 시작",
@@ -857,13 +894,15 @@ const KO: Partial<ListenerStrings> = {
   capConnecting: "자막을 연결하는 중…",
   capWaiting: "첫 자막을 기다리는 중…",
   capNone: "이 행사는 텍스트를 보내지 않습니다 — 소리만 제공됩니다.",
+  jumpToLatest: "최신으로",
 };
 
 const HI: Partial<ListenerStrings> = {
   greeting: "स्वागत है",
   roomCodeLabel: "रूम कोड",
+  recentRoomsLabel: "हाल के रूम",
+  removeSavedRoom: (code) => `${code} हटाएँ`,
   languageLabel: "भाषा",
-  otherLanguages: "अन्य भाषाएँ",
   cantHear: "सुनाई नहीं दे रहा?",
   cantHearSent: "साउंड डेस्क को बता दिया गया है।",
   joinButton: "सुनना शुरू करें",
@@ -900,13 +939,15 @@ const HI: Partial<ListenerStrings> = {
   capConnecting: "शब्द जोड़े जा रहे हैं…",
   capWaiting: "पहले शब्दों की प्रतीक्षा…",
   capNone: "यह कार्यक्रम शब्द नहीं भेज रहा — केवल आवाज़।",
+  jumpToLatest: "नवीनतम पर जाएँ",
 };
 
 const ID: Partial<ListenerStrings> = {
   greeting: "Selamat datang",
   roomCodeLabel: "Kode ruang",
+  recentRoomsLabel: "Ruang terakhir",
+  removeSavedRoom: (code) => `Hapus ${code}`,
   languageLabel: "Bahasa",
-  otherLanguages: "Bahasa lain",
   cantHear: "Tidak terdengar?",
   cantHearSent: "Meja suara sudah diberi tahu.",
   joinButton: "Mulai mendengarkan",
@@ -943,13 +984,15 @@ const ID: Partial<ListenerStrings> = {
   capConnecting: "Menyambungkan kata-kata…",
   capWaiting: "Menunggu kata pertama…",
   capNone: "Acara ini tidak mengirim kata — hanya suara.",
+  jumpToLatest: "Ke terbaru",
 };
 
 const VI: Partial<ListenerStrings> = {
   greeting: "Chào mừng",
   roomCodeLabel: "Mã phòng",
+  recentRoomsLabel: "Phòng gần đây",
+  removeSavedRoom: (code) => `Xóa ${code}`,
   languageLabel: "Ngôn ngữ",
-  otherLanguages: "Ngôn ngữ khác",
   cantHear: "Không nghe được?",
   cantHearSent: "Đã báo cho bàn âm thanh.",
   joinButton: "Bắt đầu nghe",
@@ -986,6 +1029,7 @@ const VI: Partial<ListenerStrings> = {
   capConnecting: "Đang kết nối lời…",
   capWaiting: "Đang chờ những lời đầu tiên…",
   capNone: "Sự kiện này không gửi lời — chỉ có âm thanh.",
+  jumpToLatest: "Đến mới nhất",
 };
 
 /// Norwegian arrives as "nb" from Azure and "no" from Gemini; both are the same

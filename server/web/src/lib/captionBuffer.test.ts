@@ -52,6 +52,53 @@ describe("CaptionBuffer", () => {
     buffer.applyDelta("text");
     buffer.reset();
     expect(buffer.lines).toEqual([]);
+    expect(buffer.history).toEqual([]);
+  });
+
+  it("retains full session history even after lines trims for the console", () => {
+    const buffer = new CaptionBuffer(2);
+    buffer.applyDelta("One.");
+    buffer.applyDelta("Two.");
+    buffer.applyDelta("Three.");
+    buffer.applyDelta("Four");
+    expect(buffer.lines.map((l) => l.text)).toEqual(["Three.", "Four"]);
+    expect(buffer.history.map((l) => l.text)).toEqual(["One.", "Two.", "Three.", "Four"]);
+    expect(buffer.history.map((l) => l.isFinal)).toEqual([true, true, true, false]);
+  });
+
+  it("trims history only past maxHistory", () => {
+    const buffer = new CaptionBuffer(2, 4);
+    for (let i = 1; i <= 6; i++) {
+      buffer.applyDelta(`Line ${i}.`);
+    }
+    expect(buffer.lines.map((l) => l.text)).toEqual(["Line 5.", "Line 6."]);
+    expect(buffer.history.map((l) => l.text)).toEqual([
+      "Line 3.",
+      "Line 4.",
+      "Line 5.",
+      "Line 6.",
+    ]);
+  });
+
+  it("finalizes sentences on CJK and Hindi sentence-final punctuation", () => {
+    const buffer = new CaptionBuffer();
+    buffer.applyDelta("起初神创造天地。");
+    buffer.applyDelta("こんにちは！");
+    buffer.applyDelta("नमस्ते।");
+    expect(buffer.lines.map((l) => [l.text, l.isFinal])).toEqual([
+      ["起初神创造天地。", true],
+      ["こんにちは！", true],
+      ["नमस्ते।", true],
+    ]);
+  });
+
+  it("gives each buffer instance a distinct sessionId and rotates it on reset", () => {
+    const a = new CaptionBuffer();
+    const b = new CaptionBuffer();
+    expect(a.sessionId).not.toBe(b.sessionId);
+    const before = a.sessionId;
+    a.reset();
+    expect(a.sessionId).not.toBe(before);
   });
 });
 

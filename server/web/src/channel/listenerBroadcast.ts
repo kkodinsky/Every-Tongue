@@ -27,6 +27,12 @@ import {
 } from "../lib/signaling";
 import { iceGathered } from "../lib/signaling";
 import type { CaptionLine } from "../lib/captionBuffer";
+import {
+  buildCaptionMessages,
+  buildResyncMessages,
+  MAX_CAPTION_CHUNK_BYTES,
+  type CaptionSyncCursor,
+} from "../lib/captionSync";
 import type { KeyValueStorage } from "../lib/settings";
 
 /// Name of the data channel a phone opens to read along. The PHONE opens it,
@@ -52,6 +58,11 @@ export const MAX_LISTENERS = 40;
 /// running. Not an SDP, so no phone can mistake it for one; the server only
 /// checks that an answer is a non-empty string.
 export const ROOM_FULL_ANSWER = "x-every-tongue:room-full";
+
+/// Minimum gap between accepted `{ resync: true }` requests from the same peer,
+/// so a looping or misbehaving phone cannot force a full transcript resend
+/// every second.
+export const RESYNC_COOLDOWN_MS = 5_000;
 
 /// How long a joining phone may hold a listener slot without connecting.
 const CONNECT_TIMEOUT_MS = 45_000;
@@ -119,6 +130,10 @@ export interface ListenerBroadcastDeps {
   /// along instead of listening. Same shape the console's own caption pane
   /// renders, so a line reads identically in the booth and in a pew.
   captions: (language: string) => CaptionLine[];
+  /// Optional per-feed session id (e.g. `CaptionBuffer.sessionId`), so phones
+  /// detect when an individual feed (such as an on-demand language) restarts
+  /// from line id 0 while the room stays open.
+  captionSessionId?: (language: string) => string | undefined;
   /// The languages this console is broadcasting, for the phone's picker.
   ///
   /// SYNCHRONOUS, deliberately, and NOT derived from feeds(): resolving a feed
@@ -164,20 +179,32 @@ export interface ListenerInfo {
 export class ListenerBroadcast {
   private readonly deps: ListenerBroadcastDeps;
   /// `captions` is the phone's data channel once it opens, and `sentCaptions`
-  /// the last payload written to it, so an unchanged pane costs nothing.
+  /// is the cursor of what was last written to it, so unchanged ticks cost
+  /// nothing and live updates send only incremental diffs.
   private readonly peers = new Map<
     string,
     {
       pc: RTCPeerConnection;
       language: string;
       captions?: RTCDataChannel;
-      sentCaptions?: string;
+      sentCaptions?: CaptionSyncCursor;
+      sentSessionId?: string;
+      /// Set when the phone asks for a resync; cleared once served. Undefined
+      /// value with `resyncPending: true` requests a full chunked sync.
+      resyncPending?: boolean;
+      resyncFromId?: number;
+      /// When this phone's last resync request was accepted (cooldown guard).
+      lastResyncAtMs?: number;
       /// Reached `connected` at least once (see CONNECT_TIMEOUT_MS).
       everConnected?: boolean;
       /// When this phone last said it could not hear.
       cantHearAtMs?: number;
     }
   >();
+  /// Unique id for this console session's caption stream. Included on every
+  /// caption frame so phones reliably clear prior lines after a console reload
+  /// or room restart without guessing from opening text.
+  private captionSessionId = generateHostSecret();
   private polling = false;
   private roomCode: string | null = null;
   /// The secret this console holds its room with (api/signal.ts, claim-room).
@@ -227,6 +254,7 @@ export class ListenerBroadcast {
     // random code is never reopened, so a secret kept for it would be one more
     // localStorage entry per service, forever — minted here and forgotten.
     this.hostSecret = permanent ? this.hostSecretFor(permanent) : generateHostSecret();
+    this.captionSessionId = generateHostSecret();
     this.permanent = permanent !== null;
     this.polling = true;
     void this.pollLoop();
@@ -557,13 +585,25 @@ export class ListenerBroadcast {
       const channel = entry.captions;
       if (!channel || channel.readyState !== "open") continue;
       try {
-        const payload = JSON.stringify({ lines: this.deps.captions(entry.language) });
+        const lines = this.deps.captions(entry.language);
+        const feedSessionId = this.deps.captionSessionId?.(entry.language);
+        const sessionId = feedSessionId
+          ? `${this.captionSessionId}:${feedSessionId}`
+          : this.captionSessionId;
+        const prevCursor = entry.sentSessionId === sessionId ? entry.sentCaptions : undefined;
+        const { messages, cursor } = entry.resyncPending
+          ? buildResyncMessages(lines, entry.resyncFromId, MAX_CAPTION_CHUNK_BYTES, sessionId)
+          : buildCaptionMessages(lines, prevCursor, MAX_CAPTION_CHUNK_BYTES, sessionId);
         // Identical text is not resent: the pane is idle between utterances,
         // and a phone re-rendering the same lines every second would fight the
         // reader's own scroll position.
-        if (payload === entry.sentCaptions) continue;
-        channel.send(payload);
-        entry.sentCaptions = payload;
+        for (const payload of messages) {
+          channel.send(payload);
+        }
+        entry.sentCaptions = cursor;
+        entry.sentSessionId = sessionId;
+        entry.resyncPending = false;
+        delete entry.resyncFromId;
       } catch (e) {
         console.warn(`[listeners] caption push failed: ${String(e)}`);
       }
@@ -649,7 +689,20 @@ export class ListenerBroadcast {
           }
           if (body["resync"] !== true) return;
           const live = this.peers.get(offer.peer);
-          if (live) delete live.sentCaptions;
+          if (live) {
+            const now = this.deps.now?.() ?? Date.now();
+            if (live.lastResyncAtMs !== undefined && now - live.lastResyncAtMs < RESYNC_COOLDOWN_MS) {
+              return;
+            }
+            live.lastResyncAtMs = now;
+            delete live.sentCaptions;
+            live.resyncPending = true;
+            if (typeof body["fromId"] === "number") {
+              live.resyncFromId = body["fromId"];
+            } else {
+              delete live.resyncFromId;
+            }
+          }
         } catch {
           // A listener cannot be trusted to send well-formed anything, and
           // there is nothing here worth failing over.

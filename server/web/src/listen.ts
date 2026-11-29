@@ -28,7 +28,7 @@ import {
 import { GEMINI_TARGETS, planReconnect } from "./lib/geminiLive";
 import type { Language } from "./lib/languages";
 import { CAPTION_CHANNEL, ROOM_FULL_ANSWER } from "./channel/listenerBroadcast";
-import type { CaptionLine } from "./lib/captionBuffer";
+import { isNearBottom, parseCaptionMessage, TranscriptStore } from "./lib/captionSync";
 import {
   baseLanguage,
   canonicalLanguage,
@@ -37,7 +37,13 @@ import {
   type ListenerStrings,
 } from "./lib/listenerStrings";
 import { soundIcon } from "./lib/soundIcon";
-import { languageRows } from "./lib/languageRows";
+import {
+  pickSelectedLanguage,
+  resolveLangNote,
+  roomLangNote,
+  type LangNote,
+} from "./lib/languagePicker";
+import { loadSavedRooms, removeSavedRoom, saveRoom } from "./lib/savedRooms";
 
 /// FALLBACK ONLY. The picker is normally filled from the room itself — the
 /// console publishes the languages it will serve and the phone offers exactly
@@ -87,11 +93,15 @@ const ROOM_WATCH_MS = 5000;
 const CAPTION_WAIT_MS = 8000;
 
 const codeEntry = document.getElementById("codeEntry") as HTMLInputElement;
+const savedRoomsEl = document.getElementById("savedRooms") as HTMLElement;
+const savedRoomsLabel = document.getElementById("savedRoomsLabel") as HTMLElement;
+const savedRoomsList = document.getElementById("savedRoomsList") as HTMLElement;
 const langSelect = document.getElementById("langSelect") as HTMLSelectElement;
-const langList = document.getElementById("langList") as HTMLElement;
 const cantHearBtn = document.getElementById("cantHear") as HTMLButtonElement;
 const langNote = document.getElementById("langNote") as HTMLElement;
 const captionsEl = document.getElementById("captions") as HTMLElement;
+const jumpLatestBtn = document.getElementById("jumpLatest") as HTMLButtonElement;
+const jumpLatestLabel = document.getElementById("jumpLatestLabel") as HTMLElement;
 const soundToggle = document.getElementById("soundToggle") as HTMLButtonElement;
 const soundIconEl = document.getElementById("soundIcon") as HTMLElement;
 const soundLabel = document.getElementById("soundToggleLabel") as HTMLElement;
@@ -149,12 +159,6 @@ type StatusKey =
   | "roomFull";
 let statusKey: StatusKey = "notJoined";
 
-type LangNote =
-  | { kind: "enterCode" }
-  | { kind: "one"; name: string }
-  | { kind: "many"; count: number }
-  | { kind: "unreadable" }
-  | { kind: "notOpen" };
 /// What the room said about itself, independent of which language is currently
 /// picked. Kept apart from what is DISPLAYED because a language nobody is
 /// speaking yet has a note of its own that overrides it — see renderLangNote.
@@ -206,24 +210,7 @@ function setLangNote(note: LangNote): void {
 /// Re-rendered on every picker change as well as every room refresh, because
 /// the answer depends on the selection and the selection moves under it.
 function renderLangNote(): void {
-  // The on-demand line tells the reader to press Start listening. With rows
-  // there is no such button — the tap IS the join, and the status says the
-  // language is starting the moment it is tapped.
-  if (selectedIsOnDemand() && !rowsShown()) {
-    langNote.textContent = strings.langNoteOnDemand;
-    return;
-  }
-  const note = langNoteState;
-  langNote.textContent =
-    note.kind === "one"
-      ? strings.langNoteOne(note.name)
-      : note.kind === "many"
-        ? strings.langNoteMany(note.count)
-        : note.kind === "unreadable"
-          ? strings.langNoteUnreadable
-          : note.kind === "notOpen"
-            ? strings.langNoteNotOpen
-            : strings.langNoteEnterCode;
+  langNote.textContent = resolveLangNote(langNoteState, selectedIsOnDemand(), strings);
 }
 
 /// Whether the picked language is one the console would have to start.
@@ -253,6 +240,7 @@ function applyLanguage(code: string): void {
   greetingAltEl.textContent = others.join(" · ");
 
   codeLabel.textContent = strings.roomCodeLabel;
+  savedRoomsLabel.textContent = strings.recentRoomsLabel;
   langLabel.textContent = strings.languageLabel;
   joinBtn.textContent = strings.joinButton;
   joinNote.textContent = strings.joinNote;
@@ -261,13 +249,14 @@ function applyLanguage(code: string): void {
 
   youListenEl.textContent = strings.youListen;
   leaveBtn.textContent = strings.leave;
+  jumpLatestLabel.textContent = strings.jumpToLatest;
 
   setStatus(statusKey);
   setLangNote(langNoteState);
   setTally(tallyKey);
   setSound(soundOn);
   if (captionKey) setCaptionPlaceholder(captionKey);
-  renderLanguageRows();
+  renderSavedRooms();
   renderCantHear();
 }
 
@@ -390,6 +379,10 @@ function showListening(): void {
   // Someone who reads no English still recognizes their language here.
   liveLang.textContent = selectedLanguageName();
   liveRoom.textContent = room ? `ROOM ${room}` : "";
+  if (room) {
+    saveRoom(room, langSelect.value);
+    renderSavedRooms();
+  }
   // Only on the way onto the panel. This also runs when a connection that
   // wobbled through `disconnected` settles back to `connected` on the same
   // peer, and resetting the pane then wiped the sermon out from under a
@@ -404,7 +397,13 @@ function showJoin(): void {
   livePanel.hidden = true;
   joinPanel.hidden = false;
   joinBtn.disabled = false;
-  renderLanguageRows();
+  transcript.clear();
+  captionNodes.clear();
+  captionsEl.replaceChildren();
+  captionKey = null;
+  autoScroll = true;
+  updateJumpLatest();
+  renderSavedRooms();
   // A fresh join starts silent, exactly like the first one: the reason sound
   // is off by default is that a phone must never announce itself in a quiet
   // room, and that is no less true the second time.
@@ -418,80 +417,72 @@ function selectedLanguageName(): string {
   const fallback = option?.dataset["englishName"] ?? option?.textContent ?? langSelect.value;
   return nativeLanguageName(langSelect.value, fallback);
 }
-/// What the picker currently holds, kept for the rows drawn from it.
-let offered: RoomFeed[] = [];
-/// The room that list was READ FROM — set only when the room itself answered
-/// with its languages. Null while the list is the stand-in every-language
-/// menu: before a code is typed, for a room that has not opened, and for one
-/// that could not be read.
-let offeredFor: string | null = null;
-/// Whether the congregant has unfolded the languages nobody is speaking yet.
-let moreLanguagesOpen = false;
+/// Language remembered for a saved room the congregant just tapped, held until
+/// that room's feed list arrives so it survives switching away from a room with
+/// a narrower menu.
+let pendingSavedLang: string | null = null;
 
-/// Rows replace the picker and the Start button once a room code is in the
-/// field: scanned from the QR, or typed.
-///
-/// Only once THIS room has been asked. The rows join on a tap, so drawing
-/// them from the stand-in list — or from the list of a code that has since
-/// been typed over — put a one-tap join in front of a language the room might
-/// not be speaking, which either fails or starts a feed somebody pays for.
-function rowsShown(): boolean {
-  const room = normalizeRoomCode(codeEntry.value);
-  return room !== null && offeredFor === room && offered.length > 0;
-}
-
-/// MARK: Language rows (lib/languageRows)
-///
-/// Each language is a button in its own script; tapping it chooses it AND
-/// joins. The select stays the page's record of the choice — everything that
-/// reads the chosen language still reads it there.
-function renderLanguageRows(): void {
-  const on = rowsShown();
-  langList.hidden = !on;
-  langSelect.hidden = on;
-  joinBtn.hidden = on;
-  if (!on) return;
-  const runningKnown = langNoteState.kind === "one" || langNoteState.kind === "many";
-  const rows = languageRows(offered, navigator.language, runningKnown);
-  const row = (feed: RoomFeed): HTMLButtonElement => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = feed.code === rows.mine ? "lang-row mine" : "lang-row";
-    button.lang = feed.code;
-    const name = document.createElement("span");
-    name.textContent = nativeLanguageName(feed.code, feed.name);
-    const go = document.createElement("span");
-    go.className = "go";
-    go.setAttribute("aria-hidden", "true");
-    go.textContent = "›";
-    button.append(name, go);
-    button.disabled = joinBtn.disabled;
-    button.addEventListener("click", () => {
-      langSelect.value = feed.code;
-      applyLanguage(feed.code);
-      // The Start button's own handler: it takes the playback privilege inside
-      // this same tap, which is the only moment iOS will grant it.
-      joinBtn.click();
-    });
-    return button;
-  };
-  const nodes: HTMLElement[] = rows.primary.map(row);
-  if (rows.more.length > 0) {
-    if (moreLanguagesOpen) {
-      nodes.push(...rows.more.map(row));
-    } else {
-      const more = document.createElement("button");
-      more.type = "button";
-      more.className = "lang-more";
-      more.textContent = `${strings.otherLanguages} · ${rows.more.length}`;
-      more.addEventListener("click", () => {
-        moreLanguagesOpen = true;
-        renderLanguageRows();
-      });
-      nodes.push(more);
+function findLanguageOption(code: string): string | null {
+  const target = canonicalLanguage(code);
+  for (const option of langSelect.options) {
+    if (option.value === code || canonicalLanguage(option.value) === target) {
+      return option.value;
     }
   }
-  langList.replaceChildren(...nodes);
+  return null;
+}
+
+/// MARK: Recent rooms (lib/savedRooms)
+///
+/// Previously joined codes sit under the code input so regulars rejoin in one
+/// tap without retyping every Sunday. Hidden when there is nothing stored.
+function renderSavedRooms(): void {
+  const rooms = loadSavedRooms();
+  savedRoomsEl.hidden = rooms.length === 0;
+  if (rooms.length === 0) {
+    savedRoomsList.replaceChildren();
+    return;
+  }
+  const current = normalizeRoomCode(codeEntry.value);
+  const chips = rooms.map((entry) => {
+    const chip = document.createElement("div");
+    chip.className = entry.code === current ? "saved-room active" : "saved-room";
+
+    const pick = document.createElement("button");
+    pick.type = "button";
+    pick.className = "saved-room-pick";
+    pick.textContent = entry.code;
+    if (entry.code === current) pick.setAttribute("aria-current", "true");
+    pick.addEventListener("click", () => {
+      codeEntry.value = entry.code;
+      if (entry.lang) {
+        pendingSavedLang = entry.lang;
+        const direct = findLanguageOption(entry.lang);
+        if (direct) {
+          langSelect.value = direct;
+          applyLanguage(direct);
+        }
+      } else {
+        pendingSavedLang = null;
+      }
+      void refreshLanguages(entry.code);
+      renderSavedRooms();
+    });
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "saved-room-remove";
+    remove.textContent = "×";
+    remove.setAttribute("aria-label", strings.removeSavedRoom(entry.code));
+    remove.addEventListener("click", () => {
+      removeSavedRoom(entry.code);
+      renderSavedRooms();
+    });
+
+    chip.append(pick, remove);
+    return chip;
+  });
+  savedRoomsList.replaceChildren(...chips);
 }
 
 /// The room whose languages are currently in the picker, so re-typing the same
@@ -506,14 +497,16 @@ let offeredRoom: string | null = null;
 /// refilled while someone is looking at it, and having their selection jump as
 /// they typed the last character of the code would be its own bug.
 function fillLanguages(list: RoomFeed[], note: LangNote): void {
-  offered = list;
   const chosen = langSelect.value;
+  const savedTarget = pendingSavedLang;
+  pendingSavedLang = null;
   langSelect.replaceChildren(...list.map((l) => el("option", l.code, l.name, l.onDemand === true)));
   // Compared as languages, not as strings: a Norwegian phone says "nb-NO" and
   // the menu says "no", and a prefix match between the two found nothing.
-  const phoneLanguage = canonicalLanguage(navigator.language);
-  const phone = list.find((l) => canonicalLanguage(l.code) === phoneLanguage);
-  const keep = list.some((l) => l.code === chosen) ? chosen : (phone?.code ?? list[0]?.code);
+  const savedMatch = savedTarget
+    ? list.find((l) => l.code === savedTarget || canonicalLanguage(l.code) === canonicalLanguage(savedTarget))
+    : undefined;
+  const keep = savedMatch?.code ?? pickSelectedLanguage(list, chosen, navigator.language);
   if (keep) langSelect.value = keep;
   setLangNote(note);
   // The picker's own selection is what the page speaks, so refilling it can
@@ -543,9 +536,6 @@ async function refreshLanguages(room: string, { fromWatch = false } = {}): Promi
   // Discarded if the code changed while this was in flight.
   if (normalizeRoomCode(codeEntry.value) !== room) return;
   if (!feeds) {
-    // The list below is the stand-in, not this room's: the rows stay away and
-    // the picker and Start button remain, as before.
-    offeredFor = null;
     offeredRoom = null;
     // Two different silences, and a congregant can act on exactly one of them.
     // A room nobody has published to is a service that has not started —
@@ -555,26 +545,10 @@ async function refreshLanguages(room: string, { fromWatch = false } = {}): Promi
     if (!unreadable) watchForRoom(room);
     return;
   }
-  offeredFor = room;
   offeredRoom = room;
   stopRoomWatch();
-  // "This service is in N languages" counts what is actually being SPOKEN, not
-  // the length of the menu. Since 2026-08-30 most of the menu is languages the
-  // console would start on request, and counting those would tell a congregant
-  // the sermon is being preached in twenty-one languages at once.
   const live = feeds.filter((f) => !f.onDemand);
-  fillLanguages(
-    feeds,
-    live.length === 1
-      ? { kind: "one", name: nativeLanguageName(live[0]!.code, live[0]!.name) }
-      : live.length > 1
-        ? { kind: "many", count: live.length }
-        : // A room with a menu but nothing live is a console that opened its
-          // room before any feed came up. The languages are real and joinable,
-          // so this is not "not open" — it is the enter-code line's job of
-          // saying nothing yet rather than saying something wrong.
-          { kind: "enterCode" },
-  );
+  fillLanguages(feeds, roomLangNote(feeds));
   const onDemand = feeds.length - live.length;
   log(
     `languages: room ${room} offers ${live.map((f) => f.code).join(", ") || "none live"}` +
@@ -645,12 +619,34 @@ function stopRoomWatch(): void {
   }
 }
 
-/// Caption nodes by line id, so an open phrase grows in place instead of the
-/// pane being rebuilt under the reader's eyes every second.
+/// Full-session transcript state and its DOM nodes by line id, so an open
+/// phrase grows in place and earlier lines stay scrollable for the whole sermon.
+const transcript = new TranscriptStore();
 const captionNodes = new Map<number, HTMLElement>();
+/// True while the reader is following live at the bottom; paused when they
+/// scroll up to re-read earlier lines, resumed when they scroll back or tap
+/// "Jump to latest".
+let autoScroll = true;
+
+function updateJumpLatest(): void {
+  jumpLatestBtn.hidden = autoScroll || captionKey !== null || transcript.size === 0;
+}
+
+captionsEl.addEventListener("scroll", () => {
+  autoScroll = isNearBottom(captionsEl);
+  updateJumpLatest();
+});
+
+jumpLatestBtn.addEventListener("click", () => {
+  autoScroll = true;
+  captionsEl.scrollTop = captionsEl.scrollHeight;
+  updateJumpLatest();
+});
 
 function setCaptionPlaceholder(key: CaptionKey): void {
   captionKey = key;
+  transcript.clear();
+  autoScroll = true;
   const text = {
     connecting: strings.capConnecting,
     waiting: strings.capWaiting,
@@ -659,39 +655,63 @@ function setCaptionPlaceholder(key: CaptionKey): void {
   const existing = captionNodes.get(-1);
   if (existing) {
     if (existing.textContent !== text) existing.textContent = text;
+    updateJumpLatest();
     return;
   }
   captionNodes.clear();
   const placeholder = el2("div", "placeholder", text);
   captionNodes.set(-1, placeholder);
   captionsEl.replaceChildren(placeholder);
+  updateJumpLatest();
 }
 
-/// Renders what the console sent. Same line grammar as the console's own pane:
-/// finished sentences settle, the phrase still arriving stays open.
+/// Inserts a new caption node into `captionsEl` in ascending line-id order.
+/// In the normal live case the new line has the highest id and appends in O(1).
+function insertCaptionNode(id: number, node: HTMLElement): void {
+  node.dataset["id"] = String(id);
+  const last = captionsEl.lastElementChild as HTMLElement | null;
+  const lastId = last?.dataset["id"] !== undefined ? Number(last.dataset["id"]) : -Infinity;
+  if (id > lastId) {
+    captionsEl.append(node);
+    return;
+  }
+  for (const child of captionsEl.children) {
+    const childId = Number((child as HTMLElement).dataset["id"]);
+    if (childId > id) {
+      captionsEl.insertBefore(node, child);
+      return;
+    }
+  }
+  captionsEl.append(node);
+}
+
+/// Renders what the console sent (snapshot or incremental patch). Same line
+/// grammar as the console's own pane: finished sentences settle, the phrase
+/// still arriving stays open, and earlier sentences stay above to scroll back.
 ///
 /// Every failure is contained — a malformed payload leaves the last good text
 /// on screen. A reader with no earbuds has nothing else, so the pane must not
 /// be able to blank itself.
+let liveRegionTimer: number | null = null;
+
 function applyCaptions(data: unknown): void {
-  let lines: CaptionLine[];
-  try {
-    const parsed = JSON.parse(String(data)) as { lines?: unknown };
-    if (!Array.isArray(parsed.lines)) return;
-    lines = parsed.lines.flatMap((entry) => {
-      const e = entry as Record<string, unknown>;
-      return typeof e["id"] === "number" && typeof e["text"] === "string"
-        ? [{ id: e["id"], text: e["text"], isFinal: e["isFinal"] === true }]
-        : [];
-    });
-  } catch {
-    return;
+  const msg = parseCaptionMessage(data);
+  if (!msg) return;
+
+  // Capture intent before DOM mutations shift scrollHeight.
+  const shouldFollow = autoScroll;
+  const result = transcript.apply(msg);
+
+  if (result.reset) {
+    captionNodes.clear();
+    captionsEl.replaceChildren();
   }
 
-  if (lines.length === 0) {
+  if (transcript.size === 0) {
     setCaptionPlaceholder("waiting");
     return;
   }
+
   if (captionNodes.has(-1)) {
     captionNodes.clear();
     captionsEl.replaceChildren();
@@ -700,29 +720,42 @@ function applyCaptions(data: unknown): void {
   // the chrome and leave the sermon alone.
   captionKey = null;
 
-  // Only follow the words when the reader is already at the bottom; yanking the
-  // pane down while they are re-reading a line above would be its own bug.
-  const nearBottom =
-    captionsEl.scrollHeight - captionsEl.scrollTop - captionsEl.clientHeight < 48;
-  const seen = new Set<number>();
-  for (const line of lines) {
-    seen.add(line.id);
-    let node = captionNodes.get(line.id);
-    if (!node) {
-      node = el2("div", "", line.text);
-      captionNodes.set(line.id, node);
-      captionsEl.append(node);
-    }
-    if (node.textContent !== line.text) node.textContent = line.text;
-    node.className = line.isFinal ? "final" : "open";
+  // Suppress live-region announcements during bulk history hydration (e.g.
+  // late join or multi-line catch-up) so VoiceOver does not queue the entire
+  // sermon backlog to read aloud. Threshold > 2 so a normal sentence break
+  // (finalizing one line + opening the next in the same tick) still announces.
+  const bulkHydration = result.changed.length > 2;
+  if (bulkHydration) {
+    captionsEl.setAttribute("aria-live", "off");
+    if (liveRegionTimer !== null) clearTimeout(liveRegionTimer);
+    liveRegionTimer = window.setTimeout(() => {
+      liveRegionTimer = null;
+      captionsEl.setAttribute("aria-live", "polite");
+    }, 0);
   }
-  for (const [id, node] of captionNodes) {
-    if (!seen.has(id)) {
+
+  for (const id of result.removed) {
+    const node = captionNodes.get(id);
+    if (node) {
       node.remove();
       captionNodes.delete(id);
     }
   }
-  if (nearBottom) captionsEl.scrollTop = captionsEl.scrollHeight;
+
+  for (const line of result.changed) {
+    let node = captionNodes.get(line.id);
+    if (!node) {
+      node = el2("div", line.isFinal ? "final" : "open", line.text);
+      captionNodes.set(line.id, node);
+      insertCaptionNode(line.id, node);
+    } else {
+      if (node.textContent !== line.text) node.textContent = line.text;
+      node.className = line.isFinal ? "final" : "open";
+    }
+  }
+
+  if (shouldFollow) captionsEl.scrollTop = captionsEl.scrollHeight;
+  updateJumpLatest();
 }
 
 /// Sound off is MUTE, never pause. The element keeps decoding, so the receiver's
@@ -848,20 +881,26 @@ setSound(false);
 // Choosing a language chooses the language of the page around it. It also
 // changes what the note under the picker has to say, because that note answers
 // a question about the CHOICE — applyLanguage re-renders it either way.
-langSelect.addEventListener("change", () => applyLanguage(langSelect.value));
+langSelect.addEventListener("change", () => {
+  pendingSavedLang = null;
+  applyLanguage(langSelect.value);
+});
 
 codeEntry.addEventListener("input", () => {
+  pendingSavedLang = null;
   const room = normalizeRoomCode(codeEntry.value);
   if (room) void refreshLanguages(room);
-  // The rows stand in for the picker only once there is a room to join.
-  renderLanguageRows();
+  renderSavedRooms();
 });
 
 // Prefill from the join URL the console shows, so scanning or tapping the link
 // is a one-tap join.
 const params = new URLSearchParams(location.search);
 const fromUrl = params.get("room");
-if (fromUrl) codeEntry.value = fromUrl.toUpperCase();
+if (fromUrl) {
+  codeEntry.value = fromUrl.toUpperCase();
+  renderSavedRooms();
+}
 const langFromUrl = params.get("lang");
 if (langFromUrl && LISTEN_LANGUAGES.some((l) => l.code === langFromUrl)) {
   langSelect.value = langFromUrl;
@@ -999,7 +1038,10 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
   if (captionChannel?.readyState === "open") {
     try {
-      captionChannel.send(JSON.stringify({ resync: true }));
+      const fromId = transcript.lastId;
+      captionChannel.send(
+        JSON.stringify(fromId !== null ? { resync: true, fromId } : { resync: true }),
+      );
       log("captions: asked for a resync after coming back");
     } catch (e) {
       // Nothing to recover: the next spoken words push fresh text anyway.
@@ -1030,7 +1072,6 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
   receiver = null;
   if (!reconnecting) {
     joinBtn.disabled = true;
-    renderLanguageRows();
     setStatus("connecting");
   }
   stopRoomWatch();
@@ -1101,7 +1142,6 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
       // said "failed" over a dead button until it was reloaded.
       if (livePanel.hidden) {
         joinBtn.disabled = false;
-        renderLanguageRows();
         pc.close();
         if (receiver === pc) receiver = null;
       }
@@ -1147,7 +1187,7 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
   // the words are not coming, not wait for them.
   window.setTimeout(() => {
     if (run !== joinRun) return;
-    if (channel.readyState !== "open") setCaptionPlaceholder("none");
+    if (channel.readyState !== "open" && transcript.size === 0) setCaptionPlaceholder("none");
   }, CAPTION_WAIT_MS);
 
   await pc.setLocalDescription(await pc.createOffer());
@@ -1224,6 +1264,8 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
     if (answer) {
       await pc.setRemoteDescription({ type: "answer", sdp: answer });
       log("answer applied");
+      saveRoom(room, language);
+      renderSavedRooms();
       return;
     }
     await new Promise((r) => setTimeout(r, ANSWER_POLL_MS));
@@ -1279,7 +1321,6 @@ class NobodyAnswered extends Error {
 /// both fail into the same states.
 function joinFailed(e: unknown): void {
   joinBtn.disabled = false;
-  renderLanguageRows();
   const message =
     e instanceof SignalError && e.code === "not_configured"
       ? "server has no signalling store yet"
