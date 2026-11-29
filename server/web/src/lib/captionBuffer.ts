@@ -17,9 +17,20 @@ export interface CaptionLine {
 /// stays bounded even if a console is left live all day.
 export const DEFAULT_MAX_HISTORY = 2000;
 
+let nextBufferSession = 0;
+
+function makeBufferSessionId(): string {
+  nextBufferSession += 1;
+  return `buf-${Date.now().toString(36)}-${nextBufferSession.toString(36)}`;
+}
+
 export class CaptionBuffer {
   lines: CaptionLine[] = [];
   history: CaptionLine[] = [];
+  /// Identifies this feed's transcript lifecycle. Rotated on construction and
+  /// `reset()` so restarting a feed (including an on-demand language feed)
+  /// gives listeners a fresh session boundary even when line ids restart at 0.
+  sessionId: string = makeBufferSessionId();
   readonly maxLines: number;
   readonly maxHistory: number;
   private nextId = 0;
@@ -45,7 +56,7 @@ export class CaptionBuffer {
     if (open) {
       const trimmed = open.text.trimEnd();
       const lastChar = trimmed[trimmed.length - 1];
-      if (lastChar && ".!?".includes(lastChar)) {
+      if (lastChar && ".!?。！？।".includes(lastChar)) {
         open.isFinal = true;
       }
     }
@@ -54,6 +65,7 @@ export class CaptionBuffer {
   reset(): void {
     this.lines = [];
     this.history = [];
+    this.sessionId = makeBufferSessionId();
   }
 
   /// End the open line without dropping anything: the next delta starts a new

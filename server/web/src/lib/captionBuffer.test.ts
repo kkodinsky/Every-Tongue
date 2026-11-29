@@ -79,6 +79,27 @@ describe("CaptionBuffer", () => {
       "Line 6.",
     ]);
   });
+
+  it("finalizes sentences on CJK and Hindi sentence-final punctuation", () => {
+    const buffer = new CaptionBuffer();
+    buffer.applyDelta("起初神创造天地。");
+    buffer.applyDelta("こんにちは！");
+    buffer.applyDelta("नमस्ते।");
+    expect(buffer.lines.map((l) => [l.text, l.isFinal])).toEqual([
+      ["起初神创造天地。", true],
+      ["こんにちは！", true],
+      ["नमस्ते।", true],
+    ]);
+  });
+
+  it("gives each buffer instance a distinct sessionId and rotates it on reset", () => {
+    const a = new CaptionBuffer();
+    const b = new CaptionBuffer();
+    expect(a.sessionId).not.toBe(b.sessionId);
+    const before = a.sessionId;
+    a.reset();
+    expect(a.sessionId).not.toBe(before);
+  });
 });
 
 /// A reconnect closes the open line so the replacement socket's first words

@@ -91,7 +91,7 @@ import { initialScreen, resolveScreen, type ScreenId } from "./router";
 /// so tests can substitute a hand-drivable fake with no peer connection.
 export interface ChannelHandle {
   readonly state: TranslationState;
-  readonly captions: Pick<CaptionBuffer, "lines"> & Partial<Pick<CaptionBuffer, "history">>;
+  readonly captions: Pick<CaptionBuffer, "lines"> & Partial<Pick<CaptionBuffer, "history" | "sessionId">>;
   readonly lastError: string | null;
   readonly isActive: boolean;
   readonly sessionAgeS: number | null;
@@ -1249,6 +1249,15 @@ export class AppStore {
     return channel?.captions.history ?? channel?.captions.lines ?? [];
   }
 
+  /// Session id for a feed's caption buffer, so phones detect when an
+  /// on-demand or restarted feed starts fresh from line id 0.
+  listenerCaptionSessionId(language: string): string | undefined {
+    const channel = [...this.channels, ...this.onDemandChannels].find(
+      (c) => c.targetLanguage === language,
+    );
+    return channel?.captions.sessionId;
+  }
+
   // MARK: - On-demand feeds
 
   /// The extra feeds phones have caused, in the order they started.
@@ -1496,6 +1505,7 @@ export class AppStore {
       startFeed: (language) => this.startOnDemandFeed(language),
       languages: () => this.listenerLanguages(),
       captions: (language) => this.listenerCaptions(language),
+      captionSessionId: (language) => this.listenerCaptionSessionId(language),
       onTick: () => this.sweepOnDemandFeeds(),
       // Written down as well as shown: the rail's line falls off after two
       // minutes, and the log is what explains the service afterwards.

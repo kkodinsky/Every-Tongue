@@ -4,9 +4,10 @@
 /// entire transcript on every tick would exceed the cross-browser 16 KiB
 /// RTCDataChannel message ceiling after a few minutes of a sermon, so:
 ///   - Initial sync (and full resync) chunks the history under
-///     MAX_CAPTION_CHUNK_BYTES: the first chunk uses `{ lines }` (the legacy
-///     snapshot shape, so small transcripts and older tests see the exact same
-///     frame) and any remaining chunks use `{ patch }`.
+///     MAX_CAPTION_CHUNK_BYTES: the first chunk uses `{ lines }` and any
+///     remaining chunks use `{ patch }`. Older cached `/listen` tabs only read
+///     `{ lines }` and ignore `{ patch }` until reloaded, so avoid deploying
+///     mid-service.
 ///   - Subsequent ticks send only the lines that changed or were appended since
 ///     the peer's last cursor, as `{ patch }` frames.
 ///   - A waking phone may ask `{ resync: true, fromId }` to catch up from its

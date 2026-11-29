@@ -722,8 +722,9 @@ function applyCaptions(data: unknown): void {
 
   // Suppress live-region announcements during bulk history hydration (e.g.
   // late join or multi-line catch-up) so VoiceOver does not queue the entire
-  // sermon backlog to read aloud. Single live utterances still announce.
-  const bulkHydration = result.changed.length > 1;
+  // sermon backlog to read aloud. Threshold > 2 so a normal sentence break
+  // (finalizing one line + opening the next in the same tick) still announces.
+  const bulkHydration = result.changed.length > 2;
   if (bulkHydration) {
     captionsEl.setAttribute("aria-live", "off");
     if (liveRegionTimer !== null) clearTimeout(liveRegionTimer);

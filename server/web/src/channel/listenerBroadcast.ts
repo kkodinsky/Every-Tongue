@@ -130,6 +130,10 @@ export interface ListenerBroadcastDeps {
   /// along instead of listening. Same shape the console's own caption pane
   /// renders, so a line reads identically in the booth and in a pew.
   captions: (language: string) => CaptionLine[];
+  /// Optional per-feed session id (e.g. `CaptionBuffer.sessionId`), so phones
+  /// detect when an individual feed (such as an on-demand language) restarts
+  /// from line id 0 while the room stays open.
+  captionSessionId?: (language: string) => string | undefined;
   /// The languages this console is broadcasting, for the phone's picker.
   ///
   /// SYNCHRONOUS, deliberately, and NOT derived from feeds(): resolving a feed
@@ -184,6 +188,7 @@ export class ListenerBroadcast {
       language: string;
       captions?: RTCDataChannel;
       sentCaptions?: CaptionSyncCursor;
+      sentSessionId?: string;
       /// Set when the phone asks for a resync; cleared once served. Undefined
       /// value with `resyncPending: true` requests a full chunked sync.
       resyncPending?: boolean;
@@ -581,9 +586,14 @@ export class ListenerBroadcast {
       if (!channel || channel.readyState !== "open") continue;
       try {
         const lines = this.deps.captions(entry.language);
+        const feedSessionId = this.deps.captionSessionId?.(entry.language);
+        const sessionId = feedSessionId
+          ? `${this.captionSessionId}:${feedSessionId}`
+          : this.captionSessionId;
+        const prevCursor = entry.sentSessionId === sessionId ? entry.sentCaptions : undefined;
         const { messages, cursor } = entry.resyncPending
-          ? buildResyncMessages(lines, entry.resyncFromId, MAX_CAPTION_CHUNK_BYTES, this.captionSessionId)
-          : buildCaptionMessages(lines, entry.sentCaptions, MAX_CAPTION_CHUNK_BYTES, this.captionSessionId);
+          ? buildResyncMessages(lines, entry.resyncFromId, MAX_CAPTION_CHUNK_BYTES, sessionId)
+          : buildCaptionMessages(lines, prevCursor, MAX_CAPTION_CHUNK_BYTES, sessionId);
         // Identical text is not resent: the pane is idle between utterances,
         // and a phone re-rendering the same lines every second would fight the
         // reader's own scroll position.
@@ -591,6 +601,7 @@ export class ListenerBroadcast {
           channel.send(payload);
         }
         entry.sentCaptions = cursor;
+        entry.sentSessionId = sessionId;
         entry.resyncPending = false;
         delete entry.resyncFromId;
       } catch (e) {
