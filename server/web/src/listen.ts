@@ -31,13 +31,17 @@ import { CAPTION_CHANNEL, ROOM_FULL_ANSWER } from "./channel/listenerBroadcast";
 import type { CaptionLine } from "./lib/captionBuffer";
 import {
   baseLanguage,
-  canonicalLanguage,
   nativeLanguageName,
   stringsFor,
   type ListenerStrings,
 } from "./lib/listenerStrings";
 import { soundIcon } from "./lib/soundIcon";
-import { languageRows } from "./lib/languageRows";
+import {
+  pickSelectedLanguage,
+  resolveLangNote,
+  roomLangNote,
+  type LangNote,
+} from "./lib/languagePicker";
 
 /// FALLBACK ONLY. The picker is normally filled from the room itself — the
 /// console publishes the languages it will serve and the phone offers exactly
@@ -88,7 +92,6 @@ const CAPTION_WAIT_MS = 8000;
 
 const codeEntry = document.getElementById("codeEntry") as HTMLInputElement;
 const langSelect = document.getElementById("langSelect") as HTMLSelectElement;
-const langList = document.getElementById("langList") as HTMLElement;
 const cantHearBtn = document.getElementById("cantHear") as HTMLButtonElement;
 const langNote = document.getElementById("langNote") as HTMLElement;
 const captionsEl = document.getElementById("captions") as HTMLElement;
@@ -149,12 +152,6 @@ type StatusKey =
   | "roomFull";
 let statusKey: StatusKey = "notJoined";
 
-type LangNote =
-  | { kind: "enterCode" }
-  | { kind: "one"; name: string }
-  | { kind: "many"; count: number }
-  | { kind: "unreadable" }
-  | { kind: "notOpen" };
 /// What the room said about itself, independent of which language is currently
 /// picked. Kept apart from what is DISPLAYED because a language nobody is
 /// speaking yet has a note of its own that overrides it — see renderLangNote.
@@ -206,24 +203,7 @@ function setLangNote(note: LangNote): void {
 /// Re-rendered on every picker change as well as every room refresh, because
 /// the answer depends on the selection and the selection moves under it.
 function renderLangNote(): void {
-  // The on-demand line tells the reader to press Start listening. With rows
-  // there is no such button — the tap IS the join, and the status says the
-  // language is starting the moment it is tapped.
-  if (selectedIsOnDemand() && !rowsShown()) {
-    langNote.textContent = strings.langNoteOnDemand;
-    return;
-  }
-  const note = langNoteState;
-  langNote.textContent =
-    note.kind === "one"
-      ? strings.langNoteOne(note.name)
-      : note.kind === "many"
-        ? strings.langNoteMany(note.count)
-        : note.kind === "unreadable"
-          ? strings.langNoteUnreadable
-          : note.kind === "notOpen"
-            ? strings.langNoteNotOpen
-            : strings.langNoteEnterCode;
+  langNote.textContent = resolveLangNote(langNoteState, selectedIsOnDemand(), strings);
 }
 
 /// Whether the picked language is one the console would have to start.
@@ -267,7 +247,6 @@ function applyLanguage(code: string): void {
   setTally(tallyKey);
   setSound(soundOn);
   if (captionKey) setCaptionPlaceholder(captionKey);
-  renderLanguageRows();
   renderCantHear();
 }
 
@@ -404,7 +383,6 @@ function showJoin(): void {
   livePanel.hidden = true;
   joinPanel.hidden = false;
   joinBtn.disabled = false;
-  renderLanguageRows();
   // A fresh join starts silent, exactly like the first one: the reason sound
   // is off by default is that a phone must never announce itself in a quiet
   // room, and that is no less true the second time.
@@ -417,81 +395,6 @@ function selectedLanguageName(): string {
   const option = langSelect.selectedOptions[0];
   const fallback = option?.dataset["englishName"] ?? option?.textContent ?? langSelect.value;
   return nativeLanguageName(langSelect.value, fallback);
-}
-/// What the picker currently holds, kept for the rows drawn from it.
-let offered: RoomFeed[] = [];
-/// The room that list was READ FROM — set only when the room itself answered
-/// with its languages. Null while the list is the stand-in every-language
-/// menu: before a code is typed, for a room that has not opened, and for one
-/// that could not be read.
-let offeredFor: string | null = null;
-/// Whether the congregant has unfolded the languages nobody is speaking yet.
-let moreLanguagesOpen = false;
-
-/// Rows replace the picker and the Start button once a room code is in the
-/// field: scanned from the QR, or typed.
-///
-/// Only once THIS room has been asked. The rows join on a tap, so drawing
-/// them from the stand-in list — or from the list of a code that has since
-/// been typed over — put a one-tap join in front of a language the room might
-/// not be speaking, which either fails or starts a feed somebody pays for.
-function rowsShown(): boolean {
-  const room = normalizeRoomCode(codeEntry.value);
-  return room !== null && offeredFor === room && offered.length > 0;
-}
-
-/// MARK: Language rows (lib/languageRows)
-///
-/// Each language is a button in its own script; tapping it chooses it AND
-/// joins. The select stays the page's record of the choice — everything that
-/// reads the chosen language still reads it there.
-function renderLanguageRows(): void {
-  const on = rowsShown();
-  langList.hidden = !on;
-  langSelect.hidden = on;
-  joinBtn.hidden = on;
-  if (!on) return;
-  const runningKnown = langNoteState.kind === "one" || langNoteState.kind === "many";
-  const rows = languageRows(offered, navigator.language, runningKnown);
-  const row = (feed: RoomFeed): HTMLButtonElement => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = feed.code === rows.mine ? "lang-row mine" : "lang-row";
-    button.lang = feed.code;
-    const name = document.createElement("span");
-    name.textContent = nativeLanguageName(feed.code, feed.name);
-    const go = document.createElement("span");
-    go.className = "go";
-    go.setAttribute("aria-hidden", "true");
-    go.textContent = "›";
-    button.append(name, go);
-    button.disabled = joinBtn.disabled;
-    button.addEventListener("click", () => {
-      langSelect.value = feed.code;
-      applyLanguage(feed.code);
-      // The Start button's own handler: it takes the playback privilege inside
-      // this same tap, which is the only moment iOS will grant it.
-      joinBtn.click();
-    });
-    return button;
-  };
-  const nodes: HTMLElement[] = rows.primary.map(row);
-  if (rows.more.length > 0) {
-    if (moreLanguagesOpen) {
-      nodes.push(...rows.more.map(row));
-    } else {
-      const more = document.createElement("button");
-      more.type = "button";
-      more.className = "lang-more";
-      more.textContent = `${strings.otherLanguages} · ${rows.more.length}`;
-      more.addEventListener("click", () => {
-        moreLanguagesOpen = true;
-        renderLanguageRows();
-      });
-      nodes.push(more);
-    }
-  }
-  langList.replaceChildren(...nodes);
 }
 
 /// The room whose languages are currently in the picker, so re-typing the same
@@ -506,14 +409,11 @@ let offeredRoom: string | null = null;
 /// refilled while someone is looking at it, and having their selection jump as
 /// they typed the last character of the code would be its own bug.
 function fillLanguages(list: RoomFeed[], note: LangNote): void {
-  offered = list;
   const chosen = langSelect.value;
   langSelect.replaceChildren(...list.map((l) => el("option", l.code, l.name, l.onDemand === true)));
   // Compared as languages, not as strings: a Norwegian phone says "nb-NO" and
   // the menu says "no", and a prefix match between the two found nothing.
-  const phoneLanguage = canonicalLanguage(navigator.language);
-  const phone = list.find((l) => canonicalLanguage(l.code) === phoneLanguage);
-  const keep = list.some((l) => l.code === chosen) ? chosen : (phone?.code ?? list[0]?.code);
+  const keep = pickSelectedLanguage(list, chosen, navigator.language);
   if (keep) langSelect.value = keep;
   setLangNote(note);
   // The picker's own selection is what the page speaks, so refilling it can
@@ -543,9 +443,6 @@ async function refreshLanguages(room: string, { fromWatch = false } = {}): Promi
   // Discarded if the code changed while this was in flight.
   if (normalizeRoomCode(codeEntry.value) !== room) return;
   if (!feeds) {
-    // The list below is the stand-in, not this room's: the rows stay away and
-    // the picker and Start button remain, as before.
-    offeredFor = null;
     offeredRoom = null;
     // Two different silences, and a congregant can act on exactly one of them.
     // A room nobody has published to is a service that has not started —
@@ -555,26 +452,10 @@ async function refreshLanguages(room: string, { fromWatch = false } = {}): Promi
     if (!unreadable) watchForRoom(room);
     return;
   }
-  offeredFor = room;
   offeredRoom = room;
   stopRoomWatch();
-  // "This service is in N languages" counts what is actually being SPOKEN, not
-  // the length of the menu. Since 2026-08-30 most of the menu is languages the
-  // console would start on request, and counting those would tell a congregant
-  // the sermon is being preached in twenty-one languages at once.
   const live = feeds.filter((f) => !f.onDemand);
-  fillLanguages(
-    feeds,
-    live.length === 1
-      ? { kind: "one", name: nativeLanguageName(live[0]!.code, live[0]!.name) }
-      : live.length > 1
-        ? { kind: "many", count: live.length }
-        : // A room with a menu but nothing live is a console that opened its
-          // room before any feed came up. The languages are real and joinable,
-          // so this is not "not open" — it is the enter-code line's job of
-          // saying nothing yet rather than saying something wrong.
-          { kind: "enterCode" },
-  );
+  fillLanguages(feeds, roomLangNote(feeds));
   const onDemand = feeds.length - live.length;
   log(
     `languages: room ${room} offers ${live.map((f) => f.code).join(", ") || "none live"}` +
@@ -853,8 +734,6 @@ langSelect.addEventListener("change", () => applyLanguage(langSelect.value));
 codeEntry.addEventListener("input", () => {
   const room = normalizeRoomCode(codeEntry.value);
   if (room) void refreshLanguages(room);
-  // The rows stand in for the picker only once there is a room to join.
-  renderLanguageRows();
 });
 
 // Prefill from the join URL the console shows, so scanning or tapping the link
@@ -1030,7 +909,6 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
   receiver = null;
   if (!reconnecting) {
     joinBtn.disabled = true;
-    renderLanguageRows();
     setStatus("connecting");
   }
   stopRoomWatch();
@@ -1101,7 +979,6 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
       // said "failed" over a dead button until it was reloaded.
       if (livePanel.hidden) {
         joinBtn.disabled = false;
-        renderLanguageRows();
         pc.close();
         if (receiver === pc) receiver = null;
       }
@@ -1279,7 +1156,6 @@ class NobodyAnswered extends Error {
 /// both fail into the same states.
 function joinFailed(e: unknown): void {
   joinBtn.disabled = false;
-  renderLanguageRows();
   const message =
     e instanceof SignalError && e.code === "not_configured"
       ? "server has no signalling store yet"

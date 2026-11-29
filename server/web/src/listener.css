@@ -240,65 +240,8 @@ body {
   transition: border-color 140ms var(--ease-out);
 }
 
-/* MARK: Language rows
-
-   Each language is a button in its own script, and tapping it joins. Set in
-   the Voice: a language's name is spoken language, like the greeting. */
-.lang-list {
-  display: grid;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-
-/* The class sets display, which would otherwise beat the hidden attribute. */
-.lang-list[hidden] {
-  display: none;
-}
-
-.lang-list .lang-row {
-  width: 100%;
-  min-height: 62px;
-  padding: 13px 18px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  text-align: left;
-  font: 600 22px/1.15 var(--serif);
-  font-optical-sizing: auto;
-  letter-spacing: 0;
-}
-
-.lang-row .go {
-  font: 400 22px/1 var(--sans);
-  color: var(--muted);
-}
-
-/* The phone's own language: almost always the answer, so it carries the
-   page's one flame — the role Start listening had. */
-.lang-list .lang-row.mine {
-  background: var(--flame-strong);
-  border-color: var(--flame-strong);
-  color: var(--on-signal);
-  box-shadow: var(--flame-glow);
-}
-
-.lang-row.mine .go {
-  color: var(--on-signal);
-}
-
-.lang-list .lang-row:disabled {
-  background: var(--paper);
-  border-color: var(--hairline);
-  color: var(--dim);
-  box-shadow: none;
-}
-
-.lang-list .lang-more {
-  width: 100%;
-  background: transparent;
-  border-style: dashed;
-  color: var(--muted);
-  font-weight: 500;
+#langNote {
+  margin: -6px 0 16px;
 }
 
 /* MARK: Can't hear?
