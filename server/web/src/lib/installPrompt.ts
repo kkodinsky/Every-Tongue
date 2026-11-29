@@ -40,7 +40,16 @@ export function isIosSafari(userAgent: string, maxTouchPoints = 0): boolean {
     (/Macintosh/i.test(userAgent) && maxTouchPoints > 1);
   if (!isIosDevice) return false;
   if (!/Safari/i.test(userAgent)) return false;
-  if (/CriOS|FxiOS|EdgiOS|OPiOS/i.test(userAgent)) return false;
+  // Exclude third-party iOS browsers and in-app webviews (Google App, Meta,
+  // DuckDuckGo, etc.) whose UAs still contain "Safari/" but lack Safari's
+  // Add to Home Screen action.
+  if (
+    /CriOS|FxiOS|EdgiOS|OPiOS|GSA|FBAN|FBAV|Instagram|DuckDuckGo|LinkedInApp|Line|MicroMessenger|Focus|YaBrowser/i.test(
+      userAgent,
+    )
+  ) {
+    return false;
+  }
   return true;
 }
 

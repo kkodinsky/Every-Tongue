@@ -809,9 +809,11 @@ function setSound(on: boolean): void {
 /// MARK: Lock-screen MediaSession & caption-reader WakeLock
 ///
 /// MediaSession puts the language name and Play/Pause controls on the phone's
-/// lock screen so a congregant with earbuds in can mute or unmute without
-/// unlocking. WakeLock keeps the screen awake only while reading captions
-/// silently — once sound is on, the listener can lock the phone as usual.
+/// lock screen once sound is turned on (when muted, iOS keeps lock-screen
+/// controls inactive because nothing is routed to the speaker yet) so a
+/// congregant with earbuds in can mute or unmute without unlocking. WakeLock
+/// keeps the screen awake only while reading captions silently — once sound is
+/// on, the listener can lock the phone as usual.
 const MEDIA_ARTWORK: MediaImage[] = [
   { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
   { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
@@ -1580,7 +1582,7 @@ for (const evt of ["visibilitychange", "pagehide", "pageshow", "freeze", "resume
 }
 
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("/sw.js").catch((e: unknown) => {
+  navigator.serviceWorker.register("/sw.js", { scope: "/listen" }).catch((e: unknown) => {
     log(`sw: registration failed — ${String(e)}`);
   });
 }

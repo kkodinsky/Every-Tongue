@@ -2,7 +2,7 @@
   "name": "Every Tongue",
   "short_name": "Every Tongue",
   "start_url": "/listen",
-  "scope": "/",
+  "scope": "/listen",
   "display": "standalone",
   "background_color": "#fbf7ee",
   "theme_color": "#fbf7ee",
