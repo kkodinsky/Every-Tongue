@@ -6,6 +6,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Listen — Every Tongue</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Every Tongue" />
+    <meta name="theme-color" content="#fbf7ee" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#121317" media="(prefers-color-scheme: dark)" />
     <link rel="stylesheet" href="/fonts/fonts.css" />
   </head>
   <body>
@@ -53,6 +59,19 @@
           The code is on the screen at the sound desk. Put your earbuds in — you can
           lock your phone, the audio keeps playing.
         </p>
+      </div>
+      <!-- First-visit mobile Home Screen suggestion: calm paper section under the
+           join form, never competing with the single flame CTA above and hidden
+           automatically once listening starts. -->
+      <div id="installPrompt" class="chassis-section install-prompt" hidden>
+        <span class="silkscreen" id="installTitle">Add to Home Screen</span>
+        <p class="install-body" id="installBody"></p>
+        <div class="install-actions">
+          <button id="installAction" class="install-action" type="button" hidden>
+            Add to Home Screen
+          </button>
+          <button id="installDismiss" class="install-dismiss" type="button">Got it</button>
+        </div>
       </div>
     </section>
 

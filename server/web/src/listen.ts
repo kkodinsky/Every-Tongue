@@ -44,6 +44,13 @@ import {
   type LangNote,
 } from "./lib/languagePicker";
 import { loadSavedRooms, removeSavedRoom, saveRoom } from "./lib/savedRooms";
+import {
+  dismissInstallPrompt,
+  isInstallPromptDismissed,
+  isStandaloneMode,
+  resolveInstallPrompt,
+  type InstallPromptKind,
+} from "./lib/installPrompt";
 
 /// FALLBACK ONLY. The picker is normally filled from the room itself — the
 /// console publishes the languages it will serve and the phone offers exactly
@@ -121,6 +128,11 @@ const liveRoom = document.getElementById("liveRoom") as HTMLElement;
 const greetingEl = document.getElementById("greeting") as HTMLElement;
 const greetingAltEl = document.getElementById("greetingAlt") as HTMLElement;
 const leaveBtn = document.getElementById("leave") as HTMLButtonElement;
+const installPromptEl = document.getElementById("installPrompt") as HTMLElement;
+const installTitleEl = document.getElementById("installTitle") as HTMLElement;
+const installBodyEl = document.getElementById("installBody") as HTMLElement;
+const installActionBtn = document.getElementById("installAction") as HTMLButtonElement;
+const installDismissBtn = document.getElementById("installDismiss") as HTMLButtonElement;
 
 /// The console, not the page. This log used to render into a pane a congregant
 /// could open, because the page was also the rig that answered "does WebRTC
@@ -250,6 +262,9 @@ function applyLanguage(code: string): void {
   youListenEl.textContent = strings.youListen;
   leaveBtn.textContent = strings.leave;
   jumpLatestLabel.textContent = strings.jumpToLatest;
+  installTitleEl.textContent = strings.installTitle;
+  installActionBtn.textContent = strings.installButton;
+  installDismissBtn.textContent = strings.installDismiss;
 
   setStatus(statusKey);
   setLangNote(langNoteState);
@@ -258,6 +273,8 @@ function applyLanguage(code: string): void {
   if (captionKey) setCaptionPlaceholder(captionKey);
   renderSavedRooms();
   renderCantHear();
+  renderInstallPrompt();
+  if (!livePanel.hidden) syncMediaSession();
 }
 
 const signal = new SignalClient();
@@ -390,10 +407,13 @@ function showListening(): void {
   // words did not come back until somebody next spoke.
   if (firstShow) setCaptionPlaceholder("connecting");
   startStallWatch();
+  syncMediaSession();
+  void syncWakeLock();
 }
 
 function showJoin(): void {
   stopStallWatch();
+  clearMediaSession();
   livePanel.hidden = true;
   joinPanel.hidden = false;
   joinBtn.disabled = false;
@@ -404,10 +424,12 @@ function showJoin(): void {
   autoScroll = true;
   updateJumpLatest();
   renderSavedRooms();
+  renderInstallPrompt();
   // A fresh join starts silent, exactly like the first one: the reason sound
   // is off by default is that a phone must never announce itself in a quiet
   // room, and that is no less true the second time.
   setSound(false);
+  void syncWakeLock();
 }
 
 /// The chosen language, named as its own speakers write it. Falls back to the
@@ -778,7 +800,180 @@ function setSound(on: boolean): void {
   soundIconEl.replaceChildren(soundIcon(on));
   liveNote.textContent = on ? strings.noteSoundOn : strings.noteSoundOff;
   renderCantHear();
+  if (!livePanel.hidden) {
+    syncMediaSession();
+    void syncWakeLock();
+  }
 }
+
+/// MARK: Lock-screen MediaSession & caption-reader WakeLock
+///
+/// MediaSession puts the language name and Play/Pause controls on the phone's
+/// lock screen once sound is turned on (when muted, iOS keeps lock-screen
+/// controls inactive because nothing is routed to the speaker yet) so a
+/// congregant with earbuds in can mute or unmute without unlocking. WakeLock
+/// keeps the screen awake only while reading captions silently — once sound is
+/// on, the listener can lock the phone as usual.
+const MEDIA_ARTWORK: MediaImage[] = [
+  { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
+  { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
+];
+
+function syncMediaSession(): void {
+  const session = navigator.mediaSession;
+  if (!session) return;
+  if (typeof MediaMetadata !== "undefined") {
+    session.metadata = new MediaMetadata({
+      title: selectedLanguageName(),
+      artist: "Every Tongue",
+      artwork: MEDIA_ARTWORK,
+    });
+  }
+  session.playbackState = soundOn ? "playing" : "paused";
+  const handlers: Record<"play" | "pause", () => void> = {
+    play: () => {
+      setSound(true);
+      player.play().then(
+        () => {},
+        (e: unknown) => log(`mediaSession: play() REJECTED — ${String(e)}`),
+      );
+    },
+    pause: () => {
+      setSound(false);
+    },
+  };
+  for (const action of ["play", "pause"] as const) {
+    try {
+      session.setActionHandler(action, handlers[action]);
+    } catch {
+      /* action unsupported on this browser */
+    }
+  }
+}
+
+function clearMediaSession(): void {
+  const session = navigator.mediaSession;
+  if (!session) return;
+  session.metadata = null;
+  session.playbackState = "none";
+  for (const action of ["play", "pause"] as const) {
+    try {
+      session.setActionHandler(action, null);
+    } catch {
+      /* action unsupported on this browser */
+    }
+  }
+}
+
+let wakeLock: WakeLockSentinel | null = null;
+let wakeLockPending = false;
+
+async function syncWakeLock(): Promise<void> {
+  const shouldHold =
+    !livePanel.hidden && !soundOn && document.visibilityState === "visible";
+  if (!shouldHold) {
+    if (wakeLock) {
+      const current = wakeLock;
+      wakeLock = null;
+      await current.release().catch(() => {});
+    }
+    return;
+  }
+  if (wakeLock || wakeLockPending || !("wakeLock" in navigator)) return;
+  wakeLockPending = true;
+  try {
+    const sentinel = await navigator.wakeLock.request("screen");
+    // Re-check after awaiting: the listener may have unmuted, left, or locked
+    // the phone while the request was in flight.
+    if (livePanel.hidden || soundOn || document.visibilityState !== "visible") {
+      await sentinel.release().catch(() => {});
+      return;
+    }
+    wakeLock = sentinel;
+    sentinel.addEventListener("release", () => {
+      if (wakeLock === sentinel) wakeLock = null;
+    });
+  } catch (e) {
+    log(`wakeLock: unavailable — ${String(e)}`);
+  } finally {
+    wakeLockPending = false;
+  }
+}
+
+/// MARK: First-visit mobile Home Screen prompt
+interface BeforeInstallPromptEvent extends Event {
+  prompt(): Promise<void>;
+  readonly userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+
+let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
+let installPromptDismissed = isInstallPromptDismissed();
+
+function currentInstallPromptKind(): InstallPromptKind {
+  return resolveInstallPrompt({
+    userAgent: navigator.userAgent,
+    maxTouchPoints: navigator.maxTouchPoints,
+    isStandalone: isStandaloneMode(),
+    hasDeferredPrompt: deferredInstallPrompt !== null,
+    dismissed: installPromptDismissed,
+  });
+}
+
+function renderInstallPrompt(): void {
+  const kind = currentInstallPromptKind();
+  if (kind === "none") {
+    installPromptEl.hidden = true;
+    return;
+  }
+  installPromptEl.hidden = false;
+  installBodyEl.textContent =
+    kind === "android" ? strings.installAndroidNote : strings.installIosSteps;
+  installActionBtn.hidden = kind !== "android";
+}
+
+function hideInstallPromptPermanently(): void {
+  installPromptDismissed = true;
+  deferredInstallPrompt = null;
+  dismissInstallPrompt();
+  renderInstallPrompt();
+}
+
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  deferredInstallPrompt = event as BeforeInstallPromptEvent;
+  renderInstallPrompt();
+});
+
+window.addEventListener("appinstalled", () => {
+  hideInstallPromptPermanently();
+});
+
+installActionBtn.addEventListener("click", () => {
+  const prompt = deferredInstallPrompt;
+  if (!prompt) {
+    renderInstallPrompt();
+    return;
+  }
+  deferredInstallPrompt = null;
+  void prompt
+    .prompt()
+    .then(() => prompt.userChoice)
+    .then((choice) => {
+      if (choice.outcome === "accepted") {
+        hideInstallPromptPermanently();
+      } else {
+        renderInstallPrompt();
+      }
+    })
+    .catch((e: unknown) => {
+      log(`installPrompt: prompt failed — ${String(e)}`);
+      renderInstallPrompt();
+    });
+});
+
+installDismissBtn.addEventListener("click", () => {
+  hideInstallPromptPermanently();
+});
 
 /// The caption channel of the current attempt. Declared ahead of its first reader (renderCantHear runs while the page
 /// is still being set up). Held at module scope so the page can carry
@@ -1035,7 +1230,11 @@ function scheduleReconnect(): void {
 /// so the moment the page is visible again is the moment to rebuild — without
 /// waiting out a backoff rung that was scheduled before the screen went dark.
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState !== "visible") return;
+  if (document.visibilityState !== "visible") {
+    void syncWakeLock();
+    return;
+  }
+  if (!livePanel.hidden) void syncWakeLock();
   if (captionChannel?.readyState === "open") {
     try {
       const fromId = transcript.lastId;
@@ -1380,6 +1579,12 @@ leaveBtn.addEventListener("click", () => {
 // which is the first question to ask of a connection that dropped.
 for (const evt of ["visibilitychange", "pagehide", "pageshow", "freeze", "resume"]) {
   document.addEventListener(evt, () => log(`document: ${evt} (visibility=${document.visibilityState})`));
+}
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js", { scope: "/listen" }).catch((e: unknown) => {
+    log(`sw: registration failed — ${String(e)}`);
+  });
 }
 
 log(`ready — ${navigator.userAgent}`);

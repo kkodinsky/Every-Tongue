@@ -24,6 +24,8 @@ captions from a real recording, labeled Replay.
       name="description"
       content="Real-time speech translation for any live event, run from your own sound desk: translated audio on your house channels and on every listener's phone, in their own language."
     />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#fbf7ee" />
     <link rel="stylesheet" href="/fonts/fonts.css" />
     <style>
       /* The Living Word, Ember temperature. The landing page is the
@@ -122,13 +124,40 @@ captions from a real recording, labeled Replay.
         display: flex;
         align-items: center;
         justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
         padding: 22px 0 0;
       }
 
-      .masthead a {
+      .masthead-nav {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+
+      .masthead a.nav-listen {
+        font: 500 13.5px/1 var(--sans);
+        color: var(--muted-paper);
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        padding: 10px 12px;
+        transition: color 140ms var(--ease-out);
+      }
+
+      .masthead a.nav-listen:hover {
+        color: var(--ink);
+      }
+
+      .masthead a.nav-console {
         font: 500 13.5px/1 var(--sans);
         color: var(--ink);
         text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
         border: 1.5px solid var(--hairline-strong);
         border-radius: 999px;
         padding: 10px 18px;
@@ -137,8 +166,35 @@ captions from a real recording, labeled Replay.
           color 140ms var(--ease-out);
       }
 
-      .masthead a:hover {
+      .masthead a.nav-console:hover {
         border-color: var(--ink);
+      }
+
+      .masthead a:focus-visible,
+      .listen-entry a:focus-visible,
+      .button:focus-visible {
+        outline: 2.5px solid var(--flame);
+        outline-offset: 2px;
+      }
+
+      .listen-entry {
+        font-size: 14.5px;
+        color: var(--muted-paper);
+        margin: 12px 0 0;
+      }
+
+      .listen-entry a {
+        color: var(--ink);
+        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        text-underline-offset: 3px;
+        transition: color 140ms var(--ease-out);
+      }
+
+      .listen-entry a:hover {
+        color: var(--flame-strong);
       }
 
       /* MARK: Hero — the threshold */
@@ -597,7 +653,10 @@ captions from a real recording, labeled Replay.
     <div class="rack">
       <header class="masthead">
         <span class="microlabel">Every Tongue</span>
-        <a href="/console">Open the console</a>
+        <nav class="masthead-nav" aria-label="Primary">
+          <a class="nav-listen" href="/listen">Join a room</a>
+          <a class="nav-console" href="/console">Open the console</a>
+        </nav>
       </header>
 
       <!-- The threshold: warm paper copy on the left, the lamplit console on
@@ -616,6 +675,9 @@ captions from a real recording, labeled Replay.
             <a class="button primary" href="/console">Set up your event</a>
             <a class="button quiet" href="#route">How it works</a>
           </div>
+          <p class="listen-entry">
+            Listening to a live event? <a href="/listen">Enter your room code &rarr;</a>
+          </p>
           <!-- The first question an organizer asks, answered before they have
                to write and wait for a reply. Stated plainly because it is
                plainly true: the translation is billed by the provider, to them. -->

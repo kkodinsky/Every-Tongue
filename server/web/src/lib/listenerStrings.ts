@@ -60,6 +60,12 @@ export interface ListenerStrings {
   /// Shown when the listener has scrolled up into earlier transcript lines;
   /// tapping jumps back to the bottom and resumes auto-scrolling.
   jumpToLatest: string;
+  /// First-visit mobile "Add to Home Screen" prompt on the join panel.
+  installTitle: string;
+  installIosSteps: string;
+  installAndroidNote: string;
+  installButton: string;
+  installDismiss: string;
 }
 
 /// How each language writes its own name. Separate from the string tables
@@ -134,6 +140,11 @@ const EN: ListenerStrings = {
   capWaiting: "Waiting for the first words…",
   capNone: "This event isn’t sending the words — audio only.",
   jumpToLatest: "Jump to latest",
+  installTitle: "Add to Home Screen",
+  installIosSteps: "Tap Share (or ••• → Share), then “Add to Home Screen” to keep a shortcut on your phone.",
+  installAndroidNote: "Add this page to your home screen for quick access next time.",
+  installButton: "Add to Home Screen",
+  installDismiss: "Got it",
 };
 
 const ET: Partial<ListenerStrings> = {
@@ -179,6 +190,11 @@ const ET: Partial<ListenerStrings> = {
   capWaiting: "Ootan esimesi sõnu…",
   capNone: "See üritus ei saada sõnu — ainult heli.",
   jumpToLatest: "Viimaste juurde",
+  installTitle: "Lisa avakuvale",
+  installIosSteps: "Vajuta „Jaga“ ja seejärel „Lisa avakuvale“, et avada järgmisel korral ühe puudutusega.",
+  installAndroidNote: "Lisa see leht avakuvale, et avada järgmisel korral ühe puudutusega.",
+  installButton: "Lisa avakuvale",
+  installDismiss: "Selge",
 };
 
 const RU: Partial<ListenerStrings> = {
@@ -224,6 +240,11 @@ const RU: Partial<ListenerStrings> = {
   capWaiting: "Ждём первых слов…",
   capNone: "Это мероприятие не передаёт слова — только звук.",
   jumpToLatest: "К последнему",
+  installTitle: "На экран «Домой»",
+  installIosSteps: "Нажмите «Поделиться», затем «На экран „Домой“», чтобы в следующий раз открывать в одно касание.",
+  installAndroidNote: "Добавьте эту страницу на главный экран, чтобы в следующий раз открывать в одно касание.",
+  installButton: "На главный экран",
+  installDismiss: "Понятно",
 };
 
 const UK: Partial<ListenerStrings> = {
@@ -269,6 +290,11 @@ const UK: Partial<ListenerStrings> = {
   capWaiting: "Чекаємо перших слів…",
   capNone: "Цей захід не передає слова — лише звук.",
   jumpToLatest: "До останнього",
+  installTitle: "На початковий екран",
+  installIosSteps: "Натисніть «Поділитися», а потім «На початковий екран», щоб наступного разу відкривати в один дотик.",
+  installAndroidNote: "Додайте цю сторінку на головний екран, щоб наступного разу відкривати в один дотик.",
+  installButton: "На головний екран",
+  installDismiss: "Зрозуміло",
 };
 
 const LV: Partial<ListenerStrings> = {
@@ -314,6 +340,11 @@ const LV: Partial<ListenerStrings> = {
   capWaiting: "Gaidām pirmos vārdus…",
   capNone: "Šis pasākums nesūta vārdus — tikai skaņu.",
   jumpToLatest: "Uz jaunāko",
+  installTitle: "Pievienot sākuma ekrānam",
+  installIosSteps: "Nospied „Kopīgot“ un pēc tam „Pievienot sākuma ekrānam“, lai nākamreiz atvērtu ar vienu pieskārienu.",
+  installAndroidNote: "Pievieno šo lapu sākuma ekrānam, lai nākamreiz atvērtu ar vienu pieskārienu.",
+  installButton: "Pievienot sākuma ekrānam",
+  installDismiss: "Sapratu",
 };
 
 const LT: Partial<ListenerStrings> = {
@@ -359,6 +390,11 @@ const LT: Partial<ListenerStrings> = {
   capWaiting: "Laukiame pirmų žodžių…",
   capNone: "Šis renginys nesiunčia žodžių — tik garsą.",
   jumpToLatest: "Į naujausius",
+  installTitle: "Pridėti prie pradžios ekrano",
+  installIosSteps: "Paspausk „Bendrinti“, tada „Pridėti prie pradžios ekrano“, kad kitą kartą atidarytum vienu palietimu.",
+  installAndroidNote: "Pridėk šį puslapį prie pradžios ekrano, kad kitą kartą atidarytum vienu palietimu.",
+  installButton: "Pridėti prie pradžios ekrano",
+  installDismiss: "Supratau",
 };
 
 const FI: Partial<ListenerStrings> = {
@@ -404,6 +440,11 @@ const FI: Partial<ListenerStrings> = {
   capWaiting: "Odotetaan ensimmäisiä sanoja…",
   capNone: "Tämä tilaisuus ei lähetä sanoja — vain ääni.",
   jumpToLatest: "Uusimpiin",
+  installTitle: "Lisää Koti-valikkoon",
+  installIosSteps: "Paina ”Jaa” ja sitten ”Lisää Koti-valikkoon”, jotta avaat tämän ensi kerralla yhdellä napautuksella.",
+  installAndroidNote: "Lisää tämä sivu aloitusnäytölle, jotta avaat sen ensi kerralla yhdellä napautuksella.",
+  installButton: "Lisää aloitusnäytölle",
+  installDismiss: "Selvä",
 };
 
 const SV: Partial<ListenerStrings> = {
@@ -449,6 +490,11 @@ const SV: Partial<ListenerStrings> = {
   capWaiting: "Väntar på de första orden…",
   capNone: "Det här evenemanget skickar inga ord — bara ljud.",
   jumpToLatest: "Till senaste",
+  installTitle: "Lägg till på hemskärmen",
+  installIosSteps: "Tryck på Dela och sedan ”Lägg till på hemskärmen” för att öppna med ett tryck nästa gång.",
+  installAndroidNote: "Lägg till den här sidan på hemskärmen för att öppna den med ett tryck nästa gång.",
+  installButton: "Lägg till på hemskärmen",
+  installDismiss: "Uppfattat",
 };
 
 const NO: Partial<ListenerStrings> = {
@@ -494,6 +540,11 @@ const NO: Partial<ListenerStrings> = {
   capWaiting: "Venter på de første ordene…",
   capNone: "Dette arrangementet sender ikke ord — bare lyd.",
   jumpToLatest: "Til siste",
+  installTitle: "Legg til på Hjem-skjermen",
+  installIosSteps: "Trykk på Del, og deretter «Legg til på Hjem-skjermen» for å åpne med ett trykk neste gang.",
+  installAndroidNote: "Legg til denne siden på startskjermen for å åpne den med ett trykk neste gang.",
+  installButton: "Legg til på startskjermen",
+  installDismiss: "Forstått",
 };
 
 const DA: Partial<ListenerStrings> = {
@@ -539,6 +590,11 @@ const DA: Partial<ListenerStrings> = {
   capWaiting: "Venter på de første ord…",
   capNone: "Dette arrangement sender ikke ord — kun lyd.",
   jumpToLatest: "Til seneste",
+  installTitle: "Føj til hjemmeskærm",
+  installIosSteps: "Tryk på Del og derefter ”Føj til hjemmeskærm” for at åbne med ét tryk næste gang.",
+  installAndroidNote: "Føj denne side til din startskærm for at åbne den med ét tryk næste gang.",
+  installButton: "Føj til startskærm",
+  installDismiss: "Forstået",
 };
 
 const DE: Partial<ListenerStrings> = {
@@ -584,6 +640,11 @@ const DE: Partial<ListenerStrings> = {
   capWaiting: "Warte auf die ersten Worte…",
   capNone: "Diese Veranstaltung sendet keine Worte — nur Ton.",
   jumpToLatest: "Zum Aktuellen",
+  installTitle: "Zum Home-Bildschirm",
+  installIosSteps: "Tippe auf Teilen und dann auf „Zum Home-Bildschirm“, um das nächste Mal mit einem Tippen zu öffnen.",
+  installAndroidNote: "Füge diese Seite zum Startbildschirm hinzu, um sie beim nächsten Mal mit einem Tippen zu öffnen.",
+  installButton: "Zum Startbildschirm",
+  installDismiss: "Verstanden",
 };
 
 const ES: Partial<ListenerStrings> = {
@@ -629,6 +690,11 @@ const ES: Partial<ListenerStrings> = {
   capWaiting: "Esperando las primeras palabras…",
   capNone: "Este evento no envía las palabras — solo audio.",
   jumpToLatest: "Ir al final",
+  installTitle: "Añadir a la pantalla de inicio",
+  installIosSteps: "Toca Compartir y luego «Añadir a la pantalla de inicio» para abrirlo con un toque la próxima vez.",
+  installAndroidNote: "Añade esta página a tu pantalla de inicio para abrirla con un toque la próxima vez.",
+  installButton: "Añadir a inicio",
+  installDismiss: "Entendido",
 };
 
 const PT: Partial<ListenerStrings> = {
@@ -674,6 +740,11 @@ const PT: Partial<ListenerStrings> = {
   capWaiting: "Esperando as primeiras palavras…",
   capNone: "Este evento não envia as palavras — apenas áudio.",
   jumpToLatest: "Ir para o mais recente",
+  installTitle: "Adicionar à tela inicial",
+  installIosSteps: "Toque em Compartilhar e depois em «Adicionar à Tela de Início» para abrir com um toque na próxima vez.",
+  installAndroidNote: "Adicione esta página à sua tela inicial para abrir com um toque na próxima vez.",
+  installButton: "Adicionar à tela inicial",
+  installDismiss: "Entendi",
 };
 
 const FR: Partial<ListenerStrings> = {
@@ -720,6 +791,11 @@ const FR: Partial<ListenerStrings> = {
   capWaiting: "En attente des premiers mots…",
   capNone: "Cet événement n’envoie pas les mots — audio uniquement.",
   jumpToLatest: "Aller au dernier",
+  installTitle: "Ajouter à l’écran d’accueil",
+  installIosSteps: "Appuyez sur Partager, puis sur « Sur l’écran d’accueil » pour ouvrir d’un geste la prochaine fois.",
+  installAndroidNote: "Ajoutez cette page à votre écran d’accueil pour l’ouvrir d’un geste la prochaine fois.",
+  installButton: "Ajouter à l’écran d’accueil",
+  installDismiss: "Compris",
 };
 
 const IT: Partial<ListenerStrings> = {
@@ -765,6 +841,11 @@ const IT: Partial<ListenerStrings> = {
   capWaiting: "In attesa delle prime parole…",
   capNone: "Questo evento non invia le parole — solo audio.",
   jumpToLatest: "Vai agli ultimi",
+  installTitle: "Aggiungi alla schermata Home",
+  installIosSteps: "Tocca Condividi, poi «Aggiungi alla schermata Home» per aprirla con un tocco la prossima volta.",
+  installAndroidNote: "Aggiungi questa pagina alla schermata Home per aprirla con un tocco la prossima volta.",
+  installButton: "Aggiungi alla Home",
+  installDismiss: "Ho capito",
 };
 
 const ZH: Partial<ListenerStrings> = {
@@ -808,6 +889,11 @@ const ZH: Partial<ListenerStrings> = {
   capWaiting: "等待第一句话……",
   capNone: "本次活动不发送文字——仅有声音。",
   jumpToLatest: "跳到最新",
+  installTitle: "添加到主屏幕",
+  installIosSteps: "点击「分享」，然后选择「添加到主屏幕」，下次轻点一下即可打开。",
+  installAndroidNote: "将此页面添加到主屏幕，下次轻点一下即可打开。",
+  installButton: "添加到主屏幕",
+  installDismiss: "知道了",
 };
 
 const JA: Partial<ListenerStrings> = {
@@ -852,6 +938,11 @@ const JA: Partial<ListenerStrings> = {
   capWaiting: "最初の言葉を待っています…",
   capNone: "このイベントは文字を送っていません——音声のみです。",
   jumpToLatest: "最新へ",
+  installTitle: "ホーム画面に追加",
+  installIosSteps: "「共有」を押してから「ホーム画面に追加」を選ぶと、次回からワンタップで開けます。",
+  installAndroidNote: "このページをホーム画面に追加すると、次回からワンタップで開けます。",
+  installButton: "ホーム画面に追加",
+  installDismiss: "わかりました",
 };
 
 const KO: Partial<ListenerStrings> = {
@@ -895,6 +986,11 @@ const KO: Partial<ListenerStrings> = {
   capWaiting: "첫 자막을 기다리는 중…",
   capNone: "이 행사는 텍스트를 보내지 않습니다 — 소리만 제공됩니다.",
   jumpToLatest: "최신으로",
+  installTitle: "홈 화면에 추가",
+  installIosSteps: "「공유」를 누른 다음 「홈 화면에 추가」를 선택하면 다음부터 한 번에 열 수 있습니다.",
+  installAndroidNote: "이 페이지를 홈 화면에 추가하면 다음부터 한 번에 열 수 있습니다.",
+  installButton: "홈 화면에 추가",
+  installDismiss: "알겠습니다",
 };
 
 const HI: Partial<ListenerStrings> = {
@@ -940,6 +1036,11 @@ const HI: Partial<ListenerStrings> = {
   capWaiting: "पहले शब्दों की प्रतीक्षा…",
   capNone: "यह कार्यक्रम शब्द नहीं भेज रहा — केवल आवाज़।",
   jumpToLatest: "नवीनतम पर जाएँ",
+  installTitle: "होम स्क्रीन पर जोड़ें",
+  installIosSteps: "«शेयर» दबाएँ, फिर «होम स्क्रीन पर जोड़ें» चुनें ताकि अगली बार एक टैप में खोल सकें।",
+  installAndroidNote: "अगली बार एक टैप में खोलने के लिए इस पेज को अपनी होम स्क्रीन पर जोड़ें।",
+  installButton: "होम स्क्रीन पर जोड़ें",
+  installDismiss: "समझ गया",
 };
 
 const ID: Partial<ListenerStrings> = {
@@ -985,6 +1086,11 @@ const ID: Partial<ListenerStrings> = {
   capWaiting: "Menunggu kata pertama…",
   capNone: "Acara ini tidak mengirim kata — hanya suara.",
   jumpToLatest: "Ke terbaru",
+  installTitle: "Tambahkan ke Layar Utama",
+  installIosSteps: "Ketuk Bagikan, lalu «Tambahkan ke Layar Utama» agar lain kali bisa dibuka dengan satu ketukan.",
+  installAndroidNote: "Tambahkan halaman ini ke layar utama agar lain kali bisa dibuka dengan satu ketukan.",
+  installButton: "Tambahkan ke Layar Utama",
+  installDismiss: "Mengerti",
 };
 
 const VI: Partial<ListenerStrings> = {
@@ -1030,6 +1136,11 @@ const VI: Partial<ListenerStrings> = {
   capWaiting: "Đang chờ những lời đầu tiên…",
   capNone: "Sự kiện này không gửi lời — chỉ có âm thanh.",
   jumpToLatest: "Đến mới nhất",
+  installTitle: "Thêm vào màn hình chính",
+  installIosSteps: "Nhấn Chia sẻ, rồi chọn «Thêm vào MH chính» để lần sau mở chỉ bằng một chạm.",
+  installAndroidNote: "Thêm trang này vào màn hình chính để lần sau mở chỉ bằng một chạm.",
+  installButton: "Thêm vào màn hình chính",
+  installDismiss: "Đã hiểu",
 };
 
 /// Norwegian arrives as "nb" from Azure and "no" from Gemini; both are the same
