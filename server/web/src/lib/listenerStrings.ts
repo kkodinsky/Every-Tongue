@@ -58,6 +58,9 @@ export interface ListenerStrings {
   capConnecting: string;
   capWaiting: string;
   capNone: string;
+  /// Shown when the listener has scrolled up into earlier transcript lines;
+  /// tapping jumps back to the bottom and resumes auto-scrolling.
+  jumpToLatest: string;
 }
 
 /// How each language writes its own name. Separate from the string tables
@@ -130,6 +133,7 @@ const EN: ListenerStrings = {
   capConnecting: "Connecting the words…",
   capWaiting: "Waiting for the first words…",
   capNone: "This event isn’t sending the words — audio only.",
+  jumpToLatest: "Jump to latest",
 };
 
 const ET: Partial<ListenerStrings> = {
@@ -173,6 +177,7 @@ const ET: Partial<ListenerStrings> = {
   capConnecting: "Ühendan sõnu…",
   capWaiting: "Ootan esimesi sõnu…",
   capNone: "See üritus ei saada sõnu — ainult heli.",
+  jumpToLatest: "Viimaste juurde",
 };
 
 const RU: Partial<ListenerStrings> = {
@@ -216,6 +221,7 @@ const RU: Partial<ListenerStrings> = {
   capConnecting: "Подключаем слова…",
   capWaiting: "Ждём первых слов…",
   capNone: "Это мероприятие не передаёт слова — только звук.",
+  jumpToLatest: "К последнему",
 };
 
 const UK: Partial<ListenerStrings> = {
@@ -259,6 +265,7 @@ const UK: Partial<ListenerStrings> = {
   capConnecting: "Підключаємо слова…",
   capWaiting: "Чекаємо перших слів…",
   capNone: "Цей захід не передає слова — лише звук.",
+  jumpToLatest: "До останнього",
 };
 
 const LV: Partial<ListenerStrings> = {
@@ -302,6 +309,7 @@ const LV: Partial<ListenerStrings> = {
   capConnecting: "Savienojam vārdus…",
   capWaiting: "Gaidām pirmos vārdus…",
   capNone: "Šis pasākums nesūta vārdus — tikai skaņu.",
+  jumpToLatest: "Uz jaunāko",
 };
 
 const LT: Partial<ListenerStrings> = {
@@ -345,6 +353,7 @@ const LT: Partial<ListenerStrings> = {
   capConnecting: "Jungiame žodžius…",
   capWaiting: "Laukiame pirmų žodžių…",
   capNone: "Šis renginys nesiunčia žodžių — tik garsą.",
+  jumpToLatest: "Į naujausius",
 };
 
 const FI: Partial<ListenerStrings> = {
@@ -388,6 +397,7 @@ const FI: Partial<ListenerStrings> = {
   capConnecting: "Yhdistetään sanoja…",
   capWaiting: "Odotetaan ensimmäisiä sanoja…",
   capNone: "Tämä tilaisuus ei lähetä sanoja — vain ääni.",
+  jumpToLatest: "Uusimpiin",
 };
 
 const SV: Partial<ListenerStrings> = {
@@ -431,6 +441,7 @@ const SV: Partial<ListenerStrings> = {
   capConnecting: "Kopplar upp orden…",
   capWaiting: "Väntar på de första orden…",
   capNone: "Det här evenemanget skickar inga ord — bara ljud.",
+  jumpToLatest: "Till senaste",
 };
 
 const NO: Partial<ListenerStrings> = {
@@ -474,6 +485,7 @@ const NO: Partial<ListenerStrings> = {
   capConnecting: "Kobler til ordene…",
   capWaiting: "Venter på de første ordene…",
   capNone: "Dette arrangementet sender ikke ord — bare lyd.",
+  jumpToLatest: "Til siste",
 };
 
 const DA: Partial<ListenerStrings> = {
@@ -517,6 +529,7 @@ const DA: Partial<ListenerStrings> = {
   capConnecting: "Forbinder ordene…",
   capWaiting: "Venter på de første ord…",
   capNone: "Dette arrangement sender ikke ord — kun lyd.",
+  jumpToLatest: "Til seneste",
 };
 
 const DE: Partial<ListenerStrings> = {
@@ -560,6 +573,7 @@ const DE: Partial<ListenerStrings> = {
   capConnecting: "Die Worte werden verbunden…",
   capWaiting: "Warte auf die ersten Worte…",
   capNone: "Diese Veranstaltung sendet keine Worte — nur Ton.",
+  jumpToLatest: "Zum Aktuellen",
 };
 
 const ES: Partial<ListenerStrings> = {
@@ -603,6 +617,7 @@ const ES: Partial<ListenerStrings> = {
   capConnecting: "Conectando las palabras…",
   capWaiting: "Esperando las primeras palabras…",
   capNone: "Este evento no envía las palabras — solo audio.",
+  jumpToLatest: "Ir al final",
 };
 
 const PT: Partial<ListenerStrings> = {
@@ -646,6 +661,7 @@ const PT: Partial<ListenerStrings> = {
   capConnecting: "Conectando as palavras…",
   capWaiting: "Esperando as primeiras palavras…",
   capNone: "Este evento não envia as palavras — apenas áudio.",
+  jumpToLatest: "Ir para o mais recente",
 };
 
 const FR: Partial<ListenerStrings> = {
@@ -690,6 +706,7 @@ const FR: Partial<ListenerStrings> = {
   capConnecting: "Connexion des mots…",
   capWaiting: "En attente des premiers mots…",
   capNone: "Cet événement n’envoie pas les mots — audio uniquement.",
+  jumpToLatest: "Aller au dernier",
 };
 
 const IT: Partial<ListenerStrings> = {
@@ -733,6 +750,7 @@ const IT: Partial<ListenerStrings> = {
   capConnecting: "Collegamento delle parole…",
   capWaiting: "In attesa delle prime parole…",
   capNone: "Questo evento non invia le parole — solo audio.",
+  jumpToLatest: "Vai agli ultimi",
 };
 
 const ZH: Partial<ListenerStrings> = {
@@ -774,6 +792,7 @@ const ZH: Partial<ListenerStrings> = {
   capConnecting: "正在接入文字……",
   capWaiting: "等待第一句话……",
   capNone: "本次活动不发送文字——仅有声音。",
+  jumpToLatest: "跳到最新",
 };
 
 const JA: Partial<ListenerStrings> = {
@@ -816,6 +835,7 @@ const JA: Partial<ListenerStrings> = {
   capConnecting: "言葉を接続しています…",
   capWaiting: "最初の言葉を待っています…",
   capNone: "このイベントは文字を送っていません——音声のみです。",
+  jumpToLatest: "最新へ",
 };
 
 const KO: Partial<ListenerStrings> = {
@@ -857,6 +877,7 @@ const KO: Partial<ListenerStrings> = {
   capConnecting: "자막을 연결하는 중…",
   capWaiting: "첫 자막을 기다리는 중…",
   capNone: "이 행사는 텍스트를 보내지 않습니다 — 소리만 제공됩니다.",
+  jumpToLatest: "최신으로",
 };
 
 const HI: Partial<ListenerStrings> = {
@@ -900,6 +921,7 @@ const HI: Partial<ListenerStrings> = {
   capConnecting: "शब्द जोड़े जा रहे हैं…",
   capWaiting: "पहले शब्दों की प्रतीक्षा…",
   capNone: "यह कार्यक्रम शब्द नहीं भेज रहा — केवल आवाज़।",
+  jumpToLatest: "नवीनतम पर जाएँ",
 };
 
 const ID: Partial<ListenerStrings> = {
@@ -943,6 +965,7 @@ const ID: Partial<ListenerStrings> = {
   capConnecting: "Menyambungkan kata-kata…",
   capWaiting: "Menunggu kata pertama…",
   capNone: "Acara ini tidak mengirim kata — hanya suara.",
+  jumpToLatest: "Ke terbaru",
 };
 
 const VI: Partial<ListenerStrings> = {
@@ -986,6 +1009,7 @@ const VI: Partial<ListenerStrings> = {
   capConnecting: "Đang kết nối lời…",
   capWaiting: "Đang chờ những lời đầu tiên…",
   capNone: "Sự kiện này không gửi lời — chỉ có âm thanh.",
+  jumpToLatest: "Đến mới nhất",
 };
 
 /// Norwegian arrives as "nb" from Azure and "no" from Gemini; both are the same

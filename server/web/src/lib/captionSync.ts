@@ -1,0 +1,309 @@
+/// Wire protocol and client-side store for full-session listener transcripts.
+///
+/// The console keeps up to DEFAULT_MAX_HISTORY lines per feed. Sending the
+/// entire transcript on every tick would exceed the cross-browser 16 KiB
+/// RTCDataChannel message ceiling after a few minutes of a sermon, so:
+///   - Initial sync (and full resync) chunks the history under
+///     MAX_CAPTION_CHUNK_BYTES: the first chunk uses `{ lines }` (the legacy
+///     snapshot shape, so small transcripts and older tests see the exact same
+///     frame) and any remaining chunks use `{ patch }`.
+///   - Subsequent ticks send only the lines that changed or were appended since
+///     the peer's last cursor, as `{ patch }` frames.
+///   - A waking phone may ask `{ resync: true, fromId }` to catch up from its
+///     last known line id without re-sending earlier history.
+import { DEFAULT_MAX_HISTORY, type CaptionLine } from "./captionBuffer";
+
+/// Safe per-message UTF-8 byte budget for WebRTC RTCDataChannel.
+/// 16 KiB is the cross-browser interop ceiling; 12 KiB leaves headroom for
+/// framing and multi-byte UTF-8.
+export const MAX_CAPTION_CHUNK_BYTES = 12_000;
+
+export const MAX_TRANSCRIPT_LINES = DEFAULT_MAX_HISTORY;
+
+/// Distance in px from the bottom of the caption box that still counts as
+/// "following live". Matches the console's own scroll-follow tolerance.
+export const NEAR_BOTTOM_PX = 48;
+
+const utf8Encoder = new TextEncoder();
+
+function utf8Bytes(text: string): number {
+  return utf8Encoder.encode(text).byteLength;
+}
+
+/// Snapshot of the last state pushed to a single listener peer, so unchanged
+/// ticks cost zero messages and incremental ticks send only the diff.
+export interface CaptionSyncCursor {
+  firstId: number;
+  lastId: number;
+  lastText: string;
+  lastFinal: boolean;
+  count: number;
+}
+
+const EMPTY_CURSOR: CaptionSyncCursor = {
+  firstId: -1,
+  lastId: -1,
+  lastText: "",
+  lastFinal: true,
+  count: 0,
+};
+
+function cursorFor(lines: CaptionLine[]): CaptionSyncCursor {
+  if (lines.length === 0) return EMPTY_CURSOR;
+  const first = lines[0]!;
+  const last = lines[lines.length - 1]!;
+  return {
+    firstId: first.id,
+    lastId: last.id,
+    lastText: last.text,
+    lastFinal: last.isFinal,
+    count: lines.length,
+  };
+}
+
+/// Splits `lines` into JSON frames whose UTF-8 byte length stays within
+/// `maxBytes` (unless a single line alone exceeds `maxBytes`, in which case
+/// that line goes in its own frame so progress is never blocked).
+function packFrames(
+  lines: CaptionLine[],
+  firstKey: "lines" | "patch",
+  maxBytes: number,
+): string[] {
+  if (lines.length === 0) {
+    return firstKey === "lines" ? [JSON.stringify({ lines: [] })] : [];
+  }
+  const frames: string[] = [];
+  let key: "lines" | "patch" = firstKey;
+  let chunk: string[] = [];
+  // Wrapper overhead: `{"lines":[]}` or `{"patch":[]}` is 12 ASCII bytes.
+  let bytes = 12;
+
+  const flush = () => {
+    if (chunk.length === 0) return;
+    frames.push(`{"${key}":[${chunk.join(",")}]}`);
+    key = "patch";
+    chunk = [];
+    bytes = 12;
+  };
+
+  for (const line of lines) {
+    const serialized = JSON.stringify(line);
+    const lineBytes = utf8Bytes(serialized);
+    const addedBytes = chunk.length === 0 ? lineBytes : lineBytes + 1;
+    if (chunk.length > 0 && bytes + addedBytes > maxBytes) {
+      flush();
+    }
+    chunk.push(serialized);
+    bytes += chunk.length === 1 ? lineBytes : lineBytes + 1;
+  }
+  flush();
+  return frames;
+}
+
+/// Computes the wire frames to send to one peer for `lines`, given what that
+/// peer has already received (`prev`). Returns an empty `messages` array when
+/// nothing has changed.
+export function buildCaptionMessages(
+  lines: CaptionLine[],
+  prev?: CaptionSyncCursor,
+  maxBytes = MAX_CAPTION_CHUNK_BYTES,
+): { messages: string[]; cursor: CaptionSyncCursor } {
+  const next = cursorFor(lines);
+
+  if (lines.length === 0) {
+    if (prev && prev.count === 0) return { messages: [], cursor: prev };
+    return { messages: [JSON.stringify({ lines: [] })], cursor: next };
+  }
+
+  // Incremental path: the peer already has an earlier prefix of this same
+  // session (line ids are strictly increasing, and only the last previously
+  // sent line can have mutated).
+  if (prev && prev.count > 0 && next.firstId >= prev.firstId && next.lastId >= prev.lastId) {
+    const prevLastIdx = lines.findIndex((l) => l.id === prev.lastId);
+    const trimmedPastPrev = next.firstId > prev.lastId;
+    if (prevLastIdx !== -1 || trimmedPastPrev) {
+      const delta: CaptionLine[] = [];
+      if (prevLastIdx !== -1) {
+        const current = lines[prevLastIdx]!;
+        if (current.text !== prev.lastText || current.isFinal !== prev.lastFinal) {
+          delta.push(current);
+        }
+        for (let i = prevLastIdx + 1; i < lines.length; i++) {
+          delta.push(lines[i]!);
+        }
+      } else {
+        // Every line currently in history is newer than what the peer last saw.
+        delta.push(...lines);
+      }
+      if (delta.length === 0) return { messages: [], cursor: next };
+      return { messages: packFrames(delta, "patch", maxBytes), cursor: next };
+    }
+  }
+
+  // Full sync (initial join, resync, or session reset).
+  return { messages: packFrames(lines, "lines", maxBytes), cursor: next };
+}
+
+/// Computes the wire frames for a listener's resync request. When `fromId` is
+/// supplied and still present in `lines`, sends only lines from `fromId`
+/// onward (inclusive, so an open line that grew while locked is updated);
+/// otherwise falls back to a full chunked sync.
+export function buildResyncMessages(
+  lines: CaptionLine[],
+  fromId?: number,
+  maxBytes = MAX_CAPTION_CHUNK_BYTES,
+): { messages: string[]; cursor: CaptionSyncCursor } {
+  if (typeof fromId === "number" && lines.length > 0) {
+    const startIdx = lines.findIndex((l) => l.id >= fromId);
+    if (startIdx !== -1 && lines[startIdx]!.id === fromId) {
+      return {
+        messages: packFrames(lines.slice(startIdx), "patch", maxBytes),
+        cursor: cursorFor(lines),
+      };
+    }
+  }
+  return buildCaptionMessages(lines, undefined, maxBytes);
+}
+
+export type CaptionMessage =
+  | { kind: "snapshot"; lines: CaptionLine[] }
+  | { kind: "patch"; lines: CaptionLine[] };
+
+function parseLines(raw: unknown): CaptionLine[] | null {
+  if (!Array.isArray(raw)) return null;
+  return raw.flatMap((entry) => {
+    if (!entry || typeof entry !== "object") return [];
+    const e = entry as Record<string, unknown>;
+    return typeof e["id"] === "number" && typeof e["text"] === "string"
+      ? [{ id: e["id"], text: e["text"], isFinal: e["isFinal"] === true }]
+      : [];
+  });
+}
+
+/// Parses an incoming caption data-channel payload. Returns null for anything
+/// malformed so a bad frame never blanks a listener's screen.
+export function parseCaptionMessage(data: unknown): CaptionMessage | null {
+  try {
+    const parsed = JSON.parse(String(data)) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object") return null;
+    const snapshot = parseLines(parsed["lines"]);
+    if (snapshot !== null) return { kind: "snapshot", lines: snapshot };
+    const patch = parseLines(parsed["patch"]);
+    if (patch !== null) return { kind: "patch", lines: patch };
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export interface TranscriptApplyResult {
+  /// Lines that were newly added or whose text/isFinal changed, in ascending id order.
+  changed: CaptionLine[];
+  /// Line ids dropped because the session reset or exceeded `maxLines`.
+  removed: number[];
+  /// True when the store was cleared (empty snapshot or new session detected).
+  reset: boolean;
+}
+
+/// Listener-side full-session transcript store.
+///
+/// Upserts lines by id and retains the full history up to `maxLines` so
+/// congregants can scroll back through the entire sermon — even when receiving
+/// chunked history, incremental patches, reconnect resyncs, or sliding-window
+/// snapshots from an older console.
+export class TranscriptStore {
+  private readonly byId = new Map<number, CaptionLine>();
+  readonly maxLines: number;
+
+  constructor(maxLines = MAX_TRANSCRIPT_LINES) {
+    this.maxLines = maxLines;
+  }
+
+  get size(): number {
+    return this.byId.size;
+  }
+
+  get lastId(): number | null {
+    let max: number | null = null;
+    for (const id of this.byId.keys()) {
+      if (max === null || id > max) max = id;
+    }
+    return max;
+  }
+
+  get lines(): CaptionLine[] {
+    return [...this.byId.values()].sort((a, b) => a.id - b.id);
+  }
+
+  clear(): void {
+    this.byId.clear();
+  }
+
+  apply(msg: CaptionMessage): TranscriptApplyResult {
+    let reset = false;
+    const removed: number[] = [];
+
+    if (msg.kind === "snapshot" && msg.lines.length === 0) {
+      if (this.byId.size > 0) {
+        removed.push(...this.byId.keys());
+        this.byId.clear();
+        reset = true;
+      }
+      return { changed: [], removed, reset };
+    }
+
+    // Detect a fresh session that restarted line ids from 0 (same room code,
+    // new Go Live): if a snapshot reuses an existing id with unrelated text,
+    // clear the previous sermon so the two do not interleave.
+    if (msg.kind === "snapshot" && msg.lines.length > 0 && this.byId.size > 0) {
+      const first = msg.lines[0]!;
+      const existing = this.byId.get(first.id);
+      if (
+        existing &&
+        existing.text !== first.text &&
+        !first.text.startsWith(existing.text) &&
+        !existing.text.startsWith(first.text)
+      ) {
+        removed.push(...this.byId.keys());
+        this.byId.clear();
+        reset = true;
+      }
+    }
+
+    const changed: CaptionLine[] = [];
+    for (const line of msg.lines) {
+      const existing = this.byId.get(line.id);
+      if (!existing || existing.text !== line.text || existing.isFinal !== line.isFinal) {
+        const copy: CaptionLine = { id: line.id, text: line.text, isFinal: line.isFinal };
+        this.byId.set(line.id, copy);
+        changed.push(copy);
+      }
+    }
+
+    // Enforce memory cap by dropping the oldest line ids.
+    if (this.byId.size > this.maxLines) {
+      const ids = [...this.byId.keys()].sort((a, b) => a - b);
+      const dropCount = ids.length - this.maxLines;
+      for (let i = 0; i < dropCount; i++) {
+        const id = ids[i]!;
+        this.byId.delete(id);
+        removed.push(id);
+      }
+    }
+
+    changed.sort((a, b) => a.id - b.id);
+    return { changed, removed, reset };
+  }
+}
+
+export interface ScrollMetrics {
+  scrollHeight: number;
+  scrollTop: number;
+  clientHeight: number;
+}
+
+/// True when the reader is at (or within `threshold` px of) the bottom of the
+/// transcript pane and should continue auto-scrolling as new words arrive.
+export function isNearBottom(metrics: ScrollMetrics, threshold = NEAR_BOTTOM_PX): boolean {
+  return metrics.scrollHeight - metrics.scrollTop - metrics.clientHeight < threshold;
+}

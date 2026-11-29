@@ -636,6 +636,61 @@ describe("ListenerBroadcast", () => {
     broadcast.stop();
   });
 
+  it("sends incremental patches as new lines arrive and supports fromId resync", async () => {
+    let lines: CaptionLine[] = [{ id: 0, text: "Hello", isFinal: false }];
+    const { broadcast, peers } = harness({
+      offers: [[offer("aaaaaaaa", "en")]],
+      captions: () => lines,
+    });
+    broadcast.start();
+    await settle();
+    const channel = peers[0]!.openCaptions();
+    await settle();
+    expect(JSON.parse(channel.sent[0]!)).toEqual({ lines: [{ id: 0, text: "Hello", isFinal: false }] });
+
+    lines = [
+      { id: 0, text: "Hello world.", isFinal: true },
+      { id: 1, text: "Second line.", isFinal: true },
+    ];
+    await settle();
+    expect(JSON.parse(channel.sent[1]!)).toEqual({
+      patch: [
+        { id: 0, text: "Hello world.", isFinal: true },
+        { id: 1, text: "Second line.", isFinal: true },
+      ],
+    });
+
+    // Phone wakes up and asks for a resync from line 1 onward.
+    channel.receive(JSON.stringify({ resync: true, fromId: 1 }));
+    await settle();
+    expect(JSON.parse(channel.sent[2]!)).toEqual({
+      patch: [{ id: 1, text: "Second line.", isFinal: true }],
+    });
+    broadcast.stop();
+  });
+
+  it("chunks large history for a late joiner so no RTCDataChannel frame exceeds the limit", async () => {
+    const lines: CaptionLine[] = Array.from({ length: 260 }, (_, id) => ({
+      id,
+      text: `This is sentence number ${id} of a long sermon transcript that keeps going.`,
+      isFinal: true,
+    }));
+    const { broadcast, peers } = harness({
+      offers: [[offer("aaaaaaaa", "en")]],
+      captions: () => lines,
+    });
+    broadcast.start();
+    await settle();
+    const channel = peers[0]!.openCaptions();
+    await settle();
+    expect(channel.sent.length).toBeGreaterThan(1);
+    const enc = new TextEncoder();
+    for (const frame of channel.sent) {
+      expect(enc.encode(frame).byteLength).toBeLessThanOrEqual(12_000);
+    }
+    broadcast.stop();
+  });
+
   it("passes on a listener's \"can't hear\", answers it, and lets it go stale", async () => {
     let now = 1_000_000;
     const reports: string[] = [];

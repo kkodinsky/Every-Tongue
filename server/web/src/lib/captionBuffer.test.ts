@@ -52,6 +52,32 @@ describe("CaptionBuffer", () => {
     buffer.applyDelta("text");
     buffer.reset();
     expect(buffer.lines).toEqual([]);
+    expect(buffer.history).toEqual([]);
+  });
+
+  it("retains full session history even after lines trims for the console", () => {
+    const buffer = new CaptionBuffer(2);
+    buffer.applyDelta("One.");
+    buffer.applyDelta("Two.");
+    buffer.applyDelta("Three.");
+    buffer.applyDelta("Four");
+    expect(buffer.lines.map((l) => l.text)).toEqual(["Three.", "Four"]);
+    expect(buffer.history.map((l) => l.text)).toEqual(["One.", "Two.", "Three.", "Four"]);
+    expect(buffer.history.map((l) => l.isFinal)).toEqual([true, true, true, false]);
+  });
+
+  it("trims history only past maxHistory", () => {
+    const buffer = new CaptionBuffer(2, 4);
+    for (let i = 1; i <= 6; i++) {
+      buffer.applyDelta(`Line ${i}.`);
+    }
+    expect(buffer.lines.map((l) => l.text)).toEqual(["Line 5.", "Line 6."]);
+    expect(buffer.history.map((l) => l.text)).toEqual([
+      "Line 3.",
+      "Line 4.",
+      "Line 5.",
+      "Line 6.",
+    ]);
   });
 });
 

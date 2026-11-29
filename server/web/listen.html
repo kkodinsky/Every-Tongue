@@ -87,7 +87,13 @@
         <!-- Only while sound is on: the people in the pews are the first to
              know when translation goes quiet, and this tells the sound desk. -->
         <button id="cantHear" class="cant-hear" hidden>Can’t hear?</button>
-        <div id="captions" class="listen-captions" role="log" aria-live="polite"></div>
+        <div class="captions-wrap">
+          <div id="captions" class="listen-captions" role="log" aria-live="polite"></div>
+          <button id="jumpLatest" class="jump-latest" type="button" hidden>
+            <span aria-hidden="true">↓</span>
+            <span id="jumpLatestLabel">Jump to latest</span>
+          </button>
+        </div>
 
         <p class="note" id="liveNote">
           Sound is off — tap Turn sound on once your earbuds are in. The words below

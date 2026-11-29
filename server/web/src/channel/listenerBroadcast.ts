@@ -27,6 +27,11 @@ import {
 } from "../lib/signaling";
 import { iceGathered } from "../lib/signaling";
 import type { CaptionLine } from "../lib/captionBuffer";
+import {
+  buildCaptionMessages,
+  buildResyncMessages,
+  type CaptionSyncCursor,
+} from "../lib/captionSync";
 import type { KeyValueStorage } from "../lib/settings";
 
 /// Name of the data channel a phone opens to read along. The PHONE opens it,
@@ -164,14 +169,19 @@ export interface ListenerInfo {
 export class ListenerBroadcast {
   private readonly deps: ListenerBroadcastDeps;
   /// `captions` is the phone's data channel once it opens, and `sentCaptions`
-  /// the last payload written to it, so an unchanged pane costs nothing.
+  /// is the cursor of what was last written to it, so unchanged ticks cost
+  /// nothing and live updates send only incremental diffs.
   private readonly peers = new Map<
     string,
     {
       pc: RTCPeerConnection;
       language: string;
       captions?: RTCDataChannel;
-      sentCaptions?: string;
+      sentCaptions?: CaptionSyncCursor;
+      /// Set when the phone asks for a resync; cleared once served. Undefined
+      /// value with `resyncPending: true` requests a full chunked sync.
+      resyncPending?: boolean;
+      resyncFromId?: number;
       /// Reached `connected` at least once (see CONNECT_TIMEOUT_MS).
       everConnected?: boolean;
       /// When this phone last said it could not hear.
@@ -557,13 +567,19 @@ export class ListenerBroadcast {
       const channel = entry.captions;
       if (!channel || channel.readyState !== "open") continue;
       try {
-        const payload = JSON.stringify({ lines: this.deps.captions(entry.language) });
+        const lines = this.deps.captions(entry.language);
+        const { messages, cursor } = entry.resyncPending
+          ? buildResyncMessages(lines, entry.resyncFromId)
+          : buildCaptionMessages(lines, entry.sentCaptions);
         // Identical text is not resent: the pane is idle between utterances,
         // and a phone re-rendering the same lines every second would fight the
         // reader's own scroll position.
-        if (payload === entry.sentCaptions) continue;
-        channel.send(payload);
-        entry.sentCaptions = payload;
+        for (const payload of messages) {
+          channel.send(payload);
+        }
+        entry.sentCaptions = cursor;
+        entry.resyncPending = false;
+        delete entry.resyncFromId;
       } catch (e) {
         console.warn(`[listeners] caption push failed: ${String(e)}`);
       }
@@ -649,7 +665,15 @@ export class ListenerBroadcast {
           }
           if (body["resync"] !== true) return;
           const live = this.peers.get(offer.peer);
-          if (live) delete live.sentCaptions;
+          if (live) {
+            delete live.sentCaptions;
+            live.resyncPending = true;
+            if (typeof body["fromId"] === "number") {
+              live.resyncFromId = body["fromId"];
+            } else {
+              delete live.resyncFromId;
+            }
+          }
         } catch {
           // A listener cannot be trusted to send well-formed anything, and
           // there is nothing here worth failing over.

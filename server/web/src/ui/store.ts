@@ -91,7 +91,7 @@ import { initialScreen, resolveScreen, type ScreenId } from "./router";
 /// so tests can substitute a hand-drivable fake with no peer connection.
 export interface ChannelHandle {
   readonly state: TranslationState;
-  readonly captions: Pick<CaptionBuffer, "lines">;
+  readonly captions: Pick<CaptionBuffer, "lines"> & Partial<Pick<CaptionBuffer, "history">>;
   readonly lastError: string | null;
   readonly isActive: boolean;
   readonly sessionAgeS: number | null;
@@ -1238,14 +1238,15 @@ export class AppStore {
     });
   }
 
-  /// Captions for one language, for a phone reading instead of listening.
-  /// Empty when no feed is on air in that language — the phone says so rather
-  /// than showing a blank pane it cannot explain.
+  /// Full-session transcript for one language, for a phone reading instead of
+  /// listening (falls back to `lines` for test fakes that only populate the
+  /// rolling window). Empty when no feed is on air in that language — the phone
+  /// says so rather than showing a blank pane it cannot explain.
   listenerCaptions(language: string): CaptionLine[] {
     const channel = [...this.channels, ...this.onDemandChannels].find(
       (c) => c.targetLanguage === language,
     );
-    return channel?.captions.lines ?? [];
+    return channel?.captions.history ?? channel?.captions.lines ?? [];
   }
 
   // MARK: - On-demand feeds

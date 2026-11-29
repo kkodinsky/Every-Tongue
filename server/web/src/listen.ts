@@ -28,7 +28,7 @@ import {
 import { GEMINI_TARGETS, planReconnect } from "./lib/geminiLive";
 import type { Language } from "./lib/languages";
 import { CAPTION_CHANNEL, ROOM_FULL_ANSWER } from "./channel/listenerBroadcast";
-import type { CaptionLine } from "./lib/captionBuffer";
+import { isNearBottom, parseCaptionMessage, TranscriptStore } from "./lib/captionSync";
 import {
   baseLanguage,
   canonicalLanguage,
@@ -92,6 +92,8 @@ const langList = document.getElementById("langList") as HTMLElement;
 const cantHearBtn = document.getElementById("cantHear") as HTMLButtonElement;
 const langNote = document.getElementById("langNote") as HTMLElement;
 const captionsEl = document.getElementById("captions") as HTMLElement;
+const jumpLatestBtn = document.getElementById("jumpLatest") as HTMLButtonElement;
+const jumpLatestLabel = document.getElementById("jumpLatestLabel") as HTMLElement;
 const soundToggle = document.getElementById("soundToggle") as HTMLButtonElement;
 const soundIconEl = document.getElementById("soundIcon") as HTMLElement;
 const soundLabel = document.getElementById("soundToggleLabel") as HTMLElement;
@@ -261,6 +263,7 @@ function applyLanguage(code: string): void {
 
   youListenEl.textContent = strings.youListen;
   leaveBtn.textContent = strings.leave;
+  jumpLatestLabel.textContent = strings.jumpToLatest;
 
   setStatus(statusKey);
   setLangNote(langNoteState);
@@ -404,6 +407,12 @@ function showJoin(): void {
   livePanel.hidden = true;
   joinPanel.hidden = false;
   joinBtn.disabled = false;
+  transcript.clear();
+  captionNodes.clear();
+  captionsEl.replaceChildren();
+  captionKey = null;
+  autoScroll = true;
+  updateJumpLatest();
   renderLanguageRows();
   // A fresh join starts silent, exactly like the first one: the reason sound
   // is off by default is that a phone must never announce itself in a quiet
@@ -645,12 +654,34 @@ function stopRoomWatch(): void {
   }
 }
 
-/// Caption nodes by line id, so an open phrase grows in place instead of the
-/// pane being rebuilt under the reader's eyes every second.
+/// Full-session transcript state and its DOM nodes by line id, so an open
+/// phrase grows in place and earlier lines stay scrollable for the whole sermon.
+const transcript = new TranscriptStore();
 const captionNodes = new Map<number, HTMLElement>();
+/// True while the reader is following live at the bottom; paused when they
+/// scroll up to re-read earlier lines, resumed when they scroll back or tap
+/// "Jump to latest".
+let autoScroll = true;
+
+function updateJumpLatest(): void {
+  jumpLatestBtn.hidden = autoScroll || captionKey !== null || transcript.size === 0;
+}
+
+captionsEl.addEventListener("scroll", () => {
+  autoScroll = isNearBottom(captionsEl);
+  updateJumpLatest();
+});
+
+jumpLatestBtn.addEventListener("click", () => {
+  autoScroll = true;
+  captionsEl.scrollTop = captionsEl.scrollHeight;
+  updateJumpLatest();
+});
 
 function setCaptionPlaceholder(key: CaptionKey): void {
   captionKey = key;
+  transcript.clear();
+  autoScroll = true;
   const text = {
     connecting: strings.capConnecting,
     waiting: strings.capWaiting,
@@ -659,39 +690,61 @@ function setCaptionPlaceholder(key: CaptionKey): void {
   const existing = captionNodes.get(-1);
   if (existing) {
     if (existing.textContent !== text) existing.textContent = text;
+    updateJumpLatest();
     return;
   }
   captionNodes.clear();
   const placeholder = el2("div", "placeholder", text);
   captionNodes.set(-1, placeholder);
   captionsEl.replaceChildren(placeholder);
+  updateJumpLatest();
 }
 
-/// Renders what the console sent. Same line grammar as the console's own pane:
-/// finished sentences settle, the phrase still arriving stays open.
+/// Inserts a new caption node into `captionsEl` in ascending line-id order.
+/// In the normal live case the new line has the highest id and appends in O(1).
+function insertCaptionNode(id: number, node: HTMLElement): void {
+  node.dataset["id"] = String(id);
+  const last = captionsEl.lastElementChild as HTMLElement | null;
+  const lastId = last?.dataset["id"] !== undefined ? Number(last.dataset["id"]) : -Infinity;
+  if (id > lastId) {
+    captionsEl.append(node);
+    return;
+  }
+  for (const child of captionsEl.children) {
+    const childId = Number((child as HTMLElement).dataset["id"]);
+    if (childId > id) {
+      captionsEl.insertBefore(node, child);
+      return;
+    }
+  }
+  captionsEl.append(node);
+}
+
+/// Renders what the console sent (snapshot or incremental patch). Same line
+/// grammar as the console's own pane: finished sentences settle, the phrase
+/// still arriving stays open, and earlier sentences stay above to scroll back.
 ///
 /// Every failure is contained — a malformed payload leaves the last good text
 /// on screen. A reader with no earbuds has nothing else, so the pane must not
 /// be able to blank itself.
 function applyCaptions(data: unknown): void {
-  let lines: CaptionLine[];
-  try {
-    const parsed = JSON.parse(String(data)) as { lines?: unknown };
-    if (!Array.isArray(parsed.lines)) return;
-    lines = parsed.lines.flatMap((entry) => {
-      const e = entry as Record<string, unknown>;
-      return typeof e["id"] === "number" && typeof e["text"] === "string"
-        ? [{ id: e["id"], text: e["text"], isFinal: e["isFinal"] === true }]
-        : [];
-    });
-  } catch {
-    return;
+  const msg = parseCaptionMessage(data);
+  if (!msg) return;
+
+  // Capture intent before DOM mutations shift scrollHeight.
+  const shouldFollow = autoScroll;
+  const result = transcript.apply(msg);
+
+  if (result.reset) {
+    captionNodes.clear();
+    captionsEl.replaceChildren();
   }
 
-  if (lines.length === 0) {
+  if (transcript.size === 0) {
     setCaptionPlaceholder("waiting");
     return;
   }
+
   if (captionNodes.has(-1)) {
     captionNodes.clear();
     captionsEl.replaceChildren();
@@ -700,29 +753,28 @@ function applyCaptions(data: unknown): void {
   // the chrome and leave the sermon alone.
   captionKey = null;
 
-  // Only follow the words when the reader is already at the bottom; yanking the
-  // pane down while they are re-reading a line above would be its own bug.
-  const nearBottom =
-    captionsEl.scrollHeight - captionsEl.scrollTop - captionsEl.clientHeight < 48;
-  const seen = new Set<number>();
-  for (const line of lines) {
-    seen.add(line.id);
-    let node = captionNodes.get(line.id);
-    if (!node) {
-      node = el2("div", "", line.text);
-      captionNodes.set(line.id, node);
-      captionsEl.append(node);
-    }
-    if (node.textContent !== line.text) node.textContent = line.text;
-    node.className = line.isFinal ? "final" : "open";
-  }
-  for (const [id, node] of captionNodes) {
-    if (!seen.has(id)) {
+  for (const id of result.removed) {
+    const node = captionNodes.get(id);
+    if (node) {
       node.remove();
       captionNodes.delete(id);
     }
   }
-  if (nearBottom) captionsEl.scrollTop = captionsEl.scrollHeight;
+
+  for (const line of result.changed) {
+    let node = captionNodes.get(line.id);
+    if (!node) {
+      node = el2("div", line.isFinal ? "final" : "open", line.text);
+      captionNodes.set(line.id, node);
+      insertCaptionNode(line.id, node);
+    } else {
+      if (node.textContent !== line.text) node.textContent = line.text;
+      node.className = line.isFinal ? "final" : "open";
+    }
+  }
+
+  if (shouldFollow) captionsEl.scrollTop = captionsEl.scrollHeight;
+  updateJumpLatest();
 }
 
 /// Sound off is MUTE, never pause. The element keeps decoding, so the receiver's
@@ -999,7 +1051,10 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;
   if (captionChannel?.readyState === "open") {
     try {
-      captionChannel.send(JSON.stringify({ resync: true }));
+      const fromId = transcript.lastId;
+      captionChannel.send(
+        JSON.stringify(fromId !== null ? { resync: true, fromId } : { resync: true }),
+      );
       log("captions: asked for a resync after coming back");
     } catch (e) {
       // Nothing to recover: the next spoken words push fresh text anyway.
