@@ -515,6 +515,17 @@ internal rigs). Mobile-first, controls ≥56px:
   the words already readable, and the sound control is lamp-lit — the state the
   page is *in*, not a disabled thing. A speaker icon (waves / crossed out) sits
   with the label so the state survives any language.
+- **PWA & first-visit Home Screen prompt.** `/listen` ships a web app manifest
+  (`start_url: "/listen"`, `display: "standalone"`), Ember app icons, and a
+  minimal pass-through service worker (`sw.js`, no HTML/JS caching so deploys
+  never go stale). While listening, `MediaSession` exposes the chosen language
+  and Play/Pause mute controls on the lock screen, and `WakeLock` keeps the
+  screen awake only while reading captions silently (released once sound is on
+  or on leave). On a first mobile visit outside standalone mode, a calm
+  paper-on-surface section under the join form (never competing with the single
+  flame CTA and hidden on the live panel) offers localized Home Screen guidance
+  — two-step Share instructions on iOS Safari or a one-tap install button on
+  Android Chrome — and stays dismissed once acknowledged.
 - There is no test rig on the page. The volunteers' lock-screen tester, once a
   dashed `Diagnostics` disclosure, is gone (2026-08-30, decisions log): its log
   lines went to the browser console, and the page carries only what a

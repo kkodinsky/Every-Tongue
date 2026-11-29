@@ -83,6 +83,11 @@ describe("listener strings", () => {
       expect(strings.recentRoomsLabel, code).not.toBe("Recent rooms");
       expect(strings.removeSavedRoom("A3B4C6"), code).toContain("A3B4C6");
       expect(strings.removeSavedRoom("A3B4C6"), code).not.toBe("Remove A3B4C6");
+      expect(strings.installTitle, code).not.toBe("Add to Home Screen");
+      expect(strings.installIosSteps, code).not.toBe(stringsFor("en").installIosSteps);
+      expect(strings.installAndroidNote, code).not.toBe(stringsFor("en").installAndroidNote);
+      expect(strings.installButton, code).not.toBe("Add to Home Screen");
+      expect(strings.installDismiss, code).not.toBe("Got it");
     }
   });
 
