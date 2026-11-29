@@ -907,14 +907,25 @@ describe("POST /api/signal — relay", () => {
   });
 
   it("mints a fresh set for any verified room holder (signed in or signed out), cached for the room, without port 53", async () => {
-    // GET host (held by us), GET cache (none), INCR caller (1), EXPIRE,
-    // INCR deployment (1), EXPIRE, SET cache.
-    const { commands, turnCalls, userCalls } = routed([HELD, null, 1, 1, 1, 1, "OK"]);
+    // GET host (held by us), GET cache (none), GET caller cap (none),
+    // GET global cap (none), INCR caller (1), INCR global (1),
+    // EXPIRE caller, EXPIRE global, SET cache.
+    const { commands, turnCalls, userCalls } = routed([HELD, null, null, null, 1, 1, 1, 1, "OK"]);
     const res = await POST(ask({ auth: undefined }));
     expect(await res.json()).toEqual({ iceServers: FILTERED });
-    expect(commands.map((c) => c[0])).toEqual(["GET", "GET", "INCR", "EXPIRE", "INCR", "EXPIRE", "SET"]);
-    expect(commands[6]?.slice(0, 2)).toEqual(["SET", `sig:${ROOM}:ice`]);
-    expect(commands[6]?.[4]).toBeLessThan(6 * 3600);
+    expect(commands.map((c) => c[0])).toEqual([
+      "GET",
+      "GET",
+      "GET",
+      "GET",
+      "INCR",
+      "INCR",
+      "EXPIRE",
+      "EXPIRE",
+      "SET",
+    ]);
+    expect(commands[8]?.slice(0, 2)).toEqual(["SET", `sig:${ROOM}:ice`]);
+    expect(commands[8]?.[4]).toBeLessThan(6 * 3600);
     // No Supabase entitlement lookup required — relay is open to every room holder.
     expect(userCalls).toHaveLength(0);
     expect(turnCalls[0]?.url).toBe(
@@ -942,15 +953,15 @@ describe("POST /api/signal — relay", () => {
     expect(userCalls).toHaveLength(0);
   });
 
-  it("stops minting for a caller past its daily cap", async () => {
-    const { turnCalls } = routed([HELD, null, 21]);
+  it("stops minting for a caller at its daily cap", async () => {
+    const { turnCalls } = routed([HELD, null, "20", "5"]);
     expect(await (await POST(ask())).json()).toEqual({ iceServers: null });
     expect(turnCalls).toHaveLength(0);
   });
 
   // The deployment-wide cap bounds total mints across all callers.
-  it("stops minting for everyone past the deployment's daily cap", async () => {
-    const { turnCalls } = routed([HELD, null, 1, 1, 201]);
+  it("stops minting for everyone at the deployment's daily cap", async () => {
+    const { turnCalls } = routed([HELD, null, "1", "1000"]);
     expect(await (await POST(ask())).json()).toEqual({ iceServers: null });
     expect(turnCalls).toHaveLength(0);
   });
@@ -963,15 +974,19 @@ describe("POST /api/signal — relay", () => {
     expect(userCalls).toHaveLength(0);
   });
 
-  it("falls back to direct connections when the relay service fails", async () => {
-    routed([HELD, null, 1, 1, 1, 1], { turn: () => new Response("nope", { status: 500 }) });
+  it("falls back to direct connections when the relay service fails without burning daily quota", async () => {
+    const { commands } = routed([HELD, null, "0", "0"], {
+      turn: () => new Response("nope", { status: 500 }),
+    });
     const res = await POST(ask());
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ iceServers: null });
+    // Failed Cloudflare calls must never increment the daily mint caps.
+    expect(commands.map((c) => c[0])).toEqual(["GET", "GET", "GET", "GET"]);
   });
 
   it("puts a deadline on the Cloudflare TURN call", async () => {
-    const { turnCalls, userCalls } = routed([HELD, null, 1, 1, 1, 1, "OK"]);
+    const { turnCalls, userCalls } = routed([HELD, null, null, null, 1, 1, 1, 1, "OK"]);
     await POST(ask());
     expect(userCalls).toHaveLength(0);
     expect(turnCalls[0]?.init?.signal).toBeInstanceOf(AbortSignal);

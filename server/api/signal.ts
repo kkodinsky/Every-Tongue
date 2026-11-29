@@ -538,33 +538,30 @@ function bad(error: string, status = 400): Response {
   return Response.json({ error }, { status });
 }
 
-/// Cloudflare TURN, configured by two environment variables. The relay is
-/// billed to whoever owns this deployment, so credentials are handed out only
-/// to a console that (a) holds the room it asks for, by its secret, and (b) is
-/// signed in to an organization the owner has switched the relay on for — a
-/// room code on a door sign, a self-minted secret on a free code, or a fresh
-/// free account gets nothing. Phones never ask: one side of a
-/// connection on the relay is enough to reach a phone on isolated wifi or
-/// cellular, so only the console needs credentials.
+/// Cloudflare TURN, configured by two environment variables. Credentials are
+/// handed out to any verified room holder (`check?.verified` — meaning the
+/// console holds the room's host secret, and on Supabase-enabled deployments
+/// has already passed `mayTake` to open/keep the room). Phones never ask: one
+/// side of a connection on the relay is enough to reach a phone on isolated
+/// wifi or cellular, so only the console needs credentials.
 ///
-/// Bounded three ways on top of that: one credential set per room, reused
-/// until shortly before it expires; six hours of life, longer than an event and
-/// much shorter than a standing tab; and a per-account cap on fresh sets a day.
-/// Port 53 is filtered out: Cloudflare documents that browsers block it, and
-/// without trickle ICE it would cost every join a timeout.
+/// Bounded three ways: one credential set per room, reused until shortly
+/// before it expires; six hours of life, longer than an event and much shorter
+/// than a standing tab; and daily caps on fresh successful mints (failed
+/// Cloudflare calls never consume quota). Port 53 is filtered out: Cloudflare
+/// documents that browsers block it, and without trickle ICE it would cost
+/// every join a timeout.
 const TURN_TTL_SECONDS = 6 * 3600;
 /// Reused for less than the credential lives, so a console handed the cached
 /// set still has an hour of margin.
 const TURN_CACHE_SECONDS = 5 * 3600;
-/// Fresh credential sets per account per day. A real console mints one per
-/// room per five hours; this only bounds an account that has been scripted.
+/// Fresh credential sets per caller IP per day. A real console mints one per
+/// room per five hours; this only bounds an IP that has been scripted.
 const TURN_MINTS_PER_ACCOUNT_PER_DAY = 20;
-/// Fresh sets per day across the whole deployment: a backstop behind the
-/// entitlement, so even an owner-approved organization whose console is
-/// compromised or misbehaving cannot run up an open-ended bill. Generous for
-/// real use (a busy weekend is a few dozen rooms); past it, consoles connect
-/// directly as they did before the relay existed.
-const TURN_MINTS_PER_DAY = 200;
+/// Fresh sets per day across the whole deployment: a backstop so a large-scale
+/// scripted loop cannot run up an open-ended bill, while remaining high enough
+/// that normal weekend church traffic never hits it.
+const TURN_MINTS_PER_DAY = 1000;
 /// Outside services get this long. A relay that is slow must cost a console a
 /// few seconds once, never an event.
 const OUTSIDE_TIMEOUT_MS = 3000;
@@ -805,14 +802,28 @@ async function relayFor(room: string, caller: string): Promise<unknown[] | null>
       /* re-mint below */
     }
   }
-  const mints = await redis(["INCR", mintKey(caller)]);
-  if (mints === 1) await redis(["EXPIRE", mintKey(caller), 86_400]);
-  if (typeof mints !== "number" || mints > TURN_MINTS_PER_ACCOUNT_PER_DAY) return null;
-  const all = await redis(["INCR", globalMintKey()]);
-  if (all === 1) await redis(["EXPIRE", globalMintKey(), 86_400]);
-  if (typeof all !== "number" || all > TURN_MINTS_PER_DAY) return null;
+  // Check the caller and global caps BEFORE hitting Cloudflare, and only
+  // increment them AFTER Cloudflare returns valid credentials so an upstream
+  // outage never locks out callers for the rest of the UTC day.
+  const [callerRaw, globalRaw] = await Promise.all([
+    redis(["GET", mintKey(caller)]),
+    redis(["GET", globalMintKey()]),
+  ]);
+  const callerCount = callerRaw == null ? 0 : Number(callerRaw);
+  const globalCount = globalRaw == null ? 0 : Number(globalRaw);
+  if (!Number.isFinite(callerCount) || callerCount >= TURN_MINTS_PER_ACCOUNT_PER_DAY) return null;
+  if (!Number.isFinite(globalCount) || globalCount >= TURN_MINTS_PER_DAY) return null;
+
   const servers = await turnServers();
-  if (servers) await redis(["SET", iceKey(room), JSON.stringify(servers), "EX", TURN_CACHE_SECONDS]);
+  if (!servers) return null;
+
+  const [mints, all] = await Promise.all([
+    redis(["INCR", mintKey(caller)]),
+    redis(["INCR", globalMintKey()]),
+  ]);
+  if (mints === 1) await redis(["EXPIRE", mintKey(caller), 86_400]);
+  if (all === 1) await redis(["EXPIRE", globalMintKey(), 86_400]);
+  await redis(["SET", iceKey(room), JSON.stringify(servers), "EX", TURN_CACHE_SECONDS]);
   return servers;
 }
 
