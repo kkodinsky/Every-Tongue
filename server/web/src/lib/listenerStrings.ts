@@ -19,6 +19,8 @@
 export interface ListenerStrings {
   greeting: string;
   roomCodeLabel: string;
+  recentRoomsLabel: string;
+  removeSavedRoom: (code: string) => string;
   languageLabel: string;
   /// The button that unfolds the languages this service is not already
   /// speaking (listen.ts, the language rows).
@@ -92,6 +94,8 @@ const NATIVE_NAMES: Record<string, string> = {
 const EN: ListenerStrings = {
   greeting: "Welcome",
   roomCodeLabel: "Room code",
+  recentRoomsLabel: "Recent rooms",
+  removeSavedRoom: (code) => `Remove ${code}`,
   languageLabel: "Language",
   otherLanguages: "Other languages",
   cantHear: "Can’t hear?",
@@ -135,6 +139,8 @@ const EN: ListenerStrings = {
 const ET: Partial<ListenerStrings> = {
   greeting: "Tere tulemast",
   roomCodeLabel: "Ruumi kood",
+  recentRoomsLabel: "Viimased ruumid",
+  removeSavedRoom: (code) => `Eemalda ${code}`,
   languageLabel: "Keel",
   otherLanguages: "Teised keeled",
   cantHear: "Ei kuule?",
@@ -178,6 +184,8 @@ const ET: Partial<ListenerStrings> = {
 const RU: Partial<ListenerStrings> = {
   greeting: "Добро пожаловать",
   roomCodeLabel: "Код комнаты",
+  recentRoomsLabel: "Недавние комнаты",
+  removeSavedRoom: (code) => `Удалить ${code}`,
   languageLabel: "Язык",
   otherLanguages: "Другие языки",
   cantHear: "Не слышно?",
@@ -221,6 +229,8 @@ const RU: Partial<ListenerStrings> = {
 const UK: Partial<ListenerStrings> = {
   greeting: "Ласкаво просимо",
   roomCodeLabel: "Код кімнати",
+  recentRoomsLabel: "Нещодавні кімнати",
+  removeSavedRoom: (code) => `Видалити ${code}`,
   languageLabel: "Мова",
   otherLanguages: "Інші мови",
   cantHear: "Не чути?",
@@ -264,6 +274,8 @@ const UK: Partial<ListenerStrings> = {
 const LV: Partial<ListenerStrings> = {
   greeting: "Laipni lūdzam",
   roomCodeLabel: "Telpas kods",
+  recentRoomsLabel: "Nesenās telpas",
+  removeSavedRoom: (code) => `Noņemt ${code}`,
   languageLabel: "Valoda",
   otherLanguages: "Citas valodas",
   cantHear: "Nedzird?",
@@ -307,6 +319,8 @@ const LV: Partial<ListenerStrings> = {
 const LT: Partial<ListenerStrings> = {
   greeting: "Sveiki atvykę",
   roomCodeLabel: "Kambario kodas",
+  recentRoomsLabel: "Naujausi kambariai",
+  removeSavedRoom: (code) => `Pašalinti ${code}`,
   languageLabel: "Kalba",
   otherLanguages: "Kitos kalbos",
   cantHear: "Negirdite?",
@@ -350,6 +364,8 @@ const LT: Partial<ListenerStrings> = {
 const FI: Partial<ListenerStrings> = {
   greeting: "Tervetuloa",
   roomCodeLabel: "Huoneen koodi",
+  recentRoomsLabel: "Viimeisimmät huoneet",
+  removeSavedRoom: (code) => `Poista ${code}`,
   languageLabel: "Kieli",
   otherLanguages: "Muut kielet",
   cantHear: "Etkö kuule?",
@@ -393,6 +409,8 @@ const FI: Partial<ListenerStrings> = {
 const SV: Partial<ListenerStrings> = {
   greeting: "Välkommen",
   roomCodeLabel: "Rumskod",
+  recentRoomsLabel: "Senaste rum",
+  removeSavedRoom: (code) => `Ta bort ${code}`,
   languageLabel: "Språk",
   otherLanguages: "Andra språk",
   cantHear: "Hör du inget?",
@@ -436,6 +454,8 @@ const SV: Partial<ListenerStrings> = {
 const NO: Partial<ListenerStrings> = {
   greeting: "Velkommen",
   roomCodeLabel: "Romkode",
+  recentRoomsLabel: "Nylige rom",
+  removeSavedRoom: (code) => `Fjern ${code}`,
   languageLabel: "Språk",
   otherLanguages: "Andre språk",
   cantHear: "Hører du ingenting?",
@@ -479,6 +499,8 @@ const NO: Partial<ListenerStrings> = {
 const DA: Partial<ListenerStrings> = {
   greeting: "Velkommen",
   roomCodeLabel: "Rumkode",
+  recentRoomsLabel: "Seneste rum",
+  removeSavedRoom: (code) => `Fjern ${code}`,
   languageLabel: "Sprog",
   otherLanguages: "Andre sprog",
   cantHear: "Kan du ikke høre?",
@@ -522,6 +544,8 @@ const DA: Partial<ListenerStrings> = {
 const DE: Partial<ListenerStrings> = {
   greeting: "Willkommen",
   roomCodeLabel: "Raumcode",
+  recentRoomsLabel: "Letzte Räume",
+  removeSavedRoom: (code) => `${code} entfernen`,
   languageLabel: "Sprache",
   otherLanguages: "Andere Sprachen",
   cantHear: "Nichts zu hören?",
@@ -565,6 +589,8 @@ const DE: Partial<ListenerStrings> = {
 const ES: Partial<ListenerStrings> = {
   greeting: "Bienvenido",
   roomCodeLabel: "Código de sala",
+  recentRoomsLabel: "Salas recientes",
+  removeSavedRoom: (code) => `Quitar ${code}`,
   languageLabel: "Idioma",
   otherLanguages: "Otros idiomas",
   cantHear: "¿No se oye?",
@@ -608,6 +634,8 @@ const ES: Partial<ListenerStrings> = {
 const PT: Partial<ListenerStrings> = {
   greeting: "Bem-vindo",
   roomCodeLabel: "Código da sala",
+  recentRoomsLabel: "Salas recentes",
+  removeSavedRoom: (code) => `Remover ${code}`,
   languageLabel: "Idioma",
   otherLanguages: "Outros idiomas",
   cantHear: "Não se ouve?",
@@ -651,6 +679,8 @@ const PT: Partial<ListenerStrings> = {
 const FR: Partial<ListenerStrings> = {
   greeting: "Bienvenue",
   roomCodeLabel: "Code de salle",
+  recentRoomsLabel: "Salles récentes",
+  removeSavedRoom: (code) => `Supprimer ${code}`,
   languageLabel: "Langue",
   otherLanguages: "Autres langues",
   cantHear: "Vous n’entendez rien ?",
@@ -695,6 +725,8 @@ const FR: Partial<ListenerStrings> = {
 const IT: Partial<ListenerStrings> = {
   greeting: "Benvenuto",
   roomCodeLabel: "Codice sala",
+  recentRoomsLabel: "Sale recenti",
+  removeSavedRoom: (code) => `Rimuovi ${code}`,
   languageLabel: "Lingua",
   otherLanguages: "Altre lingue",
   cantHear: "Non si sente?",
@@ -738,6 +770,8 @@ const IT: Partial<ListenerStrings> = {
 const ZH: Partial<ListenerStrings> = {
   greeting: "欢迎",
   roomCodeLabel: "房间代码",
+  recentRoomsLabel: "最近加入的房间",
+  removeSavedRoom: (code) => `移除 ${code}`,
   languageLabel: "语言",
   otherLanguages: "其他语言",
   cantHear: "听不到？",
@@ -779,6 +813,8 @@ const ZH: Partial<ListenerStrings> = {
 const JA: Partial<ListenerStrings> = {
   greeting: "ようこそ",
   roomCodeLabel: "ルームコード",
+  recentRoomsLabel: "最近のルーム",
+  removeSavedRoom: (code) => `${code} を削除`,
   languageLabel: "言語",
   otherLanguages: "その他の言語",
   cantHear: "聞こえませんか？",
@@ -821,6 +857,8 @@ const JA: Partial<ListenerStrings> = {
 const KO: Partial<ListenerStrings> = {
   greeting: "환영합니다",
   roomCodeLabel: "방 코드",
+  recentRoomsLabel: "최근 방",
+  removeSavedRoom: (code) => `${code} 삭제`,
   languageLabel: "언어",
   otherLanguages: "다른 언어",
   cantHear: "들리지 않나요?",
@@ -862,6 +900,8 @@ const KO: Partial<ListenerStrings> = {
 const HI: Partial<ListenerStrings> = {
   greeting: "स्वागत है",
   roomCodeLabel: "रूम कोड",
+  recentRoomsLabel: "हाल के रूम",
+  removeSavedRoom: (code) => `${code} हटाएँ`,
   languageLabel: "भाषा",
   otherLanguages: "अन्य भाषाएँ",
   cantHear: "सुनाई नहीं दे रहा?",
@@ -905,6 +945,8 @@ const HI: Partial<ListenerStrings> = {
 const ID: Partial<ListenerStrings> = {
   greeting: "Selamat datang",
   roomCodeLabel: "Kode ruang",
+  recentRoomsLabel: "Ruang terakhir",
+  removeSavedRoom: (code) => `Hapus ${code}`,
   languageLabel: "Bahasa",
   otherLanguages: "Bahasa lain",
   cantHear: "Tidak terdengar?",
@@ -948,6 +990,8 @@ const ID: Partial<ListenerStrings> = {
 const VI: Partial<ListenerStrings> = {
   greeting: "Chào mừng",
   roomCodeLabel: "Mã phòng",
+  recentRoomsLabel: "Phòng gần đây",
+  removeSavedRoom: (code) => `Xóa ${code}`,
   languageLabel: "Ngôn ngữ",
   otherLanguages: "Ngôn ngữ khác",
   cantHear: "Không nghe được?",
