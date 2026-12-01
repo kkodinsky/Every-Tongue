@@ -20,8 +20,8 @@ these are the rules that apply to every session, local or cloud.
 - Never merge a pull request without Kyler's explicit OK on that PR in the
   conversation. A passing review or green CI is not that OK.
 
-**Migrations go to production before the code that reads them, and only with
-Kyler's OK.**
+**Migrations reach production only with Kyler's OK, and before any code that
+needs them is merged.**
 
 - New migrations go in `supabase/migrations/`, written so the code already
   running keeps working (add columns and functions; don't drop or rename what
