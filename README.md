@@ -7,8 +7,10 @@ speaker's words come back as translated speech on the house channels, as live
 captions, and — when the operator turns it on — as audio on listeners'
 phones. Two languages can run at once, each on its own output channel.
 
-The software in this repository is [AGPL-3.0](LICENSE). A hosted version may
-be offered; running it yourself does not require that service.
+It is free and open source ([AGPL-3.0](LICENSE)). Translation runs on your own
+Google AI key, which Google bills directly. You can use the hosted site or run
+your own copy: [`docs/SELF-HOSTING.md`](docs/SELF-HOSTING.md) is the short way,
+on the laptop at the sound desk.
 
 ## What it does
 
@@ -29,8 +31,11 @@ A church or an event uses a Google AI Studio key of its own, saved in the browse
 (Settings → API key). That key goes from the console to Google. It is not an
 environment variable.
 
-An organization with no key of its own can draw on time the deployment paid
-for: a 30-minute trial, an Event Pass, or the Managed plan. `POST /api/gemini-token`
+Billing is off by default. A deployment that sets `VITE_BILLING_ENABLED=true`
+(see `server/DEPLOY.md`, "Billing is off by default") can also offer time on
+its own key: a free 30-minute trial, an Event Pass, or the Managed plan. Time
+an organization holds is spent the same way with billing on or off:
+`POST /api/gemini-token`
 checks the caller's Supabase session, debits `churches.translation_seconds`,
 and mints a one-use token from `GEMINI_API_KEY`. The slice is ten minutes, taken
 up front.
@@ -89,10 +94,15 @@ anything.
 Accounts are optional. With `VITE_SUPABASE_URL` and
 `VITE_SUPABASE_PUBLISHABLE_KEY` unset, the console still runs on a key typed
 into that browser. What you lose is sync to another laptop, permanent room
-codes bound to an organization, included translation time, and paid phone-room
-plans.
+codes bound to an organization, and included translation time.
 
 ## Run it yourself
+
+The quickest way is `npm install && npm run selfhost` in `server/`, which
+needs no Vercel, Redis or Supabase:
+[`docs/SELF-HOSTING.md`](docs/SELF-HOSTING.md) walks through it. The rest of
+this section is for developing the app or deploying it the way the hosted
+site runs.
 
 ### Prerequisites
 
@@ -180,7 +190,8 @@ On the host, set the variables from `.env.example` that you actually use:
 | TURN for phones off the venue wifi | `CLOUDFLARE_TURN_KEY_ID`, `CLOUDFLARE_TURN_API_TOKEN` |
 | Your own domain and contact address in the app's messages | `VITE_PUBLIC_SITE_HOST` (host only), `VITE_CONTACT_EMAIL`. Unset, the build shows `example.com` placeholders |
 
-If you set `GEMINI_API_KEY`, new organizations get a 30-minute trial on it.
+No new plan, trial or Checkout starts unless `VITE_BILLING_ENABLED=true` is
+set (what stays live with it off is in `server/DEPLOY.md`). With it on, a `GEMINI_API_KEY` gives new organizations a 30-minute trial, and
 `TRIALS_ENABLED=false` turns that off; the other switches for a deployment
 under abuse (`SIGNAL_ENABLED`, `SIGNAL_FAIL_CLOSED`, the rate-limit and
 trial caps) are listed in `.env.example` and explained in `server/DEPLOY.md`.
@@ -203,7 +214,7 @@ and one organization with `SUPABASE_URL` and `SUPABASE_SECRET_KEY`.
 
 What each Stripe price is for, the webhook event list, Cloudflare's published
 relay rate, and the order to apply migrations are written out in
-[`server/DEPLOY.md`](server/DEPLOY.md). Prices recorded there: self-serve
+[`server/DEPLOY.md`](server/DEPLOY.md). Prices recorded there, which apply only with billing on: self-serve
 $29/month, managed $149/month, Event Pass $349 once plus $79 per language
 beyond two, language-hours $50 for 10 language-hours. The TURN note there is
 $0.05/GB after the first 1,000 GB in a month, with one listener roughly
