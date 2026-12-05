@@ -1317,6 +1317,7 @@ describe("SetupScreen billing during a session", () => {
   });
 
   it("sells nothing while billing is off, the default, and keeps Manage billing for a Stripe customer", async () => {
+    vi.stubEnv("VITE_BILLING_ENABLED", "");
     const { SetupScreen } = await import("./setupScreen");
     for (const hasCustomer of [false, true]) {
       const { store } = makeStore();
@@ -1336,6 +1337,25 @@ describe("SetupScreen billing during a session", () => {
       expect(shown).toEqual(hasCustomer ? ["Manage billing"] : []);
       root.remove();
     }
+  });
+
+  it("never calls a still-billed subscription free while billing is off", async () => {
+    vi.stubEnv("VITE_BILLING_ENABLED", "");
+    const { SetupScreen } = await import("./setupScreen");
+    const { store } = makeStore();
+    (store.account as unknown as { state: unknown }).state = {
+      kind: "signed-in",
+      church: { id: "c1", name: "Test", billing: { ...BILLING, plan: "byok", status: "active", hasCustomer: true } },
+      email: "a@b.c",
+    };
+    const screen = new SetupScreen(store);
+    const root = document.createElement("div");
+    document.body.append(root);
+    screen.mount(root);
+    screen.update();
+    expect(root.textContent).toContain("Your earlier subscription is still active");
+    expect(root.textContent).not.toContain("Free to use here");
+    root.remove();
   });
 
   it("locks the buttons that leave for Stripe while a session is open", async () => {

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { CONTACT_EMAIL } from "../lib/site";
 import {
   CANT_HEAR_WINDOW_MS,
@@ -470,12 +470,18 @@ describe("ListenerBroadcast", () => {
   });
 
   it("gives the room up when the plan re-check refuses and nobody is listening", async () => {
+    vi.stubEnv("VITE_BILLING_ENABLED", "");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     const { broadcast, errors, signal } = harness();
     signal.pullOffers.mockRejectedValue(new SignalError("no plan", "no_plan"));
     broadcast.start();
     await settle();
     expect(broadcast.room).toBeNull();
-    expect(errors.some((e) => e.includes("no active plan"))).toBe(true);
+    // Billing off (the default): no plan to name.
+    expect(errors.some((e) => e.includes("cannot open a phone room"))).toBe(true);
+    expect(errors.some((e) => e.includes("plan"))).toBe(false);
   });
 
   it("stops and explains when the deployment has new phone rooms turned off", async () => {

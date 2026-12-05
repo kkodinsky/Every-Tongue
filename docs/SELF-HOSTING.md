@@ -68,11 +68,15 @@ CLOUDFLARE_TURN_KEY_ID=… CLOUDFLARE_TURN_API_TOKEN=… npm run selfhost -- --t
 
 The relay is billed to your Cloudflare account. At the time of writing, the
 first 1,000 GB each month are free, and one listener uses about 20 to 30 MB
-an hour. Without accounts, anyone who can reach your server can ask it for
-relay credentials (up to 20 sets per address and 1,000 a day). So set a
-spending alert in Cloudflare (Billing → Notifications), and turn the relay off
-again (leave the two values unset) when your copy is public and you don't need
-it.
+an hour. Set a spending alert in Cloudflare (Billing → Notifications) anyway.
+
+Without accounts, the server gives relay credentials only to the console
+running on the same computer (opened at `localhost`). That keeps strangers who
+find your public address from relaying traffic on your bill: each set of
+credentials allows six hours of relay traffic with no limit on volume. On a
+server where the console is opened at your own domain, that means no relay,
+unless you set `RELAY_OPEN=true` and accept that anyone who can reach the
+server can use it (up to 20 sets per address and 1,000 a day).
 
 ## On a server, with Docker
 
@@ -80,6 +84,8 @@ From the `server` folder:
 
 ```bash
 # Plain, on your own network. PUBLIC_URL is the address phones use.
+# Open the console at http://localhost:8080/console on the machine running
+# Docker: a browser gives the microphone only to https or localhost.
 PUBLIC_URL=http://192.168.1.20:8080 docker compose up -d
 
 # With your own domain and a free certificate (point the domain at the server,
@@ -91,8 +97,13 @@ With a domain, open the console at `https://translate.example.org/console`.
 The QR code, the printed sign and the paired remote all use that address.
 
 The https setup needs Docker Compose 2.24.4 or newer. In Docker, settings other
-than `PUBLIC_URL`, `DOMAIN` and the relay values go in `compose.yaml`, under
-`environment:`.
+than `PUBLIC_URL`, `DOMAIN` and the relay values go in `compose.yaml`: under
+`environment:`, except the `VITE_…` ones, which are built into the pages and go
+under `build: args:` (then rebuild with `docker compose up -d --build`).
+
+Docker Desktop (Mac and Windows) can show every caller as the same address,
+so every phone shares one rate limit. For anything beyond a test, use the https
+setup above, which counts each phone by its own address.
 
 ## What a self-hosted copy leaves out
 
@@ -117,6 +128,7 @@ All optional, set as environment variables when starting.
 | `PUBLIC_URL` | The address phones should use, with nothing after it (`https://translate.example.org` or `http://192.168.1.20:8080`). Needed in Docker, and when the address the server prints is the wrong one. |
 | `TRUST_PROXY=true` | Trust the address a reverse proxy reports for each caller. Only when the proxy is the only way in (`compose.https.yaml` sets it). |
 | `CLOUDFLARE_TURN_KEY_ID`, `CLOUDFLARE_TURN_API_TOKEN` | The phone relay (above). |
+| `RELAY_OPEN=true` | Without accounts, give relay credentials to any caller, not only the console on this computer (above). |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | A shared store, for running more than one copy behind a load balancer. Without them the store is kept in memory. |
 | `STORE_MAX_MB` | The most memory the in-memory store may use (default 64). |
 

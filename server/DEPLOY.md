@@ -434,6 +434,14 @@ billing **off**:
   `api/stripe-webhook.ts` is unchanged: it still acts on Stripe's signed events
   if Stripe is set up.
 
+**Subscriptions already in Stripe keep renewing.** Turning billing off does
+not cancel or refund anything, and the webhook keeps granting what they pay
+for. The console tells such an organization its subscription is still active
+and keeps Manage billing for it, but cancelling (and telling those customers)
+is done by hand in Stripe, never from a session. Until then, keep
+`VITE_BILLING_ENABLED=true` on Production if you would rather nothing changed
+for them.
+
 No migration is involved either way: the billing columns and functions stay
 in the database, unread while billing is off.
 

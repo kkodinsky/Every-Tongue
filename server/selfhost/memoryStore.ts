@@ -45,17 +45,13 @@ export const MAX_KEYS = 50_000;
 /// can reach the server can send them to made-up room codes, so this is what
 /// stops a flood from running a laptop out of memory mid-service.
 export const MAX_BYTES = 64 * 1024 * 1024;
-/// A write at least this big is "large" (an offer, an answer, a language
-/// menu). Large writes stop at 80% of either limit, so a flood of them can
-/// never lock out the small writes that hold a room or count a rate limit.
-const LARGE_BYTES = 512;
-const LARGE_SHARE = 0.8;
 
 function sizeOf(key: string, data: Value): number {
   return key.length + (data.kind === "string" ? data.value.length : data.value.reduce((n, v) => n + v.length, 0));
 }
 
 export class MemoryStore {
+  /// In least-recently-used order: every read or write moves a key to the end.
   private readonly entries = new Map<string, Entry>();
   private bytes = 0;
 
@@ -70,25 +66,25 @@ export class MemoryStore {
     return this.bytes;
   }
 
-  /// Every write goes through here, so the byte count stays true. Refuses one
-  /// that would take the store past its limits (like Redis's maxmemory).
+  /// Every write goes through here, so the byte count stays true. Past either
+  /// limit the LEAST RECENTLY USED keys are dropped, like Redis's
+  /// allkeys-lru, rather than the write refused. Refusing let one stranger
+  /// fill the store with offers to made-up rooms (or 13-hour room memories)
+  /// and lock every real phone and console out (found in review). What a live
+  /// service uses is touched every second (its claim, a phone's fresh offer),
+  /// so a flood only ever pushes out other flood, and an evicted key is
+  /// either one nobody was going to read or a rate count that starts again.
   private put(key: string, entry: Entry): void {
-    const before = this.entries.get(key);
-    const oldSize = before ? sizeOf(key, before.data) : 0;
-    const newSize = sizeOf(key, entry.data);
-    const growth = newSize - oldSize;
-    if (growth > 0 || !before) {
-      const large = growth >= LARGE_BYTES;
-      const share = large ? LARGE_SHARE : 1;
-      const over = () =>
-        this.bytes + growth > this.maxBytes * share || (!before && this.entries.size >= this.maxKeys * share);
-      if (over()) {
-        this.sweep();
-        if (over()) throw new StoreError("OOM store is full");
-      }
-    }
+    const size = sizeOf(key, entry.data);
+    if (size > this.maxBytes) throw new StoreError("OOM value larger than the store");
+    this.drop(key);
     this.entries.set(key, entry);
-    this.bytes += newSize - oldSize;
+    this.bytes += size;
+    for (const oldest of this.entries.keys()) {
+      if (this.bytes <= this.maxBytes && this.entries.size <= this.maxKeys) break;
+      if (oldest === key) continue;
+      this.drop(oldest);
+    }
   }
 
   private drop(key: string): boolean {
@@ -120,6 +116,9 @@ export class MemoryStore {
       this.drop(key);
       return undefined;
     }
+    // Used: to the back of the eviction queue.
+    this.entries.delete(key);
+    this.entries.set(key, entry);
     return entry;
   }
 

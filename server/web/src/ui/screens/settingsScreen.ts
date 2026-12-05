@@ -6,7 +6,7 @@ import { GEMINI_TARGETS, isGeminiTarget } from "../../lib/geminiLive";
 import { checkGlossaryFile, formatGlossarySize, GLOSSARY_ACCEPT } from "../../lib/glossaryFile";
 import { outputChannelOptions } from "../../lib/outputChannels";
 import { ON_DEMAND_LIMIT_MAX, SLOT_COUNT, type ChannelSlot } from "../../lib/settings";
-import { CONTACT_EMAIL } from "../../lib/site";
+import { billingEnabled, CONTACT_EMAIL } from "../../lib/site";
 import { generateRoomCode, normalizeRoomCode, ROOM_CODE_LENGTH } from "../../lib/signaling";
 import { el, pointerHeld } from "../dom";
 import { KeyPicker } from "../keyPicker";
@@ -498,7 +498,9 @@ export class SettingsScreen implements Screen {
       el("span", { class: "silkscreen" }, ["API key"]),
       el("p", { class: "section-hint" }, [
         "Translation is paid. With a key of your own it bills to your organization's Google " +
-          "account; with none selected, the console runs on your included time. " +
+          (billingEnabled()
+            ? "account; with none selected, the console runs on your included time. "
+            : "account. ") +
           "The key is kept in this browser and goes straight to Google. Nothing we run " +
           "ever sees it in the clear: the only copy that can reach our servers is the " +
           "encrypted backup below, sealed under a passphrase that stays with your organization.",

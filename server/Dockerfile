@@ -18,6 +18,9 @@ ARG VITE_CONTACT_EMAIL=""
 ARG VITE_SUPABASE_URL=""
 ARG VITE_SUPABASE_PUBLISHABLE_KEY=""
 # Plans and billing: off unless "true" (DEPLOY.md, "Billing is off by default").
+# Pass it as a build arg: it is copied into the runtime env below, so the
+# pages and the server always agree. Setting it only at `docker run -e`
+# would turn the server's side on and leave the pages' side off.
 ARG VITE_BILLING_ENABLED=""
 RUN npm run build:selfhost
 

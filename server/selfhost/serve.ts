@@ -53,9 +53,17 @@ export const API: Record<string, Handler> = {
   "stripe-webhook": stripeWebhook.POST,
 };
 
-/// Larger than anything api/ accepts (an SDP is a few kilobytes, a Stripe
-/// event tens), small enough that a stranger cannot make this buffer much.
-const MAX_BODY_BYTES = 256 * 1024;
+/// Larger than anything api/ accepts (an SDP is at most 64 KB, a Stripe event
+/// tens), small enough that a stranger cannot make this buffer much.
+const MAX_BODY_BYTES = 128 * 1024;
+/// A real request body arrives in milliseconds. One trickled in slower than
+/// this is holding a connection open on purpose.
+const BODY_DEADLINE_MS = 5_000;
+/// Open connections one address may hold. A phone keeps one or two; a whole
+/// congregation on one Wi-Fi shares an address, but only when it reaches this
+/// server directly (through the tunnel or a proxy, every caller is that
+/// proxy, which is not limited here).
+const MAX_CONNECTIONS_PER_ADDRESS = 256;
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -129,12 +137,39 @@ export function callerAddress(req: IncomingMessage, trustProxy: ServeOptions["tr
 async function readBody(req: IncomingMessage): Promise<Buffer | "too_large"> {
   const chunks: Buffer[] = [];
   let size = 0;
-  for await (const chunk of req) {
-    size += (chunk as Buffer).length;
-    if (size > MAX_BODY_BYTES) return "too_large";
-    chunks.push(chunk as Buffer);
+  const deadline = setTimeout(() => req.destroy(), BODY_DEADLINE_MS);
+  try {
+    for await (const chunk of req) {
+      size += (chunk as Buffer).length;
+      if (size > MAX_BODY_BYTES) return "too_large";
+      chunks.push(chunk as Buffer);
+    }
+  } finally {
+    clearTimeout(deadline);
   }
   return Buffer.concat(chunks);
+}
+
+/// Whether the request comes from this computer itself (the console on
+/// localhost), not through a tunnel or proxy that also connects from here.
+function fromThisMachine(req: IncomingMessage): boolean {
+  return (
+    isLoopback(req.socket.remoteAddress) &&
+    req.headers["cf-connecting-ip"] === undefined &&
+    req.headers["x-forwarded-for"] === undefined
+  );
+}
+
+/// Whether api/signal.ts would hand relay credentials to anyone who asks: a
+/// relay is configured and there are no accounts to tie them to, so it can
+/// only count by caller address. Each set is six hours of relay traffic
+/// billed to the operator with no cap on volume.
+function relayOpenToAll(): boolean {
+  const turn = process.env.CLOUDFLARE_TURN_KEY_ID && process.env.CLOUDFLARE_TURN_API_TOKEN;
+  const accounts =
+    (process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL) &&
+    (process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY);
+  return Boolean(turn) && !accounts;
 }
 
 function send(res: ServerResponse, status: number, headers: Record<string, string>, body?: string | Buffer): void {
@@ -150,9 +185,25 @@ async function api(req: IncomingMessage, res: ServerResponse, handler: Handler, 
   }
   const body = await readBody(req);
   if (body === "too_large") {
-    send(res, 413, { "Content-Type": "application/json" }, '{"error":"too_large"}');
-    req.resume();
+    // The rest of the body is not wanted, so the connection cannot be reused.
+    send(res, 413, { "Content-Type": "application/json", Connection: "close" }, '{"error":"too_large"}');
+    res.once("finish", () => req.socket?.destroy());
     return;
+  }
+  // With no accounts, relay credentials go only to the console on this
+  // computer, unless the operator chose otherwise (RELAY_OPEN=true). Anyone
+  // else gets the answer a server with no relay gives.
+  if (handler === API.signal && relayOpenToAll() && process.env.RELAY_OPEN !== "true" && !fromThisMachine(req)) {
+    let action: unknown;
+    try {
+      action = (JSON.parse(body.toString("utf8")) as { action?: unknown }).action;
+    } catch {
+      action = undefined;
+    }
+    if (action === "ice") {
+      send(res, 200, { "Content-Type": "application/json" }, '{"iceServers":null}');
+      return;
+    }
   }
   const headers = new Headers();
   for (const [name, value] of Object.entries(req.headers)) {
@@ -161,7 +212,9 @@ async function api(req: IncomingMessage, res: ServerResponse, handler: Handler, 
   }
   headers.set("x-forwarded-for", callerAddress(req, options.trustProxy));
   const host = req.headers.host ?? "localhost";
-  const proto = req.headers["x-forwarded-proto"] === "https" && options.trustProxy !== "off" ? "https" : "http";
+  const proxied =
+    options.trustProxy === "any" || (options.trustProxy === "loopback" && isLoopback(req.socket.remoteAddress));
+  const proto = req.headers["x-forwarded-proto"] === "https" && proxied ? "https" : "http";
   const origin = options.publicOrigin ?? `${proto}://${host}`;
   const request = new Request(`${origin}${req.url ?? "/"}`, {
     method: "POST",
@@ -236,7 +289,9 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: 
 }
 
 export function createSelfHostServer(options: ServeOptions) {
-  const server = createServer((req, res) => {
+  // Checked every few seconds rather than Node's 30, so a held-open
+  // connection is let go close to its deadline.
+  const server = createServer({ connectionsCheckingInterval: 2_000 }, (req, res) => {
     const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
     const match = /^\/api\/([a-z-]+)$/.exec(pathname);
     const handler = match ? API[match[1]!] : undefined;
@@ -258,6 +313,22 @@ export function createSelfHostServer(options: ServeOptions) {
   server.requestTimeout = 30_000;
   server.keepAliveTimeout = 5_000;
   server.maxConnections = 2_000;
+  const open = new Map<string, number>();
+  server.on("connection", (socket) => {
+    const address = socket.remoteAddress ?? "";
+    if (isLoopback(address)) return; // the tunnel, a local proxy, this computer
+    const count = (open.get(address) ?? 0) + 1;
+    if (count > MAX_CONNECTIONS_PER_ADDRESS) {
+      socket.destroy();
+      return;
+    }
+    open.set(address, count);
+    socket.once("close", () => {
+      const left = (open.get(address) ?? 1) - 1;
+      if (left <= 0) open.delete(address);
+      else open.set(address, left);
+    });
+  });
   return server;
 }
 

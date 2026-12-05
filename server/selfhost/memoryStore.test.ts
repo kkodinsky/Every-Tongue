@@ -72,37 +72,31 @@ describe("MemoryStore", () => {
     expect(() => s.run(["FLUSHALL"])).toThrow();
   });
 
-  it("refuses a new key when full, still changing the ones it holds", () => {
-    const s = new MemoryStore(() => now, 2);
-    s.run(["SET", "a", "1", "EX", 10]);
+  it("drops the least recently used keys when full, never refusing a write", () => {
+    const s = new MemoryStore(() => now, 3);
+    s.run(["SET", "claim", "1"]);
+    s.run(["SET", "a", "1"]);
     s.run(["SET", "b", "1"]);
-    expect(() => s.run(["SET", "c", "1"])).toThrow(/full/);
-    expect(() => s.run(["INCR", "c"])).toThrow(/full/);
-    expect(() => s.run(["RPUSH", "c", "x"])).toThrow(/full/);
-    expect(s.run(["SET", "b", "2"])).toBe("OK");
-    now += 10_000; // "a" expires, which makes room
-    expect(s.run(["SET", "c", "1"])).toBe("OK");
+    s.run(["GET", "claim"]); // a live room touches its claim every poll
+    s.run(["SET", "c", "1"]);
+    expect(s.run(["EXISTS", "claim", "a", "b", "c"])).toBe(3);
+    expect(s.run(["GET", "a"])).toBeNull();
   });
 
-  it("keeps to a byte budget, holding room for claims and counters when offers flood in", () => {
+  it("keeps to a byte budget: a flood of offers pushes out only older flood", () => {
     const s = new MemoryStore(() => now, 1000, 10_000);
-    const offer = "o".repeat(1000);
-    let stored = 0;
-    expect(() => {
-      for (let i = 0; i < 100; i++) {
-        s.run(["RPUSH", `sig:ROOM${i}:offers`, offer]);
-        stored++;
-      }
-    }).toThrow(/full/);
-    // Large writes stop at 80%; small ones still fit.
-    expect(stored).toBeLessThanOrEqual(8);
-    expect(s.heldBytes).toBeLessThanOrEqual(8_000);
-    expect(s.run(["SET", "sig:ROOM:host", "secret.123", "NX", "EX", 180])).toBe("OK");
+    const junk = "o".repeat(1000);
+    s.run(["SET", "sig:ROOM:host", "secret.123", "NX", "EX", 180]);
+    for (let i = 0; i < 100; i++) {
+      s.run(["RPUSH", `sig:JUNK${i}:offers`, junk]);
+      if (i % 5 === 0) s.run(["GET", "sig:ROOM:host"]); // the console polls
+    }
+    expect(s.heldBytes).toBeLessThanOrEqual(10_000);
+    // The real room and a real phone's fresh offer both get through.
+    expect(s.run(["GET", "sig:ROOM:host"])).toBe("secret.123");
+    expect(s.run(["RPUSH", "sig:ROOM:offers", "v=0 real offer"])).toBe(1);
+    expect(s.run(["LPOP", "sig:ROOM:offers", 10])).toEqual(["v=0 real offer"]);
     expect(s.run(["INCR", "sig:rl:phone:1.2.3.4:1"])).toBe(1);
-    // Taking offers off frees their bytes.
-    s.run(["LPOP", "sig:ROOM0:offers", 10]);
-    s.run(["DEL", "sig:ROOM1:offers"]);
-    expect(s.run(["RPUSH", "sig:ROOMx:offers", offer])).toBe(1);
   });
 
   it("answers as Upstash does: {result} or a 400 with {error}", async () => {

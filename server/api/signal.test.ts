@@ -982,6 +982,7 @@ describe("POST /api/signal — relay", () => {
   });
 
   it("with billing off (the default), mints for any member, in the trial bucket", async () => {
+    delete process.env.VITE_BILLING_ENABLED;
     const member = routed([HELD, null, 1, 1, 1, 1, "OK"], {
       user: () =>
         new Response(
@@ -1165,8 +1166,8 @@ describe("plans open rooms", () => {
     expect((await POST(request({ action: "claim-room", room: ROOM, host: HOST }))).status).toBe(401);
     routed([null], () => new Response("[]"));
     const none = await POST(request({ action: "claim-room", room: ROOM, host: HOST, auth: TOKEN }));
-    expect(none.status).toBe(401);
-    expect(await none.json()).toEqual({ error: "not_signed_in" });
+    expect(none.status).toBe(402);
+    expect(await none.json()).toEqual({ error: "no_plan" });
   });
 
   it("keeps a room already held without asking about the plan again", async () => {

@@ -1,3 +1,4 @@
+import { billingEnabled } from "../lib/site";
 import { ClockWatch, dbToGain, faderToGain, HOUSE_TRIM_DB } from "../lib/audioMath";
 import { CaptionBuffer } from "../lib/captionBuffer";
 import {
@@ -366,7 +367,9 @@ export class GeminiChannel implements ChannelHandle {
         }
         if (!grant) {
           throw new SetupFault(
-            "Included translation time is used up — add your organization's own key in Settings, or ask us for more time.",
+            billingEnabled()
+              ? "Included translation time is used up — add your organization's own key in Settings, or ask us for more time."
+              : "Included translation time is used up — add your organization's own key in Settings.",
           );
         }
         // Held as spare until a socket actually opens with it (below).
@@ -376,7 +379,8 @@ export class GeminiChannel implements ChannelHandle {
         if (grant.remaining < INCLUDED_WARN_SECONDS) {
           this.diag(
             grant.remaining > 0
-              ? `included time: ${Math.floor(grant.remaining / 60)} min left after this session — top up before it runs out`
+              ? `included time: ${Math.floor(grant.remaining / 60)} min left after this session — ` +
+                (billingEnabled() ? "top up before it runs out" : "add your organization's own key before it runs out")
               : `included time: this is the last of it (${Math.round(grant.seconds / 60)} min) — the feed stops when it ends`,
             true,
           );

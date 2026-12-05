@@ -345,7 +345,12 @@ export class SetupScreen implements Screen {
         ? describePlan(billing)
         : billing.hasCustomer
           ? {
-              line: "Free on this deployment · any earlier subscription is under Manage billing",
+              // Still billed (a subscription from before the switch): say so,
+              // never "free". Otherwise only the way to the portal.
+              line:
+                billing.plan !== null && billing.plan !== "comp" && ["active", "trialing", "past_due"].includes(billing.status ?? "")
+                  ? "Your earlier subscription is still active · Manage billing to change or cancel it"
+                  : "Free to use here · any earlier subscription is under Manage billing",
               warn: false,
               canSubscribe: false,
               canBuyOnce: false,

@@ -15,7 +15,7 @@
 /// One RTCPeerConnection per listener (a mesh, not an SFU). At the ~30 listeners
 /// this targets that is roughly 1 Mbps upstream and 30 Opus encoders, which
 /// WebRTC runs off the main thread.
-import { CONTACT_EMAIL } from "../lib/site";
+import { billingEnabled, CONTACT_EMAIL } from "../lib/site";
 import {
   generateHostSecret,
   generateRoomCode,
@@ -360,8 +360,11 @@ export class ListenerBroadcast {
   private refused(code: "no_plan" | "not_signed_in"): void {
     this.deps.onError(
       code === "no_plan"
-        ? "phones: this organization has no active plan, so the phone room cannot open — " +
+        ? billingEnabled()
+          ? "phones: this organization has no active plan, so the phone room cannot open — " +
             "choose a plan under Account (translation to the desk outputs still runs)"
+          : "phones: this sign-in cannot open a phone room right now — check the organization under Account " +
+            "(translation to the desk outputs still runs)"
         : "phones: signed out — sign in again to open the phone room",
     );
     this.stop();

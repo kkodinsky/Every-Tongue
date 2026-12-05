@@ -131,6 +131,38 @@ describe("self-host server api", () => {
     expect((await get("/api/gemini-token", { method: "POST", body: '{"action":"issue"}' })).status).toBe(501);
   });
 
+  it("with a relay and no accounts, gives relay credentials only to the console on this computer", async () => {
+    process.env.CLOUDFLARE_TURN_KEY_ID = "key";
+    process.env.CLOUDFLARE_TURN_API_TOKEN = "token";
+    const ice = { action: "ice", room: "ABCDEF", host: "0f1e2d3c4b5a69788796a5b4c3d2e1f0" };
+    // Through a tunnel or proxy: the answer a server without a relay gives.
+    const forwarded: Record<string, string>[] = [{ "cf-connecting-ip": "203.0.113.7" }, { "x-forwarded-for": "203.0.113.7" }];
+    for (const headers of forwarded) {
+      const res = await signal(ice, headers);
+      expect(res.status).toBe(200);
+      expect(JSON.parse(res.body)).toEqual({ iceServers: null });
+    }
+    // From this computer it reaches api/signal.ts and the relay.
+    const inner = globalThis.fetch;
+    const servers = [{ urls: ["turn:turn.example.com:3478"], username: "u", credential: "c" }];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes("rtc.live.cloudflare.com")
+        ? Response.json({ iceServers: servers }, { status: 201 })
+        : inner(input, init)) as typeof fetch;
+    try {
+      expect((await signal({ action: "claim-room", room: ice.room, host: ice.host })).status).toBe(200);
+      expect(JSON.parse((await signal(ice)).body)).toEqual({ iceServers: servers });
+      // The operator can open it up deliberately.
+      process.env.RELAY_OPEN = "true";
+      const away = { "x-forwarded-for": "203.0.113.7" };
+      const other = { ...ice, room: "BCDEFG" };
+      expect((await signal({ ...other, action: "claim-room" }, away)).status).toBe(200);
+      expect(JSON.parse((await signal(other, away)).body)).toEqual({ iceServers: servers });
+    } finally {
+      globalThis.fetch = inner;
+    }
+  });
+
   it("refuses a body far larger than any request needs", async () => {
     const res = await get("/api/signal", { method: "POST", body: "x".repeat(300 * 1024) });
     expect(res.status).toBe(413);

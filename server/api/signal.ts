@@ -663,14 +663,16 @@ async function roomAccess(token: unknown): Promise<"yes" | "no_plan" | "not_sign
     return "yes";
   }
   if (res.status === 401) return "not_signed_in";
-  // With billing off there is no plan to lack: a refused read is a sign-in
-  // problem, said as one.
-  if (!res.ok) return res.status >= 500 ? "yes" : billing ? "no_plan" : "not_signed_in";
+  // A refused read (not 401) refuses a NEW room but keeps a held one, with
+  // billing on or off: dropping a live room over our own misconfiguration
+  // would end an event (found in review). With billing off the console words
+  // `no_plan` as "cannot open rooms", not as a plan to buy.
+  if (!res.ok) return res.status >= 500 ? "yes" : "no_plan";
   const rows = (await res.json().catch(() => null)) as unknown;
   if (!Array.isArray(rows)) return "yes";
   // Signed in with no organization yet (the console's naming step): nothing
-  // to open a room for until it has one. Not "no_plan": there is no plan to buy.
-  if (!billing) return rows.length > 0 ? "yes" : "not_signed_in";
+  // to open a room for until it has one.
+  if (!billing) return rows.length > 0 ? "yes" : "no_plan";
   return rows.some((r) => (r as { churches?: { room_access?: unknown } | null }).churches?.room_access === true)
     ? "yes"
     : "no_plan";
