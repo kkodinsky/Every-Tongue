@@ -17,7 +17,7 @@ writeFileSync(join(root, "assets", "app-1234.js"), "console.log(1)");
 writeFileSync(join(tmpdir(), "et-secret.txt"), "secret");
 
 let joinOrigin: string | null = "https://abc-def.trycloudflare.com";
-let trustProxy = false;
+let trustProxy: "off" | "loopback" | "any" = "off";
 const server = createSelfHostServer({ root, joinOrigin: () => joinOrigin, get trustProxy() { return trustProxy; } });
 let port = 0;
 
@@ -110,7 +110,7 @@ describe("self-host server api", () => {
   afterEach(() => {
     uninstall();
     process.env = { ...env };
-    trustProxy = false;
+    trustProxy = "off";
   });
 
   const signal = (body: unknown, headers: Record<string, string> = {}) =>
@@ -144,8 +144,10 @@ describe("self-host server api", () => {
     expect((await ask({ "x-forwarded-for": "10.0.0.2" })).status).toBe(200);
     expect((await ask({ "x-forwarded-for": "10.0.0.3" })).status).toBe(429);
     // Trusted (a tunnel on this machine): each phone is its own address.
-    trustProxy = true;
+    trustProxy = "loopback";
     expect((await ask({ "cf-connecting-ip": "203.0.113.7" })).status).toBe(200);
     expect((await ask({ "cf-connecting-ip": "203.0.113.8" })).status).toBe(200);
+    trustProxy = "any";
+    expect((await ask({ "x-forwarded-for": "198.51.100.1, 10.0.0.9" })).status).toBe(200);
   });
 });

@@ -37,10 +37,27 @@ const RESTAMP_SCRIPT =
   "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL') end return nil";
 const DROP_SCRIPT = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0";
 
+/// The most keys held at once, like Redis's maxmemory: past it, a command
+/// that would ADD a key is refused (existing keys still change). Real use is
+/// a few keys per room and per phone joining; this bounds what a stranger
+/// sending offers to made-up room codes can make one process hold (each is at
+/// most a few kilobytes, and gone within minutes).
+export const MAX_KEYS = 100_000;
+
 export class MemoryStore {
   private readonly entries = new Map<string, Entry>();
 
-  constructor(private readonly now: () => number = Date.now) {}
+  constructor(
+    private readonly now: () => number = Date.now,
+    private readonly maxKeys: number = MAX_KEYS,
+  ) {}
+
+  /// Refuses a NEW key once the store is full, sweeping expired ones first.
+  private makeRoom(key: string): void {
+    if (this.live(key) || this.entries.size < this.maxKeys) return;
+    this.sweep();
+    if (this.entries.size >= this.maxKeys) throw new StoreError("OOM store is full");
+  }
 
   /// Keys currently held, for tests and the periodic sweep.
   get size(): number {
@@ -93,6 +110,7 @@ export class MemoryStore {
   }
 
   private incrBy(key: string, by: number): number {
+    this.makeRoom(key);
     const entry = this.live(key);
     const current = entry ? this.string(key) : "0";
     const n = Number(current);
@@ -117,6 +135,7 @@ export class MemoryStore {
     }
     const existing = this.live(key);
     if (nx && existing) return null;
+    this.makeRoom(key);
     this.entries.set(key, {
       data: { kind: "string", value },
       expiresAt: keepTtl ? (existing?.expiresAt ?? null) : expiresAt,
@@ -183,6 +202,7 @@ export class MemoryStore {
           list.push(...args.slice(1));
           return list.length;
         }
+        this.makeRoom(key);
         this.entries.set(key, { data: { kind: "list", value: args.slice(1) }, expiresAt: null });
         return args.length - 1;
       }

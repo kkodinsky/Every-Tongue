@@ -404,6 +404,39 @@ All optional. Unset, behaviour is the default described above and in
 | `SIGNAL_FAIL_CLOSED=true` | A new room is refused while Supabase cannot say whose the code is. Held rooms stay. |
 | `SIGNAL_RATE_LIMIT_MAX` | Requests per address per minute to `api/signal` (default 2400). A whole congregation is one address: read the header of `api/signal.ts` before lowering it. |
 
+## Billing is off by default
+
+Every Tongue is free and open source first (decided 2026-12-05). Everything
+below about plans, trials and Stripe is switched off unless the deployment
+sets:
+
+```
+BILLING_ENABLED=true          read by api/ (server)
+VITE_BILLING_ENABLED=true     read by the console at build time
+```
+
+Set both or neither: `api/` also accepts `VITE_BILLING_ENABLED`, so setting
+only that one turns on both sides. With billing **off**:
+
+- **Phone rooms** need a sign-in to an organization where the deployment has
+  accounts (Supabase), and no plan. `room_access` is not read. Without
+  accounts, as before, nothing is asked.
+- **The relay** (`ice`) is open to every member, counted in the trial bucket
+  (200 fresh sets a day across the deployment, 20 per account), unless the
+  organization has `relay_enabled` or `paid_access`.
+- **No trial** is granted on the deployment's Gemini key. Time already on an
+  organization (`translation_seconds`, granted by hand) is still spent, so
+  nobody loses what they have.
+- **`api/billing`** answers 501 and the console shows no plan line, chooser
+  or billing buttons. `api/stripe-webhook.ts` is unchanged: it still acts on
+  Stripe's signed events if Stripe is set up.
+
+No migration is involved either way: the billing columns and functions stay
+in the database, unread while billing is off.
+
+For running a copy without Vercel at all, see
+[`docs/SELF-HOSTING.md`](../docs/SELF-HOSTING.md) and `selfhost/serve.ts`.
+
 ## Billing (Stripe)
 
 What each plan gives, and how it is enforced:

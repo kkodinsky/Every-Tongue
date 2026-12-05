@@ -72,6 +72,18 @@ describe("MemoryStore", () => {
     expect(() => s.run(["FLUSHALL"])).toThrow();
   });
 
+  it("refuses a new key when full, still changing the ones it holds", () => {
+    const s = new MemoryStore(() => now, 2);
+    s.run(["SET", "a", "1", "EX", 10]);
+    s.run(["SET", "b", "1"]);
+    expect(() => s.run(["SET", "c", "1"])).toThrow(/full/);
+    expect(() => s.run(["INCR", "c"])).toThrow(/full/);
+    expect(() => s.run(["RPUSH", "c", "x"])).toThrow(/full/);
+    expect(s.run(["SET", "b", "2"])).toBe("OK");
+    now += 10_000; // "a" expires, which makes room
+    expect(s.run(["SET", "c", "1"])).toBe("OK");
+  });
+
   it("answers as Upstash does: {result} or a 400 with {error}", async () => {
     const s = store();
     expect(await s.respond(["SET", "k", "v"]).json()).toEqual({ result: "OK" });

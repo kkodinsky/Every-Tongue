@@ -29,6 +29,7 @@
 /// this machine's address on the local network. Opened at any other address,
 /// the console already has the right one and nothing is added.
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { networkInterfaces } from "node:os";
@@ -85,10 +86,13 @@ export interface ServeOptions {
   /// The address phones should be given when the console is on localhost.
   /// Called per request, because a tunnel's address arrives after start.
   joinOrigin: () => string | null;
-  /// Whether the peer may name the real client (a tunnel or reverse proxy on
-  /// this machine). Otherwise a client could claim any address and dodge, or
-  /// exhaust, the per-address rate limits in api/.
-  trustProxy: boolean;
+  /// Whose word to take for the real client's address, which api/ rate-limits
+  /// by. "off": nobody's, the connection's own address counts. "loopback": a
+  /// tunnel or proxy on this machine (cloudflared). "any": every peer, for a
+  /// server reachable ONLY through its reverse proxy (compose.https.yaml).
+  /// Trusting a peer that is not a proxy lets a caller claim any address, and
+  /// so dodge, or use up, someone else's limit.
+  trustProxy: "off" | "loopback" | "any";
 }
 
 function isLoopback(address: string | undefined): boolean {
@@ -96,9 +100,9 @@ function isLoopback(address: string | undefined): boolean {
 }
 
 /// The caller's address, as api/ expects to find it in x-forwarded-for.
-export function callerAddress(req: IncomingMessage, trustProxy: boolean): string {
+export function callerAddress(req: IncomingMessage, trustProxy: ServeOptions["trustProxy"]): string {
   const socket = req.socket.remoteAddress ?? "unknown";
-  if (trustProxy && isLoopback(socket)) {
+  if (trustProxy === "any" || (trustProxy === "loopback" && isLoopback(socket))) {
     // cloudflared sets Cf-Connecting-Ip; Caddy and nginx set X-Forwarded-For.
     const cf = req.headers["cf-connecting-ip"];
     if (typeof cf === "string" && cf.trim()) return cf.trim();
@@ -144,7 +148,7 @@ async function api(req: IncomingMessage, res: ServerResponse, handler: Handler, 
   }
   headers.set("x-forwarded-for", callerAddress(req, options.trustProxy));
   const host = req.headers.host ?? "localhost";
-  const proto = req.headers["x-forwarded-proto"] === "https" && options.trustProxy ? "https" : "http";
+  const proto = req.headers["x-forwarded-proto"] === "https" && options.trustProxy !== "off" ? "https" : "http";
   const request = new Request(`${proto}://${host}${req.url ?? "/"}`, {
     method: "POST",
     headers,
@@ -297,15 +301,19 @@ function main(): void {
   }
 
   const publicUrl = process.env.PUBLIC_URL?.trim().replace(/\/+$/, "") || null;
-  const lan = lanAddress();
+  // Inside a container its own address is a private bridge no phone can
+  // reach, so it is never guessed there: PUBLIC_URL says it instead.
+  const inContainer = existsSync("/.dockerenv");
+  const lan = inContainer ? null : lanAddress();
   let tunnelUrl: string | null = null;
   const joinOrigin = () => tunnelUrl ?? publicUrl ?? (lan ? `http://${lan}:${port}` : null);
 
   const server = createSelfHostServer({
     root,
     joinOrigin,
-    // A tunnel or a proxy on this machine forwards for its callers.
-    trustProxy: tunnel || process.env.TRUST_PROXY === "true",
+    // A tunnel on this machine forwards for its callers; TRUST_PROXY=true is
+    // for a server whose only way in is its reverse proxy.
+    trustProxy: process.env.TRUST_PROXY === "true" ? "any" : tunnel ? "loopback" : "off",
   });
   server.listen(port, bind, () => {
     const lines = [
@@ -316,6 +324,12 @@ function main(): void {
     ];
     if (publicUrl) lines.push(`  Phones join at:                   ${publicUrl}/listen`);
     else if (lan) lines.push(`  Phones on this Wi-Fi join at:     http://${lan}:${port}/listen`);
+    else if (inContainer && !tunnel) {
+      lines.push(
+        "  Set PUBLIC_URL to the address phones use (for example http://192.168.1.20:8080)",
+        "  so the console's QR code points there.",
+      );
+    }
     if (tunnel) lines.push("", "  Starting a public https address for phones on any network…");
     lines.push("", "  The QR code in the console already points at the right address.", "  Stop with Ctrl+C.", "");
     console.log(lines.join("\n"));

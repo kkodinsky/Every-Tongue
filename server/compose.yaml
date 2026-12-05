@@ -1,0 +1,19 @@
+name: every-tongue
+# One container on port 8080. Phones on the same network open
+# http://<this-machine>:8080/listen; the operator opens the console on this
+# machine at http://localhost:8080/console. For an https address of your own,
+# add compose.https.yaml (docs/SELF-HOSTING.md).
+services:
+  every-tongue:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # The address phones use: this machine on your network
+      # (http://192.168.1.20:8080) or your domain (https://translate.example.org).
+      # Needed in Docker, which cannot see the machine's own network address.
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      # Optional phone relay for networks that block direct connections.
+      CLOUDFLARE_TURN_KEY_ID: ${CLOUDFLARE_TURN_KEY_ID:-}
+      CLOUDFLARE_TURN_API_TOKEN: ${CLOUDFLARE_TURN_API_TOKEN:-}
