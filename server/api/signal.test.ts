@@ -281,7 +281,31 @@ describe("POST /api/signal", () => {
       request({ action: "offer", room: ROOM, peer: PEER, sdp: "x".repeat(64 * 1024 + 1) }),
     );
     expect(await huge.json()).toEqual({ error: "bad_sdp" });
+    // Within the limit in characters, three times over it in bytes.
+    const wide = await POST(
+      request({ action: "offer", room: ROOM, peer: PEER, sdp: "€".repeat(64 * 1024) }),
+    );
+    expect(await wide.json()).toEqual({ error: "bad_sdp" });
+    // Within it in bytes too, six times over it once escaped into JSON.
+    const escaped = await POST(
+      request({ action: "offer", room: ROOM, peer: PEER, sdp: "\u0001".repeat(64 * 1024) }),
+    );
+    expect(await escaped.json()).toEqual({ error: "bad_sdp" });
     expect(fetcher.mock.calls).toHaveLength(0);
+  });
+
+  it("accepts an SDP of exactly the limit in bytes", async () => {
+    const { fetcher } = fakeRedis();
+    vi.stubGlobal("fetch", fetcher);
+    const res = await POST(
+      request({ action: "offer", room: ROOM, peer: PEER, sdp: "x".repeat(64 * 1024) }),
+    );
+    expect(res.status).toBe(200);
+    // A real SDP's line endings are escaped in the store and still fit.
+    const lines = await POST(
+      request({ action: "offer", room: ROOM, peer: PEER, sdp: "a=candidate:1 1 udp 2 192.0.2.1 9 typ host\r\n".repeat(200) }),
+    );
+    expect(lines.status).toBe(200);
   });
 
   // The console's answer is held to the same shape as the phone's offer, and

@@ -567,7 +567,14 @@ function parsePeerSdp(body: Record<string, unknown>): { peer: string; sdp: strin
   const peer = body["peer"];
   const sdp = body["sdp"];
   if (typeof peer !== "string" || !PEER_PATTERN.test(peer)) return bad("bad_peer");
+  // Bytes as stored, not UTF-16 units: an offer goes into the store inside
+  // JSON, where a three-byte character is three bytes and a control character
+  // is six. So the JSON form is what is measured (less its two quotes). A real
+  // SDP is a few KB of ASCII and its line endings double, which leaves it far
+  // under the limit. The length check comes first, so nothing is serialised
+  // for a string that is already too long.
   if (typeof sdp !== "string" || sdp.length === 0 || sdp.length > MAX_SDP_BYTES) return bad("bad_sdp");
+  if (new TextEncoder().encode(JSON.stringify(sdp)).length - 2 > MAX_SDP_BYTES) return bad("bad_sdp");
   return { peer, sdp };
 }
 
