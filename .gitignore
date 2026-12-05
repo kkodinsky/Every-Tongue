@@ -18,9 +18,38 @@ server/.env
 ChurchLiveTranslate*.xcodeproj/
 xcuserdata/
 server/web/dist/
+dist/
+coverage/
+*.tsbuildinfo
 .vercel
 .env*
+!.env.example
 .gstack/
+
+# Keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.cer
+id_rsa
+id_ed25519
+
+# Local databases
+*.sqlite
+*.sqlite3
+*.db
+
+# Recordings, captions, and transcript dumps. Patterns do not untrack a file
+# that is already committed.
+*.wav
+*.mp3
+*.m4a
+*.ogg
+*.flac
+*.webm
+*.vtt
+*.srt
 
 # Benchmark working files — audio clips and API keys never land in the repo
 docs/asr-benchmark-2026-07-30/*.wav
