@@ -1,5 +1,5 @@
 import { channelOptions, resolveDevice, type AudioDeviceInfo } from "../../channel/audioDevices";
-import { LISTEN_PATH, qrElement } from "../../lib/joinQr";
+import { joinHost, LISTEN_PATH, pairingBase, qrElement } from "../../lib/joinQr";
 import { pairingUrl } from "../../lib/remoteAuth";
 import { DBFS_FLOOR, faderLabel, HOUSE_TRIM_DB } from "../../lib/audioMath";
 import { GEMINI_TARGETS, isGeminiTarget } from "../../lib/geminiLive";
@@ -696,7 +696,7 @@ export class SettingsScreen implements Screen {
         el("span", { class: "switch-copy" }, [
           el("span", { class: "switch-title" }, ["Listeners on their phones"]),
           el("span", { class: "switch-hint" }, [
-            `Opens a room at Go Live — or straight away if a session is already running. Listeners scan the QR, or open ${location.host}${LISTEN_PATH} on the venue wifi and enter the code shown on the Live screen. Audio goes direct to their phones over the local network. When the deployment's phone relay is configured, a phone that cannot reach the laptop (guest wifi that isolates devices, or cellular) gets its audio through that relay instead — off-site, via Cloudflare.`,
+            `Opens a room at Go Live — or straight away if a session is already running. Listeners scan the QR, or open ${joinHost()}${LISTEN_PATH} on the venue wifi and enter the code shown on the Live screen. Audio goes direct to their phones over the local network. When the deployment's phone relay is configured, a phone that cannot reach the laptop (guest wifi that isolates devices, or cellular) gets its audio through that relay instead — off-site, via Cloudflare.`,
           ]),
         ]),
       ]),
@@ -992,7 +992,7 @@ export class SettingsScreen implements Screen {
   /// sockets, and this panel is re-read on every store update.
   private renderPairingQr(): void {
     const s = this.store.settings;
-    const url = pairingUrl(location.href, { room: s.remoteRoom, key: s.remoteKey });
+    const url = pairingUrl(pairingBase(), { room: s.remoteRoom, key: s.remoteKey });
     if (url === this.renderedPairingUrl) return;
     this.renderedPairingUrl = url;
     const svg = qrElement(url);

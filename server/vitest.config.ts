@@ -7,6 +7,6 @@ export default defineConfig({
     // Every file under api/ is built as its own function, so its tests live
     // beside it rather than under web/. Left out of this list they simply never
     // ran, and a green suite would have meant nothing about them.
-    include: ["api/**/*.test.ts", "web/src/**/*.test.ts"],
+    include: ["api/**/*.test.ts", "selfhost/**/*.test.ts", "web/src/**/*.test.ts"],
   },
 });

@@ -1,0 +1,335 @@
+/// Every Tongue as one program: the built pages, the `api/` functions, and an
+/// in-memory store, on one port. No Vercel, no Upstash, no Supabase.
+///
+///   npm run selfhost              build, then serve on http://localhost:8080
+///   npm run selfhost -- --tunnel  the same, plus a public https address
+///
+/// It runs anywhere Node 22 runs: the sound-desk laptop itself, a small server,
+/// or the Docker image (Dockerfile beside package.json). See docs/SELF-HOSTING.md
+/// for the organizer's version of this.
+///
+/// What each piece is, and why:
+///
+/// - The pages are the same `vite build` output Vercel serves, with the same
+///   rewrites and security headers (read from vercel.json, so the two cannot
+///   drift apart).
+/// - `/api/<name>` calls the same handler Vercel would, unchanged. Each one
+///   reads its configuration from the environment, so a self-hosted copy with
+///   no Supabase, Stripe or Gemini key simply has those features switched off
+///   (accounts, billing, included time), exactly as a Vercel deploy without
+///   them does. Translation runs on the organization's own key in the browser.
+/// - The store is selfhost/memoryStore.ts unless UPSTASH_REDIS_REST_URL is set,
+///   in which case the real one is used (several processes need a shared one).
+///
+/// The address the QR code carries. The console makes its listener QR from its
+/// own address, and the console has to run on `localhost` (browsers only give
+/// the microphone to https or localhost). A phone cannot open "localhost", so
+/// when the console is opened on localhost this tells it which address phones
+/// should use instead: the public tunnel if one is up, PUBLIC_URL if set, or
+/// this machine's address on the local network. Opened at any other address,
+/// the console already has the right one and nothing is added.
+import { spawn } from "node:child_process";
+import { readFile, stat } from "node:fs/promises";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { networkInterfaces } from "node:os";
+import { extname, join, normalize, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import vercel from "../vercel.json";
+import * as billing from "../api/billing";
+import * as geminiToken from "../api/gemini-token";
+import * as signal from "../api/signal";
+import * as stripeWebhook from "../api/stripe-webhook";
+import { installMemoryStore, MemoryStore } from "./memoryStore";
+
+type Handler = (request: Request) => Promise<Response>;
+
+/// Every function Vercel would deploy from api/. Each answers 501 (or its own
+/// "not configured") when the environment it needs is missing.
+export const API: Record<string, Handler> = {
+  signal: signal.POST,
+  "gemini-token": geminiToken.POST,
+  billing: billing.POST,
+  "stripe-webhook": stripeWebhook.POST,
+};
+
+/// Larger than anything api/ accepts (an SDP is a few kilobytes, a Stripe
+/// event tens), small enough that a stranger cannot make this buffer much.
+const MAX_BODY_BYTES = 256 * 1024;
+
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+  ".md": "text/markdown; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+  ".wasm": "application/wasm",
+};
+
+const REWRITES = new Map<string, string>(
+  (vercel.rewrites as { source: string; destination: string }[]).map((r) => [r.source, r.destination]),
+);
+const HEADERS = (vercel.headers as { source: string; headers: { key: string; value: string }[] }[]).flatMap(
+  (h) => h.headers,
+);
+
+export interface ServeOptions {
+  /// The built site (vite build's web/dist).
+  root: string;
+  /// The address phones should be given when the console is on localhost.
+  /// Called per request, because a tunnel's address arrives after start.
+  joinOrigin: () => string | null;
+  /// Whether the peer may name the real client (a tunnel or reverse proxy on
+  /// this machine). Otherwise a client could claim any address and dodge, or
+  /// exhaust, the per-address rate limits in api/.
+  trustProxy: boolean;
+}
+
+function isLoopback(address: string | undefined): boolean {
+  return address === "127.0.0.1" || address === "::1" || address === "::ffff:127.0.0.1";
+}
+
+/// The caller's address, as api/ expects to find it in x-forwarded-for.
+export function callerAddress(req: IncomingMessage, trustProxy: boolean): string {
+  const socket = req.socket.remoteAddress ?? "unknown";
+  if (trustProxy && isLoopback(socket)) {
+    // cloudflared sets Cf-Connecting-Ip; Caddy and nginx set X-Forwarded-For.
+    const cf = req.headers["cf-connecting-ip"];
+    if (typeof cf === "string" && cf.trim()) return cf.trim();
+    const forwarded = req.headers["x-forwarded-for"];
+    const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  return socket.replace(/^::ffff:/, "");
+}
+
+async function readBody(req: IncomingMessage): Promise<Buffer | "too_large"> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > MAX_BODY_BYTES) return "too_large";
+    chunks.push(chunk as Buffer);
+  }
+  return Buffer.concat(chunks);
+}
+
+function send(res: ServerResponse, status: number, headers: Record<string, string>, body?: string | Buffer): void {
+  for (const { key, value } of HEADERS) res.setHeader(key, value);
+  res.writeHead(status, headers);
+  res.end(body);
+}
+
+async function api(req: IncomingMessage, res: ServerResponse, handler: Handler, options: ServeOptions): Promise<void> {
+  if (req.method !== "POST") {
+    send(res, 405, { Allow: "POST", "Content-Type": "application/json" }, '{"error":"method_not_allowed"}');
+    return;
+  }
+  const body = await readBody(req);
+  if (body === "too_large") {
+    send(res, 413, { "Content-Type": "application/json" }, '{"error":"too_large"}');
+    req.resume();
+    return;
+  }
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(req.headers)) {
+    if (value === undefined || name === "x-forwarded-for" || name === "x-real-ip") continue;
+    headers.set(name, Array.isArray(value) ? value.join(", ") : value);
+  }
+  headers.set("x-forwarded-for", callerAddress(req, options.trustProxy));
+  const host = req.headers.host ?? "localhost";
+  const proto = req.headers["x-forwarded-proto"] === "https" && options.trustProxy ? "https" : "http";
+  const request = new Request(`${proto}://${host}${req.url ?? "/"}`, {
+    method: "POST",
+    headers,
+    body: new Uint8Array(body),
+  });
+  let response: Response;
+  try {
+    response = await handler(request);
+  } catch (e) {
+    console.error(`[selfhost] ${req.url} failed:`, e instanceof Error ? e.message : e);
+    send(res, 500, { "Content-Type": "application/json" }, '{"error":"internal"}');
+    return;
+  }
+  const out: Record<string, string> = {};
+  response.headers.forEach((value, name) => {
+    out[name] = value;
+  });
+  send(res, response.status, out, Buffer.from(await response.arrayBuffer()));
+}
+
+/// The file a path names inside `root`, or null. Never outside `root`.
+export function resolveStatic(root: string, pathname: string): string | null {
+  let path: string;
+  try {
+    path = decodeURIComponent(pathname);
+  } catch {
+    return null;
+  }
+  if (path.includes("\0")) return null;
+  const bare = path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
+  const rewritten = REWRITES.get(bare) ?? (path.endsWith("/") ? `${path}index.html` : path);
+  const full = normalize(join(root, rewritten));
+  return full === root || full.startsWith(root.endsWith(sep) ? root : root + sep) ? full : null;
+}
+
+const JOIN_META = "every-tongue-join-origin";
+
+function isLocalHost(host: string | undefined): boolean {
+  const name = (host ?? "").replace(/:\d+$/, "").replace(/^\[|\]$/g, "").toLowerCase();
+  return name === "localhost" || name === "127.0.0.1" || name === "::1";
+}
+
+async function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: string, options: ServeOptions) {
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    send(res, 405, { Allow: "GET, HEAD" });
+    return;
+  }
+  let file = resolveStatic(options.root, pathname);
+  if (file) {
+    const info = await stat(file).catch(() => null);
+    if (info?.isDirectory()) file = join(file, "index.html");
+    else if (!info?.isFile()) file = null;
+  }
+  const body = file ? await readFile(file).catch(() => null) : null;
+  if (!file || !body) {
+    send(res, 404, { "Content-Type": "text/plain; charset=utf-8" }, "Not found");
+    return;
+  }
+  const type = TYPES[extname(file)] ?? "application/octet-stream";
+  // Vite fingerprints everything under /assets/, so it can be kept for good.
+  const cache = pathname.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache";
+  let out: Buffer = body;
+  if (type.startsWith("text/html") && isLocalHost(req.headers.host)) {
+    const origin = options.joinOrigin();
+    if (origin) {
+      const meta = `<meta name="${JOIN_META}" content="${origin.replace(/[^A-Za-z0-9:/.\-\[\]]/g, "")}">`;
+      out = Buffer.from(body.toString("utf8").replace(/<head>/i, (head) => `${head}\n    ${meta}`));
+    }
+  }
+  send(res, 200, { "Content-Type": type, "Cache-Control": cache }, req.method === "HEAD" ? undefined : out);
+}
+
+export function createSelfHostServer(options: ServeOptions) {
+  return createServer((req, res) => {
+    const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
+    const match = /^\/api\/([a-z-]+)$/.exec(pathname);
+    const handler = match ? API[match[1]!] : undefined;
+    const work = match
+      ? handler
+        ? api(req, res, handler, options)
+        : Promise.resolve(send(res, 404, { "Content-Type": "application/json" }, '{"error":"not_found"}'))
+      : serveStatic(req, res, pathname, options);
+    work.catch((e: unknown) => {
+      console.error("[selfhost] request failed:", e instanceof Error ? e.message : e);
+      if (!res.headersSent) send(res, 500, { "Content-Type": "text/plain" }, "Internal error");
+      else res.end();
+    });
+  });
+}
+
+/// This machine's first private IPv4 address, for phones on the same network.
+export function lanAddress(): string | null {
+  for (const list of Object.values(networkInterfaces())) {
+    for (const net of list ?? []) {
+      if (net.family === "IPv4" && !net.internal) return net.address;
+    }
+  }
+  return null;
+}
+
+/// Starts a Cloudflare quick tunnel (no account needed) and reports its
+/// https address once cloudflared prints it. The address is new every start.
+function startTunnel(port: number, onUrl: (url: string) => void): void {
+  const child = spawn("cloudflared", ["tunnel", "--no-autoupdate", "--url", `http://127.0.0.1:${port}`], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let found = false;
+  const scan = (chunk: Buffer) => {
+    const url = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(chunk.toString())?.[0];
+    if (url && !found) {
+      found = true;
+      onUrl(url);
+    }
+  };
+  child.stdout.on("data", scan);
+  child.stderr.on("data", scan);
+  child.on("error", () => {
+    console.error(
+      "\n  The tunnel needs cloudflared, which is not installed.\n" +
+        "  Install it (free): https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/\n" +
+        "  Then run this again. Without it, only phones on this network can join.\n",
+    );
+  });
+  child.on("exit", (code) => {
+    if (code !== null && code !== 0) console.error(`[selfhost] the tunnel stopped (cloudflared exited ${code}).`);
+  });
+  const stop = () => child.kill();
+  process.once("exit", stop);
+  process.once("SIGINT", () => {
+    stop();
+    process.exit(0);
+  });
+  process.once("SIGTERM", () => {
+    stop();
+    process.exit(0);
+  });
+}
+
+function main(): void {
+  const args = new Set(process.argv.slice(2));
+  const port = Number(process.env.PORT ?? 8080);
+  const bind = process.env.HOST ?? "0.0.0.0";
+  const tunnel = args.has("--tunnel") || process.env.TUNNEL === "cloudflare";
+  const here = fileURLToPath(new URL(".", import.meta.url));
+  // Bundled to selfhost/dist/serve.mjs, so the site is two folders up.
+  const root = resolve(process.env.SITE_DIR ?? join(here, "..", "..", "web", "dist"));
+
+  if (!process.env.UPSTASH_REDIS_REST_URL && !process.env.KV_REST_API_URL) {
+    installMemoryStore(new MemoryStore());
+  }
+
+  const publicUrl = process.env.PUBLIC_URL?.trim().replace(/\/+$/, "") || null;
+  const lan = lanAddress();
+  let tunnelUrl: string | null = null;
+  const joinOrigin = () => tunnelUrl ?? publicUrl ?? (lan ? `http://${lan}:${port}` : null);
+
+  const server = createSelfHostServer({
+    root,
+    joinOrigin,
+    // A tunnel or a proxy on this machine forwards for its callers.
+    trustProxy: tunnel || process.env.TRUST_PROXY === "true",
+  });
+  server.listen(port, bind, () => {
+    const lines = [
+      "",
+      "  Every Tongue is running.",
+      "",
+      `  Console (open on this computer):  http://localhost:${port}/console`,
+    ];
+    if (publicUrl) lines.push(`  Phones join at:                   ${publicUrl}/listen`);
+    else if (lan) lines.push(`  Phones on this Wi-Fi join at:     http://${lan}:${port}/listen`);
+    if (tunnel) lines.push("", "  Starting a public https address for phones on any network…");
+    lines.push("", "  The QR code in the console already points at the right address.", "  Stop with Ctrl+C.", "");
+    console.log(lines.join("\n"));
+    if (tunnel) {
+      startTunnel(port, (url) => {
+        tunnelUrl = url;
+        console.log(
+          `\n  Public address ready: ${url}\n` +
+            `  Phones on any network join at ${url}/listen\n` +
+            "  This address changes each time you start. Reload the console to update its QR.\n",
+        );
+      });
+    }
+  });
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
