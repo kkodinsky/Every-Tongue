@@ -37,26 +37,66 @@ const RESTAMP_SCRIPT =
   "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL') end return nil";
 const DROP_SCRIPT = "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0";
 
-/// The most keys held at once, like Redis's maxmemory: past it, a command
-/// that would ADD a key is refused (existing keys still change). Real use is
-/// a few keys per room and per phone joining; this bounds what a stranger
-/// sending offers to made-up room codes can make one process hold (each is at
-/// most a few kilobytes, and gone within minutes).
-export const MAX_KEYS = 100_000;
+/// The most keys held at once. Real use is a few keys per room and per phone
+/// joining.
+export const MAX_KEYS = 50_000;
+/// The most bytes of keys and values held at once (STORE_MAX_MB overrides).
+/// Offers are the big values (an SDP can be tens of kilobytes) and anyone who
+/// can reach the server can send them to made-up room codes, so this is what
+/// stops a flood from running a laptop out of memory mid-service.
+export const MAX_BYTES = 64 * 1024 * 1024;
+/// A write at least this big is "large" (an offer, an answer, a language
+/// menu). Large writes stop at 80% of either limit, so a flood of them can
+/// never lock out the small writes that hold a room or count a rate limit.
+const LARGE_BYTES = 512;
+const LARGE_SHARE = 0.8;
+
+function sizeOf(key: string, data: Value): number {
+  return key.length + (data.kind === "string" ? data.value.length : data.value.reduce((n, v) => n + v.length, 0));
+}
 
 export class MemoryStore {
   private readonly entries = new Map<string, Entry>();
+  private bytes = 0;
 
   constructor(
     private readonly now: () => number = Date.now,
     private readonly maxKeys: number = MAX_KEYS,
+    private readonly maxBytes: number = MAX_BYTES,
   ) {}
 
-  /// Refuses a NEW key once the store is full, sweeping expired ones first.
-  private makeRoom(key: string): void {
-    if (this.live(key) || this.entries.size < this.maxKeys) return;
-    this.sweep();
-    if (this.entries.size >= this.maxKeys) throw new StoreError("OOM store is full");
+  /// Bytes currently held, for tests.
+  get heldBytes(): number {
+    return this.bytes;
+  }
+
+  /// Every write goes through here, so the byte count stays true. Refuses one
+  /// that would take the store past its limits (like Redis's maxmemory).
+  private put(key: string, entry: Entry): void {
+    const before = this.entries.get(key);
+    const oldSize = before ? sizeOf(key, before.data) : 0;
+    const newSize = sizeOf(key, entry.data);
+    const growth = newSize - oldSize;
+    if (growth > 0 || !before) {
+      const large = growth >= LARGE_BYTES;
+      const share = large ? LARGE_SHARE : 1;
+      const over = () =>
+        this.bytes + growth > this.maxBytes * share || (!before && this.entries.size >= this.maxKeys * share);
+      if (over()) {
+        this.sweep();
+        if (over()) throw new StoreError("OOM store is full");
+      }
+    }
+    this.entries.set(key, entry);
+    this.bytes += newSize - oldSize;
+  }
+
+  private drop(key: string): boolean {
+    const entry = this.entries.get(key);
+    if (!entry) return false;
+    this.entries.delete(key);
+    this.bytes -= sizeOf(key, entry.data);
+    return true;
   }
 
   /// Keys currently held, for tests and the periodic sweep.
@@ -69,7 +109,7 @@ export class MemoryStore {
   sweep(): void {
     const now = this.now();
     for (const [key, entry] of this.entries) {
-      if (entry.expiresAt !== null && entry.expiresAt <= now) this.entries.delete(key);
+      if (entry.expiresAt !== null && entry.expiresAt <= now) this.drop(key);
     }
   }
 
@@ -77,7 +117,7 @@ export class MemoryStore {
     const entry = this.entries.get(key);
     if (!entry) return undefined;
     if (entry.expiresAt !== null && entry.expiresAt <= this.now()) {
-      this.entries.delete(key);
+      this.drop(key);
       return undefined;
     }
     return entry;
@@ -110,13 +150,12 @@ export class MemoryStore {
   }
 
   private incrBy(key: string, by: number): number {
-    this.makeRoom(key);
     const entry = this.live(key);
     const current = entry ? this.string(key) : "0";
     const n = Number(current);
     if (!Number.isInteger(n)) throw new StoreError("value is not an integer");
     const next = n + by;
-    this.entries.set(key, { data: { kind: "string", value: String(next) }, expiresAt: entry?.expiresAt ?? null });
+    this.put(key, { data: { kind: "string", value: String(next) }, expiresAt: entry?.expiresAt ?? null });
     return next;
   }
 
@@ -135,8 +174,7 @@ export class MemoryStore {
     }
     const existing = this.live(key);
     if (nx && existing) return null;
-    this.makeRoom(key);
-    this.entries.set(key, {
+    this.put(key, {
       data: { kind: "string", value },
       expiresAt: keepTtl ? (existing?.expiresAt ?? null) : expiresAt,
     });
@@ -158,7 +196,7 @@ export class MemoryStore {
       return null;
     }
     if (script === DROP_SCRIPT) {
-      if (current !== null && current === argv[0]) return this.entries.delete(key) ? 1 : 0;
+      if (current !== null && current === argv[0]) return this.drop(key) ? 1 : 0;
       return 0;
     }
     throw new StoreError("unknown script");
@@ -182,7 +220,7 @@ export class MemoryStore {
         return value;
       }
       case "DEL":
-        return args.reduce((n, k) => n + (this.live(k) && this.entries.delete(k) ? 1 : 0), 0);
+        return args.reduce((n, k) => n + (this.live(k) && this.drop(k) ? 1 : 0), 0);
       case "EXISTS":
         return args.reduce((n, k) => n + (this.live(k) ? 1 : 0), 0);
       case "EXPIRE": {
@@ -198,20 +236,18 @@ export class MemoryStore {
       case "RPUSH": {
         if (args.length < 2) throw new StoreError("wrong number of arguments");
         const list = this.list(key);
-        if (list) {
-          list.push(...args.slice(1));
-          return list.length;
-        }
-        this.makeRoom(key);
-        this.entries.set(key, { data: { kind: "list", value: args.slice(1) }, expiresAt: null });
-        return args.length - 1;
+        const value = [...(list ?? []), ...args.slice(1)];
+        this.put(key, { data: { kind: "list", value }, expiresAt: list ? this.entries.get(key)!.expiresAt : null });
+        return value.length;
       }
       case "LPOP": {
         const list = this.list(key);
         const count = args[1] === undefined ? null : this.integer(args[1]);
         if (!list) return null;
-        const taken = list.splice(0, count ?? 1);
-        if (list.length === 0) this.entries.delete(key);
+        const taken = list.slice(0, count ?? 1);
+        const rest = list.slice(taken.length);
+        if (rest.length === 0) this.drop(key);
+        else this.put(key, { data: { kind: "list", value: rest }, expiresAt: this.entries.get(key)!.expiresAt });
         return count === null ? (taken[0] ?? null) : taken;
       }
       case "LTRIM": {
@@ -223,8 +259,8 @@ export class MemoryStore {
         if (start < 0) start = Math.max(0, len + start);
         if (stop < 0) stop = len + stop;
         const kept = start > stop || start >= len ? [] : list.slice(start, Math.min(stop, len - 1) + 1);
-        if (kept.length === 0) this.entries.delete(key);
-        else this.entries.get(key)!.data = { kind: "list", value: kept };
+        if (kept.length === 0) this.drop(key);
+        else this.put(key, { data: { kind: "list", value: kept }, expiresAt: this.entries.get(key)!.expiresAt });
         return "OK";
       }
       case "EVAL":

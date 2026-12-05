@@ -60,11 +60,11 @@ function envIsFalse(name: string): boolean {
 }
 
 /// Whether this deployment sells plans (DEPLOY.md, "Billing is off by
-/// default"). Only `true` turns it on; the console reads the same switch as
-/// VITE_BILLING_ENABLED, so either spelling counts here.
+/// default"). Only `true` turns it on. One variable for both sides: the
+/// console reads VITE_BILLING_ENABLED at build time and this reads it at run
+/// time (Vercel gives both the same env), so they cannot disagree.
 function billingEnabled(): boolean {
-  const raw = process.env.BILLING_ENABLED ?? process.env.VITE_BILLING_ENABLED;
-  return raw?.trim().toLowerCase() === "true";
+  return process.env.VITE_BILLING_ENABLED?.trim().toLowerCase() === "true";
 }
 
 /// A positive integer from the environment, or `fallback`.

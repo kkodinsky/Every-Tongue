@@ -17,11 +17,16 @@ ARG VITE_PUBLIC_SITE_HOST=""
 ARG VITE_CONTACT_EMAIL=""
 ARG VITE_SUPABASE_URL=""
 ARG VITE_SUPABASE_PUBLISHABLE_KEY=""
+# Plans and billing: off unless "true" (DEPLOY.md, "Billing is off by default").
+ARG VITE_BILLING_ENABLED=""
 RUN npm run build:selfhost
 
 FROM node:22-alpine
 WORKDIR /app
 ENV NODE_ENV=production PORT=8080
+# The server reads the same switch at run time; keep the two in step.
+ARG VITE_BILLING_ENABLED=""
+ENV VITE_BILLING_ENABLED=${VITE_BILLING_ENABLED}
 COPY --from=build /app/selfhost/dist ./selfhost/dist
 COPY --from=build /app/web/dist ./web/dist
 USER node

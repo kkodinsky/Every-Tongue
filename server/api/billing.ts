@@ -115,11 +115,11 @@ async function stripe(key: string, path: string, params: Record<string, string>)
 }
 
 /// Whether this deployment sells plans (DEPLOY.md, "Billing is off by
-/// default"). Only `true` turns it on; the console reads the same switch as
-/// VITE_BILLING_ENABLED, so either spelling counts here.
+/// default"). Only `true` turns it on. One variable for both sides: the
+/// console reads VITE_BILLING_ENABLED at build time and this reads it at run
+/// time (Vercel gives both the same env), so they cannot disagree.
 function billingEnabled(): boolean {
-  const raw = process.env.BILLING_ENABLED ?? process.env.VITE_BILLING_ENABLED;
-  return raw?.trim().toLowerCase() === "true";
+  return process.env.VITE_BILLING_ENABLED?.trim().toLowerCase() === "true";
 }
 
 export async function POST(request: Request): Promise<Response> {
@@ -132,8 +132,7 @@ export async function POST(request: Request): Promise<Response> {
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
   const anon = process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
   const key = process.env.STRIPE_SECRET_KEY;
-  // Billing off (the default) sells nothing, whatever keys are set.
-  if (!billingEnabled() || !url || !anon || !key) return bad("not_configured", 501);
+  if (!url || !anon || !key) return bad("not_configured", 501);
   const sb = { url, anon };
   // Where Stripe sends the browser back to: this deployment's own console.
   const origin = new URL(request.url).origin;
@@ -141,6 +140,10 @@ export async function POST(request: Request): Promise<Response> {
   try {
     const action = body["action"];
     if (action !== "checkout" && action !== "portal") return bad("bad_action");
+    // Billing off (the default) sells nothing, whatever keys are set. The
+    // portal still opens: it sells nothing either, and it is how anyone with a
+    // subscription from before the switch updates a card or cancels.
+    if (action === "checkout" && !billingEnabled()) return bad("not_configured", 501);
     const org = await organizationOf(sb, body["auth"]);
     if (!org) return bad("not_signed_in", 401);
 

@@ -995,6 +995,19 @@ export class SettingsScreen implements Screen {
     const url = pairingUrl(pairingBase(), { room: s.remoteRoom, key: s.remoteKey });
     if (url === this.renderedPairingUrl) return;
     this.renderedPairingUrl = url;
+    // A self-hosted console on this computer, with no https address for the
+    // remote to open: "localhost" on a tablet is the tablet, and pairing needs
+    // a secure page (remote.ts). Say how to get one instead of a dead code.
+    if (
+      document.querySelector('meta[name="every-tongue-join-origin"]') &&
+      /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(url).hostname)
+    ) {
+      this.remoteQr.replaceChildren();
+      this.remoteQr.style.display = "none";
+      this.remoteManual.textContent =
+        "Pairing a remote needs an https address. Start the server with --tunnel, or run it at your own domain.";
+      return;
+    }
     const svg = qrElement(url);
     // Fall back to the URL in text rather than an empty plate: typing it into
     // the device once is tedious but it works, and a blank box would read as a

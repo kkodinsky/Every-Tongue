@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   INCLUDED_SLICE_MINUTES,
   restartCost,
@@ -69,6 +69,7 @@ describe("credentials", () => {
   });
 
   it("says how much included time is left, and what to do when it runs out", () => {
+    vi.stubEnv("VITE_BILLING_ENABLED", "true");
     const left = step(snapshot({ hasOwnKey: false, included: { seconds: 1650, trialAvailable: false } }), "credential");
     expect(left.state).toBe("done");
     expect(left.value).toBe("Included translation · 27 min left");
@@ -202,6 +203,13 @@ describe("the Live screen's key line", () => {
 
   /// The first thing an operator on the trial wants to know once they are
   /// live, and until 2026-11-11 only the Setup screen said it.
+  it("asks for a key, not for a plan, when billing is off and there is no time", () => {
+    vi.unstubAllEnvs();
+    const none = step(snapshot({ hasOwnKey: false, included: { seconds: 0, trialAvailable: false } }), "credential");
+    expect(none.value).toBe("No API key");
+    expect(none.fix).not.toMatch(/plan|Event Pass/);
+  });
+
   it("says how much included time is left", () => {
     expect(
       keyLine({ ownKeyName: null, included: { seconds: 27 * 60, trialAvailable: false }, active: true }),

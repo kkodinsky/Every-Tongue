@@ -126,6 +126,9 @@ console without an account"*, let a church run on its own key with no account.
 Self-serve is a paid plan now, and the plan, the trial and included time all
 hang on the account, so there is no way around the door. Under the card, one dim
 line says what a new organization gets: 30 minutes of translation to try it.
+(Since 2026-12-05 billing is off unless a deployment turns it on. The door is
+still a wall where there are accounts, and the dim line then says the console is
+free and runs on the organization's own Google AI key.)
 "Create an account" checks the fields before anything is sent — Supabase answers
 an empty form with "Anonymous sign-ins are disabled", which tells an operator
 nothing.
@@ -601,3 +604,4 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-11-13 | Listeners can tell the desk they cannot hear | The pews know before the booth does. Reported as an amber line and a log entry, never acted on: one dead earbud must not look like a dead feed. The 21 translations of the three new listener strings were written by Claude and have not been checked by native speakers |
 | 2026-11-22 | The event log is kept, and past sessions are read in its own well | After a service where one language stalled, the log that would have explained it was 50 lines in a browser that had since been reloaded. Lines now go to the organization's account. Reading them back is a button in the log's head, not a screen: Kyler rejects information-heavy UI, and a history page would be a second place to look for the same telemetry. Not built: search, export, and the lines written outside a session (sound check, device warnings), which are stored but only reachable by query |
 | 2026-11-29 | Restore classic language dropdown + Start listening button | The auto-joining language rows (2026-11-13) were confusing in practice: tapping a language joined immediately instead of letting the congregant preview/choose their language and confirm with an explicit Start listening button. Restored the `<select>` + flame-filled **Start listening** flow for all states (room-aware options, live languages first, on-demand note underneath) |
+| 2026-12-05 | The gate's dim line follows the billing switch | Every Tongue went free and open source first. With billing off (the default) there is no trial and no plan to name, so the line under the sign-in card says it is free and runs on the organization's own key. Same position, same dim style; only the words change. Proposed in the self-host PR, pending Kyler's OK |

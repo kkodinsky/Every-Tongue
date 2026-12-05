@@ -216,12 +216,12 @@ function envIsTrue(name: string): boolean {
 }
 
 /// Whether this deployment sells plans (DEPLOY.md, "Billing is off by
-/// default"). Only `true` turns it on; the console reads the same switch as
-/// VITE_BILLING_ENABLED, so either spelling counts here. Off, a phone room
+/// default"). Only `true` turns it on. One variable for both sides: the
+/// console reads VITE_BILLING_ENABLED at build time and this reads it at run
+/// time (Vercel gives both the same env), so they cannot disagree. Off, a phone room
 /// needs a sign-in (when there are accounts at all) and no plan.
 function billingEnabled(): boolean {
-  const raw = process.env.BILLING_ENABLED ?? process.env.VITE_BILLING_ENABLED;
-  return raw?.trim().toLowerCase() === "true";
+  return process.env.VITE_BILLING_ENABLED?.trim().toLowerCase() === "true";
 }
 
 /// A positive integer from the environment, or `fallback`.
@@ -663,7 +663,9 @@ async function roomAccess(token: unknown): Promise<"yes" | "no_plan" | "not_sign
     return "yes";
   }
   if (res.status === 401) return "not_signed_in";
-  if (!res.ok) return res.status >= 500 ? "yes" : "no_plan";
+  // With billing off there is no plan to lack: a refused read is a sign-in
+  // problem, said as one.
+  if (!res.ok) return res.status >= 500 ? "yes" : billing ? "no_plan" : "not_signed_in";
   const rows = (await res.json().catch(() => null)) as unknown;
   if (!Array.isArray(rows)) return "yes";
   // Signed in with no organization yet (the console's naming step): nothing

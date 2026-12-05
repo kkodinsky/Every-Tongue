@@ -956,9 +956,9 @@ describe("POST /api/signal — relay", () => {
   });
 
   it("mints for a trial organization under a separate trial cap, and never for an expired account", async () => {
-    process.env.BILLING_ENABLED = "true";
+    process.env.VITE_BILLING_ENABLED = "true";
     onTestFinished(() => {
-      delete process.env.BILLING_ENABLED;
+      delete process.env.VITE_BILLING_ENABLED;
     });
     const trial = routed([HELD, null, 1, 1, 1, 1, "OK"], {
       user: () =>
@@ -1109,12 +1109,12 @@ describe("plans open rooms", () => {
   beforeEach(() => {
     process.env.VITE_SUPABASE_URL = "https://supabase.example.com";
     process.env.VITE_SUPABASE_PUBLISHABLE_KEY = "publishable";
-    process.env.BILLING_ENABLED = "true";
+    process.env.VITE_BILLING_ENABLED = "true";
   });
   afterEach(() => {
     delete process.env.VITE_SUPABASE_URL;
     delete process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
-    delete process.env.BILLING_ENABLED;
+    delete process.env.VITE_BILLING_ENABLED;
   });
 
   it("opens a free room for an organization with a plan, asking with the caller's token", async () => {
@@ -1152,7 +1152,7 @@ describe("plans open rooms", () => {
   });
 
   it("with billing off (the default), opens a free room for any signed-in member, plan or not", async () => {
-    delete process.env.BILLING_ENABLED;
+    delete process.env.VITE_BILLING_ENABLED;
     const { commands, accessCalls } = routed([null, "OK"], () => new Response(JSON.stringify([{ church_id: "c1" }])));
     const res = await POST(request({ action: "claim-room", room: ROOM, host: HOST, auth: TOKEN }));
     expect(res.status).toBe(200);
@@ -1319,14 +1319,14 @@ describe("bound room codes", () => {
     process.env.VITE_SUPABASE_URL = "https://supabase.example.com";
     process.env.VITE_SUPABASE_PUBLISHABLE_KEY = "publishable";
     process.env.SUPABASE_SERVICE_ROLE_KEY = "sb_secret_service";
-    process.env.BILLING_ENABLED = "true";
+    process.env.VITE_BILLING_ENABLED = "true";
     warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
   });
   afterEach(() => {
     delete process.env.VITE_SUPABASE_URL;
     delete process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
     delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-    delete process.env.BILLING_ENABLED;
+    delete process.env.VITE_BILLING_ENABLED;
     warn.mockRestore();
   });
 

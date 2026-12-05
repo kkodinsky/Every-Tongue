@@ -81,7 +81,7 @@ function world(
 
 beforeEach(() => {
   // These tests are the billing-on world; billing is off by default.
-  process.env.BILLING_ENABLED = "true";
+  process.env.VITE_BILLING_ENABLED = "true";
   process.env.VITE_SUPABASE_URL = "https://sb.example.com";
   process.env.VITE_SUPABASE_PUBLISHABLE_KEY = "anon";
   process.env.SUPABASE_SERVICE_ROLE_KEY = "service";
@@ -90,7 +90,7 @@ beforeEach(() => {
   process.env.UPSTASH_REDIS_REST_TOKEN = "t";
 });
 afterEach(() => {
-  delete process.env.BILLING_ENABLED;
+  delete process.env.VITE_BILLING_ENABLED;
   for (const k of ["VITE_SUPABASE_URL", "VITE_SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SERVICE_ROLE_KEY", "GEMINI_API_KEY", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"]) {
     delete process.env[k];
   }
@@ -339,7 +339,7 @@ describe("POST /api/gemini-token", () => {
   });
 
   it("grants no trial with billing off (the default), and still spends time already granted", async () => {
-    delete process.env.BILLING_ENABLED;
+    delete process.env.VITE_BILLING_ENABLED;
     const none = world({ trialGranted: false, balance: 0 });
     const refused = await post({ action: "issue", auth: AUTH });
     expect(refused.status).toBe(503);

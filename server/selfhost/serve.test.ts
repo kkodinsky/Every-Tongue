@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { request as httpRequest } from "node:http";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { installMemoryStore, MemoryStore } from "./memoryStore";
-import { createSelfHostServer, resolveStatic } from "./serve";
+import { createSelfHostServer, lanAddresses, parsePublicUrl, resolveStatic } from "./serve";
 
 const root = mkdtempSync(join(tmpdir(), "et-site-"));
 mkdirSync(join(root, "console"));
@@ -147,7 +147,41 @@ describe("self-host server api", () => {
     trustProxy = "loopback";
     expect((await ask({ "cf-connecting-ip": "203.0.113.7" })).status).toBe(200);
     expect((await ask({ "cf-connecting-ip": "203.0.113.8" })).status).toBe(200);
+    // Behind Caddy only the entry Caddy appended counts. A forged
+    // Cf-Connecting-Ip, or a forged first entry, changes nothing.
     trustProxy = "any";
     expect((await ask({ "x-forwarded-for": "198.51.100.1, 10.0.0.9" })).status).toBe(200);
+    expect((await ask({ "x-forwarded-for": "198.51.100.2, 10.0.0.9", "cf-connecting-ip": "1.1.1.1" })).status).toBe(200);
+    expect((await ask({ "x-forwarded-for": "198.51.100.3, 10.0.0.9", "cf-connecting-ip": "1.1.1.2" })).status).toBe(429);
+  });
+});
+
+describe("self-host server settings", () => {
+  it("puts the Wi-Fi's private address before virtual adapters and VPNs", () => {
+    const net = (address: string) => ({
+      address,
+      family: "IPv4" as const,
+      internal: false,
+      netmask: "255.255.255.0",
+      mac: "00:00:00:00:00:00",
+      cidr: null,
+    });
+    expect(
+      lanAddresses({
+        "vEthernet (WSL)": [net("172.20.0.1")],
+        utun3: [net("100.64.0.5")],
+        en0: [net("169.254.3.4"), net("192.168.1.20")],
+        lo: [{ ...net("127.0.0.1"), internal: true }],
+      }),
+    ).toEqual(["192.168.1.20", "172.20.0.1", "100.64.0.5"]);
+  });
+
+  it("takes PUBLIC_URL only as a bare origin, and says what is wrong otherwise", () => {
+    expect(parsePublicUrl(undefined)).toBeNull();
+    expect(parsePublicUrl(" https://translate.example.org/ ")).toBe("https://translate.example.org");
+    expect(parsePublicUrl("http://192.168.1.20:8080")).toBe("http://192.168.1.20:8080");
+    for (const bad of ["192.168.1.20:8080", "https://x.org/path", "ftp://x.org", "https://x.org/?a=1"]) {
+      expect(parsePublicUrl(bad), bad).toBeInstanceOf(Error);
+    }
   });
 });

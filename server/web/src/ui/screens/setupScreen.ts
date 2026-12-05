@@ -336,9 +336,23 @@ export class SetupScreen implements Screen {
     this.signOutButton.disabled = this.store.sessionOpen;
     this.signOutButton.title = this.store.sessionOpen ? "End the session to sign out" : "";
 
-    // Billing off (the default): no plan line, no chooser, nothing to buy.
-    const billing = signedIn && billingEnabled() ? state.church.billing : undefined;
-    const view = billing ? describePlan(billing) : null;
+    // Billing off (the default): nothing to buy, no chooser. An organization
+    // that already has a Stripe customer keeps "Manage billing", so a
+    // subscription from before the switch can still be seen and cancelled.
+    const billing = signedIn ? state.church.billing : undefined;
+    const view = billing
+      ? billingEnabled()
+        ? describePlan(billing)
+        : billing.hasCustomer
+          ? {
+              line: "Free on this deployment · any earlier subscription is under Manage billing",
+              warn: false,
+              canSubscribe: false,
+              canBuyOnce: false,
+              canManage: true,
+            }
+          : null
+      : null;
     this.planLine.parentElement!.style.display = view ? "" : "none";
     if (!view) {
       this.planChooser.style.display = "none";

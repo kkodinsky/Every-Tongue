@@ -411,12 +411,12 @@ below about plans, trials and Stripe is switched off unless the deployment
 sets:
 
 ```
-BILLING_ENABLED=true          read by api/ (server)
-VITE_BILLING_ENABLED=true     read by the console at build time
+VITE_BILLING_ENABLED=true
 ```
 
-Set both or neither: `api/` also accepts `VITE_BILLING_ENABLED`, so setting
-only that one turns on both sides. With billing **off**:
+One variable for both sides: the console reads it at build time and `api/`
+at run time, so a change needs a redeploy and the two never disagree. With
+billing **off**:
 
 - **Phone rooms** need a sign-in to an organization where the deployment has
   accounts (Supabase), and no plan. `room_access` is not read. Without
@@ -427,9 +427,12 @@ only that one turns on both sides. With billing **off**:
 - **No trial** is granted on the deployment's Gemini key. Time already on an
   organization (`translation_seconds`, granted by hand) is still spent, so
   nobody loses what they have.
-- **`api/billing`** answers 501 and the console shows no plan line, chooser
-  or billing buttons. `api/stripe-webhook.ts` is unchanged: it still acts on
-  Stripe's signed events if Stripe is set up.
+- **`api/billing`** refuses checkout (501). The customer portal still opens,
+  and the console keeps **Manage billing** for an organization that has a
+  Stripe customer, so a subscription from before can be updated or cancelled.
+  No plan line, chooser or other billing button is shown.
+  `api/stripe-webhook.ts` is unchanged: it still acts on Stripe's signed events
+  if Stripe is set up.
 
 No migration is involved either way: the billing columns and functions stay
 in the database, unread while billing is off.

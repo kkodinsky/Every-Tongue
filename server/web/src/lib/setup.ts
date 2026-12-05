@@ -1,3 +1,4 @@
+import { billingEnabled } from "./site";
 /// What a console still needs before it can carry a service, derived from the
 /// configuration rather than remembered.
 ///
@@ -261,7 +262,9 @@ function credentialStep(snapshot: SetupSnapshot): SetupStep {
       state: "done",
     };
   }
-  if (snapshot.included && snapshot.included.seconds <= 0) {
+  // With billing off nobody is sold time, so an organization that never had
+  // any is simply one without a key (below), not one that "used it up".
+  if (snapshot.included && snapshot.included.seconds <= 0 && billingEnabled()) {
     return {
       id: "credential",
       stamp: "Account",

@@ -84,6 +84,27 @@ describe("MemoryStore", () => {
     expect(s.run(["SET", "c", "1"])).toBe("OK");
   });
 
+  it("keeps to a byte budget, holding room for claims and counters when offers flood in", () => {
+    const s = new MemoryStore(() => now, 1000, 10_000);
+    const offer = "o".repeat(1000);
+    let stored = 0;
+    expect(() => {
+      for (let i = 0; i < 100; i++) {
+        s.run(["RPUSH", `sig:ROOM${i}:offers`, offer]);
+        stored++;
+      }
+    }).toThrow(/full/);
+    // Large writes stop at 80%; small ones still fit.
+    expect(stored).toBeLessThanOrEqual(8);
+    expect(s.heldBytes).toBeLessThanOrEqual(8_000);
+    expect(s.run(["SET", "sig:ROOM:host", "secret.123", "NX", "EX", 180])).toBe("OK");
+    expect(s.run(["INCR", "sig:rl:phone:1.2.3.4:1"])).toBe(1);
+    // Taking offers off frees their bytes.
+    s.run(["LPOP", "sig:ROOM0:offers", 10]);
+    s.run(["DEL", "sig:ROOM1:offers"]);
+    expect(s.run(["RPUSH", "sig:ROOMx:offers", offer])).toBe(1);
+  });
+
   it("answers as Upstash does: {result} or a 400 with {error}", async () => {
     const s = store();
     expect(await s.respond(["SET", "k", "v"]).json()).toEqual({ result: "OK" });

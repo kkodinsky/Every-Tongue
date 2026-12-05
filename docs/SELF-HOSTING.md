@@ -2,8 +2,8 @@
 
 Every Tongue is free and open source. You can run it on your own computer or
 server. Translation always runs on your organization's own Google AI key
-([how to get one](API-KEYS.md)). Google bills you directly, and nothing goes
-through anyone else.
+([how to get one](API-KEYS.md)). Google bills you directly. Without the tunnel
+or relay below, nothing passes through anyone but you and Google.
 
 You can also skip all of this: the hosted site works the same way, with your
 own key, for free.
@@ -45,9 +45,16 @@ devices from seeing each other. Phones on those networks cannot reach the
 laptop. If phones get stuck on "connecting", try the tunnel.
 
 **The tunnel** gives the laptop a public `https://…trycloudflare.com` address
-each time it starts. The console's QR code uses it on its own. Because the
-address changes every time, a QR code you print ahead of time only works for
-that one session. For a printed sign, use a server with your own domain.
+each time it starts, through Cloudflare. Wait for the terminal to say "Public
+address ready", then open (or reload) the console: its QR code uses that
+address from then on. Because the address changes every time, a QR code you
+print ahead of time only works for that one session, and a paired remote has
+to be paired again each time. For a printed sign, use a server with your own
+domain.
+
+**A paired remote** (Settings → Preferences → Remote control) needs an https
+address: the tunnel, or your own domain. On the laptop's network address alone
+it cannot pair.
 
 **The audio itself** goes straight from the laptop to each phone, even with
 the tunnel. That usually works across networks. Networks that block direct
@@ -61,7 +68,11 @@ CLOUDFLARE_TURN_KEY_ID=… CLOUDFLARE_TURN_API_TOKEN=… npm run selfhost -- --t
 
 The relay is billed to your Cloudflare account. At the time of writing, the
 first 1,000 GB each month are free, and one listener uses about 20 to 30 MB
-an hour.
+an hour. Without accounts, anyone who can reach your server can ask it for
+relay credentials (up to 20 sets per address and 1,000 a day). So set a
+spending alert in Cloudflare (Billing → Notifications), and turn the relay off
+again (leave the two values unset) when your copy is public and you don't need
+it.
 
 ## On a server, with Docker
 
@@ -78,6 +89,10 @@ DOMAIN=translate.example.org docker compose -f compose.yaml -f compose.https.yam
 
 With a domain, open the console at `https://translate.example.org/console`.
 The QR code, the printed sign and the paired remote all use that address.
+
+The https setup needs Docker Compose 2.24.4 or newer. In Docker, settings other
+than `PUBLIC_URL`, `DOMAIN` and the relay values go in `compose.yaml`, under
+`environment:`.
 
 ## What a self-hosted copy leaves out
 
@@ -99,10 +114,11 @@ All optional, set as environment variables when starting.
 | Variable | What it does |
 |---|---|
 | `PORT` | The port (default 8080). |
-| `PUBLIC_URL` | The address phones should use, as an origin (`https://translate.example.org`). Needed in Docker. |
+| `PUBLIC_URL` | The address phones should use, with nothing after it (`https://translate.example.org` or `http://192.168.1.20:8080`). Needed in Docker, and when the address the server prints is the wrong one. |
 | `TRUST_PROXY=true` | Trust the address a reverse proxy reports for each caller. Only when the proxy is the only way in (`compose.https.yaml` sets it). |
 | `CLOUDFLARE_TURN_KEY_ID`, `CLOUDFLARE_TURN_API_TOKEN` | The phone relay (above). |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | A shared store, for running more than one copy behind a load balancer. Without them the store is kept in memory. |
+| `STORE_MAX_MB` | The most memory the in-memory store may use (default 64). |
 
 ## How it works
 

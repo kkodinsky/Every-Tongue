@@ -86,6 +86,10 @@ export interface ServeOptions {
   /// The address phones should be given when the console is on localhost.
   /// Called per request, because a tunnel's address arrives after start.
   joinOrigin: () => string | null;
+  /// This server's public origin, when it has one (PUBLIC_URL). Handlers build
+  /// return links from the request's origin, which would otherwise be
+  /// whatever Host header the caller sent.
+  publicOrigin?: string | null;
   /// Whose word to take for the real client's address, which api/ rate-limits
   /// by. "off": nobody's, the connection's own address counts. "loopback": a
   /// tunnel or proxy on this machine (cloudflared). "any": every peer, for a
@@ -102,13 +106,22 @@ function isLoopback(address: string | undefined): boolean {
 /// The caller's address, as api/ expects to find it in x-forwarded-for.
 export function callerAddress(req: IncomingMessage, trustProxy: ServeOptions["trustProxy"]): string {
   const socket = req.socket.remoteAddress ?? "unknown";
-  if (trustProxy === "any" || (trustProxy === "loopback" && isLoopback(socket))) {
-    // cloudflared sets Cf-Connecting-Ip; Caddy and nginx set X-Forwarded-For.
+  // Only the header the trusted proxy itself sets. Any other a caller can
+  // send through it unchanged, and would pick their own address with.
+  if (trustProxy === "loopback" && isLoopback(socket)) {
+    // cloudflared: Cloudflare's edge sets Cf-Connecting-Ip, overwriting any
+    // the caller sent.
     const cf = req.headers["cf-connecting-ip"];
     if (typeof cf === "string" && cf.trim()) return cf.trim();
+  }
+  if (trustProxy === "any") {
+    // A reverse proxy (Caddy, nginx) APPENDS the address it saw to
+    // X-Forwarded-For, so the last entry is the one it vouches for; anything
+    // before it may be the caller's own invention.
     const forwarded = req.headers["x-forwarded-for"];
-    const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(",")[0]?.trim();
-    if (first) return first;
+    const list = (Array.isArray(forwarded) ? forwarded.join(",") : (forwarded ?? "")).split(",");
+    const last = list[list.length - 1]?.trim();
+    if (last) return last;
   }
   return socket.replace(/^::ffff:/, "");
 }
@@ -149,7 +162,8 @@ async function api(req: IncomingMessage, res: ServerResponse, handler: Handler, 
   headers.set("x-forwarded-for", callerAddress(req, options.trustProxy));
   const host = req.headers.host ?? "localhost";
   const proto = req.headers["x-forwarded-proto"] === "https" && options.trustProxy !== "off" ? "https" : "http";
-  const request = new Request(`${proto}://${host}${req.url ?? "/"}`, {
+  const origin = options.publicOrigin ?? `${proto}://${host}`;
+  const request = new Request(`${origin}${req.url ?? "/"}`, {
     method: "POST",
     headers,
     body: new Uint8Array(body),
@@ -222,7 +236,7 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: 
 }
 
 export function createSelfHostServer(options: ServeOptions) {
-  return createServer((req, res) => {
+  const server = createServer((req, res) => {
     const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
     const match = /^\/api\/([a-z-]+)$/.exec(pathname);
     const handler = match ? API[match[1]!] : undefined;
@@ -237,28 +251,70 @@ export function createSelfHostServer(options: ServeOptions) {
       else res.end();
     });
   });
+  // Vercel bounded these for us. A request here is a few kilobytes, so a
+  // connection that takes longer than this is not a phone, and idle ones held
+  // open on purpose must not use up the laptop's file handles.
+  server.headersTimeout = 10_000;
+  server.requestTimeout = 30_000;
+  server.keepAliveTimeout = 5_000;
+  server.maxConnections = 2_000;
+  return server;
 }
 
-/// This machine's first private IPv4 address, for phones on the same network.
-export function lanAddress(): string | null {
-  for (const list of Object.values(networkInterfaces())) {
+/// Adapters that are never the Wi-Fi or Ethernet phones share: virtual
+/// machines, containers, VPNs.
+const VIRTUAL = /^(docker|br-|veth|virbr|vmnet|vboxnet|vEthernet|utun|tun|tap|wg|tailscale|zt|ham)/i;
+
+function privateIPv4(address: string): boolean {
+  const [a, b] = address.split(".").map(Number) as [number, number];
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+/// This machine's addresses phones on the same network could reach, best
+/// first: private addresses on real adapters, then any other.
+export function lanAddresses(
+  interfaces: ReturnType<typeof networkInterfaces> = networkInterfaces(),
+): string[] {
+  const found: { address: string; rank: number }[] = [];
+  for (const [name, list] of Object.entries(interfaces)) {
     for (const net of list ?? []) {
-      if (net.family === "IPv4" && !net.internal) return net.address;
+      if (net.family !== "IPv4" || net.internal || net.address.startsWith("169.254.")) continue;
+      const rank = (VIRTUAL.test(name) ? 2 : 0) + (privateIPv4(net.address) ? 0 : 1);
+      found.push({ address: net.address, rank });
     }
   }
-  return null;
+  return found.sort((x, y) => x.rank - y.rank).map((f) => f.address);
+}
+
+/// PUBLIC_URL as a bare origin, or an error that says what is wrong with it.
+export function parsePublicUrl(value: string | undefined): string | null | Error {
+  const raw = value?.trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if ((url.protocol === "http:" || url.protocol === "https:") && (url.pathname === "/" || url.pathname === "") && !url.search && !url.username) {
+      return url.origin;
+    }
+  } catch {
+    // Said below.
+  }
+  return new Error(
+    `PUBLIC_URL must be an address with nothing after it, like https://translate.example.org or http://192.168.1.20:8080 (got "${raw}").`,
+  );
 }
 
 /// Starts a Cloudflare quick tunnel (no account needed) and reports its
 /// https address once cloudflared prints it. The address is new every start.
-function startTunnel(port: number, onUrl: (url: string) => void): void {
+function startTunnel(port: number, onUrl: (url: string | null) => void): void {
   const child = spawn("cloudflared", ["tunnel", "--no-autoupdate", "--url", `http://127.0.0.1:${port}`], {
     stdio: ["ignore", "pipe", "pipe"],
   });
   let found = false;
   const scan = (chunk: Buffer) => {
-    const url = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(chunk.toString())?.[0];
-    if (url && !found) {
+    // Every match, not the first: cloudflared's own errors name
+    // https://api.trycloudflare.com, which is not a tunnel.
+    for (const [url] of chunk.toString().matchAll(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/g)) {
+      if (found || url === "https://api.trycloudflare.com") continue;
       found = true;
       onUrl(url);
     }
@@ -273,18 +329,14 @@ function startTunnel(port: number, onUrl: (url: string) => void): void {
     );
   });
   child.on("exit", (code) => {
-    if (code !== null && code !== 0) console.error(`[selfhost] the tunnel stopped (cloudflared exited ${code}).`);
+    if (code === null) return;
+    console.error(
+      `\n  The public address stopped (cloudflared exited ${code}). Only phones on this network can join now.\n` +
+        "  Reload the console so its QR code points at the address that still works.\n",
+    );
+    onUrl(null);
   });
-  const stop = () => child.kill();
-  process.once("exit", stop);
-  process.once("SIGINT", () => {
-    stop();
-    process.exit(0);
-  });
-  process.once("SIGTERM", () => {
-    stop();
-    process.exit(0);
-  });
+  process.once("exit", () => child.kill());
 }
 
 function main(): void {
@@ -297,20 +349,28 @@ function main(): void {
   const root = resolve(process.env.SITE_DIR ?? join(here, "..", "..", "web", "dist"));
 
   if (!process.env.UPSTASH_REDIS_REST_URL && !process.env.KV_REST_API_URL) {
-    installMemoryStore(new MemoryStore());
+    const mb = Number(process.env.STORE_MAX_MB);
+    installMemoryStore(new MemoryStore(Date.now, undefined, Number.isInteger(mb) && mb > 0 ? mb * 1024 * 1024 : undefined));
   }
 
-  const publicUrl = process.env.PUBLIC_URL?.trim().replace(/\/+$/, "") || null;
+  const parsed = parsePublicUrl(process.env.PUBLIC_URL);
+  if (parsed instanceof Error) {
+    console.error(`\n  ${parsed.message}\n`);
+    process.exit(1);
+  }
+  const publicUrl = parsed;
   // Inside a container its own address is a private bridge no phone can
   // reach, so it is never guessed there: PUBLIC_URL says it instead.
-  const inContainer = existsSync("/.dockerenv");
-  const lan = inContainer ? null : lanAddress();
+  const inContainer = existsSync("/.dockerenv") || existsSync("/run/.containerenv");
+  const lans = inContainer ? [] : lanAddresses();
+  const lan = lans[0] ?? null;
   let tunnelUrl: string | null = null;
   const joinOrigin = () => tunnelUrl ?? publicUrl ?? (lan ? `http://${lan}:${port}` : null);
 
   const server = createSelfHostServer({
     root,
     joinOrigin,
+    publicOrigin: publicUrl,
     // A tunnel on this machine forwards for its callers; TRUST_PROXY=true is
     // for a server whose only way in is its reverse proxy.
     trustProxy: process.env.TRUST_PROXY === "true" ? "any" : tunnel ? "loopback" : "off",
@@ -323,19 +383,34 @@ function main(): void {
       `  Console (open on this computer):  http://localhost:${port}/console`,
     ];
     if (publicUrl) lines.push(`  Phones join at:                   ${publicUrl}/listen`);
-    else if (lan) lines.push(`  Phones on this Wi-Fi join at:     http://${lan}:${port}/listen`);
+    else if (lan) {
+      lines.push(`  Phones on this Wi-Fi join at:     http://${lan}:${port}/listen`);
+      if (lans.length > 1) {
+        lines.push(
+          `  (Other addresses here: ${lans.slice(1).join(", ")}. If phones cannot open the one above,`,
+          `  start with PUBLIC_URL=http://<the right one>:${port} instead.)`,
+        );
+      }
+    }
     else if (inContainer && !tunnel) {
       lines.push(
         "  Set PUBLIC_URL to the address phones use (for example http://192.168.1.20:8080)",
         "  so the console's QR code points there.",
       );
     }
-    if (tunnel) lines.push("", "  Starting a public https address for phones on any network…");
+    if (tunnel) {
+      lines.push(
+        "",
+        "  Starting a public https address for phones on any network…",
+        "  Open (or reload) the console once it says the address is ready.",
+      );
+    }
     lines.push("", "  The QR code in the console already points at the right address.", "  Stop with Ctrl+C.", "");
     console.log(lines.join("\n"));
     if (tunnel) {
       startTunnel(port, (url) => {
         tunnelUrl = url;
+        if (!url) return;
         console.log(
           `\n  Public address ready: ${url}\n` +
             `  Phones on any network join at ${url}/listen\n` +
@@ -344,6 +419,14 @@ function main(): void {
       });
     }
   });
+  // Stop cleanly on Ctrl+C and on `docker stop` (node is PID 1 there and
+  // ignores signals it has no handler for).
+  const stop = () => {
+    server.close();
+    process.exit(0);
+  };
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
