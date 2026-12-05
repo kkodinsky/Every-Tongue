@@ -15,6 +15,7 @@
 /// One RTCPeerConnection per listener (a mesh, not an SFU). At the ~30 listeners
 /// this targets that is roughly 1 Mbps upstream and 30 Opus encoders, which
 /// WebRTC runs off the main thread.
+import { CONTACT_EMAIL } from "../lib/site";
 import {
   generateHostSecret,
   generateRoomCode,
@@ -335,7 +336,7 @@ export class ListenerBroadcast {
       this.permanent
         ? `room code ${room} belongs to another organization, so the phone room cannot open — ` +
             "if it is your organization's own code (already on your signs, or set up under a different account), " +
-            "write to hello@every-tongue.com; otherwise choose a different permanent room code (Settings → Preferences)"
+            `write to ${CONTACT_EMAIL}; otherwise choose a different permanent room code (Settings → Preferences)`
         : `room code ${room} belongs to another organization — switch phones off and on again for a new code`,
     );
     this.stop();
@@ -518,7 +519,7 @@ export class ListenerBroadcast {
             this.boundWarned = true;
             this.deps.onError(
               `room code ${room} belongs to another organization — phones already listening stay connected, ` +
-                "but new phones cannot join. After the session, write to hello@every-tongue.com if the code is your own, " +
+                `but new phones cannot join. After the session, write to ${CONTACT_EMAIL} if the code is your own, ` +
                 "or choose a different permanent room code (Settings → Preferences)",
             );
           }

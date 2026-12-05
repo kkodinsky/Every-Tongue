@@ -261,7 +261,7 @@ role). The sessions an organization ran:
 ```sql
 select c.name, s.session_id, s.started_at, s.ended_at, s.lines, s.errors
 from console_sessions s join churches c on c.id = s.church_id
-where c.name ilike '%example-church%'
+where c.name ilike '%your organization%'
 order by s.started_at desc limit 20;
 ```
 
@@ -278,7 +278,7 @@ device warnings outside a session included:
 ```sql
 select e.at, e.kind, e.session_id, e.message
 from console_events e join churches c on c.id = e.church_id
-where c.name ilike '%example-church%'
+where c.name ilike '%your organization%'
   and e.at between '2026-11-22 08:00+02' and '2026-11-22 14:00+02'
 order by e.at, e.seq;
 ```

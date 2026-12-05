@@ -31,10 +31,10 @@ import type { OutputRouter } from "./outputRouter";
 
 /// The Gemini Live Translate engine, browser side — and since 2026-08-20 the
 /// only engine there is. Speech in, translated speech out over one WebSocket.
-/// Lost the 2026-07-31 benchmark on code-switched bilingual church audio, but
+/// Lost the 2026-07-31 benchmark on code-switched bilingual audio, but
 /// WON the 2026-08-09 re-benchmark on clean single-language English (the
-/// conference condition) on translation quality — see
-/// docs/asr-benchmark-2026-07-30/gemini-live-translate-notes.md.
+/// conference condition) on translation quality. The benchmark summary was
+/// removed from the tree.
 ///
 /// Runs one feed per instance; simultaneous languages are N instances, each
 /// its own WebSocket session (the API takes exactly one targetLanguageCode
@@ -987,7 +987,7 @@ export class GeminiChannel implements ChannelHandle {
   }
 
   /// The operator's restart of this one feed: hang up and connect again now,
-  /// without touching any other language (the operator, 2026-11-22: Korean stopped
+  /// without touching any other language (2026-11-22: Korean stopped
   /// while English carried on, and the only restart was End Session for both).
   ///
   /// It is a drop the operator asked for, so it does what handleDrop does —

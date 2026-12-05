@@ -4,7 +4,7 @@
 /// the same worklet-as-tested-string philosophy as noiseGate.
 ///
 /// Protocol verified against `gemini-3.5-live-translate-preview` on
-/// 2026-07-31 (docs/asr-benchmark-2026-07-30/gemini-live-translate-notes.md):
+/// 2026-07-31. The benchmark summary was removed from the tree.
 /// `inputAudioTranscription` / `outputAudioTranscription` are TOP-LEVEL setup
 /// fields — inside generationConfig the socket closes 1007. Audio in is
 /// PCM16 @16 kHz; audio out is PCM16 @24 kHz.

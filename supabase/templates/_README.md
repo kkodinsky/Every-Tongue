@@ -1,7 +1,8 @@
 # Account email templates
 
-The four transactional emails a church operator can receive from
-`every-tongue.com`. Supabase renders them; `supabase/config.toml` points at
+The four transactional emails a church operator can receive. The footer link
+is `{{ .SiteURL }}`, so it follows the auth site URL. Supabase renders them;
+`supabase/config.toml` points at
 them by path and carries their subject lines.
 
 ## Why these exist at all

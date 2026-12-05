@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CONTACT_EMAIL } from "../lib/site";
 import {
   CANT_HEAR_WINDOW_MS,
   CAPTION_CHANNEL,
@@ -952,7 +953,7 @@ describe("room claims", () => {
     await settle();
     expect(atClaim.broadcast.room).toBeNull();
     expect(atClaim.errors.join(" ")).toContain("J4K7PQ belongs to another organization");
-    expect(atClaim.errors.join(" ")).toContain("hello@every-tongue.com");
+    expect(atClaim.errors.join(" ")).toContain(CONTACT_EMAIL);
     expect(atClaim.signal.pullOffers).not.toHaveBeenCalled();
 
     // Mid-service with nobody listening: the room is given up.

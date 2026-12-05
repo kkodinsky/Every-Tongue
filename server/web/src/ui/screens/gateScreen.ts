@@ -1,3 +1,4 @@
+import { PUBLIC_SITE_HOST } from "../../lib/site";
 import { el } from "../dom";
 import type { AppStore } from "../store";
 
@@ -225,7 +226,7 @@ export class GateScreen {
 
     this.footSection = el("div", { class: "chassis-section gate-foot" }, [
       el("span", { class: "gate-skip-note" }, [
-        "New organizations get 30 minutes of translation on us to try it. After that, bring your own Google AI key or choose a plan at every-tongue.com.",
+        `New organizations get 30 minutes of translation on us to try it. After that, bring your own Google AI key or choose a plan at ${PUBLIC_SITE_HOST}.`,
       ]),
     ]);
 

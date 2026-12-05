@@ -41,6 +41,7 @@ const TRIAL_SECONDS = 30 * 60;
 /// handed back otherwise), so requests that are refused or repeated cannot use
 /// the day's trials up, and concurrent ones cannot exceed it.
 const TRIALS_PER_DAY = 50;
+/// TRIALS_PER_DAY overrides the cap above. Only a positive integer counts.
 /// A session needs a moment to open with the token (newSessionExpireTime).
 const OPEN_WINDOW_SECONDS = 60;
 const OUTSIDE_TIMEOUT_MS = 5000;
@@ -49,6 +50,22 @@ const OUTSIDE_TIMEOUT_MS = 5000;
 /// is nowhere near this. It bounds what an unauthenticated caller can make
 /// this function spend on Supabase round trips.
 const RATE_LIMIT_MAX = 120;
+/// GEMINI_TOKEN_RATE_LIMIT_MAX overrides the cap above, same rule as
+/// TRIALS_PER_DAY: a positive integer, or this default.
+
+/// `false` (any case, surrounding space ignored) turns trial grants off.
+/// Unset, blank, and every other value leave them on.
+function envIsFalse(name: string): boolean {
+  return process.env[name]?.trim().toLowerCase() === "false";
+}
+
+/// A positive integer from the environment, or `fallback`.
+function envPositiveInt(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 1 ? n : fallback;
+}
 const GEMINI_LIVE_MODEL = "models/gemini-3.5-live-translate-preview";
 
 function bad(error: string, status = 400): Response {
@@ -90,7 +107,8 @@ async function rateLimitWait(request: Request): Promise<number | null> {
   try {
     const count = await redis(["INCR", key]);
     if (count === 1) await redis(["EXPIRE", key, 120]);
-    if (typeof count !== "number" || count <= RATE_LIMIT_MAX) return null;
+    const limit = envPositiveInt("GEMINI_TOKEN_RATE_LIMIT_MAX", RATE_LIMIT_MAX);
+    if (typeof count !== "number" || count <= limit) return null;
     return Math.max(1, Math.ceil(((window + 1) * 60_000 - now) / 1000));
   } catch {
     return null;
@@ -194,6 +212,11 @@ export async function POST(request: Request): Promise<Response> {
     let balance = org.seconds;
 
     if (!org.trialGranted) {
+      if (envIsFalse("TRIALS_ENABLED")) {
+        // Paid time already on the organization still mints below. A first
+        // trial does not: this stops new grants on the deployment's key.
+        if (!(org.seconds > 0)) return bad("trials_disabled", 503);
+      } else {
       // The day's place is TAKEN before the grant and handed back if no trial
       // was given. Reading the count and adding to it afterwards let any
       // number of simultaneous first requests all see room under the cap and
@@ -201,8 +224,9 @@ export async function POST(request: Request): Promise<Response> {
       const day = `gt:trials:${new Date().toISOString().slice(0, 10)}`;
       const place = Number(await redis(["INCR", day]));
       if (place === 1) await redis(["EXPIRE", day, 86_400]);
+      const trialsPerDay = envPositiveInt("TRIALS_PER_DAY", TRIALS_PER_DAY);
       let grantedTrial = false;
-      if (place <= TRIALS_PER_DAY) {
+      if (place <= trialsPerDay) {
         try {
           grantedTrial =
             (await rpc(sb, "grant_translation_trial", { church: org.id, seconds: TRIAL_SECONDS })) === true;
@@ -218,7 +242,8 @@ export async function POST(request: Request): Promise<Response> {
         // Nothing to spend yet, and nothing granted today: say so, so the
         // console can tell a new organization to come back tomorrow rather
         // than that it has used up time it never had.
-        if (place > TRIALS_PER_DAY && !(org.seconds > 0)) return bad("trials_full", 402);
+        if (place > trialsPerDay && !(org.seconds > 0)) return bad("trials_full", 402);
+      }
       }
     }
 

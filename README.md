@@ -55,10 +55,10 @@ channels.
 The OpenAI Realtime engine was removed on 2026-08-20. It could not speak
 Estonian — the language this was built for — and ran one feed where a desk runs
 two, so it was a second code path that could never carry the actual service.
-Azure went on 2026-08-17. The head-to-head that decided both is in
-[`docs/asr-benchmark-2026-07-30`](docs/asr-benchmark-2026-07-30), including the
-one result that argues the other way: Gemini lost to OpenAI on code-switched
-bilingual audio.
+Azure went on 2026-08-17. The benchmark summary was removed from the tree.
+One result from that comparison still matters, and it names no recording:
+on code-switched bilingual audio, Gemini lost to the OpenAI path that has
+since been removed.
 
 Gemini Live is a preview API and has changed under this console before, so with
 one engine there is no software fallback. Read

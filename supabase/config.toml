@@ -2,7 +2,7 @@
 # https://supabase.com/docs/guides/local-development/cli/config
 # A string used to distinguish different Supabase projects on the same host. Defaults to the
 # working directory name when running `supabase init`.
-project_id = "audio-qr-page-improvements-6eec98"
+project_id = "church-live-translate"
 
 [api]
 enabled = true
@@ -175,12 +175,19 @@ enabled = true
 # a live trap: `supabase config push` overwrites the HOSTED project's auth config
 # wholesale, so pushing it would have pointed every reset link in every email at
 # a port on the recipient's own laptop.
-site_url = "https://every-tongue.com"
+#
+# The origin is env(SUPABASE_SITE_URL), not a domain written in this file. Set
+# it to the hosted origin (no path) before `supabase start`, and before any
+# config push. Pushing without the variable set fails the CLI rather than
+# writing a localhost URL; pushing the wrong value still points every reset
+# link at that value. SUPABASE_REDIRECT_URL must be exactly `<origin>/console`
+# with no trailing slash — password resets match it exactly.
+site_url = "env(SUPABASE_SITE_URL)"
 # The public URL that Auth serves on. Defaults to the API external URL with `/auth/v1` appended.
 # external_url = ""
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
 additional_redirect_urls = [
-  "https://every-tongue.com/console",
+  "env(SUPABASE_REDIRECT_URL)",
   # Local dev, on the port vite.config.ts serves.
   "http://localhost:5173/console",
 ]
@@ -282,7 +289,8 @@ otp_expiry = 3600
 
 # Account mail goes out over Resend, from the domain a church actually signed up
 # on. Supabase's default sender is noreply@mail.app.supabase.io: unrelated to
-# every-tongue.com, unauthenticated against it, and filtered accordingly. The
+# the site the operator just signed up on, unauthenticated against it, and
+# filtered accordingly. The
 # consequence that matters is not that the mail looks generic — it is that an
 # operator locked out of the console never receives the reset, and we cannot see
 # that happen.
@@ -298,7 +306,9 @@ host = "smtp.resend.com"
 port = 587
 user = "resend"
 pass = "env(RESEND_SMTP_PASSWORD)"
-admin_email = "hello@every-tongue.com"
+# The From address. Read from the environment, next to RESEND_SMTP_PASSWORD,
+# so this file does not name a deployment's mailbox.
+admin_email = "env(SMTP_ADMIN_EMAIL)"
 sender_name = "Every Tongue"
 
 # Subject lines live here; the markup lives in supabase/templates/ (see the
