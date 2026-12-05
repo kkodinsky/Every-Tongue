@@ -234,7 +234,7 @@ update it.
 
 ## Licence
 
-[GNU Affero General Public License v3.0](LICENSE). Copyright © 2026 Kyler
+[GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`, as `server/package.json` declares). Copyright © 2026 Kyler
 Kodinsky.
 
 A church or an event can run this, change it, and self-host it. Section 13
