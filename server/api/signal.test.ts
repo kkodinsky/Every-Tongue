@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { POST } from "./signal";
 
 const ROOM = "ABCDEF";
@@ -956,6 +956,10 @@ describe("POST /api/signal — relay", () => {
   });
 
   it("mints for a trial organization under a separate trial cap, and never for an expired account", async () => {
+    process.env.BILLING_ENABLED = "true";
+    onTestFinished(() => {
+      delete process.env.BILLING_ENABLED;
+    });
     const trial = routed([HELD, null, 1, 1, 1, 1, "OK"], {
       user: () =>
         new Response(
@@ -975,6 +979,24 @@ describe("POST /api/signal — relay", () => {
     });
     expect(await (await POST(ask())).json()).toEqual({ iceServers: null });
     expect(expired.turnCalls).toHaveLength(0);
+  });
+
+  it("with billing off (the default), mints for any member, in the trial bucket", async () => {
+    const member = routed([HELD, null, 1, 1, 1, 1, "OK"], {
+      user: () =>
+        new Response(
+          JSON.stringify([{ user_id: "user-4", churches: { relay_enabled: false, paid_access: false, room_access: false } }]),
+        ),
+    });
+    expect(await (await POST(ask())).json()).toEqual({ iceServers: FILTERED });
+    expect(member.turnCalls).toHaveLength(1);
+    expect(member.commands[2]).toEqual(["INCR", expect.stringMatching(/^sig:icecap:user-4:/)]);
+    expect(member.commands[4]).toEqual(["INCR", expect.stringMatching(/^sig:icecap:trial:/)]);
+
+    // Still nobody without a membership.
+    const nobody = routed([HELD, null], { user: () => new Response("[]") });
+    expect(await (await POST(ask())).json()).toEqual({ iceServers: null });
+    expect(nobody.turnCalls).toHaveLength(0);
   });
 
   it("fails closed when signed out or Supabase is unreachable on a configured deployment", async () => {
@@ -1087,10 +1109,12 @@ describe("plans open rooms", () => {
   beforeEach(() => {
     process.env.VITE_SUPABASE_URL = "https://supabase.example.com";
     process.env.VITE_SUPABASE_PUBLISHABLE_KEY = "publishable";
+    process.env.BILLING_ENABLED = "true";
   });
   afterEach(() => {
     delete process.env.VITE_SUPABASE_URL;
     delete process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+    delete process.env.BILLING_ENABLED;
   });
 
   it("opens a free room for an organization with a plan, asking with the caller's token", async () => {
@@ -1125,6 +1149,24 @@ describe("plans open rooms", () => {
     const res = await POST(request({ action: "pull-offers", room: ROOM, host: HOST, auth: TOKEN }));
     expect(res.status).toBe(402);
     expect(commands.map((c) => c[0])).toEqual(["GETEX"]);
+  });
+
+  it("with billing off (the default), opens a free room for any signed-in member, plan or not", async () => {
+    delete process.env.BILLING_ENABLED;
+    const { commands, accessCalls } = routed([null, "OK"], () => new Response(JSON.stringify([{ church_id: "c1" }])));
+    const res = await POST(request({ action: "claim-room", room: ROOM, host: HOST, auth: TOKEN }));
+    expect(res.status).toBe(200);
+    expect(accessCalls.some((u) => u.includes("select=church_id"))).toBe(true);
+    expect(accessCalls.some((u) => u.includes("room_access"))).toBe(false);
+    expect(commands.map((c) => c[0])).toEqual(["GETEX", "SET", "EVAL"]);
+
+    // A sign-in is still needed where there are accounts, and so is an organization.
+    routed([null], () => new Response("[]"));
+    expect((await POST(request({ action: "claim-room", room: ROOM, host: HOST }))).status).toBe(401);
+    routed([null], () => new Response("[]"));
+    const none = await POST(request({ action: "claim-room", room: ROOM, host: HOST, auth: TOKEN }));
+    expect(none.status).toBe(401);
+    expect(await none.json()).toEqual({ error: "not_signed_in" });
   });
 
   it("keeps a room already held without asking about the plan again", async () => {
@@ -1277,12 +1319,14 @@ describe("bound room codes", () => {
     process.env.VITE_SUPABASE_URL = "https://supabase.example.com";
     process.env.VITE_SUPABASE_PUBLISHABLE_KEY = "publishable";
     process.env.SUPABASE_SERVICE_ROLE_KEY = "sb_secret_service";
+    process.env.BILLING_ENABLED = "true";
     warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
   });
   afterEach(() => {
     delete process.env.VITE_SUPABASE_URL;
     delete process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
     delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    delete process.env.BILLING_ENABLED;
     warn.mockRestore();
   });
 

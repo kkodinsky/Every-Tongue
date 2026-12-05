@@ -6,7 +6,7 @@ import {
   type SetupStep,
 } from "../../lib/setup";
 import { describePlan, type BillingProduct } from "../../lib/billing";
-import { CONTACT_EMAIL } from "../../lib/site";
+import { billingEnabled, CONTACT_EMAIL } from "../../lib/site";
 import { el } from "../dom";
 import type { AppStore } from "../store";
 import { VuMeter } from "../vuMeter";
@@ -336,7 +336,8 @@ export class SetupScreen implements Screen {
     this.signOutButton.disabled = this.store.sessionOpen;
     this.signOutButton.title = this.store.sessionOpen ? "End the session to sign out" : "";
 
-    const billing = signedIn ? state.church.billing : undefined;
+    // Billing off (the default): no plan line, no chooser, nothing to buy.
+    const billing = signedIn && billingEnabled() ? state.church.billing : undefined;
     const view = billing ? describePlan(billing) : null;
     this.planLine.parentElement!.style.display = view ? "" : "none";
     if (!view) {

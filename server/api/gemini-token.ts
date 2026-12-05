@@ -59,6 +59,14 @@ function envIsFalse(name: string): boolean {
   return process.env[name]?.trim().toLowerCase() === "false";
 }
 
+/// Whether this deployment sells plans (DEPLOY.md, "Billing is off by
+/// default"). Only `true` turns it on; the console reads the same switch as
+/// VITE_BILLING_ENABLED, so either spelling counts here.
+function billingEnabled(): boolean {
+  const raw = process.env.BILLING_ENABLED ?? process.env.VITE_BILLING_ENABLED;
+  return raw?.trim().toLowerCase() === "true";
+}
+
 /// A positive integer from the environment, or `fallback`.
 function envPositiveInt(name: string, fallback: number): number {
   const raw = process.env[name]?.trim();
@@ -212,9 +220,11 @@ export async function POST(request: Request): Promise<Response> {
     let balance = org.seconds;
 
     if (!org.trialGranted) {
-      if (envIsFalse("TRIALS_ENABLED")) {
+      if (envIsFalse("TRIALS_ENABLED") || !billingEnabled()) {
         // Paid time already on the organization still mints below. A first
         // trial does not: this stops new grants on the deployment's key.
+        // Billing off (the default) means no trials at all: time granted by
+        // hand still works, nobody gets 30 minutes on the owner's key.
         if (!(org.seconds > 0)) return bad("trials_disabled", 503);
       } else {
       // The day's place is TAKEN before the grant and handed back if no trial

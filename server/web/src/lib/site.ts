@@ -25,3 +25,14 @@ export const PUBLIC_SITE_HOST = hostOrDefault(trimmed(import.meta.env.VITE_PUBLI
 export const CONTACT_EMAIL = EMAIL.test(trimmed(import.meta.env.VITE_CONTACT_EMAIL))
   ? trimmed(import.meta.env.VITE_CONTACT_EMAIL)
   : "hello@example.com";
+
+/// Whether this deployment sells plans: the $29 phone-room plan, the 14-day
+/// trial, Event Passes and the free 30 minutes on the deployment's own key.
+/// OFF unless the build sets `VITE_BILLING_ENABLED=true`. Every Tongue is free
+/// and open source first; the billing code stays so a hosted tier can be
+/// switched back on, and `api/` reads the same variable so the console and the
+/// server never disagree about it.
+/// A function rather than a constant so a test can stub the variable.
+export function billingEnabled(): boolean {
+  return trimmed(import.meta.env.VITE_BILLING_ENABLED).toLowerCase() === "true";
+}

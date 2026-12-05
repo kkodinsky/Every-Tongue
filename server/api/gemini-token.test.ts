@@ -80,6 +80,8 @@ function world(
 }
 
 beforeEach(() => {
+  // These tests are the billing-on world; billing is off by default.
+  process.env.BILLING_ENABLED = "true";
   process.env.VITE_SUPABASE_URL = "https://sb.example.com";
   process.env.VITE_SUPABASE_PUBLISHABLE_KEY = "anon";
   process.env.SUPABASE_SERVICE_ROLE_KEY = "service";
@@ -88,6 +90,7 @@ beforeEach(() => {
   process.env.UPSTASH_REDIS_REST_TOKEN = "t";
 });
 afterEach(() => {
+  delete process.env.BILLING_ENABLED;
   for (const k of ["VITE_SUPABASE_URL", "VITE_SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SERVICE_ROLE_KEY", "GEMINI_API_KEY", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"]) {
     delete process.env[k];
   }
@@ -333,6 +336,20 @@ describe("POST /api/gemini-token", () => {
     } finally {
       delete process.env.GEMINI_TOKEN_RATE_LIMIT_MAX;
     }
+  });
+
+  it("grants no trial with billing off (the default), and still spends time already granted", async () => {
+    delete process.env.BILLING_ENABLED;
+    const none = world({ trialGranted: false, balance: 0 });
+    const refused = await post({ action: "issue", auth: AUTH });
+    expect(refused.status).toBe(503);
+    expect(await refused.json()).toEqual({ error: "trials_disabled" });
+    expect(none.rpcs).toHaveLength(0);
+    expect(none.mints).toHaveLength(0);
+
+    const granted = world({ trialGranted: false, balance: 3600 });
+    expect((await post({ action: "issue", auth: AUTH })).status).toBe(200);
+    expect(granted.rpcs.map((r) => r.fn)).toEqual(["debit_translation"]);
   });
 
   it("calls a missing setup a setup problem, not a retryable outage", async () => {

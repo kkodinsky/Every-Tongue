@@ -38,6 +38,8 @@ function world(church: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  // These tests are the billing-on world; billing is off by default.
+  process.env.BILLING_ENABLED = "true";
   process.env.VITE_SUPABASE_URL = "https://sb.example.com";
   process.env.VITE_SUPABASE_PUBLISHABLE_KEY = "anon";
   process.env.STRIPE_SECRET_KEY = "sk_test_x";
@@ -48,10 +50,21 @@ beforeEach(() => {
   process.env.STRIPE_PRICE_HOURS = "price_hours";
 });
 afterEach(() => {
+  delete process.env.BILLING_ENABLED;
   for (const k of Object.keys(process.env)) if (k.startsWith("STRIPE_") || k.startsWith("VITE_SUPABASE")) delete process.env[k];
 });
 
 describe("POST /api/billing", () => {
+  it("sells nothing with billing off (the default), whatever Stripe keys are set", async () => {
+    delete process.env.BILLING_ENABLED;
+    const fetcher = vi.fn();
+    vi.stubGlobal("fetch", fetcher);
+    const res = await post({ action: "checkout", product: "byok", auth: "header.payload.sig" });
+    expect(res.status).toBe(501);
+    expect(await res.json()).toEqual({ error: "not_configured" });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it("opens a subscription checkout labelled with the caller's organization", async () => {
     const sessions = world();
     const res = await post({ action: "checkout", product: "byok", auth: AUTH });

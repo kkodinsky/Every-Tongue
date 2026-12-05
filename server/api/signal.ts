@@ -215,6 +215,15 @@ function envIsTrue(name: string): boolean {
   return process.env[name]?.trim().toLowerCase() === "true";
 }
 
+/// Whether this deployment sells plans (DEPLOY.md, "Billing is off by
+/// default"). Only `true` turns it on; the console reads the same switch as
+/// VITE_BILLING_ENABLED, so either spelling counts here. Off, a phone room
+/// needs a sign-in (when there are accounts at all) and no plan.
+function billingEnabled(): boolean {
+  const raw = process.env.BILLING_ENABLED ?? process.env.VITE_BILLING_ENABLED;
+  return raw?.trim().toLowerCase() === "true";
+}
+
 /// A positive integer from the environment, or `fallback`.
 function envPositiveInt(name: string, fallback: number): number {
   const raw = process.env[name]?.trim();
@@ -577,7 +586,8 @@ function bad(error: string, status = 400): Response {
 
 /// Cloudflare TURN, configured by two environment variables. Credentials are
 /// handed out to any verified room holder (`check?.verified`) whose account has
-/// room access, relay override, or a paid plan (free trials included; fails
+/// room access, relay override, or a paid plan (with billing off, the default,
+/// any member counts and lands in the trial bucket; free trials included; fails
 /// closed on bad tokens or Supabase outages; self-hosted deployments without
 /// Supabase use the caller address). Phones never ask: one side of a
 /// connection on the relay is enough to reach a phone on isolated wifi or
@@ -639,9 +649,13 @@ async function roomAccess(token: unknown): Promise<"yes" | "no_plan" | "not_sign
   // character) would otherwise throw and land in the outage branch below,
   // which says yes — a room for anyone who sends one (found in review).
   if (typeof token !== "string" || token.length > 4096 || !JWT_PATTERN.test(token)) return "not_signed_in";
+  const billing = billingEnabled();
   let res: Response;
   try {
-    res = await fetch(`${url}/rest/v1/memberships?select=churches(room_access)&limit=20`, {
+    // Billing off: any organization the sign-in belongs to may open a room,
+    // so ask only for the membership (no billing columns needed).
+    const select = billing ? "churches(room_access)" : "church_id";
+    res = await fetch(`${url}/rest/v1/memberships?select=${select}&limit=20`, {
       headers: { apikey: key, Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(OUTSIDE_TIMEOUT_MS),
     });
@@ -652,6 +666,9 @@ async function roomAccess(token: unknown): Promise<"yes" | "no_plan" | "not_sign
   if (!res.ok) return res.status >= 500 ? "yes" : "no_plan";
   const rows = (await res.json().catch(() => null)) as unknown;
   if (!Array.isArray(rows)) return "yes";
+  // Signed in with no organization yet (the console's naming step): nothing
+  // to open a room for until it has one. Not "no_plan": there is no plan to buy.
+  if (!billing) return rows.length > 0 ? "yes" : "not_signed_in";
   return rows.some((r) => (r as { churches?: { room_access?: unknown } | null }).churches?.room_access === true)
     ? "yes"
     : "no_plan";
@@ -866,7 +883,9 @@ async function relayAccount(
       if (r.churches?.relay_enabled === true || r.churches?.paid_access === true) {
         return { account: r.user_id, tier: "paid" };
       }
-      if (r.churches?.room_access === true && trialAccount === null) {
+      // Billing off: every organization may open a room, so every member gets
+      // the relay, counted in the smaller of the two daily buckets.
+      if ((r.churches?.room_access === true || !billingEnabled()) && trialAccount === null) {
         trialAccount = r.user_id;
       }
     }

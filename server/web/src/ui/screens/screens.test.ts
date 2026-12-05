@@ -1312,7 +1312,32 @@ describe("SetupScreen billing during a session", () => {
   /// Paying happens on Stripe's pages, which takes the tab. Sign out is locked
   /// for the same reason; a 402 mid-service is exactly when an operator would
   /// reach for these.
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("shows no plan or billing buttons while billing is off, the default", async () => {
+    const { store } = makeStore();
+    (store.account as unknown as { state: unknown }).state = {
+      kind: "signed-in",
+      church: { id: "c1", name: "Test", billing: BILLING },
+      email: "a@b.c",
+    };
+    const { SetupScreen } = await import("./setupScreen");
+    const screen = new SetupScreen(store);
+    const root = document.createElement("div");
+    document.body.append(root);
+    screen.mount(root);
+    screen.update();
+    const shown = buttons(root, /choose a plan|add hours|manage billing|event pass/i).filter(
+      (b) => !b.closest<HTMLElement>("[style*='display: none']"),
+    );
+    expect(shown).toHaveLength(0);
+    root.remove();
+  });
+
   it("locks the buttons that leave for Stripe while a session is open", async () => {
+    vi.stubEnv("VITE_BILLING_ENABLED", "true");
     const { store } = makeStore();
     (store.account as unknown as { state: unknown }).state = {
       kind: "signed-in",

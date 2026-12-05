@@ -114,6 +114,14 @@ async function stripe(key: string, path: string, params: Record<string, string>)
   return body;
 }
 
+/// Whether this deployment sells plans (DEPLOY.md, "Billing is off by
+/// default"). Only `true` turns it on; the console reads the same switch as
+/// VITE_BILLING_ENABLED, so either spelling counts here.
+function billingEnabled(): boolean {
+  const raw = process.env.BILLING_ENABLED ?? process.env.VITE_BILLING_ENABLED;
+  return raw?.trim().toLowerCase() === "true";
+}
+
 export async function POST(request: Request): Promise<Response> {
   let body: Record<string, unknown>;
   try {
@@ -124,7 +132,8 @@ export async function POST(request: Request): Promise<Response> {
   const url = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
   const anon = process.env.SUPABASE_PUBLISHABLE_KEY ?? process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
   const key = process.env.STRIPE_SECRET_KEY;
-  if (!url || !anon || !key) return bad("not_configured", 501);
+  // Billing off (the default) sells nothing, whatever keys are set.
+  if (!billingEnabled() || !url || !anon || !key) return bad("not_configured", 501);
   const sb = { url, anon };
   // Where Stripe sends the browser back to: this deployment's own console.
   const origin = new URL(request.url).origin;
