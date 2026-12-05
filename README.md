@@ -1,10 +1,10 @@
 # Every Tongue
 
-Real-time sermon translation from a church sound desk.
+Live translation for churches and events.
 
 A laptop at the sound position takes an aux send from the mixing desk. The
-preacher's words come back as translated speech on the house channels, as live
-captions, and — when the operator turns it on — as audio on congregants'
+speaker's words come back as translated speech on the house channels, as live
+captions, and — when the operator turns it on — as audio on listeners'
 phones. Two languages can run at once, each on its own output channel.
 
 The software in this repository is [AGPL-3.0](LICENSE). A hosted version may
@@ -19,13 +19,13 @@ serve the same paths:
 |---|---|
 | **Landing** — `/` | `server/web/index.html`. The public page. |
 | **Console** — `/console` | The operator's instrument, in Chrome or Edge. Meters, gate, routing, captions, event log. |
-| **Listener** — `/listen` | What a congregant opens. A room code, a language, then audio. |
+| **Listener** — `/listen` | What a listener opens. A room code, a language, then audio. |
 | **Remote** — `/remote` | The same instrument on a phone or tablet paired to one console. |
 
 Translation is **Gemini Live** (`server/web/src/lib/geminiLive.ts`), one engine.
 The model the included-time path locks to is
 `models/gemini-3.5-live-translate-preview` (`server/api/gemini-token.ts`).
-A church uses a Google AI Studio key of its own, saved in the browser
+A church or an event uses a Google AI Studio key of its own, saved in the browser
 (Settings → API key). That key goes from the console to Google. It is not an
 environment variable.
 
@@ -38,7 +38,7 @@ up front.
 ## Architecture
 
 ```
-pulpit mic → mixing desk → aux send → console (browser)
+speaker mic → mixing desk → aux send → console (browser)
                                          │
                             Gemini Live (Google)
                                          │
@@ -70,7 +70,7 @@ docs/           benchmarks, operator notes, testing procedures
 
 State lives in three places:
 
-- **The browser.** Operator settings, and the church's own Gemini key.
+- **The browser.** Operator settings, and the organization's own Gemini key.
 - **Upstash Redis** (REST). The few hundred bytes of SDP per join, room
   claims, and the rate-limit counters. `signal.ts` accepts either
   `UPSTASH_REDIS_REST_*` or the older `KV_REST_API_*` names.
@@ -101,8 +101,8 @@ plans.
   Web Audio.
 - **A Google AI Studio API key**, entered in the console, for translation on
   your own account. Google bills that key. The free tier trains on what you
-  send it; a sermon is a reason to use a paid key. The in-repo figure for the
-  deployment's own key is about $1.10 per 30-minute trial language
+  send it; a live service or event is a reason to use a paid key. The in-repo
+  figure for the deployment's own key is about $1.10 per 30-minute trial language
   (`server/api/gemini-token.ts`).
 - **Redis**, if phones or the remote should join. Upstash's REST API is what
   `server/api/signal.ts` calls.
@@ -206,7 +206,7 @@ plans; this repo does not record those rates.
   refuses to call an input working until the meter has seen signal.
 - **A booth that also runs slides on this laptop should pair a remote**
   (Settings → Preferences → Remote control), so the console is not hidden
-  behind the presentation for the whole sermon.
+  behind the presentation for the whole session.
 
 ## Contributing
 
@@ -219,7 +219,7 @@ update it.
 [GNU Affero General Public License v3.0](LICENSE). Copyright © 2026 Kyler
 Kodinsky.
 
-A church can run this, change it, and self-host it. Section 13 is the part
-that is specific to a network service: if you run a modified version as a
+A church or an event can run this, change it, and self-host it. Section 13
+is the part that is specific to a network service: if you run a modified version as a
 service other people use over a network, you have to make your source
 available to those users.
