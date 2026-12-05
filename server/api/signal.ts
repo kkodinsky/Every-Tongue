@@ -567,7 +567,17 @@ function parsePeerSdp(body: Record<string, unknown>): { peer: string; sdp: strin
   const peer = body["peer"];
   const sdp = body["sdp"];
   if (typeof peer !== "string" || !PEER_PATTERN.test(peer)) return bad("bad_peer");
-  if (typeof sdp !== "string" || sdp.length === 0 || sdp.length > MAX_SDP_BYTES) return bad("bad_sdp");
+  // Bytes as stored, not UTF-16 units: a string of three-byte characters is
+  // three times its length in the store. The length check first, so the
+  // encoder never runs over a string that is already too long.
+  if (
+    typeof sdp !== "string" ||
+    sdp.length === 0 ||
+    sdp.length > MAX_SDP_BYTES ||
+    new TextEncoder().encode(sdp).length > MAX_SDP_BYTES
+  ) {
+    return bad("bad_sdp");
+  }
   return { peer, sdp };
 }
 
