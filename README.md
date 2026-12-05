@@ -137,12 +137,13 @@ npm run dev
 - Listener: http://localhost:5173/listen
 - Remote: http://localhost:5173/remote
 
-`npm run dev` serves the pages. It does not run `server/api/`. The dev server
-proxies `/api` to `https://every-tongue.com` (`server/vite.config.ts`). A
-local console that opens a phone room, asks for included time, or starts
-Checkout is talking to that deployment. To exercise your own functions, deploy
-them (below) or point that proxy at your own host. Changing the proxy is an
-edit to `vite.config.ts`.
+`npm run dev` serves the pages. It does not run `server/api/`, and it does not
+proxy `/api` anywhere by default: a local console translates on your own key
+to the desk outputs, and the phone room, the remote, included time and
+Checkout answer 404. To exercise the functions locally, run them with
+`vercel dev` and set `VITE_DEV_API_TARGET` (for example
+`http://127.0.0.1:3000`) in `server/.env.local`; the dev server then proxies
+`/api` there.
 
 ### Build and test
 
@@ -177,11 +178,27 @@ On the host, set the variables from `.env.example` that you actually use:
 | Trial / pass / managed minutes | `GEMINI_API_KEY` as well |
 | Selling plans | the `STRIPE_*` variables, and a webhook pointed at `/api/stripe-webhook` |
 | TURN for phones off the venue wifi | `CLOUDFLARE_TURN_KEY_ID`, `CLOUDFLARE_TURN_API_TOKEN` |
+| Your own domain and contact address in the app's messages | `VITE_PUBLIC_SITE_HOST` (host only), `VITE_CONTACT_EMAIL`. Unset, the build shows `example.com` placeholders |
+
+If you set `GEMINI_API_KEY`, new organizations get a 30-minute trial on it.
+`TRIALS_ENABLED=false` turns that off; the other switches for a deployment
+under abuse (`SIGNAL_ENABLED`, `SIGNAL_FAIL_CLOSED`, the rate-limit and
+trial caps) are listed in `.env.example` and explained in `server/DEPLOY.md`.
+Included time needs the Redis store as well as Supabase.
+
+`supabase/config.toml` carries the hosted deployment's own values: `site_url`,
+the `/console` redirect URL and the SMTP `admin_email` name `every-tongue.com`.
+Change all three to your own origin and sender before `supabase start`, and
+set the same Site URL and Redirect URL (`<origin>/console`, no trailing slash)
+in your Supabase project's auth settings. Sign-up confirmation is on, so
+accounts need working mail.
 
 Auth mail (password reset, confirmation) is the templates in
 `supabase/templates/`. `server/scripts/push-auth-mail.mjs` pushes those
-templates and the SMTP settings; it needs `SUPABASE_ACCESS_TOKEN` and
-`RESEND_SMTP_PASSWORD`. `server/scripts/new-church.mjs` creates one operator
+templates and the SMTP settings from `config.toml` to the project that
+`supabase link` selected; it needs `SUPABASE_ACCESS_TOKEN`,
+`RESEND_SMTP_PASSWORD` and a sender domain verified in Resend. Edit
+`admin_email` first, or it sends as the hosted deployment's address. `server/scripts/new-church.mjs` creates one operator
 and one organization with `SUPABASE_URL` and `SUPABASE_SECRET_KEY`.
 
 What each Stripe price is for, the webhook event list, Cloudflare's published
@@ -210,7 +227,8 @@ plans; this repo does not record those rates.
 
 ## Contributing
 
-Issues and pull requests are welcome. Comments in the code explain why,
+Issues and pull requests are welcome. Report a security problem privately,
+as [`SECURITY.md`](SECURITY.md) describes, not in a public issue. Comments in the code explain why,
 especially where something looks odd; a change that invalidates one should
 update it.
 
