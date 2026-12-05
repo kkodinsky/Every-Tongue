@@ -478,6 +478,29 @@ describe("ListenerBroadcast", () => {
     expect(errors.some((e) => e.includes("no active plan"))).toBe(true);
   });
 
+  it("stops and explains when the deployment has new phone rooms turned off", async () => {
+    const { broadcast, errors, signal } = harness();
+    signal.pullOffers.mockRejectedValue(new SignalError("off", "signalling_disabled"));
+    broadcast.start();
+    await settle();
+    expect(broadcast.room).toBeNull();
+    expect(errors.some((e) => e.includes("not opening new phone rooms"))).toBe(true);
+  });
+
+  it("says once, and backs off, while the room code's owner cannot be confirmed", async () => {
+    const { broadcast, errors, signal } = harness();
+    signal.pullOffers.mockRejectedValue(new SignalError("unconfirmed", "binding_unconfirmed"));
+    broadcast.start();
+    await settle();
+    await settle();
+    expect(broadcast.room).not.toBeNull();
+    expect(errors.filter((e) => e.includes("could not confirm"))).toHaveLength(1);
+    expect(errors.some((e) => e.includes("listener signalling failed"))).toBe(false);
+    // The slow pace, not one refused poll a second.
+    expect(signal.pullOffers.mock.calls.length).toBe(1);
+    broadcast.stop();
+  });
+
   // The one signalling failure that cannot resolve itself.
   it("stops and explains when the store is not provisioned", async () => {
     const { broadcast, errors, signal } = harness();

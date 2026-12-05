@@ -16,6 +16,21 @@ on 2026-08-17 and never registered — no nameservers, no expiry, whois says the
 domain does not exist. Remove the placeholder rather than acting on it:
 `vercel domains rm everytongue.ai`.
 
+### The domain and address the app shows
+
+The console and landing page name a site and a contact address in a few
+sentences ("choose a plan at …", "write to …"). They come from two build-time
+variables, not from source, so a self-hosted copy does not speak for this one:
+
+| Variable | Production value | Unset |
+|---|---|---|
+| `VITE_PUBLIC_SITE_HOST` | `every-tongue.com` (host only, no scheme) | `example.com` |
+| `VITE_CONTACT_EMAIL` | `hello@every-tongue.com` | `hello@example.com` |
+
+They are read at build time, so a change takes effect on the next build. The
+build does not fail when they are missing: it ships the placeholders. Set them
+on Production and Preview in Vercel before merging anything that reads them.
+
 ## Routes
 
 - The **landing page** is the site root (`web/index.html`).

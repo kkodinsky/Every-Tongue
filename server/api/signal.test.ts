@@ -1451,6 +1451,26 @@ describe("bound room codes", () => {
       }
     });
 
+    // SIGNAL_FAIL_CLOSED refuses a NEW room during an outage, never one a
+    // console already holds: at its re-check the room stays, asked again soon.
+    it("keeps a held room through an outage at its re-check when SIGNAL_FAIL_CLOSED is true", async () => {
+      process.env.SIGNAL_FAIL_CLOSED = "true";
+      try {
+        for (const down of noAnswer) {
+          const held = due();
+          const { commands } = routed([held, "OK", []], down);
+          const res = await poll();
+          expect(res.status).toBe(200);
+          expect(commands[1]).toEqual(["EVAL", expect.stringContaining("KEEPTTL"), 1, HOST_KEY, held, expect.any(String)]);
+          expect(dueIn(commands[1]?.[5])).toBeLessThanOrEqual(121);
+          expect(dueIn(commands[1]?.[5])).toBeGreaterThan(110);
+          expect(commands.map((c) => c[0])).toEqual(["GETEX", "EVAL", "LPOP"]);
+        }
+      } finally {
+        delete process.env.SIGNAL_FAIL_CLOSED;
+      }
+    });
+
     // Whoever got in while Supabase was down must not be able to keep the
     // room by dropping their token: no grace for a room nobody vouched for,
     // and the claim is dropped, because every poll renews a claim before it is

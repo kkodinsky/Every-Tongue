@@ -485,6 +485,14 @@ export class AppStore {
           }
           return null; // no time left
         }
+        if (response.status === 503) {
+          const error = ((await response.json().catch(() => ({}))) as { error?: string }).error;
+          if (error === "trials_disabled") {
+            throw permanent(
+              "Free trials are paused on this deployment — add your organization's own key in Settings.",
+            );
+          }
+        }
         if (response.status === 501) {
           throw permanent(
             "Included translation is not set up on this deployment — add your organization's own key in Settings.",

@@ -40,8 +40,8 @@ const TRIAL_SECONDS = 30 * 60;
 /// Counted only when a trial is actually granted (a place is taken first and
 /// handed back otherwise), so requests that are refused or repeated cannot use
 /// the day's trials up, and concurrent ones cannot exceed it.
+/// The TRIALS_PER_DAY env var overrides this cap. Only a positive integer counts.
 const TRIALS_PER_DAY = 50;
-/// TRIALS_PER_DAY overrides the cap above. Only a positive integer counts.
 /// A session needs a moment to open with the token (newSessionExpireTime).
 const OPEN_WINDOW_SECONDS = 60;
 const OUTSIDE_TIMEOUT_MS = 5000;

@@ -176,18 +176,16 @@ enabled = true
 # wholesale, so pushing it would have pointed every reset link in every email at
 # a port on the recipient's own laptop.
 #
-# The origin is env(SUPABASE_SITE_URL), not a domain written in this file. Set
-# it to the hosted origin (no path) before `supabase start`, and before any
-# config push. Pushing without the variable set fails the CLI rather than
-# writing a localhost URL; pushing the wrong value still points every reset
-# link at that value. SUPABASE_REDIRECT_URL must be exactly `<origin>/console`
-# with no trailing slash — password resets match it exactly.
-site_url = "env(SUPABASE_SITE_URL)"
+# This is the hosted deployment's origin. A self-hoster changes it, and the
+# /console redirect below, to their own origin before `supabase start` or any
+# push. CLAUDE.md pins both for the hosted project, so they stay literal here:
+# an env() value left unset would be pushed as its own literal text.
+site_url = "https://every-tongue.com"
 # The public URL that Auth serves on. Defaults to the API external URL with `/auth/v1` appended.
 # external_url = ""
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
 additional_redirect_urls = [
-  "env(SUPABASE_REDIRECT_URL)",
+  "https://every-tongue.com/console",
   # Local dev, on the port vite.config.ts serves.
   "http://localhost:5173/console",
 ]
@@ -306,9 +304,8 @@ host = "smtp.resend.com"
 port = 587
 user = "resend"
 pass = "env(RESEND_SMTP_PASSWORD)"
-# The From address. Read from the environment, next to RESEND_SMTP_PASSWORD,
-# so this file does not name a deployment's mailbox.
-admin_email = "env(SMTP_ADMIN_EMAIL)"
+# The From address. A self-hoster sets their own verified sender here.
+admin_email = "hello@every-tongue.com"
 sender_name = "Every Tongue"
 
 # Subject lines live here; the markup lives in supabase/templates/ (see the
