@@ -10,7 +10,7 @@ phones. Two languages can run at once, each on its own output channel.
 It is free and open source ([AGPL-3.0](LICENSE)). Translation runs on your own
 Google AI key, which Google bills directly. You can use the hosted site or run
 your own copy: [`docs/SELF-HOSTING.md`](docs/SELF-HOSTING.md) is the short way,
-one command on the laptop at the sound desk.
+on the laptop at the sound desk.
 
 ## What it does
 
@@ -32,8 +32,10 @@ A church or an event uses a Google AI Studio key of its own, saved in the browse
 environment variable.
 
 Billing is off by default. A deployment that sets `VITE_BILLING_ENABLED=true`
-(see `server/DEPLOY.md`, "Billing is off by default") can also sell time on
-its own key: a 30-minute trial, an Event Pass, or the Managed plan. Then `POST /api/gemini-token`
+(see `server/DEPLOY.md`, "Billing is off by default") can also offer time on
+its own key: a free 30-minute trial, an Event Pass, or the Managed plan. Time
+an organization holds is spent the same way with billing on or off:
+`POST /api/gemini-token`
 checks the caller's Supabase session, debits `churches.translation_seconds`,
 and mints a one-use token from `GEMINI_API_KEY`. The slice is ten minutes, taken
 up front.
@@ -92,8 +94,7 @@ anything.
 Accounts are optional. With `VITE_SUPABASE_URL` and
 `VITE_SUPABASE_PUBLISHABLE_KEY` unset, the console still runs on a key typed
 into that browser. What you lose is sync to another laptop, permanent room
-codes bound to an organization, included translation time, and paid phone-room
-plans.
+codes bound to an organization, and included translation time.
 
 ## Run it yourself
 
@@ -189,8 +190,8 @@ On the host, set the variables from `.env.example` that you actually use:
 | TURN for phones off the venue wifi | `CLOUDFLARE_TURN_KEY_ID`, `CLOUDFLARE_TURN_API_TOKEN` |
 | Your own domain and contact address in the app's messages | `VITE_PUBLIC_SITE_HOST` (host only), `VITE_CONTACT_EMAIL`. Unset, the build shows `example.com` placeholders |
 
-Plans, trials and Stripe do nothing unless `VITE_BILLING_ENABLED=true` is set.
-With it on, a `GEMINI_API_KEY` gives new organizations a 30-minute trial, and
+No new plan, trial or Checkout starts unless `VITE_BILLING_ENABLED=true` is
+set (what stays live with it off is in `server/DEPLOY.md`). With it on, a `GEMINI_API_KEY` gives new organizations a 30-minute trial, and
 `TRIALS_ENABLED=false` turns that off; the other switches for a deployment
 under abuse (`SIGNAL_ENABLED`, `SIGNAL_FAIL_CLOSED`, the rate-limit and
 trial caps) are listed in `.env.example` and explained in `server/DEPLOY.md`.
@@ -213,7 +214,7 @@ and one organization with `SUPABASE_URL` and `SUPABASE_SECRET_KEY`.
 
 What each Stripe price is for, the webhook event list, Cloudflare's published
 relay rate, and the order to apply migrations are written out in
-[`server/DEPLOY.md`](server/DEPLOY.md). Prices recorded there: self-serve
+[`server/DEPLOY.md`](server/DEPLOY.md). Prices recorded there, which apply only with billing on: self-serve
 $29/month, managed $149/month, Event Pass $349 once plus $79 per language
 beyond two, language-hours $50 for 10 language-hours. The TURN note there is
 $0.05/GB after the first 1,000 GB in a month, with one listener roughly
