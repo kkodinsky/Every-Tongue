@@ -487,6 +487,38 @@ describe("ListenerBroadcast", () => {
     expect(errors.some((e) => e.includes("not opening new phone rooms"))).toBe(true);
   });
 
+  it("keeps the phones already listening when new phone rooms are turned off", async () => {
+    const { broadcast, errors, peers, signal } = harness({ offers: [[offer("aaaaaaaa"), offer("bbbbbbbb")]] });
+    broadcast.start();
+    await settle();
+    expect(broadcast.listenerCount).toBe(2);
+    signal.pullOffers.mockRejectedValue(new SignalError("off", "signalling_disabled"));
+    await settle();
+    expect(broadcast.room).not.toBeNull();
+    expect(broadcast.listenerCount).toBe(2);
+    expect(peers.some((p) => p.closed)).toBe(false);
+    expect(errors.filter((e) => e.includes("not opening new phone rooms"))).toHaveLength(1);
+    broadcast.stop();
+  });
+
+  it("explains a claim refused because new phone rooms are off, or unconfirmed", async () => {
+    const off = harness();
+    off.signal.claimRoom.mockRejectedValue(new SignalError("off", "signalling_disabled"));
+    off.broadcast.start();
+    await settle();
+    expect(off.broadcast.room).toBeNull();
+    expect(off.errors.some((e) => e.includes("not opening new phone rooms"))).toBe(true);
+
+    const unsure = harness();
+    unsure.signal.claimRoom.mockRejectedValue(new SignalError("unconfirmed", "binding_unconfirmed"));
+    unsure.broadcast.start();
+    await settle();
+    expect(unsure.broadcast.room).not.toBeNull();
+    expect(unsure.errors.filter((e) => e.includes("could not confirm"))).toHaveLength(1);
+    expect(unsure.errors.some((e) => e.includes("running unclaimed"))).toBe(false);
+    unsure.broadcast.stop();
+  });
+
   it("says once, and backs off, while the room code's owner cannot be confirmed", async () => {
     const { broadcast, errors, signal } = harness();
     signal.pullOffers.mockRejectedValue(new SignalError("unconfirmed", "binding_unconfirmed"));

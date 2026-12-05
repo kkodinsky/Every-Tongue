@@ -288,6 +288,7 @@ export class ListenerBroadcast {
   private planWarned = false;
   private boundWarned = false;
   private unconfirmedWarned = false;
+  private disabledWarned = false;
   /// Whether the open room is the organization's permanent code (as opposed
   /// to a random one for this session only).
   private permanent = false;
@@ -532,6 +533,7 @@ export class ListenerBroadcast {
         this.signInWarned = false;
         this.planWarned = false;
         this.unconfirmedWarned = false;
+        this.disabledWarned = false;
         for (const offer of offers) this.acceptOffer(offer);
       } catch (e) {
         if (e instanceof SignalError && e.code === "not_configured") {
@@ -582,11 +584,25 @@ export class ListenerBroadcast {
           await new Promise((r) => setTimeout(r, REFUSED_POLL_MS));
           continue;
         }
-        // New rooms are off on this deployment. Only a room nobody holds is
-        // refused that way, so there is nobody listening to keep.
+        // New rooms are off on this deployment. A room whose claim lapsed (an
+        // uplink gone for longer than the claim lives) is refused the same
+        // way, and its phones are connected directly: they stay, like the
+        // phones of a plan that ended. With nobody listening, the room is
+        // given up.
         if (e instanceof SignalError && e.code === "signalling_disabled") {
-          this.signallingDisabled();
-          return;
+          if (this.peers.size === 0) {
+            this.signallingDisabled();
+            return;
+          }
+          if (!this.disabledWarned) {
+            this.disabledWarned = true;
+            this.deps.onError(
+              "phones: this deployment is not opening new phone rooms right now — phones already listening stay connected, " +
+                "but new phones cannot join",
+            );
+          }
+          await new Promise((r) => setTimeout(r, REFUSED_POLL_MS));
+          continue;
         }
         // Supabase cannot answer and the deployment fails closed: a passing
         // outage, so ask again at the slow pace instead of every second, which
