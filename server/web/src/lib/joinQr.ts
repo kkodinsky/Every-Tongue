@@ -38,6 +38,41 @@ export function joinUrl(base: string, room: string): string {
   return url.toString();
 }
 
+/// The address phones should be sent to, as `joinUrl`'s base.
+///
+/// Normally the page's own address. The exception is the self-hosted server
+/// (selfhost/serve.ts): there the console runs at `http://localhost`, because
+/// browsers give the microphone only to https or localhost, and "localhost" on
+/// a phone is the phone. So that server adds a
+/// `<meta name="every-tongue-join-origin">` naming the address phones can reach
+/// (its public tunnel, or the laptop on the local network), and this prefers
+/// it. Anything in it that is not a plain http(s) origin is ignored.
+export function joinBase(doc: Document = document, fallback: string = location.href): string {
+  const content = doc.querySelector('meta[name="every-tongue-join-origin"]')?.getAttribute("content") ?? "";
+  try {
+    const url = new URL(content);
+    if ((url.protocol === "https:" || url.protocol === "http:") && url.pathname === "/" && !url.username) {
+      return url.origin + "/";
+    }
+  } catch {
+    // Not a URL: use the page's own address.
+  }
+  return fallback;
+}
+
+/// The host to print or say beside the QR ("open <host>/listen").
+export function joinHost(doc: Document = document, fallback: string = location.href): string {
+  return new URL(joinBase(doc, fallback)).host;
+}
+
+/// The base for the remote's pairing link. Pairing needs a secure page
+/// (web/src/remote.ts), so only an https join address is used; otherwise the
+/// console's own address, which is the one that can pair.
+export function pairingBase(doc: Document = document, fallback: string = location.href): string {
+  const base = joinBase(doc, fallback);
+  return base.startsWith("https:") ? base : fallback;
+}
+
 /// A phone that has to be on the church wifi before the join URL resolves, and
 /// a congregant who has to be told the password by someone. Both of those are
 /// QR-shaped problems, and a camera app joins a network from `WIFI:` the same

@@ -1,12 +1,12 @@
 import { channelOptions, resolveDevice, type AudioDeviceInfo } from "../../channel/audioDevices";
-import { LISTEN_PATH, qrElement } from "../../lib/joinQr";
+import { joinHost, LISTEN_PATH, pairingBase, qrElement } from "../../lib/joinQr";
 import { pairingUrl } from "../../lib/remoteAuth";
 import { DBFS_FLOOR, faderLabel, HOUSE_TRIM_DB } from "../../lib/audioMath";
 import { GEMINI_TARGETS, isGeminiTarget } from "../../lib/geminiLive";
 import { checkGlossaryFile, formatGlossarySize, GLOSSARY_ACCEPT } from "../../lib/glossaryFile";
 import { outputChannelOptions } from "../../lib/outputChannels";
 import { ON_DEMAND_LIMIT_MAX, SLOT_COUNT, type ChannelSlot } from "../../lib/settings";
-import { CONTACT_EMAIL } from "../../lib/site";
+import { billingEnabled, CONTACT_EMAIL } from "../../lib/site";
 import { generateRoomCode, normalizeRoomCode, ROOM_CODE_LENGTH } from "../../lib/signaling";
 import { el, pointerHeld } from "../dom";
 import { KeyPicker } from "../keyPicker";
@@ -498,7 +498,9 @@ export class SettingsScreen implements Screen {
       el("span", { class: "silkscreen" }, ["API key"]),
       el("p", { class: "section-hint" }, [
         "Translation is paid. With a key of your own it bills to your organization's Google " +
-          "account; with none selected, the console runs on your included time. " +
+          (billingEnabled()
+            ? "account; with none selected, the console runs on your included time. "
+            : "account. ") +
           "The key is kept in this browser and goes straight to Google. Nothing we run " +
           "ever sees it in the clear: the only copy that can reach our servers is the " +
           "encrypted backup below, sealed under a passphrase that stays with your organization.",
@@ -696,7 +698,7 @@ export class SettingsScreen implements Screen {
         el("span", { class: "switch-copy" }, [
           el("span", { class: "switch-title" }, ["Listeners on their phones"]),
           el("span", { class: "switch-hint" }, [
-            `Opens a room at Go Live — or straight away if a session is already running. Listeners scan the QR, or open ${location.host}${LISTEN_PATH} on the venue wifi and enter the code shown on the Live screen. Audio goes direct to their phones over the local network. When the deployment's phone relay is configured, a phone that cannot reach the laptop (guest wifi that isolates devices, or cellular) gets its audio through that relay instead — off-site, via Cloudflare.`,
+            `Opens a room at Go Live — or straight away if a session is already running. Listeners scan the QR, or open ${joinHost()}${LISTEN_PATH} on the venue wifi and enter the code shown on the Live screen. Audio goes direct to their phones over the local network. When the deployment's phone relay is configured, a phone that cannot reach the laptop (guest wifi that isolates devices, or cellular) gets its audio through that relay instead — off-site, via Cloudflare.`,
           ]),
         ]),
       ]),
@@ -992,9 +994,22 @@ export class SettingsScreen implements Screen {
   /// sockets, and this panel is re-read on every store update.
   private renderPairingQr(): void {
     const s = this.store.settings;
-    const url = pairingUrl(location.href, { room: s.remoteRoom, key: s.remoteKey });
+    const url = pairingUrl(pairingBase(), { room: s.remoteRoom, key: s.remoteKey });
     if (url === this.renderedPairingUrl) return;
     this.renderedPairingUrl = url;
+    // A self-hosted console on this computer, with no https address for the
+    // remote to open: "localhost" on a tablet is the tablet, and pairing needs
+    // a secure page (remote.ts). Say how to get one instead of a dead code.
+    if (
+      document.querySelector('meta[name="every-tongue-join-origin"]') &&
+      /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(url).hostname)
+    ) {
+      this.remoteQr.replaceChildren();
+      this.remoteQr.style.display = "none";
+      this.remoteManual.textContent =
+        "Pairing a remote needs an https address. Start the server with --tunnel, or run it at your own domain.";
+      return;
+    }
     const svg = qrElement(url);
     // Fall back to the URL in text rather than an empty plate: typing it into
     // the device once is tedious but it works, and a blank box would read as a

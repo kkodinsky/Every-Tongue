@@ -114,6 +114,14 @@ async function stripe(key: string, path: string, params: Record<string, string>)
   return body;
 }
 
+/// Whether this deployment sells plans (DEPLOY.md, "Billing is off by
+/// default"). Only `true` turns it on. One variable for both sides: the
+/// console reads VITE_BILLING_ENABLED at build time and this reads it at run
+/// time (Vercel gives both the same env), so they cannot disagree.
+function billingEnabled(): boolean {
+  return process.env.VITE_BILLING_ENABLED?.trim().toLowerCase() === "true";
+}
+
 export async function POST(request: Request): Promise<Response> {
   let body: Record<string, unknown>;
   try {
@@ -132,6 +140,10 @@ export async function POST(request: Request): Promise<Response> {
   try {
     const action = body["action"];
     if (action !== "checkout" && action !== "portal") return bad("bad_action");
+    // Billing off (the default) sells nothing, whatever keys are set. The
+    // portal still opens: it sells nothing either, and it is how anyone with a
+    // subscription from before the switch updates a card or cancels.
+    if (action === "checkout" && !billingEnabled()) return bad("not_configured", 501);
     const org = await organizationOf(sb, body["auth"]);
     if (!org) return bad("not_signed_in", 401);
 

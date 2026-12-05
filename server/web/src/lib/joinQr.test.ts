@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { joinUrl, qrSvg, wifiPayload } from "./joinQr";
+import { joinBase, joinHost, joinUrl, pairingBase, qrSvg, wifiPayload } from "./joinQr";
 
 describe("joinUrl", () => {
   it("points at the listener page, carrying the room code", () => {
@@ -109,5 +110,44 @@ describe("wifiPayload", () => {
 
   it("encodes to a QR like any other payload", () => {
     expect(qrSvg(wifiPayload("Church Guest", "sunday123"))).toContain("<svg");
+  });
+});
+
+describe("joinBase (the self-hosted server's join address)", () => {
+  const page = "http://localhost:8080/console";
+  const docWith = (content: string | null) => {
+    const doc = document.implementation.createHTMLDocument("console");
+    if (content !== null) {
+      const meta = doc.createElement("meta");
+      meta.name = "every-tongue-join-origin";
+      meta.content = content;
+      doc.head.append(meta);
+    }
+    return doc;
+  };
+
+  it("uses the page's own address when the server adds nothing", () => {
+    expect(joinBase(docWith(null), page)).toBe(page);
+    expect(joinHost(docWith(null), page)).toBe("localhost:8080");
+  });
+
+  it("sends phones to the address the server names", () => {
+    const doc = docWith("https://abc-def.trycloudflare.com");
+    expect(joinUrl(joinBase(doc, page), "ABCDEF")).toBe("https://abc-def.trycloudflare.com/listen?room=ABCDEF");
+    expect(joinHost(doc, page)).toBe("abc-def.trycloudflare.com");
+    expect(joinUrl(joinBase(docWith("http://192.168.1.5:8080"), page), "ABCDEF")).toBe(
+      "http://192.168.1.5:8080/listen?room=ABCDEF",
+    );
+  });
+
+  it("ignores anything that is not a plain http(s) origin", () => {
+    for (const bad of ["javascript:alert(1)", "not a url", "https://x.org/path", "https://u:p@x.org", "ftp://x.org"]) {
+      expect(joinBase(docWith(bad), page), bad).toBe(page);
+    }
+  });
+
+  it("pairs the remote only over https, else on the console's own address", () => {
+    expect(pairingBase(docWith("https://abc-def.trycloudflare.com"), page)).toBe("https://abc-def.trycloudflare.com/");
+    expect(pairingBase(docWith("http://192.168.1.5:8080"), page)).toBe(page);
   });
 });

@@ -1,0 +1,27 @@
+# Adds Caddy in front, with a free certificate for your domain:
+#
+#   DOMAIN=translate.example.org docker compose -f compose.yaml -f compose.https.yaml up -d
+#
+# Point the domain's DNS at this server and open ports 80 and 443 first.
+# Needs Docker Compose 2.24.4 or newer (for `!reset`); older versions would
+# leave port 8080 open beside TRUST_PROXY.
+# The app's own port is closed here: Caddy is the only way in, which is what
+# makes TRUST_PROXY safe (it lets the app rate-limit each phone by the address
+# Caddy reports, instead of counting everyone as Caddy).
+services:
+  every-tongue:
+    ports: !reset []
+    environment:
+      TRUST_PROXY: "true"
+      PUBLIC_URL: https://${DOMAIN:?set DOMAIN to your domain}
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN} --to every-tongue:8080
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy_data:/data
+volumes:
+  caddy_data:

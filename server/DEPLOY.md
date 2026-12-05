@@ -404,6 +404,50 @@ All optional. Unset, behaviour is the default described above and in
 | `SIGNAL_FAIL_CLOSED=true` | A new room is refused while Supabase cannot say whose the code is. Held rooms stay. |
 | `SIGNAL_RATE_LIMIT_MAX` | Requests per address per minute to `api/signal` (default 2400). A whole congregation is one address: read the header of `api/signal.ts` before lowering it. |
 
+## Billing is off by default
+
+Every Tongue is free and open source first (decided 2026-12-05). Everything
+below about plans, trials and Stripe is switched off unless the deployment
+sets:
+
+```
+VITE_BILLING_ENABLED=true
+```
+
+One variable for both sides: the console reads it at build time and `api/`
+at run time, so a change needs a redeploy and the two never disagree. With
+billing **off**:
+
+- **Phone rooms** need a sign-in to an organization where the deployment has
+  accounts (Supabase), and no plan. `room_access` is not read. Without
+  accounts, as before, nothing is asked.
+- **The relay** (`ice`) is open to every member, counted in the trial bucket
+  (200 fresh sets a day across the deployment, 20 per account), unless the
+  organization has `relay_enabled` or `paid_access`.
+- **No trial** is granted on the deployment's Gemini key. Time already on an
+  organization (`translation_seconds`, granted by hand) is still spent, so
+  nobody loses what they have.
+- **`api/billing`** refuses checkout (501). The customer portal still opens,
+  and the console keeps **Manage billing** for an organization that has a
+  Stripe customer, so a subscription from before can be updated or cancelled.
+  No plan line, chooser or other billing button is shown.
+  `api/stripe-webhook.ts` is unchanged: it still acts on Stripe's signed events
+  if Stripe is set up.
+
+**Subscriptions already in Stripe keep renewing.** Turning billing off does
+not cancel or refund anything, and the webhook keeps granting what they pay
+for. The console tells such an organization its subscription is still active
+and keeps Manage billing for it, but cancelling (and telling those customers)
+is done by hand in Stripe, never from a session. Until then, keep
+`VITE_BILLING_ENABLED=true` on Production if you would rather nothing changed
+for them.
+
+No migration is involved either way: the billing columns and functions stay
+in the database, unread while billing is off.
+
+For running a copy without Vercel at all, see
+[`docs/SELF-HOSTING.md`](../docs/SELF-HOSTING.md) and `selfhost/serve.ts`.
+
 ## Billing (Stripe)
 
 What each plan gives, and how it is enforced:

@@ -29,6 +29,7 @@
 /// unwatched for a few minutes. Worst case is a few thousand requests a day
 /// against a limit of 2400 a MINUTE (api/signal.ts, RATE_LIMIT_MAX), and the
 /// steady state of a console in a cupboard is one request every twenty seconds.
+import { billingEnabled } from "../lib/site";
 import {
   AUTH_TIMEOUT_MS,
   describeCommand,
@@ -454,7 +455,9 @@ export class RemoteControl {
   private refused(code: "no_plan" | "not_signed_in"): void {
     this.deps.onError(
       code === "no_plan"
-        ? "remote control needs an active plan — choose one under Account"
+        ? billingEnabled()
+          ? "remote control needs an active plan — choose one under Account"
+          : "remote control: this sign-in cannot open a room right now — check the organization under Account"
         : "remote control: signed out — sign in again to pair devices",
     );
     this.stop();

@@ -13,7 +13,7 @@ import { SignalClient, SignalError, type RoomFeed } from "../lib/signaling";
 import { GeminiChannel, type IncludedGrant } from "../channel/geminiChannel";
 import { OutputRouter } from "../channel/outputRouter";
 import { GEMINI_TARGETS, geminiTargetName, isGeminiTarget } from "../lib/geminiLive";
-import { CONTACT_EMAIL } from "../lib/site";
+import { billingEnabled, CONTACT_EMAIL } from "../lib/site";
 import { withinMs } from "../lib/timing";
 import { feedViews, outputTelemetry, type FeedFacts } from "../lib/consoleView";
 import {
@@ -444,7 +444,12 @@ export class AppStore {
       // out) there is no included time to offer.
       included:
         church && typeof church.translationSeconds === "number"
-          ? { seconds: church.translationSeconds, trialAvailable: church.trialGranted !== true }
+          ? {
+              seconds: church.translationSeconds,
+              // No trial to offer while billing is off: the server grants none
+              // (api/gemini-token.ts), so promising one would only fail later.
+              trialAvailable: billingEnabled() && church.trialGranted !== true,
+            }
           : null,
     };
   }
@@ -489,7 +494,9 @@ export class AppStore {
           const error = ((await response.json().catch(() => ({}))) as { error?: string }).error;
           if (error === "trials_disabled") {
             throw permanent(
-              "Free trials are paused on this deployment — add your organization's own key in Settings.",
+              billingEnabled()
+                ? "Free trials are paused on this deployment — add your organization's own key in Settings."
+                : "Translation runs on your organization's own Google AI key — add one in Settings.",
             );
           }
         }

@@ -2,7 +2,7 @@ import { resolveDevice } from "../../channel/audioDevices";
 import { geminiTargetName } from "../../lib/geminiLive";
 import { TRACE_SECONDS, type TraceSpan } from "../../lib/activityTrace";
 import { feedViews, spokenAge, tallyFor, type SessionHealth } from "../../lib/consoleView";
-import { joinUrl, LISTEN_PATH, qrElement, wifiPayload } from "../../lib/joinQr";
+import { joinBase, joinHost, joinUrl, LISTEN_PATH, qrElement, wifiPayload } from "../../lib/joinQr";
 import { DBFS_FLOOR, faderLabel } from "../../lib/audioMath";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "../../lib/noiseGate";
 import { keyLine, restartCost } from "../../lib/setup";
@@ -382,7 +382,7 @@ export class LiveScreen implements Screen {
           // screen: paper cannot be clicked, and a printed instruction to click
           // is how a congregant decides the sign is not for them.
           el("div", { class: "qr-overlay-hint" }, [
-            el("span", {}, [`Scan, or open ${location.host}${LISTEN_PATH} and enter the code`]),
+            el("span", {}, [`Scan, or open ${joinHost()}${LISTEN_PATH} and enter the code`]),
             el("span", { class: "qr-dismiss" }, [" · click to close"]),
           ]),
           // Printing is what a permanent code is FOR: a sheet by the door that
@@ -586,7 +586,7 @@ export class LiveScreen implements Screen {
     // "live" while the room is still closed.
     this.listenerCount.className = `listener-count${room ? "" : " listener-count-idle"}`;
     this.listenerHint.textContent = room
-      ? `${location.host}${LISTEN_PATH} — or scan, then enter ${room}`
+      ? `${joinHost()}${LISTEN_PATH} — or scan, then enter ${room}`
       : active
         ? // Live with no room: it closed itself (the signalling store went
           // away). "opening…" sat here for the rest of the service.
@@ -623,7 +623,7 @@ export class LiveScreen implements Screen {
     this.listenerQr.style.display = "";
     this.listenerEnlarge.style.display = "";
     this.renderWifiQr();
-    const url = joinUrl(location.href, room);
+    const url = joinUrl(joinBase(), room);
     if (url === this.renderedQrUrl) return;
     this.renderedQrUrl = url;
 

@@ -6,7 +6,7 @@ import {
   type SetupStep,
 } from "../../lib/setup";
 import { describePlan, type BillingProduct } from "../../lib/billing";
-import { CONTACT_EMAIL } from "../../lib/site";
+import { billingEnabled, CONTACT_EMAIL } from "../../lib/site";
 import { el } from "../dom";
 import type { AppStore } from "../store";
 import { VuMeter } from "../vuMeter";
@@ -336,8 +336,28 @@ export class SetupScreen implements Screen {
     this.signOutButton.disabled = this.store.sessionOpen;
     this.signOutButton.title = this.store.sessionOpen ? "End the session to sign out" : "";
 
+    // Billing off (the default): nothing to buy, no chooser. An organization
+    // that already has a Stripe customer keeps "Manage billing", so a
+    // subscription from before the switch can still be seen and cancelled.
     const billing = signedIn ? state.church.billing : undefined;
-    const view = billing ? describePlan(billing) : null;
+    const view = billing
+      ? billingEnabled()
+        ? describePlan(billing)
+        : billing.hasCustomer
+          ? {
+              // Still billed (a subscription from before the switch): say so,
+              // never "free". Otherwise only the way to the portal.
+              line:
+                billing.plan !== null && billing.plan !== "comp" && ["active", "trialing", "past_due"].includes(billing.status ?? "")
+                  ? "Your earlier subscription is still active · Manage billing to change or cancel it"
+                  : "Free to use here · any earlier subscription is under Manage billing",
+              warn: false,
+              canSubscribe: false,
+              canBuyOnce: false,
+              canManage: true,
+            }
+          : null
+      : null;
     this.planLine.parentElement!.style.display = view ? "" : "none";
     if (!view) {
       this.planChooser.style.display = "none";
