@@ -149,4 +149,4 @@ name, recurring phrases, song titles. One row per term.
 
 | English | Estonian | Russian |
 |---|---|---|
-| Example Church | Example Church | «Пример» |
+| (your church) | (the same name, as it is spoken) | (the same name, as it is spoken) |

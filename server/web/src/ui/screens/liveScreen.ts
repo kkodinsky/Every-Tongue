@@ -1101,7 +1101,7 @@ export class LiveScreen implements Screen {
       const trace = el("div", { class: "trace" });
       // One feed, restarted on its own: Korean stopped in a service while
       // English carried on, and the only restart on this screen was End
-      // Session for both (the operator, 2026-11-22). Rows are positional and only ever
+      // Session for both (2026-11-22). Rows are positional and only ever
       // pushed and popped, so the index a row is built with stays its own.
       const index = this.feedRows.length;
       const restart = el(

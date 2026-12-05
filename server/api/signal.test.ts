@@ -769,6 +769,28 @@ describe("rate limiting", () => {
     expect(await res.json()).toEqual({ error: "rate_limited" });
   });
 
+  it("honors SIGNAL_RATE_LIMIT_MAX and ignores a value that is not a positive integer", async () => {
+    process.env.SIGNAL_RATE_LIMIT_MAX = "2";
+    try {
+      const over = fakeRedis([3]);
+      vi.stubGlobal("fetch", over.fetcher);
+      expect((await POST(request(offer, "203.0.113.7"))).status).toBe(429);
+    } finally {
+      delete process.env.SIGNAL_RATE_LIMIT_MAX;
+    }
+
+    // 2400 is the default ceiling, so a count of 2400 is still allowed. A
+    // garbage override must not shrink that.
+    process.env.SIGNAL_RATE_LIMIT_MAX = "nope";
+    try {
+      const underDefault = fakeRedis([2400]);
+      vi.stubGlobal("fetch", underDefault.fetcher);
+      expect((await POST(request(offer, "203.0.113.7"))).status).toBe(200);
+    } finally {
+      delete process.env.SIGNAL_RATE_LIMIT_MAX;
+    }
+  });
+
   // A throttled phone polls nothing until its Retry-After is up, so the mark
   // its last poll left could lapse under a long wait — and the console, back
   // from the restart that caused the storm, would drop the offer of a phone
@@ -1429,6 +1451,26 @@ describe("bound room codes", () => {
       }
     });
 
+    // SIGNAL_FAIL_CLOSED refuses a NEW room during an outage, never one a
+    // console already holds: at its re-check the room stays, asked again soon.
+    it("keeps a held room through an outage at its re-check when SIGNAL_FAIL_CLOSED is true", async () => {
+      process.env.SIGNAL_FAIL_CLOSED = "true";
+      try {
+        for (const down of noAnswer) {
+          const held = due();
+          const { commands } = routed([held, "OK", []], down);
+          const res = await poll();
+          expect(res.status).toBe(200);
+          expect(commands[1]).toEqual(["EVAL", expect.stringContaining("KEEPTTL"), 1, HOST_KEY, held, expect.any(String)]);
+          expect(dueIn(commands[1]?.[5])).toBeLessThanOrEqual(121);
+          expect(dueIn(commands[1]?.[5])).toBeGreaterThan(110);
+          expect(commands.map((c) => c[0])).toEqual(["GETEX", "EVAL", "LPOP"]);
+        }
+      } finally {
+        delete process.env.SIGNAL_FAIL_CLOSED;
+      }
+    });
+
     // Whoever got in while Supabase was down must not be able to keep the
     // room by dropping their token: no grace for a room nobody vouched for,
     // and the claim is dropped, because every poll renews a claim before it is
@@ -1691,6 +1733,42 @@ describe("bound room codes", () => {
       expect(commands).toHaveLength(0);
     });
 
+    it("refuses a new room when SIGNAL_FAIL_CLOSED is true and the check cannot answer", async () => {
+      process.env.SIGNAL_FAIL_CLOSED = "true";
+      try {
+        const { commands } = routed([null], () => new Response("down", { status: 503 }));
+        const res = await claim();
+        expect(res.status).toBe(503);
+        expect(await res.json()).toEqual({ error: "binding_unconfirmed" });
+        expect(commands.map((c) => c[0])).toEqual(["GETEX"]);
+
+        const viaPoll = routed([null], () => new Response("down", { status: 503 }));
+        expect((await poll()).status).toBe(503);
+        expect(viaPoll.commands.map((c) => c[0])).toEqual(["GETEX"]);
+
+        // Already held, and not yet due for a re-check: the outage does not close it.
+        const open = routed([`${HOST}.${stamp()}`], () => new Response("down", { status: 503 }));
+        expect((await claim()).status).toBe(200);
+        expect(open.commands.map((c) => c[0])).toEqual(["GETEX"]);
+      } finally {
+        delete process.env.SIGNAL_FAIL_CLOSED;
+      }
+    });
+
+    it("still opens when there is no Supabase to ask, even if SIGNAL_FAIL_CLOSED is set", async () => {
+      process.env.SIGNAL_FAIL_CLOSED = "true";
+      delete process.env.VITE_SUPABASE_URL;
+      try {
+        const { commands, statusCalls } = routed([null, "OK"], "taken");
+        expect((await POST(request({ action: "claim-room", room: ROOM, host: HOST }))).status).toBe(200);
+        expect(statusCalls).toHaveLength(0);
+        expect(commands.map((c) => c[0])).toEqual(["GETEX", "SET", "EVAL"]);
+      } finally {
+        process.env.VITE_SUPABASE_URL = "https://supabase.example.com";
+        delete process.env.SIGNAL_FAIL_CLOSED;
+      }
+    });
+
     it("is counted with the phones, like every unverified request", async () => {
       const { commands } = routed([1, "OK", null, null], "free");
       const res = await POST(
@@ -1699,5 +1777,51 @@ describe("bound room codes", () => {
       expect(res.status).toBe(200);
       expect(String(commands[0]?.[1])).toMatch(/^sig:rl:203\.0\.113\.9:/);
     });
+  });
+});
+
+describe("SIGNAL_ENABLED", () => {
+  const offer = { action: "offer", room: ROOM, peer: PEER, sdp: "v=0" };
+
+  afterEach(() => {
+    delete process.env.SIGNAL_ENABLED;
+  });
+
+  it("refuses to open a room that nobody holds, and keeps one already held", async () => {
+    process.env.SIGNAL_ENABLED = "false";
+
+    const fresh = fakeRedis([null]);
+    vi.stubGlobal("fetch", fresh.fetcher);
+    const claim = await POST(request({ action: "claim-room", room: ROOM, host: HOST }));
+    expect(claim.status).toBe(503);
+    expect(await claim.json()).toEqual({ error: "signalling_disabled" });
+    expect(fresh.commands.map((c) => c[0])).toEqual(["GETEX"]);
+
+    const poll = fakeRedis([null]);
+    vi.stubGlobal("fetch", poll.fetcher);
+    const polled = await POST(request({ action: "pull-offers", room: ROOM, host: HOST }));
+    expect(polled.status).toBe(503);
+    expect(await polled.json()).toEqual({ error: "signalling_disabled" });
+
+    const held = fakeRedis([HELD]);
+    vi.stubGlobal("fetch", held.fetcher);
+    expect((await POST(request({ action: "claim-room", room: ROOM, host: HOST }))).status).toBe(200);
+
+    const listening = fakeRedis([HELD, null]);
+    vi.stubGlobal("fetch", listening.fetcher);
+    expect((await POST(request({ action: "pull-offers", room: ROOM, host: HOST }))).status).toBe(200);
+
+    // Phones already aimed at a code can still leave an offer. The switch
+    // stops new rooms, not a service that is underway.
+    const phone = fakeRedis();
+    vi.stubGlobal("fetch", phone.fetcher);
+    expect((await POST(request(offer))).status).toBe(200);
+  });
+
+  it("leaves rooms open when the switch is anything but false", async () => {
+    process.env.SIGNAL_ENABLED = "true";
+    const { fetcher } = fakeRedis([null, "OK"]);
+    vi.stubGlobal("fetch", fetcher);
+    expect((await POST(request({ action: "claim-room", room: ROOM, host: HOST }))).status).toBe(200);
   });
 });

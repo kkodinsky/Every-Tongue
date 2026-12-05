@@ -6,6 +6,7 @@ import {
   type SetupStep,
 } from "../../lib/setup";
 import { describePlan, type BillingProduct } from "../../lib/billing";
+import { CONTACT_EMAIL } from "../../lib/site";
 import { el } from "../dom";
 import type { AppStore } from "../store";
 import { VuMeter } from "../vuMeter";
@@ -396,7 +397,7 @@ export class SetupScreen implements Screen {
     this.billingBusy = false;
     const messages: Record<string, string> = {
       already_subscribed:
-        "This organization already has a plan. To switch plans mid-month, write to hello@every-tongue.com; to stop, use Manage billing.",
+        `This organization already has a plan. To switch plans mid-month, write to ${CONTACT_EMAIL}; to stop, use Manage billing.`,
       complimentary: "This organization's plan is complimentary — nothing to buy.",
       not_signed_in: "Signed out — sign in again to choose a plan.",
       not_configured: "Billing is not set up on this deployment yet.",

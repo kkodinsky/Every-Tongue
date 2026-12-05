@@ -802,7 +802,7 @@ describe("AppStore with two feeds", () => {
     expect(store.bandError).toBe("Russian: gave up");
   });
 
-  // the operator, 2026-11-22: Korean stopped while English carried on, and the only
+  // 2026-11-22: Korean stopped while English carried on, and the only
   // restart was End Session for both.
   it("restarts one feed and leaves the other alone", () => {
     store.restartFeed(1);
@@ -933,7 +933,7 @@ describe("the test tone", () => {
     await done;
   };
 
-  // the operator's report: only the first output ever got the signal.
+  // Report from the booth: only the first output ever got the signal.
   it("beeps every feed's output by default", async () => {
     await runTest();
     expect(beeped).toEqual(["ch 1 mono", "ch 3 mono"]);

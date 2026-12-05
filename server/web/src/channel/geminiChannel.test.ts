@@ -518,7 +518,7 @@ describe("GeminiChannel when its output stops playing", () => {
   });
 });
 
-// the operator, 2026-11-22: Korean stopped mid-service while English carried on, and
+// 2026-11-22: Korean stopped mid-service while English carried on, and
 // the only restart the console had was End Session, for both.
 describe("GeminiChannel restarted by the operator", () => {
   beforeEach(() => {

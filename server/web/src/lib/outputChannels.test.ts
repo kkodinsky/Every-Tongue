@@ -9,7 +9,7 @@ import {
   toneTargets,
 } from "./outputChannels";
 
-// the operator's spec: offer stereo pairs AND their individual mono channels —
+// The output spec: offer stereo pairs AND their individual mono channels —
 // "1-2" plus sub-options "1", "2"; then "3-4" plus "3", "4".
 describe("outputChannelOptions", () => {
   it("offers whole-device plus a pair and its mono channels for a 2-ch device", () => {
@@ -140,7 +140,7 @@ describe("planOutputRouting", () => {
   });
 });
 
-// the operator, 2026-10: "the app sends the test signal only to the first output." It
+// 2026-10: the test signal reached only the first output. It
 // beeped specs[0] and nothing else, so feed 2's channel was never testable.
 describe("test tone targets", () => {
   it("beeps every feed's output by default", () => {

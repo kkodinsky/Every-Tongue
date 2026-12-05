@@ -4,7 +4,7 @@ THESIS: the product sells itself by being seen working — and what's working
 is language, alive. "The Living Word", Ember temperature (2026-08-11).
 OWN-WORLD: the threshold. Warm sanctuary paper on the light side (copy,
 Piazzolla headlines), the lamplit console on the dark side, and a real
-recorded talk visibly becoming other languages across the seam. The live
+demonstration becoming other languages across the seam. The live
 state is candlelight (gold lamp), the accent is flame; spoken language is
 serif, UI is Golos Text, telemetry is JetBrains Mono.
 STORY: an event's AV lead (a conference, an all-hands, a church) watches one
@@ -12,7 +12,7 @@ speaker become three languages in real time, believes it because nothing on the 
 and writes to us.
 FIRST VIEWPORT: paper masthead; a serif headline at poster scale beside the
 running console — ON AIR lamp, ticking tabular clock, typing trilingual
-captions from a real recording, labeled Replay.
+captions from a short demonstration, labeled Demo.
 -->
 
 <html lang="en">
@@ -33,7 +33,7 @@ captions from a real recording, labeled Replay.
          console on the dark side, and the product carrying language across
          the seam. Spoken language is Piazzolla; prose and UI are Golos Text;
          JetBrains Mono is telemetry only. Nothing here is a stock photo —
-         the hero object is the console itself, replaying a real recording. */
+         the hero object is the console itself, running a short demonstration. */
       :root {
         color-scheme: light;
         --paper: #fbf7ee;
@@ -688,11 +688,11 @@ captions from a real recording, labeled Replay.
         </div>
 
         <!-- The hero object is the product: the console's own status band and
-             caption surface, running lines from a real recorded talk. The
+             caption surface, running a short demonstration. The
              clock and typing captions are the page's one orchestrated motion —
              they report the (labeled) demo's state, matching the console's
              rule that nothing moves decoratively. -->
-        <div class="console" aria-label="The operator console replaying a real recording">
+        <div class="console" aria-label="The operator console showing a short demonstration">
           <div class="statusband">
             <span class="tally">On air</span>
             <span class="elapsed" id="clock">47:12</span>
@@ -700,7 +700,7 @@ captions from a real recording, labeled Replay.
               source <b>Estonian</b><br />
               targets <b id="targets">English + Русский</b>
             </span>
-            <span class="microlabel demo-note">Replay · real recording</span>
+            <span class="microlabel demo-note">Demo</span>
           </div>
           <div class="captions">
             <div class="cap-row source">
@@ -832,64 +832,63 @@ captions from a real recording, labeled Replay.
         <p class="fine">
           Runs in Chrome or Edge alongside your existing AV setup · audio is never recorded or
           stored. Questions first?
-          <a href="mailto:hello@every-tongue.com?subject=Every%20Tongue">Write to us</a>.
+          <a href="mailto:__CONTACT_EMAIL__?subject=Every%20Tongue">Write to us</a>.
         </p>
       </footer>
     </div>
 
     <script>
-      // The one orchestrated moment: the console replays lines from a real
-      // recorded talk (labeled on the band). Clock ticks, the Estonian
-      // source types in, and the two output feeds rotate through the language
-      // roster each pass — tags, routing line, and renderings swap together,
-      // as if the operator reconfigured the feeds. Lines condensed for
-      // reading; renderings authored per language.
+      // The one orchestrated moment: the console types a short demonstration,
+      // not a recording. Clock ticks, the Estonian source types in, and the
+      // two output feeds rotate through the language roster each pass — tags,
+      // routing line, and renderings swap together, as if the operator
+      // reconfigured the feeds.
       const LINES = [
         {
-          et: \"Welcome. Today you will hear this in your own language.\",
-          en: \"Welcome. Today you will hear this in your own language.\",
-          ru: \"Welcome. Today you will hear this in your own language.\",
-          uk: \"Welcome. Today you will hear this in your own language.\",
-          de: \"Welcome. Today you will hear this in your own language.\",
-          fi: \"Welcome. Today you will hear this in your own language.\",
-          sv: \"Welcome. Today you will hear this in your own language.\",
-          es: \"Welcome. Today you will hear this in your own language.\",
-          fr: \"Welcome. Today you will hear this in your own language.\",
+          et: "Tere tulemast. Täna kuulete seda oma keeles.",
+          en: "Welcome. Today you will hear this in your own language.",
+          ru: "Добро пожаловать. Сегодня вы услышите это на своём языке.",
+          uk: "Ласкаво просимо. Сьогодні ви почуєте це своєю мовою.",
+          de: "Willkommen. Heute hören Sie das in Ihrer eigenen Sprache.",
+          fi: "Tervetuloa. Tänään kuulette tämän omalla kielellänne.",
+          sv: "Välkommen. Idag hör du det här på ditt eget språk.",
+          es: "Bienvenido. Hoy lo oirás en tu propio idioma.",
+          fr: "Bienvenue. Aujourd'hui, vous l'entendrez dans votre langue.",
         },
         {
-          et: \"Welcome. Today you will hear this in your own language.\",
-          en: \"Welcome. Today you will hear this in your own language.\",
-          ru: \"Welcome. Today you will hear this in your own language.\",
-          uk: \"Welcome. Today you will hear this in your own language.\",
-          de: \"Welcome. Today you will hear this in your own language.\",
-          fi: \"Welcome. Today you will hear this in your own language.\",
-          sv: \"Welcome. Today you will hear this in your own language.\",
-          es: \"Welcome. Today you will hear this in your own language.\",
-          fr: \"Welcome. Today you will hear this in your own language.\",
+          et: "Igal keelel on oma kanal.",
+          en: "Each language has its own channel.",
+          ru: "У каждого языка свой канал.",
+          uk: "Кожна мова має свій канал.",
+          de: "Jede Sprache hat ihren eigenen Kanal.",
+          fi: "Jokaisella kielellä on oma kanava.",
+          sv: "Varje språk har sin egen kanal.",
+          es: "Cada idioma tiene su propio canal.",
+          fr: "Chaque langue a son propre canal.",
         },
         {
-          et: \"Welcome. Today you will hear this in your own language.\",
-          en: \"Welcome. Today you will hear this in your own language.\",
-          ru: \"Welcome. Today you will hear this in your own language.\",
-          uk: \"Welcome. Today you will hear this in your own language.\",
-          de: \"Welcome. Today you will hear this in your own language.\",
-          fi: \"Welcome. Today you will hear this in your own language.\",
-          sv: \"Welcome. Today you will hear this in your own language.\",
-          es: \"Welcome. Today you will hear this in your own language.\",
-          fr: \"Welcome. Today you will hear this in your own language.\",
+          et: "Heli ei salvestata ega säilitata.",
+          en: "The audio is not recorded or stored.",
+          ru: "Звук не записывается и не хранится.",
+          uk: "Звук не записується і не зберігається.",
+          de: "Der Ton wird weder aufgenommen noch gespeichert.",
+          fi: "Ääntä ei tallenneta eikä säilytetä.",
+          sv: "Ljudet spelas inte in och sparas inte.",
+          es: "El audio no se graba ni se guarda.",
+          fr: "Le son n'est ni enregistré ni conservé.",
         },
       ];
 
       // Native names, like a listener would pick them.
       const LANGS = {
-        en: \"Welcome. Today you will hear this in your own language.\",
-        ru: \"Welcome. Today you will hear this in your own language.\",
-        uk: \"Welcome. Today you will hear this in your own language.\",
-        de: \"Welcome. Today you will hear this in your own language.\",
-        fi: \"Welcome. Today you will hear this in your own language.\",
-        sv: \"Welcome. Today you will hear this in your own language.\",
-        es: \"Welcome. Today you will hear this in your own language.\",
-        fr: \"Welcome. Today you will hear this in your own language.\",
+        en: "English",
+        ru: "Русский",
+        uk: "Українська",
+        de: "Deutsch",
+        fi: "Suomi",
+        sv: "Svenska",
+        es: "Español",
+        fr: "Français",
       };
       // The roster the feeds cycle through, in the order an operator might
       // have configured them.

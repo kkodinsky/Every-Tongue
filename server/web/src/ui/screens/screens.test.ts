@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Settings } from "../../lib/settings";
+import { CONTACT_EMAIL } from "../../lib/site";
 import { AppStore, type ChannelHandle } from "../store";
 import { SignalClient } from "../../lib/signaling";
 import { fakeStorage, offlineSignal, silentRouter } from "../testing/fakes";
@@ -729,7 +730,7 @@ describe("Live band health and the rail's shared clock", () => {
 
 // The gate closing over everything the input has ever produced is invisible on
 // a pre-gate meter, so the rail says it in words.
-// the operator, 2026-11-22: Korean stopped while English carried on, and nothing on
+// 2026-11-22: Korean stopped while English carried on, and nothing on
 // this screen could restart one language.
 describe("Live rail per-feed restart", () => {
   let host: HTMLElement;
@@ -1387,7 +1388,7 @@ describe("SettingsScreen permanent room code", () => {
     expect(store.settings.fixedRoomCode).toBe("ABCDEF");
     expect(input.value).toBe("ABCDEF");
     expect(error()).toContain("J4K7PQ belongs to another organization");
-    expect(error()).toContain("hello@every-tongue.com");
+    expect(error()).toContain(CONTACT_EMAIL);
     // And the message goes once a usable code is chosen.
     await type("ABCDEG");
     expect(error()).toBe("");
@@ -1410,7 +1411,7 @@ describe("SettingsScreen permanent room code", () => {
     await type("J4K7PQ");
     expect(store.settings.fixedRoomCode).toBe("J4K7PQ");
     expect(error()).toContain("not reserved for yours yet");
-    expect(error()).toContain("hello@every-tongue.com");
+    expect(error()).toContain(CONTACT_EMAIL);
   });
 
   // Offline must not block Settings, but this is the moment before a sign is
@@ -1568,7 +1569,7 @@ describe("AppStore.bindRoomCode", () => {
 
     const disputed = await open({ status: 200, body: { bound: false, disputed: true } });
     expect(disputed.log).toContain("room code J4K7PQ is not reserved for this organization");
-    expect(disputed.log).toContain("hello@every-tongue.com");
+    expect(disputed.log).toContain(CONTACT_EMAIL);
     // Asked after the claim, as in use, with the secret the claim used.
     const actions = disputed.sent.map((b) => b["action"]);
     expect(actions.indexOf("claim-room")).toBeLessThan(actions.indexOf("bind-room"));
@@ -1583,7 +1584,7 @@ describe("AppStore.bindRoomCode", () => {
     // operator gets that somebody else may be sitting on their sign's code.
     const inUse = await open({ status: 409, body: { error: "room_taken" } });
     expect(inUse.log).toContain("room code J4K7PQ was used by a different console");
-    expect(inUse.log).toContain("hello@every-tongue.com");
+    expect(inUse.log).toContain(CONTACT_EMAIL);
 
     const fine = await open({ status: 200, body: { bound: true } });
     expect(fine.log).not.toContain("reserved");

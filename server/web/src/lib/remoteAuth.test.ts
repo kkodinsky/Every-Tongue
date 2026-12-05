@@ -87,8 +87,8 @@ describe("pairing links", () => {
   it("puts the pairing in the fragment, never the query", () => {
     // A key that can end a service must not reach the server, a proxy log or
     // the deployment's access log.
-    const url = pairingUrl("https://every-tongue.com/console/", { room: "ABC345", key: KEY });
-    expect(url).toBe(`https://every-tongue.com${REMOTE_PATH}#r=ABC345&k=${KEY}`);
+    const url = pairingUrl("https://example.com/console/", { room: "ABC345", key: KEY });
+    expect(url).toBe(`https://example.com${REMOTE_PATH}#r=ABC345&k=${KEY}`);
     expect(new URL(url).search).toBe("");
   });
 

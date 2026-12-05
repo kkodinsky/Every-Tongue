@@ -270,10 +270,9 @@ grant execute on function public.billing_sync_subscription(uuid, text, text, tex
 grant execute on function public.billing_grant(text, uuid, integer, integer) to service_role;
 grant execute on function public.billing_revoke(text, uuid) to service_role;
 
--- The owner's own church, which has run the product since August (both of its
--- rows; checked 2026-11-08, when these were the only two organizations). Named
--- one by one: comp is decided by the owner, never by a date.
-update public.churches
-   set plan = 'comp', plan_status = 'active'
- where id in ('00000000-0000-0000-0000-000000000000', '00000000-0000-0000-0000-000000000000')
-   and plan is null;
+-- Complimentary plan rows for specific organizations were applied
+-- operationally on the hosted project, before this repository was prepared
+-- for release. They are not granted here. A fresh install has no such
+-- organizations, and the hosted database already has the rows because this
+-- migration has already run there. Editing this file does not re-run it.
+-- Do not add a later migration that deletes those rows.

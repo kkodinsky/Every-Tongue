@@ -6,6 +6,7 @@ import { GEMINI_TARGETS, isGeminiTarget } from "../../lib/geminiLive";
 import { checkGlossaryFile, formatGlossarySize, GLOSSARY_ACCEPT } from "../../lib/glossaryFile";
 import { outputChannelOptions } from "../../lib/outputChannels";
 import { ON_DEMAND_LIMIT_MAX, SLOT_COUNT, type ChannelSlot } from "../../lib/settings";
+import { CONTACT_EMAIL } from "../../lib/site";
 import { generateRoomCode, normalizeRoomCode, ROOM_CODE_LENGTH } from "../../lib/signaling";
 import { el, pointerHeld } from "../dom";
 import { KeyPicker } from "../keyPicker";
@@ -140,7 +141,7 @@ export class SettingsScreen implements Screen {
       if (attempt !== this.roomCodeAttempt) return;
       if (answer === "taken") {
         settle(
-          `${code} belongs to another organization — choose a different code. If it is your own (already on your signs, or set up under a different account), write to hello@every-tongue.com.`,
+          `${code} belongs to another organization — choose a different code. If it is your own (already on your signs, or set up under a different account), write to ${CONTACT_EMAIL}.`,
         );
         return;
       }
@@ -155,7 +156,7 @@ export class SettingsScreen implements Screen {
         // only somebody who knows whose sign it is can settle that.
         s.fixedRoomCode = code;
         settle(
-          `Saved. More than one organization has used ${code}, so it is not reserved for yours yet — write to hello@every-tongue.com to settle it.`,
+          `Saved. More than one organization has used ${code}, so it is not reserved for yours yet — write to ${CONTACT_EMAIL} to settle it.`,
         );
         return;
       }

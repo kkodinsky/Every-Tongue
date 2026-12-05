@@ -73,7 +73,10 @@
 /// one whose console went away for a while and comes home.
 ///
 /// The check FAILS OPEN when Supabase cannot answer (see codeStatus), like the
-/// plan check beside it. A room taken that way is asked about again two
+/// plan check beside it, unless SIGNAL_FAIL_CLOSED is `true`. Then a NEW room
+/// is refused (503 `binding_unconfirmed`) when the check cannot answer. A room
+/// already held is not dropped for that outage. Unset, the behavior below is
+/// unchanged. A room taken while the check is open is asked about again two
 /// minutes later, and every two minutes until Supabase does answer — so an
 /// outage, or one somebody induced, buys a stranger a bound code for two
 /// minutes after Supabase is back, not for as long as they keep polling: the
@@ -196,7 +199,29 @@ const MAX_FEED_NAME = 48;
 /// 387 million codes — a 0.002% chance. The keyspace defends the rooms; this
 /// defends the bill.
 const RATE_LIMIT_MAX = 2400;
+/// SIGNAL_RATE_LIMIT_MAX overrides the ceiling above. Only a positive integer
+/// counts; anything else keeps RATE_LIMIT_MAX, so a typo cannot shrink the
+/// bucket a whole congregation shares.
 const RATE_LIMIT_WINDOW_S = 60;
+
+/// `false` (any case, surrounding space ignored) turns a kill switch off.
+/// Unset, blank, and every other value leave today's behavior.
+function envIsFalse(name: string): boolean {
+  return process.env[name]?.trim().toLowerCase() === "false";
+}
+
+/// `true` (any case) opts into a stricter check. Unset stays off.
+function envIsTrue(name: string): boolean {
+  return process.env[name]?.trim().toLowerCase() === "true";
+}
+
+/// A positive integer from the environment, or `fallback`.
+function envPositiveInt(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 1 ? n : fallback;
+}
 
 const ROOM_PATTERN = /^[ABCDEFGHJKLMNPQRTWXY3456789]{6}$/;
 const PEER_PATTERN = /^[0-9a-f]{8,64}$/;
@@ -287,7 +312,8 @@ async function rateLimitWait(request: Request, side: "phone" | "host"): Promise<
     // Only the request that created the key needs to set its lifetime. Twice
     // the window so a counter cannot outlive its usefulness or vanish early.
     if (count === 1) await redis(["EXPIRE", key, RATE_LIMIT_WINDOW_S * 2]);
-    if (typeof count !== "number" || count <= RATE_LIMIT_MAX) return null;
+    const limit = envPositiveInt("SIGNAL_RATE_LIMIT_MAX", RATE_LIMIT_MAX);
+    if (typeof count !== "number" || count <= limit) return null;
     // The honest figure: the window is fixed, so the wait is however much of
     // it is left, not a flat minute. A phone told to come back in 60 seconds
     // when the counter resets in 4 sits silent for nothing.
@@ -321,7 +347,7 @@ interface HostCheck {
   /// Why an unclaimed room was not taken (or a held one not kept): the caller
   /// has no plan, is not signed in at all, or the code is bound to another
   /// organization. Absent for every other outcome.
-  refused?: "no_plan" | "not_signed_in" | "room_bound";
+  refused?: "no_plan" | "not_signed_in" | "room_bound" | "unconfirmed" | "signalling_disabled";
 }
 
 /// Checks `host` against the room's claim, and — when `renew` is set, which is
@@ -354,6 +380,11 @@ async function checkHost(
     if (held == null) {
       // TAKING a room is what a plan pays for (see roomAccess), and a bound
       // code is only its organization's to take (see codeStatus).
+      // SIGNAL_ENABLED=false refuses a room that does not already exist. A
+      // service that already holds its code keeps polling.
+      if (envIsFalse("SIGNAL_ENABLED")) {
+        return { allowed: false, verified: false, refused: "signalling_disabled" };
+      }
       const taking = await mayTake(room, auth);
       if (taking.refused) return { allowed: false, verified: false, refused: taking.refused };
       const set = await redis(["SET", hostKey(room), claimValue(host, !taking.confirmed), "NX", "EX", ROOM_TTL_SECONDS]);
@@ -467,6 +498,12 @@ async function recheckHeld(room: string, host: string, held: string, auth: unkno
   // taken while Supabase could not say whose the code is (its stamp was
   // back-dated, so this comes two minutes later, not twelve hours).
   const taking = await mayTake(room, auth);
+  if (taking.refused === "unconfirmed") {
+    // Fail-closed refuses a NEW room. One already held stays through the
+    // outage and is asked again soon, the same as the default fail-open path.
+    await restamp(room, held, host, true);
+    return { allowed: true, verified: true };
+  }
   if (!taking.refused) {
     await restamp(room, held, host, !taking.confirmed);
     if (taking.confirmed) await rememberHost(room, host);
@@ -678,7 +715,7 @@ async function codeStatus(room: string, token: unknown): Promise<CodeStatus> {
 async function mayTake(
   room: string,
   auth: unknown,
-): Promise<{ refused?: "no_plan" | "not_signed_in" | "room_bound"; confirmed: boolean }> {
+): Promise<{ refused?: "no_plan" | "not_signed_in" | "room_bound" | "unconfirmed"; confirmed: boolean }> {
   const [access, status] = await Promise.all([roomAccess(auth), codeStatus(room, auth)]);
   // The code first. "Another organization's" must win over "no plan": the
   // re-check keeps a room whose plan ended (billing never ends an event), and
@@ -687,6 +724,11 @@ async function mayTake(
   if (status === "taken") return { refused: "room_bound", confirmed: false };
   if (access !== "yes") return { refused: access, confirmed: false };
   if (status === "not_signed_in") return { refused: "not_signed_in", confirmed: false };
+  // Unknown is fail-open unless the deployment asked to fail closed. No
+  // Supabase at all answers "free" above, not "unknown", and is unchanged.
+  if (status === "unknown" && envIsTrue("SIGNAL_FAIL_CLOSED")) {
+    return { refused: "unconfirmed", confirmed: false };
+  }
   return { confirmed: status !== "unknown" };
 }
 
@@ -953,6 +995,8 @@ export async function POST(request: Request): Promise<Response> {
     // 409 like room_taken, but a different fix: waiting will not help, the
     // code is another organization's.
     if (check?.refused === "room_bound") return bad("room_bound", 409);
+    if (check?.refused === "unconfirmed") return bad("binding_unconfirmed", 503);
+    if (check?.refused === "signalling_disabled") return bad("signalling_disabled", 503);
     if (check && !check.allowed) return bad("not_host", 403);
 
     switch (action) {
@@ -1021,10 +1065,14 @@ export async function POST(request: Request): Promise<Response> {
           if (kept.refused === "room_bound") return bad("room_bound", 409);
           return Response.json({ ok: true });
         }
+        // A room nobody holds yet. SIGNAL_ENABLED=false stops new rooms and
+        // leaves one this console already holds (the branch above) alone.
+        if (envIsFalse("SIGNAL_ENABLED")) return bad("signalling_disabled", 503);
         const taking = await mayTake(room, body["auth"]);
         if (taking.refused === "not_signed_in") return bad("not_signed_in", 401);
         if (taking.refused === "no_plan") return bad("no_plan", 402);
         if (taking.refused === "room_bound") return bad("room_bound", 409);
+        if (taking.refused === "unconfirmed") return bad("binding_unconfirmed", 503);
         const claim = claimValue(host, !taking.confirmed);
         const set = await redis(["SET", hostKey(room), claim, "NX", "EX", ROOM_TTL_SECONDS]);
         if (set === "OK") {

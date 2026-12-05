@@ -13,6 +13,7 @@ import { SignalClient, SignalError, type RoomFeed } from "../lib/signaling";
 import { GeminiChannel, type IncludedGrant } from "../channel/geminiChannel";
 import { OutputRouter } from "../channel/outputRouter";
 import { GEMINI_TARGETS, geminiTargetName, isGeminiTarget } from "../lib/geminiLive";
+import { CONTACT_EMAIL } from "../lib/site";
 import { withinMs } from "../lib/timing";
 import { feedViews, outputTelemetry, type FeedFacts } from "../lib/consoleView";
 import {
@@ -484,6 +485,14 @@ export class AppStore {
           }
           return null; // no time left
         }
+        if (response.status === 503) {
+          const error = ((await response.json().catch(() => ({}))) as { error?: string }).error;
+          if (error === "trials_disabled") {
+            throw permanent(
+              "Free trials are paused on this deployment — add your organization's own key in Settings.",
+            );
+          }
+        }
         if (response.status === 501) {
           throw permanent(
             "Included translation is not set up on this deployment — add your organization's own key in Settings.",
@@ -764,7 +773,7 @@ export class AppStore {
       await router.init(deviceId, this.outputChannelCount, specs);
       // Every target at once. It used to be one output at a time, so that a
       // dead second channel could not hide inside one combined beep — but the
-      // church's tech team asked for the opposite (the operator, 2026-10-28): with
+      // church's tech team asked for the opposite (2026-10-28): with
       // several headset transmitters on the desk, "All outputs" should light
       // them all together, and the picker's single-output choices already do
       // the one-channel-at-a-time check. Each target is its own router queue,
@@ -1535,10 +1544,10 @@ export class AppStore {
         const said =
           answer === "disputed"
             ? `room code ${room} is not reserved for this organization: more than one organization has used it. ` +
-              "It works as before, but write to hello@every-tongue.com to settle it"
+              `It works as before, but write to ${CONTACT_EMAIL} to settle it`
             : answer === "in_use"
               ? `room code ${room} was used by a different console in the last day, so it is not reserved for this organization yet. ` +
-                "If that console was not yours, write to hello@every-tongue.com"
+                `If that console was not yours, write to ${CONTACT_EMAIL}`
               : answer === "unknown"
                 ? `could not confirm that room code ${room} is reserved for this organization — it will be asked again next session`
                 : null;

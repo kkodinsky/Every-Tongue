@@ -65,7 +65,7 @@ server/api/     Vercel functions, one file each:
                   billing.ts          Stripe Checkout and the customer portal
                   stripe-webhook.ts   the only code that grants a paid plan
 supabase/       Postgres migrations, auth email templates, config.toml
-docs/           benchmarks, operator notes, testing procedures
+docs/           operator notes, testing procedures
 ```
 
 State lives in three places:

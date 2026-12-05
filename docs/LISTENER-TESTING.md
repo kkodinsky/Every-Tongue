@@ -27,7 +27,7 @@ Run it as you normally would, with one extra step — listener streaming is off
 until you switch it on, and the setting is remembered per computer, so it has to
 be ticked on whichever laptop you use.
 
-1. Open **every-tongue.com/console**
+1. Open the console (`/console` on your deployment)
 2. **Settings** → Preferences → tick **Listeners on their phones**
 3. Still in Settings, check the input device and the target language. For a test
    the laptop's own microphone is fine — you can just talk into it.
@@ -48,7 +48,7 @@ your language and tap **Start listening**.
 
 Or by hand:
 
-1. On your phone, open: **every-tongue.com/listen**
+1. On your phone, open the listener page (`/listen` on your deployment)
 2. Type the **six-character code** shown on the console's Live screen.
 3. Pick your **language**.
 4. Tap **Start listening**.
