@@ -350,10 +350,10 @@ describe("named API keys", () => {
   it("selects a key by name and reports whose it is", () => {
     const storage = fakeStorage();
     const keys = new Settings(storage).geminiKeys;
-    keys.selectedId = keys.add("an operator's key", "AIza-ada").id;
+    keys.selectedId = keys.add("Booth key", "AIza-booth").id;
     const reloaded = new Settings(storage).geminiKeys;
-    expect(reloaded.active()).toBe("AIza-ada");
-    expect(reloaded.activeName()).toBe("an operator's key");
+    expect(reloaded.active()).toBe("AIza-booth");
+    expect(reloaded.activeName()).toBe("Booth key");
   });
 
   // One provider left, so the two-store separation this used to assert is gone.
@@ -372,7 +372,7 @@ describe("named API keys", () => {
   // list. Nobody chose that account.
   it("clears the selection when the selected key is removed", () => {
     const settings = new Settings(fakeStorage());
-    const added = settings.geminiKeys.add("an operator's key", "AIza-ada");
+    const added = settings.geminiKeys.add("Booth key", "AIza-booth");
     settings.geminiKeys.selectedId = added.id;
     settings.geminiKeys.remove(added.id);
     expect(settings.geminiKeys.active()).toBeNull();
@@ -381,12 +381,12 @@ describe("named API keys", () => {
 
   it("leaves the other keys alone when one is removed", () => {
     const settings = new Settings(fakeStorage());
-    const mine = settings.geminiKeys.add("Kyler", "AIza-k");
-    const theirs = settings.geminiKeys.add("an operator", "AIza-i");
+    const mine = settings.geminiKeys.add("Booth", "AIza-b");
+    const theirs = settings.geminiKeys.add("Desk", "AIza-d");
     settings.geminiKeys.selectedId = mine.id;
     settings.geminiKeys.remove(theirs.id);
-    expect(settings.geminiKeys.list()).toEqual([{ id: mine.id, name: "Kyler", key: "AIza-k" }]);
-    expect(settings.geminiKeys.active()).toBe("AIza-k"); // selection survives
+    expect(settings.geminiKeys.list()).toEqual([{ id: mine.id, name: "Booth", key: "AIza-b" }]);
+    expect(settings.geminiKeys.active()).toBe("AIza-b"); // selection survives
   });
 
   it("never reuses the id of a removed key", () => {
@@ -438,7 +438,7 @@ describe("named API keys", () => {
     const retired = {
       operatorToken: "the-old-shared-passphrase",
       openaiApiKey: "sk-legacy",
-      openaiApiKeys: '[{"id":"1","name":"an operator","key":"sk-ada"}]',
+      openaiApiKeys: '[{"id":"1","name":"Booth","key":"sk-booth"}]',
       openaiApiKeyId: "1",
       translationEngine: "openai",
       targetLanguageCode: "ru",

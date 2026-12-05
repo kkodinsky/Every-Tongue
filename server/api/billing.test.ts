@@ -6,7 +6,7 @@ const ORG = "c0ffee00-0000-4000-8000-000000000001";
 
 const post = (body: unknown) =>
   POST(
-    new Request("https://every-tongue.com/api/billing", {
+    new Request("https://example.com/api/billing", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -62,7 +62,7 @@ describe("POST /api/billing", () => {
     expect(p.get("client_reference_id")).toBe(ORG);
     expect(p.get("subscription_data[metadata][org]")).toBe(ORG);
     expect(p.get("customer_email")).toBe("ops@example.com");
-    expect(p.get("success_url")).toBe("https://every-tongue.com/console?billing=done");
+    expect(p.get("success_url")).toBe("https://example.com/console?billing=done");
   });
 
   it("prices extra Event Pass languages as their own line", async () => {

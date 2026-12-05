@@ -250,7 +250,7 @@ a transmission map, top to bottom:
    largest region on screen, a fixed height: as many rows of the caption line
    as Settings' "Caption lines on screen" (six by default), never under 128px
    or over 42vh, the bounds it always had. It used to grow between those with
-   the text, and moved everything under it (the operator, 2026-11-22). A change to
+   the text, and moved everything under it (2026-11-22). A change to
    the setting takes effect at the next Go Live, like the caption buffer's
    own count. Lines that wrap past the height scroll off the top. Piazzolla
    22px,

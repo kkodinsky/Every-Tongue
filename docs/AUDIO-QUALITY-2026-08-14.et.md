@@ -1,6 +1,6 @@
 # Tõlkeheli kvaliteet — mis oli valesti ja mis sai parandatud
 
-> Kirjutatud the operator, 14.08.2026. Rakenduse enda nupu- ja seadenimed on teadlikult
+> Kirjutatud operaatorile, 14.08.2026. Rakenduse enda nupu- ja seadenimed on teadlikult
 > inglise keeles, sest liides ise on inglise keeles.
 
 ## Mida sa kuulsid

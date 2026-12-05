@@ -1564,7 +1564,7 @@ input[type="checkbox"] {
 .captions {
   /* A set number of rows, not a height that follows the text: the well used
      to grow and shrink with every phrase (128px up to 42vh), and everything
-     under it on the screen moved with it (the operator, 2026-11-22). The number is
+     under it on the screen moved with it (2026-11-22). The number is
      Settings' "Caption lines on screen" (liveScreen sets --caption-rows; six
      is its default): that many rows of the 22px/1.55 caption line, plus the
      gaps between that many one-line captions. Held between the two bounds

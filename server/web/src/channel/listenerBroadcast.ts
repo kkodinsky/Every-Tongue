@@ -15,6 +15,7 @@
 /// One RTCPeerConnection per listener (a mesh, not an SFU). At the ~30 listeners
 /// this targets that is roughly 1 Mbps upstream and 30 Opus encoders, which
 /// WebRTC runs off the main thread.
+import { CONTACT_EMAIL } from "../lib/site";
 import {
   generateHostSecret,
   generateRoomCode,
@@ -286,6 +287,8 @@ export class ListenerBroadcast {
   private signInWarned = false;
   private planWarned = false;
   private boundWarned = false;
+  private unconfirmedWarned = false;
+  private disabledWarned = false;
   /// Whether the open room is the organization's permanent code (as opposed
   /// to a random one for this session only).
   private permanent = false;
@@ -307,6 +310,16 @@ export class ListenerBroadcast {
       if (e instanceof SignalError && (e.code === "no_plan" || e.code === "not_signed_in")) {
         this.refused(e.code);
         return false;
+      }
+      if (e instanceof SignalError && e.code === "signalling_disabled") {
+        this.signallingDisabled();
+        return false;
+      }
+      if (e instanceof SignalError && e.code === "binding_unconfirmed") {
+        // Supabase could not say whose this code is, and the deployment asked
+        // to refuse new rooms until it can. The poll below asks again.
+        this.unconfirmedWarn(room);
+        return true;
       }
       this.deps.onError(
         `listeners: could not claim room ${room} — running unclaimed until the next poll succeeds`,
@@ -335,7 +348,7 @@ export class ListenerBroadcast {
       this.permanent
         ? `room code ${room} belongs to another organization, so the phone room cannot open — ` +
             "if it is your organization's own code (already on your signs, or set up under a different account), " +
-            "write to hello@every-tongue.com; otherwise choose a different permanent room code (Settings → Preferences)"
+            `write to ${CONTACT_EMAIL}; otherwise choose a different permanent room code (Settings → Preferences)`
         : `room code ${room} belongs to another organization — switch phones off and on again for a new code`,
     );
     this.stop();
@@ -352,6 +365,26 @@ export class ListenerBroadcast {
         : "phones: signed out — sign in again to open the phone room",
     );
     this.stop();
+  }
+
+  /// The deployment has turned new phone rooms off (SIGNAL_ENABLED=false).
+  /// Retrying would be refused the same way, so the room is not retried.
+  private signallingDisabled(): void {
+    this.deps.onError(
+      "phones: this deployment is not opening new phone rooms right now — " +
+        "translation to the desk outputs still runs",
+    );
+    this.stop();
+  }
+
+  /// Said once per stretch of refusals, not once per poll.
+  private unconfirmedWarn(room: string): void {
+    if (this.unconfirmedWarned) return;
+    this.unconfirmedWarned = true;
+    this.deps.onError(
+      `phones: could not confirm that room code ${room} belongs to this organization, so new phones cannot join yet — ` +
+        "asking again every 30 seconds",
+    );
   }
 
   /// Unconditional, and safe to call at any time — including from an error
@@ -499,6 +532,8 @@ export class ListenerBroadcast {
         const offers = await this.deps.signal.pullOffers(room, this.hostSecret ?? undefined);
         this.signInWarned = false;
         this.planWarned = false;
+        this.unconfirmedWarned = false;
+        this.disabledWarned = false;
         for (const offer of offers) this.acceptOffer(offer);
       } catch (e) {
         if (e instanceof SignalError && e.code === "not_configured") {
@@ -518,7 +553,7 @@ export class ListenerBroadcast {
             this.boundWarned = true;
             this.deps.onError(
               `room code ${room} belongs to another organization — phones already listening stay connected, ` +
-                "but new phones cannot join. After the session, write to hello@every-tongue.com if the code is your own, " +
+                `but new phones cannot join. After the session, write to ${CONTACT_EMAIL} if the code is your own, ` +
                 "or choose a different permanent room code (Settings → Preferences)",
             );
           }
@@ -546,6 +581,34 @@ export class ListenerBroadcast {
                 "but new phones cannot join until a plan is chosen under Account",
             );
           }
+          await new Promise((r) => setTimeout(r, REFUSED_POLL_MS));
+          continue;
+        }
+        // New rooms are off on this deployment. A room whose claim lapsed (an
+        // uplink gone for longer than the claim lives) is refused the same
+        // way, and its phones are connected directly: they stay, like the
+        // phones of a plan that ended. With nobody listening, the room is
+        // given up.
+        if (e instanceof SignalError && e.code === "signalling_disabled") {
+          if (this.peers.size === 0) {
+            this.signallingDisabled();
+            return;
+          }
+          if (!this.disabledWarned) {
+            this.disabledWarned = true;
+            this.deps.onError(
+              "phones: this deployment is not opening new phone rooms right now — phones already listening stay connected, " +
+                "but new phones cannot join",
+            );
+          }
+          await new Promise((r) => setTimeout(r, REFUSED_POLL_MS));
+          continue;
+        }
+        // Supabase cannot answer and the deployment fails closed: a passing
+        // outage, so ask again at the slow pace instead of every second, which
+        // would spend the congregation's shared rate-limit bucket.
+        if (e instanceof SignalError && e.code === "binding_unconfirmed") {
+          this.unconfirmedWarn(room);
           await new Promise((r) => setTimeout(r, REFUSED_POLL_MS));
           continue;
         }

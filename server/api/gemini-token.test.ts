@@ -236,6 +236,105 @@ describe("POST /api/gemini-token", () => {
     }
   });
 
+  it("refuses a new trial when TRIALS_ENABLED is false, and still mints paid time", async () => {
+    process.env.TRIALS_ENABLED = "false";
+    try {
+      const none = world({ trialGranted: false, balance: 0 });
+      const refused = await post({ action: "issue", auth: AUTH });
+      expect(refused.status).toBe(503);
+      expect(await refused.json()).toEqual({ error: "trials_disabled" });
+      expect(none.rpcs).toHaveLength(0);
+      expect(none.mints).toHaveLength(0);
+      expect(none.store.size).toBe(0);
+
+      const paid = world({ trialGranted: false, balance: 3600 });
+      const res = await post({ action: "issue", auth: AUTH });
+      expect(res.status).toBe(200);
+      expect(paid.rpcs.map((r) => r.fn)).toEqual(["debit_translation"]);
+      expect(paid.mints).toHaveLength(1);
+
+      const already = world({ trialGranted: true, balance: 3600 });
+      expect((await post({ action: "issue", auth: AUTH })).status).toBe(200);
+      expect(already.rpcs.map((r) => r.fn)).not.toContain("grant_translation_trial");
+    } finally {
+      delete process.env.TRIALS_ENABLED;
+    }
+  });
+
+  it("honors TRIALS_PER_DAY and ignores a value that is not a positive integer", async () => {
+    const day = `gt:trials:${new Date().toISOString().slice(0, 10)}`;
+    process.env.TRIALS_PER_DAY = "2";
+    try {
+      const low = world({ trialGranted: false, balance: 0 });
+      low.store.set(day, 2);
+      const res = await post({ action: "issue", auth: AUTH });
+      expect(res.status).toBe(402);
+      expect(await res.json()).toEqual({ error: "trials_full" });
+    } finally {
+      delete process.env.TRIALS_PER_DAY;
+    }
+
+    process.env.TRIALS_PER_DAY = "80";
+    try {
+      const high = world({ trialGranted: false, balance: 0 });
+      high.store.set(day, 50);
+      expect((await post({ action: "issue", auth: AUTH })).status).toBe(200);
+      expect(high.rpcs.some((r) => r.fn === "grant_translation_trial")).toBe(true);
+    } finally {
+      delete process.env.TRIALS_PER_DAY;
+    }
+
+    process.env.TRIALS_PER_DAY = "nope";
+    try {
+      const fallback = world({ trialGranted: false, balance: 0 });
+      fallback.store.set(day, 49);
+      expect((await post({ action: "issue", auth: AUTH })).status).toBe(200);
+    } finally {
+      delete process.env.TRIALS_PER_DAY;
+    }
+  });
+
+  it("honors GEMINI_TOKEN_RATE_LIMIT_MAX and ignores a value that is not a positive integer", async () => {
+    const window = Math.floor(Date.now() / 60_000);
+    const key = `gt:rl:203.0.113.9:${window}`;
+    const ask = () =>
+      POST(
+        new Request("https://x/api/gemini-token", {
+          method: "POST",
+          headers: { "x-forwarded-for": "203.0.113.9" },
+          body: JSON.stringify({ action: "issue", auth: AUTH }),
+        }),
+      );
+
+    process.env.GEMINI_TOKEN_RATE_LIMIT_MAX = "3";
+    try {
+      const low = world({ trialGranted: true, balance: 3600 });
+      low.store.set(key, 3);
+      expect((await ask()).status).toBe(429);
+      expect(low.rpcs).toHaveLength(0);
+    } finally {
+      delete process.env.GEMINI_TOKEN_RATE_LIMIT_MAX;
+    }
+
+    process.env.GEMINI_TOKEN_RATE_LIMIT_MAX = "200";
+    try {
+      const high = world({ trialGranted: true, balance: 3600 });
+      high.store.set(key, 120);
+      expect((await ask()).status).toBe(200);
+    } finally {
+      delete process.env.GEMINI_TOKEN_RATE_LIMIT_MAX;
+    }
+
+    process.env.GEMINI_TOKEN_RATE_LIMIT_MAX = "nope";
+    try {
+      const fallback = world({ trialGranted: true, balance: 3600 });
+      fallback.store.set(key, 50);
+      expect((await ask()).status).toBe(200);
+    } finally {
+      delete process.env.GEMINI_TOKEN_RATE_LIMIT_MAX;
+    }
+  });
+
   it("calls a missing setup a setup problem, not a retryable outage", async () => {
     world({ balance: 3600 });
     delete process.env.SUPABASE_SERVICE_ROLE_KEY;

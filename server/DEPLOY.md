@@ -16,6 +16,21 @@ on 2026-08-17 and never registered — no nameservers, no expiry, whois says the
 domain does not exist. Remove the placeholder rather than acting on it:
 `vercel domains rm everytongue.ai`.
 
+### The domain and address the app shows
+
+The console and landing page name a site and a contact address in a few
+sentences ("choose a plan at …", "write to …"). They come from two build-time
+variables, not from source, so a self-hosted copy does not speak for this one:
+
+| Variable | Production value | Unset |
+|---|---|---|
+| `VITE_PUBLIC_SITE_HOST` | `every-tongue.com` (host only, no scheme) | `example.com` |
+| `VITE_CONTACT_EMAIL` | `hello@every-tongue.com` | `hello@example.com` |
+
+They are read at build time, so a change takes effect on the next build. The
+build does not fail when they are missing: it ships the placeholders. Set them
+on Production and Preview in Vercel before merging anything that reads them.
+
 ## Routes
 
 - The **landing page** is the site root (`web/index.html`).
@@ -75,6 +90,10 @@ with `Content-Security-Policy-Report-Only`.
 2026-08-19 every church runs on its own Google AI Studio account: the key is
 saved in the operator's browser, selected by name in Settings → API key, and
 goes straight to Google. Nothing about translation passes through us.
+(Since 2026-11 there is one exception, described under "Included translation
+time" below: `api/gemini-token.ts` came back for the trial and the paid plans,
+on `GEMINI_API_KEY`. The account of what was removed that follows is the
+history of the earlier design.)
 
 Gemini Live Translate is the only engine as of 2026-08-20 — the OpenAI engine and
 its whole channel layer are gone (see README for why). There is no `Engine`
@@ -261,7 +280,7 @@ role). The sessions an organization ran:
 ```sql
 select c.name, s.session_id, s.started_at, s.ended_at, s.lines, s.errors
 from console_sessions s join churches c on c.id = s.church_id
-where c.name ilike '%example-church%'
+where c.name ilike '%your organization%'
 order by s.started_at desc limit 20;
 ```
 
@@ -278,7 +297,7 @@ device warnings outside a session included:
 ```sql
 select e.at, e.kind, e.session_id, e.message
 from console_events e join churches c on c.id = e.church_id
-where c.name ilike '%example-church%'
+where c.name ilike '%your organization%'
   and e.at between '2026-11-22 08:00+02' and '2026-11-22 14:00+02'
 order by e.at, e.seq;
 ```
@@ -370,6 +389,20 @@ An organization with its own key selected always uses that key instead.
 
 Normally Stripe does this (next section); the SQL above is for a sale made
 by hand, such as an invoice paid by bank transfer.
+
+### Switches for a deployment under abuse
+
+All optional. Unset, behaviour is the default described above and in
+`api/signal.ts`.
+
+| Variable | Effect |
+|---|---|
+| `TRIALS_ENABLED=false` | No new trial grants. Paid time still works. |
+| `TRIALS_PER_DAY` | Daily trial cap (default 50). A positive whole number; `0` or anything else is ignored and the default stays, so use `TRIALS_ENABLED=false` to stop trials. |
+| `GEMINI_TOKEN_RATE_LIMIT_MAX` | Requests per address per minute to `api/gemini-token` (default 120). |
+| `SIGNAL_ENABLED=false` | No NEW phone rooms. A room a console already holds keeps running. |
+| `SIGNAL_FAIL_CLOSED=true` | A new room is refused while Supabase cannot say whose the code is. Held rooms stay. |
+| `SIGNAL_RATE_LIMIT_MAX` | Requests per address per minute to `api/signal` (default 2400). A whole congregation is one address: read the header of `api/signal.ts` before lowering it. |
 
 ## Billing (Stripe)
 
@@ -534,7 +567,7 @@ before the feature existed.
 Worth saying out loud when onboarding someone: if they skip it, a volunteer on
 a fresh laptop still gets every setting back except the key.
 
-Supabase project `church-live-translate` (`your-project-ref`, eu-north-1)
+Supabase project `church-live-translate` (eu-north-1)
 lives in Kyler's **personal** Supabase org, never the Serve Funding one. Schema
 is `supabase/migrations/`; onboard a church with `server/scripts/new-church.mjs`
 and the `sb_secret_` key (never in the repo, never in Vercel).
@@ -628,8 +661,8 @@ session is dropped. Nothing in the product does that today.
 ## Project and deploys
 
 - Vercel project: `church-translate-token` on Kyler's **personal** Vercel account
-  (`your-account`, team `your-team`). Never the Serve Funding
-  team.
+  (scope and team slug are in the Vercel dashboard, not here). Never the Serve
+  Funding team.
 - One deploy ships three things: the **landing page** at the site root, the
   **operator console** at `/console`, and `api/signal` under `api/`.
   `npm install` before deploying so the build has Vite.
@@ -637,10 +670,12 @@ session is dropped. Nothing in the product does that today.
   code. `api/signal.ts` is self-contained by necessity: every file under `api/`
   builds as its own function, so a helper module without a handler breaks the
   bundle.
-- Local console dev: `npm run dev` (Vite on :5173). `/api/*` proxies to
-  production so listener signalling works without running Vercel locally; the
-  translation engines need no proxy, because a church's key reaches its provider
-  directly from the browser.
+- Local console dev: `npm run dev` (Vite on :5173). `/api/*` is proxied only
+  when `VITE_DEV_API_TARGET` names a target (a local `vercel dev`, usually
+  `http://127.0.0.1:3000`); unset, nothing is proxied and the phone room, the
+  remote, included time and billing answer 404 locally. It never forwards to a
+  hosted deployment by default. The translation engine needs no proxy, because
+  an organization's key reaches Google directly from the browser.
 - **Root Directory must be `server`** (Vercel → Settings → Build & Deployment).
   The app is not at the repo root, and CLI deploys running from `server/` made
   that implicit. Connecting the Git integration on 2026-08-03 introduced a second

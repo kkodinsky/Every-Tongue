@@ -71,7 +71,7 @@ describe("joinQrSvg", () => {
   });
 
   it("handles a production URL", () => {
-    const svg = qrSvg("https://every-tongue.com/listen?room=ABCDEF");
+    const svg = qrSvg("https://example.com/listen?room=ABCDEF");
     expect(svg.startsWith("<svg")).toBe(true);
   });
 
@@ -80,8 +80,8 @@ describe("joinQrSvg", () => {
   // from the back of a room. Pins the win so a future lengthening is a choice.
   it("encodes a smaller grid than the old .html path did", () => {
     const grid = (url: string) => Number(/viewBox="0 0 (\d+)/.exec(qrSvg(url))![1]);
-    expect(grid("https://every-tongue.com/listen?room=ABCDEF")).toBeLessThanOrEqual(
-      grid("https://every-tongue.com/listen.html?room=ABCDEF"),
+    expect(grid("https://example.com/listen?room=ABCDEF")).toBeLessThanOrEqual(
+      grid("https://example.com/listen.html?room=ABCDEF"),
     );
   });
 });

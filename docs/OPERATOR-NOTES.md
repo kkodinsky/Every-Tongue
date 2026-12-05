@@ -60,7 +60,7 @@ laptop does not tick it on another.
 3. The **Listeners** card shows the code, a QR, and a live count. **Show big**
    fills the screen for projecting.
 
-Congregants scan the QR, or open **every-tongue.com/listen** and type the code.
+Congregants scan the QR, or open the listener page (`/listen`) and type the code.
 By default the code is new every time you go live, so no printed sign can carry
 it — see below if you want one that can.
 
@@ -176,7 +176,7 @@ leaves with somebody.
 **It has to be the https address.** Pairing uses browser cryptography that only
 works on a secure address, so a phone opening `http://192.168.…` on the church
 wifi cannot pair — the page says so rather than failing at the handshake. Use
-the same **every-tongue.com** address the console is on. The two devices still
+the same https address the console is on. The two devices still
 have to be on the same wifi after that, because the connection between them is
 direct.
 

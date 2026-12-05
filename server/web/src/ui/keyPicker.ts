@@ -57,7 +57,7 @@ export class KeyPicker {
     this.nameInput = el("input", {
       type: "text",
       autocomplete: "off",
-      placeholder: "Whose key is this? e.g. an operator's key",
+      placeholder: "Whose key is this? e.g. Booth laptop",
     });
     this.keyInput = el("input", {
       type: "password",

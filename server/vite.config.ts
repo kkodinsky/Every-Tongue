@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, loadEnv, type Plugin } from "vite";
 
 /// Serves /listen and /console at their pages in dev, matching the rewrites
 /// production gets from vercel.json.
@@ -31,8 +31,9 @@ function pageRoutes(): Plugin {
 }
 
 // The Vite app (operator console) lives in web/; api/ stays a plain Vercel
-// functions directory outside Vite's world. In local dev, /api/* is proxied to
-// the deployment so listener signalling works without running Vercel locally.
+// functions directory outside Vite's world. In local dev, /api/* is proxied
+// only when VITE_DEV_API_TARGET is set — to a local `vercel dev`, for example.
+// Unset, nothing is proxied. This never forwards to a hosted deployment.
 //
 // Four production entries: the landing page at /, the console at /console, the
 // listener page at /listen, and the console's paired remote at /remote. The
@@ -42,9 +43,28 @@ function pageRoutes(): Plugin {
 // implementation of that reading is precisely what must not exist. Two more
 // entries, the test rigs, build only outside production — see the note beside
 // them.
-export default defineConfig(({ mode }) => ({
+/// The landing page's mailto. Same rule as web/src/lib/site.ts: a real address
+/// when the build set one, otherwise a generic placeholder.
+function contactEmail(value: string | undefined): string {
+  const email = value?.trim() ?? "";
+  return /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(email) ? email : "hello@example.com";
+}
+
+function htmlContact(email: string): Plugin {
+  return {
+    name: "html-contact",
+    transformIndexHtml(html) {
+      return html.replaceAll("__CONTACT_EMAIL__", email);
+    },
+  };
+}
+
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, __dirname, "");
+  const apiTarget = env.VITE_DEV_API_TARGET?.trim() ?? "";
+  return {
   root: "web",
-  plugins: [pageRoutes()],
+  plugins: [pageRoutes(), htmlContact(contactEmail(env.VITE_CONTACT_EMAIL))],
   // Env files live beside package.json, not inside web/, so the one gitignored
   // secrets file this project has (server/.env.local, per DEPLOY.md) is also
   // the one Vite reads. Absolute, because a relative envDir resolves against
@@ -85,15 +105,20 @@ export default defineConfig(({ mode }) => ({
       },
     },
   },
-  server: {
-    proxy: {
-      // Only /api/signal is left to proxy — the two token-minting routes were
-      // deleted on 2026-08-19 when the console became bring-your-own-key only,
-      // and a church's API key goes straight to its provider from the browser.
-      "/api": {
-        target: "https://every-tongue.com",
-        changeOrigin: true,
-      },
-    },
-  },
-}));
+  // No proxy unless VITE_DEV_API_TARGET names one. A local target such as
+  // http://127.0.0.1:3000 is the usual value, where `vercel dev` is serving
+  // the functions. The default is to leave /api alone.
+  ...(apiTarget
+    ? {
+        server: {
+          proxy: {
+            "/api": {
+              target: apiTarget,
+              changeOrigin: true,
+            },
+          },
+        },
+      }
+    : {}),
+  };
+});
