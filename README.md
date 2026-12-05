@@ -1,153 +1,225 @@
-# Church Live Translate
+# Every Tongue
 
-Real-time sermon translation, run from a church's own sound desk.
+Real-time sermon translation from a church sound desk.
 
-A laptop at the sound position takes an aux send from the mixing desk, and the
+A laptop at the sound position takes an aux send from the mixing desk. The
 preacher's words come back as translated speech on the house channels, as live
-captions on a screen, and — if the church wants it — as audio on congregants'
-own phones. Two languages can run at once, each on its own output channel.
+captions, and — when the operator turns it on — as audio on congregants'
+phones. Two languages can run at once, each on its own output channel.
 
-It is in use in a church in Tallinn, translating Estonian services into Russian
-and English most Sundays. It was built for that room first and generalised
-afterwards, which is worth knowing when you read the rest of this.
+The software in this repository is [AGPL-3.0](LICENSE). A hosted version may
+be offered; running it yourself does not require that service.
 
-## What it actually is
+## What it does
 
-Four web surfaces and no native app:
+Four web pages, no native app. `server/vite.config.ts` and `server/vercel.json`
+serve the same paths:
 
 | | |
 |---|---|
-| **Console** — `/console` | The operator's instrument, run on the booth laptop in Chrome or Edge. Meters, gate, routing, captions, event log. |
-| **Remote** — `/remote` | The same instrument on the booth's own phone or tablet, paired to one console. Mirrors it and can drive it — for the desk where the laptop is also running the slides. |
-| **Listener page** — `/listen` | What a congregant opens on their phone. Types a room code, picks a language, listens. Written in the listener's own language. |
-| **Landing page** — `/` | The public page, for a church deciding whether to try it. |
+| **Landing** — `/` | `server/web/index.html`. The public page. |
+| **Console** — `/console` | The operator's instrument, in Chrome or Edge. Meters, gate, routing, captions, event log. |
+| **Listener** — `/listen` | What a congregant opens. A room code, a language, then audio. |
+| **Remote** — `/remote` | The same instrument on a phone or tablet paired to one console. |
 
-## How the audio moves
+Translation is **Gemini Live** (`server/web/src/lib/geminiLive.ts`), one engine.
+The model the included-time path locks to is
+`models/gemini-3.5-live-translate-preview` (`server/api/gemini-token.ts`).
+A church uses a Google AI Studio key of its own, saved in the browser
+(Settings → API key). That key goes from the console to Google. It is not an
+environment variable.
+
+An organization with no key of its own can draw on time the deployment paid
+for: a 30-minute trial, an Event Pass, or the Managed plan. `POST /api/gemini-token`
+checks the caller's Supabase session, debits `churches.translation_seconds`,
+and mints a one-use token from `GEMINI_API_KEY`. The slice is ten minutes, taken
+up front.
+
+## Architecture
 
 ```
-pulpit mic → mixing desk → aux send → laptop (console)
+pulpit mic → mixing desk → aux send → console (browser)
                                          │
-                            engine (Gemini Live)
+                            Gemini Live (Google)
                                          │
                     ┌────────────────────┴────────────────────┐
-              house channels                          congregants' phones
-        (headset transmitters, hall,                (WebRTC, direct over the
-         a channel of your interface)                church's own network)
+              house outputs                           listener phones
+        (the console's audio device)                 (WebRTC)
 ```
 
-Listener audio is peer-to-peer. Once a phone and the console have swapped a
-connection offer through the server, the audio goes straight across the
-church's LAN and never touches our infrastructure — which is why the phone
-feature costs nothing to run and why it works on a church wifi with no
-internet to spare.
+Listener audio is peer-to-peer after one handshake. The phone and the console
+exchange a single SDP offer and answer through `POST /api/signal`
+(`server/api/signal.ts`). The audio then crosses the venue network. A
+deployment that sets `CLOUDFLARE_TURN_KEY_ID` and `CLOUDFLARE_TURN_API_TOKEN`
+can also hand out a Cloudflare TURN relay for a phone that cannot reach the
+laptop directly (guest wifi, cellular). Direct paths are still preferred.
 
-The remote surface rides the same path for the same reason. A paired device
-swaps one connection offer through the server and everything after that — the
-console's state, the sermon's captions, the operator's commands — crosses the
-church's own network directly. None of it reaches us.
+The paired remote uses the same signalling function, then proves it holds the
+console's pairing key over the data channel.
 
-## Translation engine
+```
+server/web/     the four pages (Vite, TypeScript, no framework)
+server/api/     Vercel functions, one file each:
+                  signal.ts           WebRTC signalling, room claims, TURN
+                  gemini-token.ts     included-time Gemini tokens
+                  billing.ts          Stripe Checkout and the customer portal
+                  stripe-webhook.ts   the only code that grants a paid plan
+supabase/       Postgres migrations, auth email templates, config.toml
+docs/           benchmarks, operator notes, testing procedures
+```
 
-**Gemini Live Translate**, and only that. It mimics the speaker's voice, speaks
-Estonian and Ukrainian, and runs two languages at once on separate output
-channels.
+State lives in three places:
 
-The OpenAI Realtime engine was removed on 2026-08-20. It could not speak
-Estonian — the language this was built for — and ran one feed where a desk runs
-two, so it was a second code path that could never carry the actual service.
-Azure went on 2026-08-17. The head-to-head that decided both is in
-[`docs/asr-benchmark-2026-07-30`](docs/asr-benchmark-2026-07-30), including the
-one result that argues the other way: Gemini lost to OpenAI on code-switched
-bilingual audio.
+- **The browser.** Operator settings, and the church's own Gemini key.
+- **Upstash Redis** (REST). The few hundred bytes of SDP per join, room
+  claims, and the rate-limit counters. `signal.ts` accepts either
+  `UPSTASH_REDIS_REST_*` or the older `KV_REST_API_*` names.
+- **Supabase.** Organizations, memberships, room-code binding, plan and
+  translation balance, the sealed key backup, and the event log. The log is
+  written when the console is signed in and is readable for 90 days
+  (`supabase/migrations/20261122180000_console_events.sql`). It stores language
+  names, device names, room codes, and errors. It does not store captions,
+  audio, or keys.
 
-Gemini Live is a preview API and has changed under this console before, so with
-one engine there is no software fallback. Read
-`server/web/src/lib/geminiLive.ts` before trusting it with something that
-matters.
+`api/stripe-webhook.ts` is the only path that grants a paid plan, pass, or
+hour pack, and only on a Stripe event whose signature matches
+`STRIPE_WEBHOOK_SECRET`. `api/billing.ts` starts Checkout; it does not grant
+anything.
 
-It takes your own API key — the only credential there is, since the built-in key
-was removed on 2026-08-19 — and the translation is billed by Google directly to
-you. [How to get one](docs/API-KEYS.md), including the privacy difference
-between Google's free and paid tiers: the free tier trains on what you send it,
-which matters more for a sermon than for most things.
+Accounts are optional. With `VITE_SUPABASE_URL` and
+`VITE_SUPABASE_PUBLISHABLE_KEY` unset, the console still runs on a key typed
+into that browser. What you lose is sync to another laptop, permanent room
+codes bound to an organization, included translation time, and paid phone-room
+plans.
 
-## Running your own
+## Run it yourself
 
-You need a Vercel project, an Upstash Redis store (for the few hundred bytes of
-connection setup each phone needs), and a Google AI Studio API key.
+### Prerequisites
+
+- **Node.js 22** and npm. CI uses Node 22 (`.github/workflows/ci.yml`).
+- **Chrome or Edge** for the console. It uses `setSinkId` and multi-channel
+  Web Audio.
+- **A Google AI Studio API key**, entered in the console, for translation on
+  your own account. Google bills that key. The free tier trains on what you
+  send it; a sermon is a reason to use a paid key. The in-repo figure for the
+  deployment's own key is about $1.10 per 30-minute trial language
+  (`server/api/gemini-token.ts`).
+- **Redis**, if phones or the remote should join. Upstash's REST API is what
+  `server/api/signal.ts` calls.
+- **Supabase**, if you want accounts, included time, billing, or bound room
+  codes. Apply `supabase/migrations/` in filename order. Several of those
+  migrations have to be applied before the code that reads them is deployed;
+  `server/DEPLOY.md` says which. Do not run `supabase config push` — it
+  overwrites the hosted project's entire auth config from `supabase/config.toml`.
+
+Phone listening, included time, and Stripe are optional. Desk outputs need
+the Google key and the console, and they do not go through Redis.
+
+### Environment
+
+Every variable the code reads is listed in [`.env.example`](.env.example), with
+a one-line comment. Copy the ones you use into `server/.env.local` (gitignored).
+Vite loads that file and only forwards `VITE_`-prefixed values to the browser.
+
+The smallest local console, translating on your own key to the house
+outputs, needs no env file. You paste the key into Settings after the page
+loads.
+
+### Run
 
 ```bash
-git clone https://github.com/kkodinsky/ChurchLiveTranslate
-cd ChurchLiveTranslate/server
+cd server
 npm install
-npm run dev          # console at http://localhost:5173/console
+npm run dev
 ```
 
-Deployment, environment variables, and the optional church-accounts layer are
-documented in [`server/DEPLOY.md`](server/DEPLOY.md). The console's Setup tab
-walks a new operator through the rest, pointing at each real control in turn.
+- Console: http://localhost:5173/console
+- Listener: http://localhost:5173/listen
+- Remote: http://localhost:5173/remote
 
-**Nothing here requires an account with us.** A church can run the whole thing
-on its own key, with its settings in its own browser, and never sign in.
-Accounts exist only so a church's configuration follows it to whatever laptop
-is at the desk that week.
+`npm run dev` serves the pages. It does not run `server/api/`. The dev server
+proxies `/api` to `https://every-tongue.com` (`server/vite.config.ts`). A
+local console that opens a phone room, asks for included time, or starts
+Checkout is talking to that deployment. To exercise your own functions, deploy
+them (below) or point that proxy at your own host. Changing the proxy is an
+edit to `vite.config.ts`.
 
-## Things worth knowing before you rely on it
+### Build and test
 
-- **Chrome or Edge.** It leans on `setSinkId` and multi-channel WebAudio, which
-  Safari and Firefox do not implement compatibly.
-- **Gemini Live is a preview API, and it is the only engine.** It has changed
-  under us before — sessions that expire on a fixed clock, and a socket that
-  closes on any field it does not recognise. There is no second engine to fall
-  back to, so the fallback is a human interpreter.
-- **Audio is never recorded or stored.** It passes through and is gone.
-- **The event log is stored when the console is signed in, and readable for 90 days.** Its
-  lines — language names, audio device names, room codes, connection states,
-  error messages — are kept with the organization's account so a past service
-  can be read back (Live → Event log → Past sessions). Never captions, audio
-  or keys. A deployment without accounts stores nothing.
-- **The failure this is designed around is silence nobody notices.** That is
-  why the console shows a meter, a gate, spoken-utterance counts and an event
-  log rather than a green tick, and why the Setup checklist refuses to call an
-  input working until the meter has actually seen signal.
-- **A booth that runs the slides on the same laptop should pair a remote.**
-  Settings → Preferences → Remote control. Otherwise the console spends the
-  sermon behind the presentation software, which is the failure above with the
-  lights off. A dedicated machine for the console is the better fix and costs
-  nothing to try; the remote is worth having either way, because whoever has to
-  act on a problem is usually not sitting at the desk.
+From `server/`:
 
-## Repository layout
-
-```
-server/web/        the four web surfaces (Vite, TypeScript, no framework)
-server/api/        Vercel function: WebRTC signalling for listeners
-supabase/          schema, auth email templates, church-accounts layer
-docs/              benchmarks, operator notes, testing procedures
-DESIGN.md          the design system, and why each surface looks as it does
-PRODUCT.md         who the operator is and what failure means to them
+```bash
+npm run typecheck
+npm test
+npm run build
 ```
 
-`DESIGN.md` and `PRODUCT.md` are the two worth reading if you plan to change
-anything: most of what looks like an arbitrary choice in this codebase is
-answered in one of them.
+`npm run build` writes `server/web/dist`. The production build includes `/`,
+`/console`, `/listen`, and `/remote`. The diagnostic pages
+`background-audio-test.html` and `broadcast.html` are included only when the
+build mode is not production.
+
+### Deploy
+
+This repo is set up for Vercel, with the project **Root Directory** set to
+`server`. `server/vercel.json` sets `buildCommand` to `npm run build` and
+`outputDirectory` to `web/dist`, and rewrites `/console`, `/listen`, and
+`/remote` onto the built pages. Each file in `server/api/` is a function
+(`POST`).
+
+On the host, set the variables from `.env.example` that you actually use:
+
+| You want | Set |
+|---|---|
+| Accounts | `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` |
+| Phone rooms, remote | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` (or the `KV_REST_API_*` pair) |
+| Bound room codes, included time | those, plus `SUPABASE_SERVICE_ROLE_KEY` and the matching Supabase URL and publishable key |
+| Trial / pass / managed minutes | `GEMINI_API_KEY` as well |
+| Selling plans | the `STRIPE_*` variables, and a webhook pointed at `/api/stripe-webhook` |
+| TURN for phones off the venue wifi | `CLOUDFLARE_TURN_KEY_ID`, `CLOUDFLARE_TURN_API_TOKEN` |
+
+Auth mail (password reset, confirmation) is the templates in
+`supabase/templates/`. `server/scripts/push-auth-mail.mjs` pushes those
+templates and the SMTP settings; it needs `SUPABASE_ACCESS_TOKEN` and
+`RESEND_SMTP_PASSWORD`. `server/scripts/new-church.mjs` creates one operator
+and one organization with `SUPABASE_URL` and `SUPABASE_SECRET_KEY`.
+
+What each Stripe price is for, the webhook event list, Cloudflare's published
+relay rate, and the order to apply migrations are written out in
+[`server/DEPLOY.md`](server/DEPLOY.md). Prices recorded there: self-serve
+$29/month, managed $149/month, Event Pass $349 once plus $79 per language
+beyond two, language-hours $50 for 10 language-hours. The TURN note there is
+$0.05/GB after the first 1,000 GB in a month, with one listener roughly
+20–30 MB an hour. Supabase, Vercel, Upstash, and Resend bill on their own
+plans; this repo does not record those rates.
+
+`DESIGN.md` is the design system. `PRODUCT.md` is who the operator is.
+
+## Things worth knowing
+
+- **Gemini Live is a preview API, and it is the only engine.** There is no
+  second engine in this tree. The fallback is a person.
+- **Audio is not written to disk or to the database.** It passes through the
+  console on its way to Google and to the outputs.
+- **The failure this is built around is silence nobody notices.** The console
+  shows a meter, a gate, spoken-utterance counts, and an event log. Setup
+  refuses to call an input working until the meter has seen signal.
+- **A booth that also runs slides on this laptop should pair a remote**
+  (Settings → Preferences → Remote control), so the console is not hidden
+  behind the presentation for the whole sermon.
 
 ## Contributing
 
-Issues and pull requests are welcome. The code is commented heavily and on
-purpose — the comments explain *why*, especially where something looks odd, and
-a change that invalidates one should update it.
-
-Tests: `npm test` in `server/`. Types: `npm run typecheck`.
+Issues and pull requests are welcome. Comments in the code explain why,
+especially where something looks odd; a change that invalidates one should
+update it.
 
 ## Licence
 
 [GNU Affero General Public License v3.0](LICENSE). Copyright © 2026 Kyler
 Kodinsky.
 
-In plain terms: **a church can run this, change it, and self-host it freely,
-and owes nobody anything.** What the AGPL adds over an ordinary GPL is section
-13 — if you run a *modified* version as a service other people use over a
-network, you have to make your source available to those users. That is
-deliberate. It keeps the thing usable by any congregation that wants it while
-stopping it from being quietly turned into somebody's closed product.
+A church can run this, change it, and self-host it. Section 13 is the part
+that is specific to a network service: if you run a modified version as a
+service other people use over a network, you have to make your source
+available to those users.
