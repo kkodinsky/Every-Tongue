@@ -7,7 +7,7 @@
 /// the session stays on the default, and the token endpoint never forwards an
 /// arbitrary string into `liveConnectConstraints`.
 ///
-/// The default is Gemini 4 (Kyler, 2026-12-06). Nothing saved still means
+/// The default is Gemini 4 (2026-12-06). Nothing saved still means
 /// this id. An explicit saved 3.5 stays 3.5.
 /// Confirmed against Google's Gemini API docs on 2026-12-06, and the same id
 /// draft PR #81 uses:

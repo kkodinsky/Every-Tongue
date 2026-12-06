@@ -75,7 +75,7 @@ export const SYNCED_KEYS = [
   // different interface cannot quietly inherit a wrong channel.
   "inputChannel",
   // The church wifi for the printed sheet. The password is a credential, and it
-  // is here in a readable row on purpose (Kyler, 2026-10-26): it is the guest
+  // is here in a readable row on purpose (2026-10-26): it is the guest
   // network's key, printed on a sheet pinned to a wall, and a church should not
   // need the passphrase key backup to stop retyping it. They behave as ONE
   // value, never two — see WIFI_PAIR.

@@ -1,7 +1,26 @@
 {
-  "name": "church-translate-token",
+  "name": "every-tongue",
   "private": true,
+  "description": "Live speech translation for churches and events.",
   "license": "AGPL-3.0-only",
+  "homepage": "https://every-tongue.com",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kkodinsky/Every-Tongue.git",
+    "directory": "server"
+  },
+  "bugs": {
+    "url": "https://github.com/kkodinsky/Every-Tongue/issues"
+  },
+  "keywords": [
+    "live-translation",
+    "speech-translation",
+    "church",
+    "events",
+    "webrtc",
+    "gemini-live",
+    "captions"
+  ],
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -226,8 +226,9 @@ plans; this repo does not record those rates.
 
 ## Things worth knowing
 
-- **Gemini Live is a preview API, and it is the only engine.** There is no
-  second engine in this tree. The fallback is a person.
+- **Gemini Live is the only engine.** The default model (`gemini-4-live-translate`)
+  is stable; `gemini-3.5-live-translate-preview` stays selectable in Settings.
+  There is no second engine in this tree. The fallback is a person.
 - **Audio is not written to disk or to the database.** It passes through the
   console on its way to Google and to the outputs.
 - **The failure this is built around is silence nobody notices.** The console
@@ -239,10 +240,11 @@ plans; this repo does not record those rates.
 
 ## Contributing
 
-Issues and pull requests are welcome. Report a security problem privately,
-as [`SECURITY.md`](SECURITY.md) describes, not in a public issue. Comments in the code explain why,
-especially where something looks odd; a change that invalidates one should
-update it.
+Issues and pull requests are welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md)
+for running locally, the test gate, and pull request conventions. Report a
+security problem privately, as [`SECURITY.md`](SECURITY.md) describes, not in
+a public issue. Comments in the code explain why, especially where something
+looks odd; a change that invalidates one should update it.
 
 ## Licence
 

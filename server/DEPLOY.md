@@ -2,19 +2,10 @@
 
 ## Domain
 
-`every-tongue.com`, registered through Vercel on 2026-08-19 (expires
-2027-08-19, auto-renewing) and aliased to production on the `church-translate-token`
-project. It is the address on the printed QR and on the sign by the door, so
-treat it as load-bearing: a lapsed renewal takes the congregation's join URL
-with it.
-
-The `-nine.vercel.app` alias still resolves and is still what a rollback may
-need re-pointing (see below), but nothing user-facing should quote it.
-
-**`everytongue.ai` is not ours.** It was added to the Vercel project as a name
-on 2026-08-17 and never registered — no nameservers, no expiry, whois says the
-domain does not exist. Remove the placeholder rather than acting on it:
-`vercel domains rm everytongue.ai`.
+Treat the deployment's production domain (for example, `every-tongue.com`) as
+load-bearing: it is the address encoded on printed QR codes and signage, so a
+lapsed renewal or broken alias takes every listener's join URL with it.
+Nothing user-facing should quote a `.vercel.app` fallback alias.
 
 ### The domain and address the app shows
 
@@ -459,7 +450,7 @@ What each plan gives, and how it is enforced:
 | Event Pass (`pass`) | $349 once, +$79 per language beyond two | Phone rooms for 30 days, plus 8 hours per language |
 | Language-hours (`hours`) | $50 once | 10 more language-hours, for anyone |
 | Trial | free | Phone rooms for 14 days from signup while the 30 included minutes last |
-| `comp` | set by hand | Everything. The migration comps our own church by id; nobody else |
+| `comp` | set by hand | Everything. Granted manually via SQL (see "By hand" below) |
 
 **Opening a phone room is what a plan pays for.** Translation on an
 organization's own key goes from the browser straight to Google and never
@@ -611,10 +602,9 @@ before the feature existed.
 Worth saying out loud when onboarding someone: if they skip it, a volunteer on
 a fresh laptop still gets every setting back except the key.
 
-Supabase project `church-live-translate` (eu-north-1)
-lives in Kyler's **personal** Supabase org, never the Serve Funding one. Schema
-is `supabase/migrations/`; onboard a church with `server/scripts/new-church.mjs`
-and the `sb_secret_` key (never in the repo, never in Vercel).
+Schema lives in `supabase/migrations/`; onboard an organization manually with
+`server/scripts/new-church.mjs` and the project's `sb_secret_` key (never in
+the repo, never in Vercel).
 
 ## Account email (Resend)
 
@@ -704,9 +694,6 @@ session is dropped. Nothing in the product does that today.
 
 ## Project and deploys
 
-- Vercel project: `church-translate-token` on Kyler's **personal** Vercel account
-  (scope and team slug are in the Vercel dashboard, not here). Never the Serve
-  Funding team.
 - One deploy ships three things: the **landing page** at the site root, the
   **operator console** at `/console`, and `api/signal` under `api/`.
   `npm install` before deploying so the build has Vite.
@@ -726,16 +713,10 @@ session is dropped. Nothing in the product does that today.
   deploy path that built the repo root instead, found no `package.json`, produced
   an empty output, and took production to a 404. Git deploys need the folder
   declared; CLI deploys never did.
-- The CLI must be logged into the personal account to deploy
-  (`vercel logout && vercel login`); the work account (`your-account`) is the usual
-  login, so switch before redeploying and back after. The deployed function runs
-  regardless of CLI login.
 - Merging to `main` deploys production automatically. A push that fails to build
   can leave an alias pointing at a broken deployment even after a rollback —
-  re-point it with
-  `vercel alias set <deployment-url> every-tongue.com` (and the `-nine` alias if
-  anything still refers to it).
-- Manual redeploy: `cd server && vercel deploy --prod --scope your-team`
+  re-point it with `vercel alias set <deployment-url> <your-domain>`.
+- Manual redeploy: `cd server && vercel deploy --prod`
 - **Deployment Protection must stay off for Production.** With Vercel SSO on,
   the console, the listener page, and `/api/signal` all 302 to `vercel.com/sso-api`
   for anyone not signed into the Vercel account — which is every congregant. This

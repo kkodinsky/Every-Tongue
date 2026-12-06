@@ -226,7 +226,7 @@ describe("sessionHealth", () => {
     expect(tallyFor("live", undefined, health)).toEqual({ cls: "warn", label: "Quiet" });
   });
 
-  // Kyler's call: a dead engine must not sit in amber for a whole service.
+  // Design rule: a dead engine must not sit in amber for a whole service.
   it("turns a quiet feed red once the input has had two minutes of sound", () => {
     const at = (s: number) => [
       live("English"),

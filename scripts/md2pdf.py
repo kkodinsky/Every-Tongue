@@ -141,7 +141,7 @@ def parse(md: str) -> list[tuple[str, object]]:
     return out
 
 
-def build(md_path: str, pdf_path: str, subtitle: str = "", footer: str = "Church Live Translate") -> None:
+def build(md_path: str, pdf_path: str, subtitle: str = "", footer: str = "Every Tongue") -> None:
     blocks = parse(open(md_path, encoding="utf-8").read())
     title = next((str(p) for k, p in blocks if k == "h1"), "Document")
 

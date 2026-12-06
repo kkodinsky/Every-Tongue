@@ -105,7 +105,7 @@ export const QUIET_SPEECH_S = 20;
 /// threshold once the feed has been called quiet, so red can follow a long
 /// silence by as little as QUIET_ESCALATE_S − QUIET_SPEECH_S of sound. Pauses between
 /// sentences do not reset it, and neither does a reconnect. Audio does, and
-/// a hold. Kyler's call, 2026-11-13: a dead
+/// a hold. Design decision (2026-11-13): a dead
 /// engine must not sit in amber for the rest of a service, so quiet becomes
 /// red at two minutes of sound. The accepted cost is a red during a song, a
 /// video or an interpreter's stretch longer than that, unless the operator
