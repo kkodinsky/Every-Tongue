@@ -124,8 +124,8 @@ vercel env rm AZURE_SPEECH_REGION production
 ```
 
 `APP_BEARER_TOKEN` was already removed 2026-08-17: its value had been a literal
-in `AppConfig.swift` and was therefore in the git history of a repository that
-is now public, so deleting the variable is what made the published copies inert.
+in the retired iOS client's `AppConfig.swift`, so deleting the variable is what
+made any copy of it inert. Those sources are not in this repository.
 
 The **Vercel Firewall rule** that limited `POST /api/client-secret` to 12
 requests per five minutes can be deleted with the endpoint — it now guards a
@@ -135,8 +135,8 @@ route that returns 404.
 unauthenticated — it is reached by a congregant's phone that will never hold a
 credential. Read the header comment there before changing its rate limit.
 
-**Never put a credential in a source file.** `AppConfig.swift` held one, so it is
-in the history of a public repository for good. Secrets belong in Vercel env
+**Never put a credential in a source file.** `AppConfig.swift` held one, and the
+only remedy was retiring the credential. Secrets belong in Vercel env
 vars, in the gitignored `server/.env.local`, or in a run scheme's environment.
 
 ## Signalling store (Upstash Redis)

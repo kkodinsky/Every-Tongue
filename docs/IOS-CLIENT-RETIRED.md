@@ -18,8 +18,7 @@ Three reasons, and the third is the one that settled it.
 1. **Nobody was using it.** The web operator console replaced it for the church,
    and the iOS client had no users.
 2. **It could not authenticate.** Its bearer token was a literal in
-   `AppConfig.swift`, so it was published in this repository's git history when
-   the project went open source. The remedy was deleting `APP_BEARER_TOKEN` from
+   `AppConfig.swift`, so it could not be kept secret. The remedy was deleting `APP_BEARER_TOKEN` from
    the deployment (2026-08-17), which made every published copy inert — the app
    had been unable to start a session since.
 3. **Its engine no longer exists.** The console became bring-your-own-key only

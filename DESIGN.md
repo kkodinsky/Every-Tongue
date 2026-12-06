@@ -544,10 +544,9 @@ internal rigs). Mobile-first, controls ≥56px:
 **The threshold:** self-contained single file, warm paper ground; the hero
 is a 5/6 grid — serif headline at poster scale + flame CTA on the light
 side, and on the dark side the console itself (graphite panel, gold ON AIR
-lamp, ticking tabular clock) replaying a real recorded service, Estonian
-typing into rotating language pairs. Copy and truth rules unchanged: demo
-lines come from the real benchmark transcripts, labeled `Replay · real
-recorded service`; no invented customers, prices, or claims.
+lamp, ticking tabular clock) typing a short demonstration into rotating
+language pairs. Copy and truth rules unchanged: the demo lines are written
+for the page and labeled `Demo`; no invented customers, prices, or claims.
 
 Sections keep the datasheet register (numbered microlabels, hairline
 carrying across) on paper cards with shared edges: `01 · Route` table,
