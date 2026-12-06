@@ -30,7 +30,7 @@ to `NEEDED` is telling you something changed.
 
    One consequence worth knowing: signing in on a *new* laptop brings back every
    other setting, but not the key. Somebody has to paste it once per machine.
-2. **Languages** — Settings → Translation. Which engine, and what it speaks.
+2. **Languages** — Settings → Translation. Which languages it speaks (and the translation model, if you want to change from the default).
 3. **Sound in** — pick the desk's send in Settings → Audio, then talk into the
    speaker's mic. This row only completes when the meter actually moves: a
    correctly chosen device carrying nothing is the failure nobody notices.
@@ -39,8 +39,9 @@ to `NEEDED` is telling you something changed.
    your ears' job.
 5. **Phones** — optional, see below.
 
-**Live is the only screen that locks.** Until the console has a key or a
-passphrase it cannot reach a translator, so Go Live would be a lie. Settings
+**Live is the only screen that locks.** Until the console has an API key (or
+included translation time on a signed-in account) it cannot reach a translator,
+so Go Live would be a lie. Settings
 always opens, because that is where the credential is entered.
 
 Settings live in *this browser on this laptop*. A different machine — or a

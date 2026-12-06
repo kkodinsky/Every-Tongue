@@ -1,7 +1,7 @@
 # The iOS client, and why it is gone
 
-Removed 2026-08-20, at commit `HEAD~` of the branch that made Gemini the only
-engine. Recoverable in full with `git log --all -- Sources`.
+Removed 2026-08-20, when Gemini became the only engine. Its sources were not
+carried into this public repository.
 
 ## What it was
 

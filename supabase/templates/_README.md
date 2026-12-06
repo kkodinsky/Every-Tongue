@@ -43,14 +43,15 @@ Email is not the web. Every rule below is a workaround for a real client:
 
 ## Which of these the console can actually send
 
-**`recovery.html` — yes.** "Forgot your password?" on the sign-in door sends it
-(added 2026-08-20). This is the one to test against, and the only one a church
-will meet without an admin's help.
+**`recovery.html` and `confirmation.html` — yes.** "Forgot your password?" on
+the sign-in door sends `recovery.html` (added 2026-08-20), and creating an
+account sends `confirmation.html` (signup confirmations are on since
+2026-11-08). These are the two to test against.
 
-**The other three — not from the console.** Signup confirmations are off, and
-there is no invite or change-email flow in the UI. An admin can still send an
-invite or a reset from the Supabase dashboard, and those use these templates. So
-they are worth keeping correct, but nothing in the app reaches them.
+**The other two — not from the console.** There is no invite or change-email
+flow in the UI. An admin can still send an invite or a reset from the Supabase
+dashboard, and those use these templates. So they are worth keeping correct,
+but nothing in the app reaches them.
 
 They were all written before any of the flows existed, deliberately: the
 deliverability fix had to happen regardless, and adding a reset flow first and

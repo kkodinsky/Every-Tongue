@@ -47,8 +47,6 @@ tone. It states what is true.
   everything, generous whitespace as a substitute for hierarchy.
 - **Dribbble / gallery "nice UI".** Those reward screenshot beauty; this rewards
   legibility at arm's length under time pressure.
-- **Serve Funding branding.** Different project entirely. This has its own
-  identity.
 - Decorative motion of any kind. Nothing on this screen should move unless it is
   reporting a change in state.
 
