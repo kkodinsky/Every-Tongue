@@ -1,10 +1,12 @@
 import { billingEnabled } from "../lib/site";
 import { ClockWatch, dbToGain, faderToGain, HOUSE_TRIM_DB } from "../lib/audioMath";
 import { CaptionBuffer } from "../lib/captionBuffer";
+import { resolveGeminiLiveModel } from "../lib/geminiModels";
 import {
   buildAudioChunk,
   buildGeminiSetup,
   CAPTURE_WORKLET_SOURCE,
+  defaultGeminiLiveModel,
   floatToPcm16Base64,
   GEMINI_INPUT_RATE,
   GEMINI_OUTPUT_RATE,
@@ -94,6 +96,11 @@ export interface GeminiDeps {
   /// see INTERPRETER_INSTRUCTION. Read at connect time like the key, so a
   /// setting changed between services is picked up by the next session.
   interpreterInRoom?: boolean;
+  /// Which Live translate model to open, read at connect time like the key.
+  /// Absent, blank, or not on the allowlist means the deployment default
+  /// (3.5 unless VITE_GEMINI_LIVE_MODEL names another allowlisted id). The
+  /// setup message never carries a string that is not on the allowlist.
+  model?: () => string | null;
   onDiag?: (message: string) => void;
   /// How many caption lines to keep for this feed's pane; the buffer's own
   /// default when absent. The Settings control for this was wired to storage
@@ -436,10 +443,15 @@ export class GeminiChannel implements ChannelHandle {
       this.askedToLiftCap = !this.capLiftRefused;
       ws.send(
         JSON.stringify(
-          buildGeminiSetup(this.targetLanguage, undefined, this.deps.glossary ?? null, {
-            liftSessionCap: this.askedToLiftCap,
-            interpreterInRoom: this.deps.interpreterInRoom ?? false,
-          }),
+          buildGeminiSetup(
+            this.targetLanguage,
+            resolveGeminiLiveModel(this.deps.model?.(), defaultGeminiLiveModel()),
+            this.deps.glossary ?? null,
+            {
+              liftSessionCap: this.askedToLiftCap,
+              interpreterInRoom: this.deps.interpreterInRoom ?? false,
+            },
+          ),
         ),
       );
 

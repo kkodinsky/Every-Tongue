@@ -1801,3 +1801,53 @@ describe("Live rail — past sessions in the event log's well", () => {
     expect(shown("Past sessions")).toBe(false);
   });
 });
+
+describe("SettingsScreen translation model", () => {
+  const mount = (): { root: HTMLElement; store: AppStore; screen: SettingsScreen } => {
+    const store = new AppStore({
+      settings: new Settings(fakeStorage()),
+      audioElement: document.createElement("audio"),
+    });
+    const screen = new SettingsScreen(store);
+    const root = document.createElement("div");
+    document.body.append(root);
+    screen.mount(root);
+    screen.update();
+    return { root, store, screen };
+  };
+
+  const modelSelect = (root: HTMLElement): HTMLSelectElement => {
+    const label = [...root.querySelectorAll("label")].find((node) => node.textContent === "Translation model");
+    const select = label?.closest(".field")?.querySelector("select");
+    if (!select) throw new Error("translation model select missing");
+    return select;
+  };
+
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  it("shows 3.5 as the default when nothing is saved", () => {
+    const { root } = mount();
+    const select = modelSelect(root);
+    expect(select.value).toBe("models/gemini-3.5-live-translate-preview");
+    expect(select.selectedOptions[0]?.textContent).toBe("Gemini 3.5 Live Translate (default)");
+    expect([...select.options].map((option) => option.value)).toEqual([
+      "models/gemini-3.5-live-translate-preview",
+      "models/gemini-4-live-translate",
+    ]);
+  });
+
+  it("saves a chosen model and leaves an unknown stored id untouched", () => {
+    const { root, store, screen } = mount();
+    const select = modelSelect(root);
+    select.value = "models/gemini-4-live-translate";
+    select.dispatchEvent(new Event("change"));
+    expect(store.settings.geminiLiveModel).toBe("models/gemini-4-live-translate");
+
+    store.settings.storage.setItem("geminiLiveModel", "models/gemini-9-live-translate");
+    screen.update();
+    expect(modelSelect(root).value).toBe("models/gemini-3.5-live-translate-preview");
+    expect(store.settings.storage.getItem("geminiLiveModel")).toBe("models/gemini-9-live-translate");
+  });
+});

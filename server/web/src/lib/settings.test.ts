@@ -136,6 +136,26 @@ describe("Settings", () => {
     expect(new Settings(storage).geminiGlossaryName).toBeNull();
   });
 
+  it("has no saved translation model until one is chosen, which is the 3.5 default", () => {
+    const storage = fakeStorage();
+    expect(new Settings(storage).geminiLiveModel).toBeNull();
+  });
+
+  it("saves an allowlisted model and ignores anything else without erasing an unknown id", () => {
+    const storage = fakeStorage();
+    const settings = new Settings(storage);
+    settings.geminiLiveModel = "gemini-4-live-translate";
+    expect(storage.getItem("geminiLiveModel")).toBe("models/gemini-4-live-translate");
+    expect(new Settings(storage).geminiLiveModel).toBe("models/gemini-4-live-translate");
+
+    settings.geminiLiveModel = "models/not-real";
+    expect(storage.getItem("geminiLiveModel")).toBeNull();
+
+    storage.setItem("geminiLiveModel", "models/gemini-9-live-translate");
+    expect(new Settings(storage).geminiLiveModel).toBeNull();
+    expect(storage.getItem("geminiLiveModel")).toBe("models/gemini-9-live-translate");
+  });
+
   it("assumes no human interpreter until the church says otherwise", () => {
     // Off by default: it adds a sentence to every session's setup message, and
     // a church with nobody on stage should send the baseline instruction.

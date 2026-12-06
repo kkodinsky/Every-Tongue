@@ -676,3 +676,41 @@ describe("GeminiChannel restarted by the operator", () => {
     ch.stop();
   });
 });
+
+describe("GeminiChannel setup model", () => {
+  beforeEach(() => {
+    stubDesk(async () => ({ getTracks: () => [], getAudioTracks: () => [] }));
+    FakeSocket.mode = "open";
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function setupModel(model?: () => string | null): Promise<string> {
+    const ch = new GeminiChannel({
+      targetLanguage: "ru",
+      apiKey: () => "AIzaTest",
+      ...(model ? { model } : {}),
+      inputDeviceId: null,
+      inputChannel: null,
+      inputChannelCount: 1,
+      outputDeviceId: null,
+    });
+    // Capture needs an AudioContext this environment does not have. The setup
+    // message is sent before that graph is built, so the throw is after it.
+    await ch.start().catch(() => {});
+    ch.stop();
+    const sent = FakeSocket.made.at(-1)?.sent[0];
+    expect(sent).toBeTruthy();
+    return (JSON.parse(sent!) as { setup: { model: string } }).setup.model;
+  }
+
+  it("sends the 3.5 preview when nothing is selected", async () => {
+    expect(await setupModel()).toBe("models/gemini-3.5-live-translate-preview");
+  });
+
+  it("sends the selected model, and the default when the selection is not allowlisted", async () => {
+    expect(await setupModel(() => "models/gemini-4-live-translate")).toBe("models/gemini-4-live-translate");
+    expect(await setupModel(() => "models/not-a-live-model")).toBe("models/gemini-3.5-live-translate-preview");
+  });
+});

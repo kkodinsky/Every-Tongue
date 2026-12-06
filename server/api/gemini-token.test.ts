@@ -91,7 +91,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   delete process.env.VITE_BILLING_ENABLED;
-  for (const k of ["VITE_SUPABASE_URL", "VITE_SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SERVICE_ROLE_KEY", "GEMINI_API_KEY", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"]) {
+  for (const k of ["VITE_SUPABASE_URL", "VITE_SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SERVICE_ROLE_KEY", "GEMINI_API_KEY", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "GEMINI_LIVE_MODEL"]) {
     delete process.env[k];
   }
   vi.useRealTimers();
@@ -350,6 +350,47 @@ describe("POST /api/gemini-token", () => {
     const granted = world({ trialGranted: false, balance: 3600 });
     expect((await post({ action: "issue", auth: AUTH })).status).toBe(200);
     expect(granted.rpcs.map((r) => r.fn)).toEqual(["debit_translation"]);
+  });
+
+  it("locks the token to an allowlisted model the console names", async () => {
+    const state = world({ balance: 3600 });
+    const res = await post({ action: "issue", auth: AUTH, model: "models/gemini-4-live-translate" });
+    expect(res.status).toBe(200);
+    expect(state.mints[0]?.["liveConnectConstraints"]).toEqual({ model: "models/gemini-4-live-translate" });
+  });
+
+  it("accepts the bare model id and still locks the resource name", async () => {
+    const state = world({ balance: 3600 });
+    await post({ action: "issue", auth: AUTH, model: "gemini-4-live-translate" });
+    expect(state.mints[0]?.["liveConnectConstraints"]).toEqual({ model: "models/gemini-4-live-translate" });
+  });
+
+  it("falls back when the requested model is not on the allowlist", async () => {
+    const state = world({ balance: 3600 });
+    const res = await post({
+      action: "issue",
+      auth: AUTH,
+      model: "models/gemini-3.5-live-translate-preview/../../evil",
+    });
+    expect(res.status).toBe(200);
+    expect(state.mints[0]?.["liveConnectConstraints"]).toEqual({
+      model: "models/gemini-3.5-live-translate-preview",
+    });
+    expect(JSON.stringify(state.mints[0])).not.toContain("evil");
+  });
+
+  it("uses GEMINI_LIVE_MODEL when the request names nothing, and ignores an invalid override", async () => {
+    process.env.GEMINI_LIVE_MODEL = "models/gemini-4-live-translate";
+    const chosen = world({ balance: 3600 });
+    await post({ action: "issue", auth: AUTH });
+    expect(chosen.mints[0]?.["liveConnectConstraints"]).toEqual({ model: "models/gemini-4-live-translate" });
+
+    process.env.GEMINI_LIVE_MODEL = "not-a-model";
+    const ignored = world({ balance: 3600 });
+    await post({ action: "issue", auth: AUTH });
+    expect(ignored.mints[0]?.["liveConnectConstraints"]).toEqual({
+      model: "models/gemini-3.5-live-translate-preview",
+    });
   });
 
   it("calls a missing setup a setup problem, not a retryable outage", async () => {

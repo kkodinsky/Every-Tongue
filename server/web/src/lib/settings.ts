@@ -1,4 +1,5 @@
 import { faderToLinearVolume, linearVolumeToFader } from "./audioMath";
+import { allowlistedGeminiLiveModel, type GeminiLiveModelId } from "./geminiModels";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "./noiseGate";
 import { generateRemoteKey, isValidRemoteKey } from "./remoteAuth";
 import { generateRoomCode, normalizeRoomCode } from "./signaling";
@@ -39,6 +40,9 @@ const KEYS = {
   geminiGlossary: "geminiGlossary",
   geminiGlossaryName: "geminiGlossaryName",
   interpreterInRoom: "interpreterInRoom",
+  /// Which Live translate model a session opens. Absent means the deployment
+  /// default (3.5 unless VITE_GEMINI_LIVE_MODEL names another allowlisted id).
+  geminiLiveModel: "geminiLiveModel",
   listenersEnabled: "listenersEnabled",
   fixedRoomCode: "fixedRoomCode",
   wifiSsid: "wifiSsid",
@@ -511,6 +515,23 @@ export class Settings {
   set interpreterInRoom(value: boolean) {
     if (value) this.storage.setItem(KEYS.interpreterInRoom, "true");
     else this.storage.removeItem(KEYS.interpreterInRoom);
+  }
+
+  /// The Live translate model saved for this console, or null when nothing
+  /// allowlisted is stored.
+  ///
+  /// Null — absent, blank, or an id this build does not know — means "use the
+  /// deployment default". An unknown id is left in storage: it may be a newer
+  /// build's choice, and writing the default back would sync that revert to
+  /// every other machine. The setter only writes an allowlisted id, and
+  /// clears the key when handed null or anything else.
+  get geminiLiveModel(): GeminiLiveModelId | null {
+    return allowlistedGeminiLiveModel(this.storage.getItem(KEYS.geminiLiveModel));
+  }
+  set geminiLiveModel(value: string | null) {
+    const id = value === null ? null : allowlistedGeminiLiveModel(value);
+    if (id === null) this.storage.removeItem(KEYS.geminiLiveModel);
+    else this.storage.setItem(KEYS.geminiLiveModel, id);
   }
 
   /// Filename the glossary was loaded from, for the Settings state line.

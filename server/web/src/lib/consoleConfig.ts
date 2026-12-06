@@ -53,6 +53,11 @@ export const SYNCED_KEYS = [
   // Whether the church runs a human interpreter on stage. A fact about how this
   // congregation holds a service, true on any laptop at the desk.
   "interpreterInRoom",
+  // Which Live translate model this church runs. Not a secret — it is a model
+  // id — and a second laptop should open the same one. Absent on a church row
+  // from before the picker means the deployment default, which is what that
+  // church was already running.
+  "geminiLiveModel",
   "listenersEnabled",
   "fixedRoomCode",
   // How many languages phones may ask this church to start. Spendable on the

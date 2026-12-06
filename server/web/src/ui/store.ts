@@ -12,7 +12,7 @@ import { RemoteControl } from "../channel/remoteControl";
 import { SignalClient, SignalError, type RoomFeed } from "../lib/signaling";
 import { GeminiChannel, type IncludedGrant } from "../channel/geminiChannel";
 import { OutputRouter } from "../channel/outputRouter";
-import { GEMINI_TARGETS, geminiTargetName, isGeminiTarget } from "../lib/geminiLive";
+import { defaultGeminiLiveModel, GEMINI_TARGETS, geminiTargetName, isGeminiTarget } from "../lib/geminiLive";
 import { billingEnabled, CONTACT_EMAIL } from "../lib/site";
 import { withinMs } from "../lib/timing";
 import { feedViews, outputTelemetry, type FeedFacts } from "../lib/consoleView";
@@ -472,7 +472,14 @@ export class AppStore {
         const response = await fetch("/api/gemini-token", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "issue", auth }),
+          body: JSON.stringify({
+            action: "issue",
+            auth,
+            // The model this feed will put in its setup message. The server
+            // locks the token to it, and falls back to the deployment default
+            // if it is not on the allowlist — so this must already be resolved.
+            model: this.settings.geminiLiveModel ?? defaultGeminiLiveModel(),
+          }),
           // A request that hangs would leave the feed "connecting" for good:
           // the channel's own watchdog is not armed until the socket is up.
           signal: AbortSignal.timeout(15_000),
@@ -1659,6 +1666,7 @@ export class AppStore {
       glossary: this.settings.geminiGlossary,
       captionLines: this.settings.captionLineCount,
       interpreterInRoom: this.settings.interpreterInRoom,
+      model: () => this.settings.geminiLiveModel ?? defaultGeminiLiveModel(),
       onDiag: (message) => {
         this.errorLog.record(this.now(), "state", message);
         this.emit();
@@ -1705,6 +1713,7 @@ export class AppStore {
       label: geminiTargetName(language),
       glossary: this.settings.geminiGlossary,
       captionLines: this.settings.captionLineCount,
+      model: () => this.settings.geminiLiveModel ?? defaultGeminiLiveModel(),
       onDiag: (message) => {
         this.errorLog.record(this.now(), "state", `on request: ${message}`);
         this.emit();

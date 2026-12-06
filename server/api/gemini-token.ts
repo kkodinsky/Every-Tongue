@@ -23,10 +23,21 @@
 /// then no token delivered — and that is decided here, never by the client.
 ///
 /// The token is honoured only on the BidiGenerateContentConstrained endpoint
-/// (see web/src/lib/geminiLive.ts); its model is locked to ours.
+/// (see web/src/lib/geminiLive.ts). Its model is locked to an allowlisted Live
+/// translate id: the one the console asked for, or this deployment's default
+/// when the request omits it or names anything else. The constraint never
+/// receives an arbitrary string.
 ///
-/// Inlined helpers, no imports: every file under api/ builds as its own
-/// function, and a shared module without a handler breaks the bundle.
+/// Inlined helpers, one import: every file under api/ builds as its own
+/// function, and a shared module inside api/ without a handler breaks the
+/// bundle. The allowlist lives in web/src/lib/geminiModels.ts, outside api/,
+/// so this function bundles it in rather than deploying it as a route.
+
+import {
+  allowlistedGeminiLiveModel,
+  GEMINI_LIVE_MODEL_DEFAULT,
+  type GeminiLiveModelId,
+} from "../web/src/lib/geminiModels";
 
 /// One session's slice: Gemini's own connection lifetime, so a continuously
 /// running feed reconnects (goAway) about when its slice runs out anyway.
@@ -74,7 +85,17 @@ function envPositiveInt(name: string, fallback: number): number {
   const n = Number(raw);
   return Number.isInteger(n) && n >= 1 ? n : fallback;
 }
-const GEMINI_LIVE_MODEL = "models/gemini-3.5-live-translate-preview";
+
+/// The model a token is locked to. The console's choice when it is on the
+/// allowlist; otherwise the deployment default (`GEMINI_LIVE_MODEL`, or 3.5
+/// when that is unset or not on the list). A request that names something
+/// else does not fail the mint — a congregation mid-service still gets a
+/// token — and the foreign string is never forwarded to Google.
+function modelForToken(requested: unknown): GeminiLiveModelId {
+  const chosen = typeof requested === "string" ? allowlistedGeminiLiveModel(requested) : null;
+  if (chosen) return chosen;
+  return allowlistedGeminiLiveModel(process.env.GEMINI_LIVE_MODEL) ?? GEMINI_LIVE_MODEL_DEFAULT;
+}
 
 function bad(error: string, status = 400): Response {
   return Response.json({ error }, { status });
@@ -174,7 +195,7 @@ async function rpc(sb: { url: string; service: string }, fn: string, args: objec
   return res.json();
 }
 
-async function mintGeminiToken(key: string, seconds: number): Promise<string | null> {
+async function mintGeminiToken(key: string, seconds: number, model: GeminiLiveModelId): Promise<string | null> {
   const now = Date.now();
   const res = await fetch("https://generativelanguage.googleapis.com/v1beta/auth_tokens", {
     method: "POST",
@@ -183,7 +204,7 @@ async function mintGeminiToken(key: string, seconds: number): Promise<string | n
       uses: 1,
       expireTime: new Date(now + seconds * 1000).toISOString(),
       newSessionExpireTime: new Date(now + OPEN_WINDOW_SECONDS * 1000).toISOString(),
-      liveConnectConstraints: { model: GEMINI_LIVE_MODEL },
+      liveConnectConstraints: { model },
     }),
     signal: AbortSignal.timeout(OUTSIDE_TIMEOUT_MS),
   });
@@ -265,7 +286,7 @@ export async function POST(request: Request): Promise<Response> {
     // pay again for every attempt through an outage.
     let token: string | null = null;
     try {
-      token = await mintGeminiToken(geminiKey, granted);
+      token = await mintGeminiToken(geminiKey, granted, modelForToken(body["model"]));
     } catch {
       token = null;
     }

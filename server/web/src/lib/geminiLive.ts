@@ -10,8 +10,25 @@
 /// PCM16 @16 kHz; audio out is PCM16 @24 kHz.
 
 import type { Language } from "./languages";
+import {
+  GEMINI_LIVE_MODEL_DEFAULT,
+  resolveGeminiLiveModel,
+  type GeminiLiveModelId,
+} from "./geminiModels";
 
-export const GEMINI_LIVE_MODEL = "models/gemini-3.5-live-translate-preview";
+/// The model a session uses when nobody has chosen one and the deployment has
+/// not named another allowlisted id. Kept as the field-verified baseline:
+/// `buildGeminiSetup` with no model argument still sends this, which is what
+/// every session sent before the picker existed.
+export const GEMINI_LIVE_MODEL = GEMINI_LIVE_MODEL_DEFAULT;
+
+/// The console's default when Settings has no model saved. `VITE_GEMINI_LIVE_MODEL`
+/// at build time, when that value is on the allowlist; otherwise 3.5. A
+/// function so a test can stub the variable, same as `billingEnabled`.
+export function defaultGeminiLiveModel(): GeminiLiveModelId {
+  const raw = import.meta.env.VITE_GEMINI_LIVE_MODEL;
+  return resolveGeminiLiveModel(typeof raw === "string" ? raw : undefined);
+}
 
 export const GEMINI_WS_URL =
   "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";

@@ -2,7 +2,8 @@ import { channelOptions, resolveDevice, type AudioDeviceInfo } from "../../chann
 import { joinHost, LISTEN_PATH, pairingBase, qrElement } from "../../lib/joinQr";
 import { pairingUrl } from "../../lib/remoteAuth";
 import { DBFS_FLOOR, faderLabel, HOUSE_TRIM_DB } from "../../lib/audioMath";
-import { GEMINI_TARGETS, isGeminiTarget } from "../../lib/geminiLive";
+import { defaultGeminiLiveModel, GEMINI_TARGETS, isGeminiTarget } from "../../lib/geminiLive";
+import { GEMINI_LIVE_MODELS } from "../../lib/geminiModels";
 import { checkGlossaryFile, formatGlossarySize, GLOSSARY_ACCEPT } from "../../lib/glossaryFile";
 import { outputChannelOptions } from "../../lib/outputChannels";
 import { ON_DEMAND_LIMIT_MAX, SLOT_COUNT, type ChannelSlot } from "../../lib/settings";
@@ -65,6 +66,7 @@ export class SettingsScreen implements Screen {
   /// here (not in settings) — it's screen state, not configuration.
   private glossaryError: string | null = null;
   private geminiKeyPicker!: KeyPicker;
+  private modelSelect!: HTMLSelectElement;
   private keySyncBlock!: HTMLElement;
   private keySyncHint!: HTMLElement;
   private keySyncPass!: HTMLInputElement;
@@ -409,6 +411,16 @@ export class SettingsScreen implements Screen {
         this.store.emit();
       },
     });
+    // Setup, not an operating control: the model is part of the session's
+    // setup message, so a change waits for the next Go Live. Disabled while a
+    // session is up, same as the key, because a reconnect would otherwise
+    // switch models under a service nobody asked to switch.
+    this.modelSelect = el("select", {
+      onchange: (e) => {
+        s.geminiLiveModel = (e.target as HTMLSelectElement).value;
+        this.store.emit();
+      },
+    });
     // The church runs a human stage interpreter, taking turns with the speaker.
     // This asks the model, in prose, not to translate what the interpreter has
     // already said — a second attempt at what `echoTargetLanguage: false`
@@ -506,6 +518,14 @@ export class SettingsScreen implements Screen {
           "encrypted backup below, sealed under a passphrase that stays with your organization.",
       ]),
       this.geminiKeyPicker.element,
+      el("div", { class: "field" }, [
+        el("label", {}, ["Translation model"]),
+        this.modelSelect,
+        el("label", { class: "hint" }, [
+          "Which Gemini model translates. Leave this on the default unless you mean to change it. " +
+            "Takes effect at the next Go Live.",
+        ]),
+      ]),
       this.keySyncBlock,
     ]);
 
@@ -1051,6 +1071,18 @@ export class SettingsScreen implements Screen {
     this.glossaryClear.style.display = glossary ? "" : "none";
     this.glossaryClear.disabled = active;
     this.geminiKeyPicker.update(active);
+    const modelDefault = defaultGeminiLiveModel();
+    this.fillOptions(
+      this.modelSelect,
+      GEMINI_LIVE_MODELS.map((model) => ({
+        value: model.id,
+        label: model.id === modelDefault ? `${model.label} (default)` : model.label,
+      })),
+    );
+    // An absent or unknown saved id reads as null and shows the default,
+    // without writing that default back over a newer build's choice.
+    this.modelSelect.value = s.geminiLiveModel ?? modelDefault;
+    this.modelSelect.disabled = active;
 
     // Unconditional: every session is a set of feeds now. This used to be
     // gated on the engine being multi-feed.

@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   buildAudioChunk,
   buildGeminiSetup,
   composeSystemInstruction,
+  defaultGeminiLiveModel,
   floatToPcm16Base64,
+  GEMINI_LIVE_MODEL,
   INTERPRETER_INSTRUCTION,
   geminiTargetName,
   geminiTokenWsUrl,
@@ -13,8 +15,35 @@ import {
   pcm16Base64ToFloat,
   planReconnect,
 } from "./geminiLive";
+import { resolveGeminiLiveModel } from "./geminiModels";
 
 describe("buildGeminiSetup", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("sends the 3.5 preview when nothing has chosen a model", () => {
+    const setup = buildGeminiSetup("ru") as { setup: { model: string } };
+    expect(setup.setup.model).toBe("models/gemini-3.5-live-translate-preview");
+    expect(GEMINI_LIVE_MODEL).toBe("models/gemini-3.5-live-translate-preview");
+    expect(defaultGeminiLiveModel()).toBe("models/gemini-3.5-live-translate-preview");
+  });
+
+  it("puts the selected model in the setup message", () => {
+    const selected = resolveGeminiLiveModel("models/gemini-4-live-translate");
+    const setup = buildGeminiSetup("ru", selected) as { setup: { model: string } };
+    expect(setup.setup.model).toBe("models/gemini-4-live-translate");
+  });
+
+  it("keeps 3.5 when the client default is unset or not on the allowlist", () => {
+    vi.stubEnv("VITE_GEMINI_LIVE_MODEL", "");
+    expect(defaultGeminiLiveModel()).toBe("models/gemini-3.5-live-translate-preview");
+    vi.stubEnv("VITE_GEMINI_LIVE_MODEL", "models/not-a-live-model");
+    expect(defaultGeminiLiveModel()).toBe("models/gemini-3.5-live-translate-preview");
+    vi.stubEnv("VITE_GEMINI_LIVE_MODEL", "gemini-4-live-translate");
+    expect(defaultGeminiLiveModel()).toBe("models/gemini-4-live-translate");
+  });
+
   it("puts the transcription flags at the TOP level, not in generationConfig", () => {
     // The live socket closes 1007 when these sit inside generationConfig —
     // verified against the preview model 2026-07-31. This test pins the shape

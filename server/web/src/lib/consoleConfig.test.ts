@@ -40,6 +40,12 @@ describe("what a church's config carries", () => {
   // A device id means nothing in another browser and names nothing on another
   // laptop. Syncing one would point a fresh machine at a device that does not
   // exist and call it configured.
+  it("carries the translation model, which is not a secret", () => {
+    expect(SYNCED_KEYS).toContain("geminiLiveModel");
+    const storage = fakeStorage({ geminiLiveModel: "models/gemini-4-live-translate" });
+    expect(snapshotConfig(storage).geminiLiveModel).toBe("models/gemini-4-live-translate");
+  });
+
   it("never carries a device id", () => {
     expect(SYNCED_KEYS).not.toContain("inputDeviceId");
     expect(SYNCED_KEYS).not.toContain("outputDeviceId");
