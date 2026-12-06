@@ -705,12 +705,14 @@ describe("GeminiChannel setup model", () => {
     return (JSON.parse(sent!) as { setup: { model: string } }).setup.model;
   }
 
-  it("sends the 3.5 preview when nothing is selected", async () => {
-    expect(await setupModel()).toBe("models/gemini-3.5-live-translate-preview");
+  it("sends Gemini 4 when nothing is selected", async () => {
+    expect(await setupModel()).toBe("models/gemini-4-live-translate");
   });
 
-  it("sends the selected model, and the default when the selection is not allowlisted", async () => {
-    expect(await setupModel(() => "models/gemini-4-live-translate")).toBe("models/gemini-4-live-translate");
-    expect(await setupModel(() => "models/not-a-live-model")).toBe("models/gemini-3.5-live-translate-preview");
+  it("sends an explicit 3.5 choice, and Gemini 4 when the selection is not allowlisted", async () => {
+    expect(await setupModel(() => "models/gemini-3.5-live-translate-preview")).toBe(
+      "models/gemini-3.5-live-translate-preview",
+    );
+    expect(await setupModel(() => "models/not-a-live-model")).toBe("models/gemini-4-live-translate");
   });
 });

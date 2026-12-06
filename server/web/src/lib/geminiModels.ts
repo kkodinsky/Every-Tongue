@@ -7,12 +7,15 @@
 /// the session stays on the default, and the token endpoint never forwards an
 /// arbitrary string into `liveConnectConstraints`.
 ///
-/// The default is the preview this deployment has run since 2026-07-31.
-/// Confirmed against Google's Gemini API docs on 2026-12-06:
-/// - `gemini-3.5-live-translate-preview` — the preview Live translate model.
-/// - `gemini-4-live-translate` — the stable Live translate model. Google's
-///   model page says to replace the 3.5 id with this one and that no other
-///   code changes are required; it uses the same `translationConfig` setup.
+/// The default is Gemini 4 (Kyler, 2026-12-06). Nothing saved still means
+/// this id. An explicit saved 3.5 stays 3.5.
+/// Confirmed against Google's Gemini API docs on 2026-12-06, and the same id
+/// draft PR #81 uses:
+/// - `gemini-4-live-translate` — stable Live translate. Google's model page
+///   says replacing the 3.5 id is the only change; the `translationConfig`
+///   setup is the same. Whether it accepts `contextWindowCompression` is not
+///   confirmed; a 1007 still drops that one field and retries.
+/// - `gemini-3.5-live-translate-preview` — the previous default, still selectable.
 ///
 /// Ids are the Live API resource names (`models/…`), which is what the setup
 /// message and `liveConnectConstraints` both take.
@@ -24,7 +27,7 @@ export const GEMINI_LIVE_MODELS = [
 
 export type GeminiLiveModelId = (typeof GEMINI_LIVE_MODELS)[number]["id"];
 
-export const GEMINI_LIVE_MODEL_DEFAULT: GeminiLiveModelId = "models/gemini-3.5-live-translate-preview";
+export const GEMINI_LIVE_MODEL_DEFAULT: GeminiLiveModelId = "models/gemini-4-live-translate";
 
 const ALLOWED = new Set<string>(GEMINI_LIVE_MODELS.map((model) => model.id));
 
@@ -41,7 +44,7 @@ export function allowlistedGeminiLiveModel(raw: string | null | undefined): Gemi
   return ALLOWED.has(id) ? (id as GeminiLiveModelId) : null;
 }
 
-/// `raw` when it is on the allowlist, otherwise `fallback` (3.5 when omitted).
+/// `raw` when it is on the allowlist, otherwise `fallback` (Gemini 4 when omitted).
 export function resolveGeminiLiveModel(
   raw: string | null | undefined,
   fallback: GeminiLiveModelId = GEMINI_LIVE_MODEL_DEFAULT,

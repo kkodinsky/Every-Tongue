@@ -1827,15 +1827,20 @@ describe("SettingsScreen translation model", () => {
     document.body.replaceChildren();
   });
 
-  it("shows 3.5 as the default when nothing is saved", () => {
-    const { root } = mount();
+  it("shows Gemini 4 as the default when nothing is saved, and keeps an explicit 3.5", () => {
+    const { root, store, screen } = mount();
     const select = modelSelect(root);
-    expect(select.value).toBe("models/gemini-3.5-live-translate-preview");
-    expect(select.selectedOptions[0]?.textContent).toBe("Gemini 3.5 Live Translate (default)");
+    expect(select.value).toBe("models/gemini-4-live-translate");
+    expect(select.selectedOptions[0]?.textContent).toBe("Gemini 4 Live Translate (default)");
     expect([...select.options].map((option) => option.value)).toEqual([
       "models/gemini-3.5-live-translate-preview",
       "models/gemini-4-live-translate",
     ]);
+    select.value = "models/gemini-3.5-live-translate-preview";
+    select.dispatchEvent(new Event("change"));
+    expect(store.settings.geminiLiveModel).toBe("models/gemini-3.5-live-translate-preview");
+    screen.update();
+    expect(modelSelect(root).value).toBe("models/gemini-3.5-live-translate-preview");
   });
 
   it("saves a chosen model and leaves an unknown stored id untouched", () => {
@@ -1847,7 +1852,7 @@ describe("SettingsScreen translation model", () => {
 
     store.settings.storage.setItem("geminiLiveModel", "models/gemini-9-live-translate");
     screen.update();
-    expect(modelSelect(root).value).toBe("models/gemini-3.5-live-translate-preview");
+    expect(modelSelect(root).value).toBe("models/gemini-4-live-translate");
     expect(store.settings.storage.getItem("geminiLiveModel")).toBe("models/gemini-9-live-translate");
   });
 });

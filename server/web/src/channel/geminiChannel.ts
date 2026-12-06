@@ -98,7 +98,7 @@ export interface GeminiDeps {
   interpreterInRoom?: boolean;
   /// Which Live translate model to open, read at connect time like the key.
   /// Absent, blank, or not on the allowlist means the deployment default
-  /// (3.5 unless VITE_GEMINI_LIVE_MODEL names another allowlisted id). The
+  /// (Gemini 4 unless VITE_GEMINI_LIVE_MODEL names another allowlisted id). The
   /// setup message never carries a string that is not on the allowlist.
   model?: () => string | null;
   onDiag?: (message: string) => void;

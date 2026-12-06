@@ -25,8 +25,9 @@ serve the same paths:
 | **Remote** — `/remote` | The same instrument on a phone or tablet paired to one console. |
 
 Translation is **Gemini Live** (`server/web/src/lib/geminiLive.ts`), one engine.
-The model the included-time path locks to is
-`models/gemini-3.5-live-translate-preview` (`server/api/gemini-token.ts`).
+The model the included-time path locks to, when a console has not chosen one, is
+`models/gemini-4-live-translate` (`server/web/src/lib/geminiModels.ts`).
+`models/gemini-3.5-live-translate-preview` stays selectable in Settings.
 A church or an event uses a Google AI Studio key of its own, saved in the browser
 (Settings → API key). That key goes from the console to Google. It is not an
 environment variable.

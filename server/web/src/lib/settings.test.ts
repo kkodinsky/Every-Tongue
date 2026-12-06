@@ -136,7 +136,7 @@ describe("Settings", () => {
     expect(new Settings(storage).geminiGlossaryName).toBeNull();
   });
 
-  it("has no saved translation model until one is chosen, which is the 3.5 default", () => {
+  it("has no saved translation model until one is chosen, so the deployment default applies", () => {
     const storage = fakeStorage();
     expect(new Settings(storage).geminiLiveModel).toBeNull();
   });
@@ -147,6 +147,8 @@ describe("Settings", () => {
     settings.geminiLiveModel = "gemini-4-live-translate";
     expect(storage.getItem("geminiLiveModel")).toBe("models/gemini-4-live-translate");
     expect(new Settings(storage).geminiLiveModel).toBe("models/gemini-4-live-translate");
+    settings.geminiLiveModel = "models/gemini-3.5-live-translate-preview";
+    expect(new Settings(storage).geminiLiveModel).toBe("models/gemini-3.5-live-translate-preview");
 
     settings.geminiLiveModel = "models/not-real";
     expect(storage.getItem("geminiLiveModel")).toBeNull();

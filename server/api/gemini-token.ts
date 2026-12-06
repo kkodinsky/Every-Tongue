@@ -87,7 +87,7 @@ function envPositiveInt(name: string, fallback: number): number {
 }
 
 /// The model a token is locked to. The console's choice when it is on the
-/// allowlist; otherwise the deployment default (`GEMINI_LIVE_MODEL`, or 3.5
+/// allowlist; otherwise the deployment default (`GEMINI_LIVE_MODEL`, or Gemini 4
 /// when that is unset or not on the list). A request that names something
 /// else does not fail the mint — a congregation mid-service still gets a
 /// token — and the foreign string is never forwarded to Google.

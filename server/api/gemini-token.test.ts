@@ -112,7 +112,7 @@ describe("POST /api/gemini-token", () => {
     const window = (Date.parse(String(mint["expireTime"])) - Date.now()) / 1000;
     expect(window).toBeGreaterThan(10 * 60 - 5);
     expect(window).toBeLessThanOrEqual(10 * 60);
-    expect(mint["liveConnectConstraints"]).toEqual({ model: "models/gemini-3.5-live-translate-preview" });
+    expect(mint["liveConnectConstraints"]).toEqual({ model: "models/gemini-4-live-translate" });
     expect(state.rpcs.every((r) => r.key === "service")).toBe(true);
     // One trial granted, one counted.
     expect(state.store.get(`gt:trials:${new Date().toISOString().slice(0, 10)}`)).toBe(1);
@@ -374,22 +374,24 @@ describe("POST /api/gemini-token", () => {
     });
     expect(res.status).toBe(200);
     expect(state.mints[0]?.["liveConnectConstraints"]).toEqual({
-      model: "models/gemini-3.5-live-translate-preview",
+      model: "models/gemini-4-live-translate",
     });
     expect(JSON.stringify(state.mints[0])).not.toContain("evil");
   });
 
   it("uses GEMINI_LIVE_MODEL when the request names nothing, and ignores an invalid override", async () => {
-    process.env.GEMINI_LIVE_MODEL = "models/gemini-4-live-translate";
+    process.env.GEMINI_LIVE_MODEL = "models/gemini-3.5-live-translate-preview";
     const chosen = world({ balance: 3600 });
     await post({ action: "issue", auth: AUTH });
-    expect(chosen.mints[0]?.["liveConnectConstraints"]).toEqual({ model: "models/gemini-4-live-translate" });
+    expect(chosen.mints[0]?.["liveConnectConstraints"]).toEqual({
+      model: "models/gemini-3.5-live-translate-preview",
+    });
 
     process.env.GEMINI_LIVE_MODEL = "not-a-model";
     const ignored = world({ balance: 3600 });
     await post({ action: "issue", auth: AUTH });
     expect(ignored.mints[0]?.["liveConnectConstraints"]).toEqual({
-      model: "models/gemini-3.5-live-translate-preview",
+      model: "models/gemini-4-live-translate",
     });
   });
 

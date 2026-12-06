@@ -17,13 +17,12 @@ import {
 } from "./geminiModels";
 
 /// The model a session uses when nobody has chosen one and the deployment has
-/// not named another allowlisted id. Kept as the field-verified baseline:
-/// `buildGeminiSetup` with no model argument still sends this, which is what
-/// every session sent before the picker existed.
+/// not named another allowlisted id. Gemini 4. `buildGeminiSetup` with no
+/// model argument sends this. An explicit 3.5 still has to be passed in.
 export const GEMINI_LIVE_MODEL = GEMINI_LIVE_MODEL_DEFAULT;
 
 /// The console's default when Settings has no model saved. `VITE_GEMINI_LIVE_MODEL`
-/// at build time, when that value is on the allowlist; otherwise 3.5. A
+/// at build time, when that value is on the allowlist; otherwise Gemini 4. A
 /// function so a test can stub the variable, same as `billingEnabled`.
 export function defaultGeminiLiveModel(): GeminiLiveModelId {
   const raw = import.meta.env.VITE_GEMINI_LIVE_MODEL;

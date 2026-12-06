@@ -41,7 +41,7 @@ const KEYS = {
   geminiGlossaryName: "geminiGlossaryName",
   interpreterInRoom: "interpreterInRoom",
   /// Which Live translate model a session opens. Absent means the deployment
-  /// default (3.5 unless VITE_GEMINI_LIVE_MODEL names another allowlisted id).
+  /// default (Gemini 4 unless VITE_GEMINI_LIVE_MODEL names another allowlisted id).
   geminiLiveModel: "geminiLiveModel",
   listenersEnabled: "listenersEnabled",
   fixedRoomCode: "fixedRoomCode",

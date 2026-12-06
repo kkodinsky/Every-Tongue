@@ -22,26 +22,26 @@ describe("buildGeminiSetup", () => {
     vi.unstubAllEnvs();
   });
 
-  it("sends the 3.5 preview when nothing has chosen a model", () => {
+  it("sends Gemini 4 when nothing has chosen a model", () => {
     const setup = buildGeminiSetup("ru") as { setup: { model: string } };
-    expect(setup.setup.model).toBe("models/gemini-3.5-live-translate-preview");
-    expect(GEMINI_LIVE_MODEL).toBe("models/gemini-3.5-live-translate-preview");
-    expect(defaultGeminiLiveModel()).toBe("models/gemini-3.5-live-translate-preview");
-  });
-
-  it("puts the selected model in the setup message", () => {
-    const selected = resolveGeminiLiveModel("models/gemini-4-live-translate");
-    const setup = buildGeminiSetup("ru", selected) as { setup: { model: string } };
     expect(setup.setup.model).toBe("models/gemini-4-live-translate");
+    expect(GEMINI_LIVE_MODEL).toBe("models/gemini-4-live-translate");
+    expect(defaultGeminiLiveModel()).toBe("models/gemini-4-live-translate");
   });
 
-  it("keeps 3.5 when the client default is unset or not on the allowlist", () => {
+  it("puts an explicit 3.5 choice in the setup message", () => {
+    const selected = resolveGeminiLiveModel("models/gemini-3.5-live-translate-preview");
+    const setup = buildGeminiSetup("ru", selected) as { setup: { model: string } };
+    expect(setup.setup.model).toBe("models/gemini-3.5-live-translate-preview");
+  });
+
+  it("keeps Gemini 4 when the client default is unset or not on the allowlist", () => {
     vi.stubEnv("VITE_GEMINI_LIVE_MODEL", "");
-    expect(defaultGeminiLiveModel()).toBe("models/gemini-3.5-live-translate-preview");
-    vi.stubEnv("VITE_GEMINI_LIVE_MODEL", "models/not-a-live-model");
-    expect(defaultGeminiLiveModel()).toBe("models/gemini-3.5-live-translate-preview");
-    vi.stubEnv("VITE_GEMINI_LIVE_MODEL", "gemini-4-live-translate");
     expect(defaultGeminiLiveModel()).toBe("models/gemini-4-live-translate");
+    vi.stubEnv("VITE_GEMINI_LIVE_MODEL", "models/not-a-live-model");
+    expect(defaultGeminiLiveModel()).toBe("models/gemini-4-live-translate");
+    vi.stubEnv("VITE_GEMINI_LIVE_MODEL", "gemini-3.5-live-translate-preview");
+    expect(defaultGeminiLiveModel()).toBe("models/gemini-3.5-live-translate-preview");
   });
 
   it("puts the transcription flags at the TOP level, not in generationConfig", () => {
