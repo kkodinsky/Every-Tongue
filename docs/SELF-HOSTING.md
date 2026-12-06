@@ -13,7 +13,9 @@ own key, for free.
 On the computer at the sound desk:
 
 1. Install [Node.js](https://nodejs.org) 22 or newer.
-2. Download this repository and open a terminal in its `server` folder.
+2. Download this repository (on https://github.com/kkodinsky/Every-Tongue, the
+   green **Code** button, then **Download ZIP**, and unzip it) and open a
+   terminal in its `server` folder.
 3. Run:
 
    ```bash

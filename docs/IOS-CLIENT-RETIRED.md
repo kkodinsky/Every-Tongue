@@ -46,8 +46,7 @@ version, lldb's injected bootstrap aborted in `_xpc_early_init` before `main`
 ran. `debugEnabled: false` in the scheme (`project.yml`) was baked in so
 `xcodegen generate` could not resurrect it.
 
-The longer records stay in `docs/superpowers/plans/2026-07-17-translation-milestone.md`
-and `docs/superpowers/specs/2026-07-17-translation-milestone-design.md`.
+The longer planning records were not carried into this repository.
 
 ## If an iOS client is ever wanted again
 

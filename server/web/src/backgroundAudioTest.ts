@@ -263,7 +263,7 @@ function applyMediaSession(): void {
   }
   nav.mediaSession.metadata = new MediaMetadata({
     title: "Background audio spike",
-    artist: "ChurchLiveTranslate",
+    artist: "Every Tongue",
   });
   for (const action of ["play", "pause"] as const) {
     try {

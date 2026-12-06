@@ -1,4 +1,4 @@
-# ChurchLiveTranslate (Every Tongue)
+# Every Tongue
 
 ## Design system
 
