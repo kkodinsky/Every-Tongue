@@ -1,9 +1,9 @@
 /// Gemini Live translate models this console will open a session on.
 ///
-/// One list, read by Settings, by the own-key setup message, and by
-/// `/api/gemini-token` (which imports this file from outside `api/`, because a
-/// helper inside `api/` is deployed as its own function and breaks the bundle).
-/// Adding a model is one entry here. Anything not on the list is ignored:
+/// One list, read by Settings and by the own-key setup message.
+/// `/api/gemini-token` cannot import it (each api/ file deploys as an
+/// unbundled function), so it keeps a copy: adding a model is one entry here
+/// and the same id in GEMINI_LIVE_MODEL_IDS there; a test fails if they differ. Anything not on the list is ignored:
 /// the session stays on the default, and the token endpoint never forwards an
 /// arbitrary string into `liveConnectConstraints`.
 ///
