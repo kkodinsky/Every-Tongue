@@ -28,16 +28,30 @@
 /// when the request omits it or names anything else. The constraint never
 /// receives an arbitrary string.
 ///
-/// Inlined helpers, one import: every file under api/ builds as its own
-/// function, and a shared module inside api/ without a handler breaks the
-/// bundle. The allowlist lives in web/src/lib/geminiModels.ts, outside api/,
-/// so this function bundles it in rather than deploying it as a route.
+/// Inlined helpers, no local imports: every file under api/ builds as its own
+/// unbundled ESM function. A shared module inside api/ without a handler
+/// breaks the build, and an import from outside api/ (as tried with
+/// `../web/src/lib/geminiModels` on 2026-12-09) is not resolvable at run time:
+/// every request failed with ERR_MODULE_NOT_FOUND. So the allowlist is copied
+/// here; gemini-token.test.ts fails if it drifts from web/src/lib/geminiModels.ts.
 
-import {
-  allowlistedGeminiLiveModel,
-  GEMINI_LIVE_MODEL_DEFAULT,
-  type GeminiLiveModelId,
-} from "../web/src/lib/geminiModels";
+/// Keep in step with GEMINI_LIVE_MODELS in web/src/lib/geminiModels.ts.
+export const GEMINI_LIVE_MODEL_IDS = [
+  "models/gemini-3.5-live-translate-preview",
+  "models/gemini-4-live-translate",
+] as const;
+type GeminiLiveModelId = (typeof GEMINI_LIVE_MODEL_IDS)[number];
+export const GEMINI_LIVE_MODEL_DEFAULT: GeminiLiveModelId = "models/gemini-4-live-translate";
+const ALLOWED_MODELS = new Set<string>(GEMINI_LIVE_MODEL_IDS);
+
+/// The allowlisted resource name for `raw` (resource name or bare id), or null.
+function allowlistedGeminiLiveModel(raw: string | null | undefined): GeminiLiveModelId | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const id = trimmed.startsWith("models/") ? trimmed : `models/${trimmed}`;
+  return ALLOWED_MODELS.has(id) ? (id as GeminiLiveModelId) : null;
+}
 
 /// One session's slice: Gemini's own connection lifetime, so a continuously
 /// running feed reconnects (goAway) about when its slice runs out anyway.
