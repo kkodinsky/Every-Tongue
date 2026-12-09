@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { POST } from "./gemini-token";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { GEMINI_LIVE_MODELS, GEMINI_LIVE_MODEL_DEFAULT as WEB_DEFAULT } from "../web/src/lib/geminiModels";
+import { GEMINI_LIVE_MODEL_DEFAULT, GEMINI_LIVE_MODEL_IDS, POST } from "./gemini-token";
 
 const post = (body: unknown) =>
   POST(
@@ -405,5 +408,23 @@ describe("POST /api/gemini-token", () => {
     process.env.UPSTASH_REDIS_REST_URL = "https://redis.example.com";
     world({ balance: 3600, schema: false });
     expect((await post({ action: "issue", auth: AUTH })).status).toBe(501);
+  });
+});
+
+describe("deployable as an unbundled function", () => {
+  it("keeps its model allowlist in step with web/src/lib/geminiModels.ts", () => {
+    expect([...GEMINI_LIVE_MODEL_IDS]).toEqual(GEMINI_LIVE_MODELS.map((model) => model.id));
+    expect(GEMINI_LIVE_MODEL_DEFAULT).toBe(WEB_DEFAULT);
+  });
+
+  it("has no relative imports in any api/ function (Vercel cannot resolve them at run time)", () => {
+    const dir = join(import.meta.dirname, ".");
+    const files = readdirSync(dir).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"));
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      const source = readFileSync(join(dir, file), "utf8");
+      expect(source, file).not.toMatch(/\bfrom\s+["']\.\.?\//);
+      expect(source, file).not.toMatch(/\bimport\s*\(\s*["']\.\.?\//);
+    }
   });
 });

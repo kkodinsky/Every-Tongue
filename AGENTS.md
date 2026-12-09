@@ -12,9 +12,11 @@
   engine, and WebRTC broadcast.
 - `server/api/` — standalone Vercel serverless functions (`signal.ts`,
   `gemini-token.ts`, `billing.ts`, `stripe-webhook.ts`). Each file under `api/`
-  deploys as its own function; do not add shared helper modules inside `api/`
-  (import shared pure modules from outside `api/`, such as
-  `../web/src/lib/geminiModels`).
+  deploys as its own unbundled ESM function. Keep every helper inlined in the
+  file: no shared modules inside `api/`, and no relative imports from outside
+  it either (`../web/src/lib/geminiModels` took `/api/gemini-token` down with
+  ERR_MODULE_NOT_FOUND; a test in `gemini-token.test.ts` now fails on any
+  relative import under `api/`).
 - `server/selfhost/` — standalone Node 22 server (`npm run selfhost`) with
   in-memory signalling for local or Docker self-hosting without Vercel, Redis,
   or Supabase.
