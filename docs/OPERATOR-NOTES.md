@@ -88,13 +88,16 @@ that phone only, never onto a headset channel — and drops it again once nobody
 is listening.
 
 Settings → Phones & QR code → **Let phones choose any language** turns this on
-or off. **On by default.** Each language a phone starts is another session
-billed to your own API key; switch it off to offer phones only the languages
-your desk is running.
+or off. **Off on a new console**, so phones are offered only the languages your
+desk is running until you turn it on. Each language a phone starts is another
+session billed to your own API key. A console that had phones switched on
+before this setting changed (and had not set the old on-request number to 0)
+starts with it on.
 
 How many may run *at the same time* is not a number you set: the console allows
 what this laptop should carry (the suggestion under Settings → Languages) less
 the languages your desk is running, so phones cannot overload it mid-service.
+If you had set a number for this before, it is never exceeded.
 
 While one is running, the Live screen shows it — a feed tile in ENGINE reading
 *on request · phones*, with the same state word and utterance count as your own
