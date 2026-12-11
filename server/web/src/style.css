@@ -91,43 +91,255 @@ body {
 }
 
 /* Settings is the same machine face as the Live rail: one chassis, sections
-   divided by hairlines and stamped in silkscreen, laid out as a 2×2 grid
-   (Translation | Audio over Preferences | API key). No document
-   headings — the stamp names the section, one dim line of prose explains
-   it, and the controls carry the rest. Inputs stay capped at 420px, so the
-   grid brings the density; nothing stretches to the viewport. These rules
-   sit after the .chassis-row base rules on purpose — the border overrides
-   win by source order, the same way .signal-chain's breakpoints do. */
-.settings-grid {
-  grid-template-columns: 1.15fr 1fr;
+   divided by hairlines and stamped in silkscreen. No document headings — the
+   stamp names the section, one line of prose explains it, and the controls
+   carry the rest.
+
+   Five sections stacked in the order an operator comes to do things
+   (Languages, Sound, Phones & QR code, Account & key, Remote control), with a
+   sticky index of their names down the left edge (2026-12-11). Inside a
+   section, two columns carry the density — the old 2×2 grid left one
+   quadrant nearly empty beside a long one. Inputs stay capped at 420px, so
+   nothing stretches to the viewport. */
+.settings-layout {
+  display: grid;
+  grid-template-columns: 188px minmax(0, 1fr);
 }
 
-.settings-grid > .chassis-section {
-  padding: 16px 20px 20px;
+.settings-index {
+  border-right: 1px solid var(--hairline);
+  padding: 16px 0;
 }
 
-.settings-grid > .chassis-section + .chassis-section {
-  border-left: none;
-  border-top: none;
+/* Under the sticky masthead, not behind it. */
+.settings-index ul {
+  position: sticky;
+  top: 84px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
 
-.settings-grid > .chassis-section:nth-child(even) {
-  border-left: 1px solid var(--hairline);
+.settings-index a {
+  display: block;
+  padding: 7px 16px 7px 18px;
+  border-left: 2px solid transparent;
+  font: 500 13px/1.35 var(--font-sans);
+  color: var(--muted);
+  text-decoration: none;
+  transition: color var(--t-state) var(--ease-out);
 }
 
-.settings-grid > .chassis-section:nth-child(n + 3) {
-  border-top: 1px solid var(--hairline);
+.settings-index a:hover {
+  color: var(--text);
+  border-left-color: var(--hairline-strong);
+}
+
+.settings-index a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.settings-section {
+  padding: 18px 22px 20px;
+  /* The index scrolls a section to the top; the masthead is sticky over it. */
+  scroll-margin-top: 76px;
+}
+
+.settings-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 36px;
+  align-items: start;
+}
+
+.settings-section .feed-grid {
+  align-items: start;
+  margin-bottom: 18px;
+}
+
+/* Settings' own reading sizes. The stamps are what an operator scans for, so
+   they take the readable muted ink here rather than --dim; hints are read,
+   so they clear 4.5:1 at a size that can be read from the desk. */
+.settings-section > .silkscreen {
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.settings-section .section-hint {
+  margin: 0 0 16px;
+  font-size: 13px;
+}
+
+.settings-section .hint {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.settings-section .switch-hint {
+  font-size: 13px;
+}
+
+.settings-section .switch-row {
+  margin-bottom: 0;
+}
+
+.switch-block {
+  margin-bottom: 16px;
+}
+
+.switch-block > .more {
+  margin-left: 16px;
+}
+
+/* Links in the console's own ink, underlined in the flame — never browser blue. */
+.settings-section a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-underline-offset: 2px;
+}
+
+.settings-section a:hover {
+  color: var(--signal);
+}
+
+/* A section-wide "More" sits between the section's line and its controls. */
+.settings-section > .more {
+  margin: -10px 0 14px;
+}
+
+/* The rest of a hint, folded. Quiet until asked: a small "More" in the
+   readable dim, the detail in the same hint type once open. */
+.more {
+  margin-top: 4px;
+  font: 400 12.5px/1.5 var(--font-sans);
+  color: var(--muted);
+  max-width: 560px;
+}
+
+.more > summary {
+  display: inline-block;
+  list-style: none;
+  cursor: pointer;
+  color: var(--dim-text);
+  font-size: 12px;
+  padding: 1px 0;
+}
+
+.more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.more > summary::before {
+  content: "▸ ";
+  color: var(--dim);
+}
+
+.more[open] > summary::before {
+  content: "▾ ";
+}
+
+.more > summary:hover {
+  color: var(--text);
+}
+
+.more > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.more-body {
+  padding: 2px 0 2px 12px;
+  border-left: 1px solid var(--hairline-strong);
+  margin: 4px 0 2px 4px;
+}
+
+/* "Pair a device" is a deliberate act behind a closed disclosure (it reveals
+   a key that can end a service), labelled like a field, not browser chrome. */
+.pairing-details > summary {
+  list-style: none;
+  cursor: pointer;
+  display: inline-block;
+  margin-top: 6px;
+  font: 500 13px/1.4 var(--font-sans);
+  color: var(--text);
+}
+
+.pairing-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.pairing-details > summary::before {
+  content: "▸ ";
+  color: var(--dim);
+}
+
+.pairing-details[open] > summary::before {
+  content: "▾ ";
+}
+
+.pairing-details > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.pairing-body .qr-plate {
+  width: max-content;
+  margin: 8px 0 4px;
+}
+
+@supports (interpolate-size: allow-keywords) {
+  .more {
+    interpolate-size: allow-keywords;
+  }
+
+  .more::details-content {
+    height: 0;
+    overflow: clip;
+    transition:
+      height var(--t-surface) var(--ease-out),
+      content-visibility var(--t-surface) allow-discrete;
+  }
+
+  .more[open]::details-content {
+    height: auto;
+  }
+}
+
+@media (max-width: 1180px) {
+  .settings-cols {
+    grid-template-columns: 1fr;
+  }
+  .settings-col + .settings-col {
+    margin-top: 14px;
+  }
 }
 
 @media (max-width: 880px) {
-  .settings-grid {
+  .settings-layout {
     grid-template-columns: 1fr;
   }
-  .settings-grid > .chassis-section:nth-child(even) {
-    border-left: none;
+  .settings-index {
+    border-right: none;
+    border-bottom: 1px solid var(--hairline);
+    padding: 8px 10px;
   }
-  .settings-grid > .chassis-section + .chassis-section {
-    border-top: 1px solid var(--hairline);
+  .settings-index ul {
+    position: static;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 4px;
+  }
+  .settings-index a {
+    border-left: none;
+    padding: 6px 8px;
+  }
+  .settings-index a:hover {
+    border-left-color: transparent;
   }
 }
 

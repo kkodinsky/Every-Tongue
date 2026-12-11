@@ -21,7 +21,7 @@ import type { Screen } from "./screen";
 /// reconnect, and the tone would play to the listeners; language changes
 /// apply on the next Go Live.
 ///
-/// The Translation card is per-feed: the church runs two simultaneous
+/// The Languages section is per-feed: the church runs two simultaneous
 /// translations (e.g. English on Dante channel 1, Russian on channel 2), so
 /// each feed gets its own language and output channel. There is no voice
 /// picker — Gemini mimics the speaker.
@@ -38,25 +38,47 @@ interface SlotControls {
 const BROWSER_INPUT_CHANNELS = 2;
 const BROWSER_OUTPUT_CHANNELS = 32;
 
+/// The rest of a field's explanation, folded under its one-line hint. Settings
+/// used to print all of it, and read like a manual (2026-12-11): the short
+/// line says what the control does, and anything else true about it waits
+/// here for the operator who asks.
+function more(body: (Node | string)[]): HTMLDetailsElement {
+  return el("details", { class: "more" }, [
+    el("summary", {}, ["More"]),
+    el("div", { class: "more-body" }, body),
+  ]);
+}
+
+/// The sections, in the order an operator comes to do things, and the ids
+/// the side index scrolls to.
+const SECTIONS = [
+  { id: "settings-languages", label: "Languages" },
+  { id: "settings-sound", label: "Sound" },
+  { id: "settings-phones", label: "Phones & QR code" },
+  { id: "settings-account", label: "Account & key" },
+  { id: "settings-remote", label: "Remote control" },
+] as const;
+
 export class SettingsScreen implements Screen {
   private readonly meter = new VuMeter();
   private root!: HTMLElement;
-  private audioCard!: HTMLElement;
   private inputSelect!: HTMLSelectElement;
   private channelField!: HTMLElement;
   private channelLimitHint!: HTMLElement;
+  private channelLimitMore!: HTMLDetailsElement;
+  private keySyncMore!: HTMLElement;
   private channelSelect!: HTMLSelectElement;
   private outputSelect!: HTMLSelectElement;
   private missingBanner!: HTMLElement;
   private deviceErrorBanner!: HTMLElement;
   private deviceFields!: HTMLElement;
+  private meterField!: HTMLElement;
   private audioTestResult!: HTMLElement;
   private audioTestTargetField!: HTMLElement;
   private audioTestTargetSelect!: HTMLSelectElement;
   private audioTestButton!: HTMLButtonElement;
   private liveNote!: HTMLElement;
   private canvas!: HTMLCanvasElement;
-  private geminiSection!: HTMLElement;
   private glossaryFileInput!: HTMLInputElement;
   private glossaryDrop!: HTMLButtonElement;
   private glossaryState!: HTMLElement;
@@ -201,6 +223,11 @@ export class SettingsScreen implements Screen {
     // page can raise those numbers; the patch in Dante Controller can work
     // within them, so the hint says how.
     this.channelLimitHint = el("label", { class: "hint" }, [""]);
+    this.channelLimitMore = more([
+      `Chrome opens at most ${BROWSER_INPUT_CHANNELS} inputs and ${BROWSER_OUTPUT_CHANNELS} outputs ` +
+        `of one device. On a Dante Virtual Soundcard, patch the speaker's mic to input 1 or 2 ` +
+        `and the headset feeds to outputs 1–${BROWSER_OUTPUT_CHANNELS}.`,
+    ]);
     this.outputSelect = el("select", {
       // Re-probes the device's channel count so the per-feed output pickers match.
       onchange: (e) => void this.store.setOutputDevice((e.target as HTMLSelectElement).value || null),
@@ -248,19 +275,19 @@ export class SettingsScreen implements Screen {
         el("label", {}, ["Output — to the headset transmitter"]),
         this.outputSelect,
         this.channelLimitHint,
-      ]),
-      el("div", { class: "field", "data-tour": "meter" }, [
-        el("label", {}, ["Input level"]),
-        el("div", { class: "well meter-well" }, [this.canvas, ruler]),
+        this.channelLimitMore,
       ]),
     ]);
+    // Hidden with the device pickers: there is nothing to meter until the
+    // browser has been allowed to hear the desk.
+    this.meterField = el("div", { class: "field", "data-tour": "meter" }, [
+      el("label", {}, ["Input level"]),
+      el("div", { class: "well meter-well" }, [this.canvas, ruler]),
+    ]);
 
-    this.audioCard = el("div", { class: "chassis-section" }, [
-      el("span", { class: "silkscreen" }, ["Audio"]),
-      el("p", { class: "section-hint" }, ["Where sound comes from, and where each feed goes."]),
-      this.deviceErrorBanner,
-      this.missingBanner,
-      this.liveNote,
+    // The Sound section's left column: the path itself, then the tone that
+    // proves it.
+    const soundPath = el("div", {}, [
       this.deviceFields,
       this.audioTestTargetField,
       el("div", { class: "row" }, [
@@ -384,9 +411,11 @@ export class SettingsScreen implements Screen {
       { class: "subtle", onclick: () => void this.stopKeySync() },
       ["Stop storing"],
     );
+    this.keySyncMore = el("div", {}, [""]);
     this.keySyncBlock = el("div", { class: "field key-sync" }, [
       el("label", {}, ["Keys on other machines"]),
       this.keySyncHint,
+      more([this.keySyncMore]),
       el("div", { class: "room-code-row" }, [this.keySyncPass, this.keySyncAction]),
       this.keySyncError,
       this.keySyncOff,
@@ -440,37 +469,41 @@ export class SettingsScreen implements Screen {
         this.store.emit();
       },
     });
-    this.geminiSection = el("div", {}, [
+    // The More sits outside the switch's <label>: a disclosure inside it would
+    // be a click that also flips the switch.
+    const interpreterBlock = el("div", { class: "switch-block" }, [
       el("label", { class: "switch-row" }, [
         this.interpreterInput,
         el("span", { class: "switch", "aria-hidden": "true" }),
         el("span", { class: "switch-copy" }, [
           el("span", { class: "switch-title" }, ["Someone also interprets out loud in the room"]),
           el("span", { class: "switch-hint" }, [
-            "Turn this on if a person translates the sermon aloud (a stage interpreter) " +
-              "and their voice can reach this input. The translator is then asked to skip sentences " +
-              "that are already in the listeners' language, so they don't hear them twice. " +
-              "Takes effect at the next Go Live. It only helps — it can't remove the " +
-              "interpreter's voice. The real fix is to send this console the speaker's mic " +
-              "alone, without the interpreter.",
+            "Asks the translator to skip what the interpreter already said. Next Go Live.",
           ]),
         ]),
       ]),
-      el("div", { class: "field" }, [
-        el("label", {}, ["Translation glossary (optional)"]),
-        this.glossaryFileInput,
-        this.glossaryDrop,
-        this.glossaryState,
-        el("div", { class: "row" }, [this.glossaryDownload, this.glossaryClear]),
-        el("label", { class: "hint" }, [
-          "A plain-text document of terminology, name renderings, and scripture-reference rules, " +
-            "sent to the translator at the start of every session. Applies to all feeds; takes " +
-            "effect at the next Go Live. Start from the template: ",
-          templateLink,
-          " (or ",
-          churchTemplateLink,
-          ", for services) — edit it in any text editor and drop it back here.",
-        ]),
+      more([
+        "Turn this on if a person translates the sermon aloud (a stage interpreter) and their " +
+          "voice can reach this input. The translator is then asked to skip sentences that are " +
+          "already in the listeners' language, so they don't hear them twice. It only helps — it " +
+          "can't remove the interpreter's voice. The real fix is to send this console the " +
+          "speaker's mic alone, without the interpreter.",
+      ]),
+    ]);
+    const glossaryField = el("div", { class: "field" }, [
+      el("label", {}, ["Translation glossary (optional)"]),
+      this.glossaryFileInput,
+      this.glossaryDrop,
+      this.glossaryState,
+      el("div", { class: "row" }, [this.glossaryDownload, this.glossaryClear]),
+      el("label", { class: "hint" }, [
+        "Names and terms the translator should use, for every feed. Next Go Live.",
+      ]),
+      el("div", { class: "hint" }, ["Start from ", templateLink, " or ", churchTemplateLink, "."]),
+      more([
+        "A plain-text document of terminology, name renderings and scripture-reference rules, " +
+          "sent to the translator at the start of every session. The church template is for " +
+          "services. Edit it in any text editor and drop it back here.",
       ]),
     ]);
 
@@ -485,20 +518,15 @@ export class SettingsScreen implements Screen {
       this.slots.map((c) => c.block),
     );
 
-    // MARK: API key + preferences
+    // MARK: Account & key
 
-    // The credential quadrant. It replaced the Operator token card on
-    // 2026-08-19, when the console became bring-your-own-key only.
-    //
-    // This is a promotion, not a swap. The key used to be a field inside
-    // Translation, below the languages, while a whole quadrant went to a
-    // passphrase that unlocked somebody else's provider account. The key is now
-    // the ONE thing without which nothing runs, so it gets the quadrant. It
-    // held two pickers until 2026-08-20, shown by engine; with Gemini the only
-    // engine there is one account to name.
+    // The credential section. It replaced the Operator token card on
+    // 2026-08-19, when the console became bring-your-own-key only, and took
+    // the translation model with it on 2026-12-11 — both are "what pays for
+    // and runs the translation".
     //
     // `data-tour="key"`: the walkthrough's first real step rings this whole
-    // quadrant, because "add your key" is the picker AND the line under it that
+    // section, because "add your key" is the picker AND the line under it that
     // says where to get one.
     //
     // The prose has to be exact about where the key goes, because the block
@@ -506,27 +534,21 @@ export class SettingsScreen implements Screen {
     // ciphertext sealed under a passphrase this deployment never receives —
     // so "never to us" was true until 2026-08-31 and is now a half-truth, and
     // a half-truth about a credential is the kind an operator remembers.
-    const keyCard = el("div", { class: "chassis-section", "data-tour": "key" }, [
-      el("span", { class: "silkscreen" }, ["API key"]),
-      el("p", { class: "section-hint" }, [
-        "Translation is paid. With a key of your own it bills to your organization's Google " +
-          (billingEnabled()
-            ? "account; with none selected, the console runs on your included time. "
-            : "account. ") +
-          "The key is kept in this browser and goes straight to Google. Nothing we run " +
-          "ever sees it in the clear: the only copy that can reach our servers is the " +
-          "encrypted backup below, sealed under a passphrase that stays with your organization.",
+    const keyMore = more([
+      "Translation is paid. With a key of your own it bills to your organization's Google " +
+        (billingEnabled()
+          ? "account; with none selected, the console runs on your included time. "
+          : "account. ") +
+        "The key is kept in this browser and goes straight to Google. Nothing we run " +
+        "ever sees it in the clear: the only copy that can reach our servers is the " +
+        "encrypted backup, sealed under a passphrase that stays with your organization.",
+    ]);
+    const modelField = el("div", { class: "field" }, [
+      el("label", {}, ["Translation model"]),
+      this.modelSelect,
+      el("label", { class: "hint" }, [
+        "Leave on the default unless you mean to change it. Next Go Live.",
       ]),
-      this.geminiKeyPicker.element,
-      el("div", { class: "field" }, [
-        el("label", {}, ["Translation model"]),
-        this.modelSelect,
-        el("label", { class: "hint" }, [
-          "Which Gemini model translates. Leave this on the default unless you mean to change it. " +
-            "Takes effect at the next Go Live.",
-        ]),
-      ]),
-      this.keySyncBlock,
     ]);
 
     this.volumeInput = el("input", {
@@ -678,9 +700,11 @@ export class SettingsScreen implements Screen {
       el("summary", { class: "subtle-summary" }, ["Pair a device"]),
       el("div", { class: "pairing-body" }, [
         el("label", { class: "hint" }, [
-          "Point the device's camera at this code. It opens a page that mirrors " +
-            "this console and can control it. Anyone who can read this code can " +
-            "hold or end a session, so show it only at the desk.",
+          "Scan with the device's camera. Anyone who sees this code can end a session.",
+        ]),
+        more([
+          "It opens a page that mirrors this console and can control it, so show the code " +
+            "only at the desk — not on a projector or a shared screen.",
         ]),
         this.remoteQr,
         this.remoteManual,
@@ -699,104 +723,245 @@ export class SettingsScreen implements Screen {
           ["Unpair all devices"],
         ),
         el("label", { class: "hint" }, [
-          "Unpairing mints a new code. Every device paired with the old one has " +
-            "to scan again — there is one code for all of them, which is the whole " +
-            "of what unpairing means here.",
+          "Unpairing makes a new code. Every paired device has to scan again.",
+        ]),
+        more([
+          "There is one code for all paired devices, which is the whole of what unpairing means here.",
         ]),
       ]),
     ]);
     this.remoteBlock = el("div", { class: "field" }, [this.remoteStatus, this.remotePairing]);
 
-    const prefsCard = el("div", { class: "chassis-section" }, [
-      el("span", { class: "silkscreen" }, ["Preferences"]),
-      el("p", { class: "section-hint" }, ["Defaults for the operating surface."]),
-      // The headline preference gets a real switch on a raised row — the
-      // whole row is the control, and ON is lit in the lamp's gold.
-      el("label", { class: "switch-row", "data-tour": "listeners" }, [
-        this.listenersInput,
-        el("span", { class: "switch", "aria-hidden": "true" }),
-        el("span", { class: "switch-copy" }, [
-          el("span", { class: "switch-title" }, ["Listeners on their phones"]),
-          el("span", { class: "switch-hint" }, [
-            `Opens a room at Go Live — or straight away if a session is already running. Listeners scan the QR, or open ${joinHost()}${LISTEN_PATH} on the venue wifi and enter the code shown on the Live screen. Audio goes direct to their phones over the local network. When the deployment's phone relay is configured, a phone that cannot reach the laptop (guest wifi that isolates devices, or cellular) gets its audio through that relay instead — off-site, via Cloudflare.`,
+    // MARK: Layout
+    //
+    // One chassis, five sections in the order an operator comes to do things,
+    // divided by hairlines and named by the silkscreen stamp — the same
+    // machine face as the Live rail. A side index lists them (2026-12-11):
+    // the old 2×2 grid filed things by where they had fitted, and a long
+    // "Preferences" column sat beside a near-empty Audio one. Inside a
+    // section, two columns carry the density, so nothing stretches to the
+    // viewport and no quadrant sits empty.
+    const section = (
+      index: number,
+      hint: string,
+      body: (Node | string)[],
+      attrs: Record<string, string> = {},
+    ): HTMLElement => {
+      const { id, label } = SECTIONS[index]!;
+      return el("section", { class: "chassis-section settings-section", id, ...attrs }, [
+        el("span", { class: "silkscreen" }, [label]),
+        el("p", { class: "section-hint" }, [hint]),
+        ...body,
+      ]);
+    };
+    const cols = (...columns: (Node | string)[][]): HTMLElement =>
+      el(
+        "div",
+        { class: "settings-cols" },
+        columns.map((c) => el("div", { class: "settings-col" }, c)),
+      );
+
+    const languages = section(0, "What listeners hear, and where each feed goes. Next Go Live.", [
+      this.feedsSection,
+      cols(
+        [
+          interpreterBlock,
+          el("div", { class: "field" }, [
+            el("label", {}, ["Languages started on request"]),
+            this.onDemandInput,
+            el("label", { class: "hint" }, [
+              "Visitors can start other languages from their phones. Each one is billed.",
+            ]),
+            more([
+              "A visitor whose language nobody configured can pick it on their phone, and this " +
+                "console opens a translation for it — up to this many at once, on top of the " +
+                "feeds above. Each one is another session billed to your organization's API key, " +
+                "and each appears on the Live screen while it runs. Feeds are dropped again once " +
+                "nobody is listening. Set 0 to offer phones only the languages you configured.",
+            ]),
           ]),
-        ]),
-      ]),
-      el("label", { class: "switch-row" }, [
-        this.remoteInput,
-        el("span", { class: "switch", "aria-hidden": "true" }),
-        el("span", { class: "switch-copy" }, [
-          el("span", { class: "switch-title" }, ["Remote control from another device"]),
-          el("span", { class: "switch-hint" }, [
-            `Mirrors this console on a phone or tablet — meter, feeds, captions, event log — and lets it hold, resume, start and end the session. For a booth where this laptop is also running the slides. The device talks straight to this laptop over the local network; nothing about the event passes through our servers.`,
+        ],
+        [
+          glossaryField,
+          el("div", { class: "field" }, [
+            el("label", {}, ["Caption lines on screen"]),
+            this.lineCountInput,
+            el("label", { class: "hint" }, ["Rows of captions on the Live screen. Next Go Live."]),
           ]),
-        ]),
-      ]),
-      this.remoteBlock,
-      el("div", { class: "field" }, [
-        el("label", {}, ["Languages started on request"]),
-        this.onDemandInput,
-        el("label", { class: "hint" }, [
-          `A visitor whose language nobody configured can pick it on their phone, and this console opens a translation for it — up to this many at once, on top of the feeds above. Each one is another session billed to your organization's API key, and each appears on the Live screen while it runs. Feeds are dropped again once nobody is listening. Set 0 to offer phones only the languages you configured.`,
-        ]),
-      ]),
-      el("div", { class: "field" }, [
-        el("label", {}, ["Permanent room code"]),
-        el("div", { class: "room-code-row" }, [
-          this.roomCodeInput,
-          el(
-            "button",
-            {
-              class: "subtle",
-              onclick: () => {
-                this.roomCodeInput.value = generateRoomCode();
-                this.roomCodeInput.dispatchEvent(new Event("change"));
-              },
-            },
-            ["Suggest"],
-          ),
-        ]),
-        this.roomCodeError,
-        el("label", { class: "hint" }, [
-          "Set one and the QR never changes, so it can be printed on an agenda, a program or a sign by the door. Leave it blank for a fresh code every session.",
-        ]),
-      ]),
-      el("div", { class: "field" }, [
-        el("label", {}, ["Venue wifi (printed sheet)"]),
-        this.wifiSsidInput,
-        this.wifiPasswordInput,
-        el("label", { class: "hint" }, [
-          "Adds a second QR to the printed sheet that joins the wifi, so a visitor scans one code then the other. A phone on the same network as this laptop connects directly; without the relay, a phone on cellular hears nothing — this is how they get on the network without asking anyone. Leave the name blank to print the room code alone. When you are signed in, the wifi follows the organization's account to any machine you sign in on.",
-        ]),
-      ]),
-      el("div", { class: "field" }, [
-        el("label", {}, ["Output volume"]),
-        el("div", { class: "gate-row fader-row" }, [this.volumeInput, this.volumeReadout]),
-        el("span", { class: "hint" }, [
-          `The same fader as Volume on the Live screen, and it follows the organization's account. ` +
-            `Speakers and the desk get the translation ${Math.abs(HOUSE_TRIM_DB)} dB below this; phones get it as shown.`,
-        ]),
-      ]),
-      el("div", { class: "field" }, [el("label", {}, ["Caption lines on screen"]), this.lineCountInput]),
+        ],
+      ),
     ]);
 
-    // One chassis, four sections divided by hairlines — the same machine face
-    // as the Live rail, laid out as a 2×2 grid (Translation | Audio over
-    // Preferences | API key) so setup reads as the instrument's back panel,
-    // not a separate document.
-    root.append(
-      el("div", { class: "chassis chassis-row settings-grid" }, [
-        el("div", { class: "chassis-section" }, [
-          el("span", { class: "silkscreen" }, ["Translation"]),
-          el("p", { class: "section-hint" }, [
-            "Languages, routing, and terminology — changes apply at the next Go Live.",
+    const sound = section(1, "Sound in from the desk, translation out to the room.", [
+      this.deviceErrorBanner,
+      this.missingBanner,
+      this.liveNote,
+      cols(
+        [soundPath],
+        [
+          this.meterField,
+          el("div", { class: "field" }, [
+            el("label", {}, ["Output volume"]),
+            el("div", { class: "gate-row fader-row" }, [this.volumeInput, this.volumeReadout]),
+            el("span", { class: "hint" }, [
+              `Same fader as Volume on the Live screen. Speakers get ${Math.abs(HOUSE_TRIM_DB)} dB less.`,
+            ]),
+            more([
+              "It follows the organization's account. Speakers and the desk get the translation " +
+                `${Math.abs(HOUSE_TRIM_DB)} dB below this; phones get it as shown.`,
+            ]),
           ]),
-          this.geminiSection,
-          this.feedsSection,
-        ]),
-        this.audioCard,
-        prefsCard,
-        keyCard,
+        ],
+      ),
+    ]);
+
+    const phones = section(2, "Let listeners hear on their own phones, and print the codes.", [
+      cols(
+        [
+          // The headline preference gets a real switch on a raised row — the
+          // whole row is the control, and ON is lit in the lamp's gold.
+          el("div", { class: "switch-block" }, [
+            el("label", { class: "switch-row", "data-tour": "listeners" }, [
+              this.listenersInput,
+              el("span", { class: "switch", "aria-hidden": "true" }),
+              el("span", { class: "switch-copy" }, [
+                el("span", { class: "switch-title" }, ["Listeners on their phones"]),
+                el("span", { class: "switch-hint" }, [
+                  "Opens a room at Go Live, or straight away if a session is running.",
+                ]),
+              ]),
+            ]),
+            more([
+              `Listeners scan the QR, or open ${joinHost()}${LISTEN_PATH} on the venue wifi and ` +
+                "enter the code shown on the Live screen. Audio goes direct to their phones over " +
+                "the local network.",
+            ]),
+          ]),
+          // Said in the short line, not only behind More: where the audio
+          // goes is a fact a church may have promised its congregation.
+          el("div", { class: "field relay-note" }, [
+            el("span", { class: "hint" }, [
+              "Phones that can't reach this laptop may get audio off-site, via Cloudflare.",
+            ]),
+            more([
+              "Only when the deployment's phone relay is configured. A phone that cannot reach " +
+                "the laptop (guest wifi that isolates devices, or cellular) gets its audio " +
+                "through that relay instead.",
+            ]),
+          ]),
+        ],
+        [
+          el("div", { class: "field" }, [
+            el("label", {}, ["Permanent room code"]),
+            el("div", { class: "room-code-row" }, [
+              this.roomCodeInput,
+              el(
+                "button",
+                {
+                  class: "subtle",
+                  onclick: () => {
+                    this.roomCodeInput.value = generateRoomCode();
+                    this.roomCodeInput.dispatchEvent(new Event("change"));
+                  },
+                },
+                ["Suggest"],
+              ),
+            ]),
+            this.roomCodeError,
+            el("label", { class: "hint" }, [
+              "Set one and the QR never changes. Blank: a new code each session.",
+            ]),
+            more(["So it can be printed on an agenda, a program or a sign by the door."]),
+          ]),
+          el("div", { class: "field" }, [
+            el("label", {}, ["Venue wifi (printed sheet)"]),
+            this.wifiSsidInput,
+            this.wifiPasswordInput,
+            el("label", { class: "hint" }, [
+              "Adds a wifi QR to the printed sheet. Leave the name blank to skip it.",
+            ]),
+            more([
+              "A visitor scans the wifi code, then the room code. A phone on the same network as " +
+                "this laptop connects directly; without the relay, a phone on cellular hears " +
+                "nothing — this is how they get on the network without asking anyone. When you " +
+                "are signed in, the wifi follows the organization's account to any machine you " +
+                "sign in on.",
+            ]),
+          ]),
+        ],
+      ),
+    ]);
+
+    const account = section(
+      3,
+      "Translation bills to your organization's Google account. The key stays in this browser.",
+      [keyMore, cols([this.geminiKeyPicker.element, this.keySyncBlock], [modelField])],
+      { "data-tour": "key" },
+    );
+
+    const remote = section(4, "Watch and run this console from a phone or tablet.", [
+      cols(
+        [
+          el("div", { class: "switch-block" }, [
+            el("label", { class: "switch-row" }, [
+              this.remoteInput,
+              el("span", { class: "switch", "aria-hidden": "true" }),
+              el("span", { class: "switch-copy" }, [
+                el("span", { class: "switch-title" }, ["Remote control from another device"]),
+                el("span", { class: "switch-hint" }, [
+                  "Mirrors this console and can hold, resume, start and end the session.",
+                ]),
+              ]),
+            ]),
+            more([
+              "Shows the meter, feeds, captions and event log. For a booth where this laptop is " +
+                "also running the slides. The device talks straight to this laptop over the " +
+                "local network; nothing about the event passes through our servers.",
+            ]),
+          ]),
+        ],
+        [this.remoteBlock],
+      ),
+    ]);
+
+    const sections = [languages, sound, phones, account, remote];
+    const index = el(
+      "nav",
+      { class: "settings-index", "aria-label": "Settings sections" },
+      [
+        el(
+          "ul",
+          {},
+          SECTIONS.map(({ id, label }) =>
+            el("li", {}, [
+              el(
+                "a",
+                {
+                  href: `#${id}`,
+                  onclick: (e) => {
+                    // Scrolled here rather than followed: the console does not
+                    // route on the hash, and a hash left in the address bar
+                    // would outlive the screen it points into.
+                    e.preventDefault();
+                    const still =
+                      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+                    document
+                      .getElementById(id)
+                      ?.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
+                  },
+                },
+                [label],
+              ),
+            ]),
+          ),
+        ),
+      ],
+    );
+
+    root.append(
+      el("div", { class: "chassis settings-layout" }, [
+        index,
+        el("div", { class: "settings-sections" }, sections),
       ]),
     );
     this.update();
@@ -969,12 +1134,19 @@ export class SettingsScreen implements Screen {
     this.keySyncAction.textContent = status === "locked" ? "Unlock" : "Back up keys";
     this.keySyncPass.placeholder =
       status === "locked" ? "Key passphrase" : "Choose a passphrase";
+    // The short line keeps the fact that matters at that moment on screen:
+    // before a passphrase is chosen, that losing it loses the keys.
     this.keySyncHint.textContent = {
-      off: "Keys stay in this browser. Choose a passphrase and your organization's keys travel to any machine you sign in on — encrypted here first, so we store them without being able to read them. Forget the passphrase and they cannot be recovered; you would paste the key again, which is where you are now.",
+      off: "Back up keys under a passphrase. Forget it and they cannot be recovered.",
+      locked: "Keys are stored. Enter the passphrase to bring them here; the console works meanwhile.",
+      unlocked: "Backed up, and kept up to date as keys change.",
+    }[status];
+    this.keySyncMore.textContent = {
+      off: "Keys stay in this browser until you choose a passphrase. Then your organization's keys travel to any machine you sign in on — encrypted here first, so we store them without being able to read them. Forget the passphrase and you would paste the key again, which is where you are now.",
       locked:
-        "This organization has keys stored. Enter the passphrase to bring them onto this machine. The console works meanwhile with whatever keys this browser already has.",
+        "This organization has keys stored. Entering the passphrase brings them onto this machine. Meanwhile the console uses whatever keys this browser already has.",
       unlocked:
-        "Stored for this organization and kept up to date as keys change. Sign in on another machine and enter the passphrase to get them there.",
+        "Stored for this organization. Sign in on another machine and enter the passphrase to get them there.",
     }[status];
   }
 
@@ -1160,6 +1332,7 @@ export class SettingsScreen implements Screen {
     this.deviceErrorBanner.style.display = this.store.deviceError ? "" : "none";
     this.deviceErrorBanner.textContent = this.store.deviceError ?? "";
     this.deviceFields.style.display = hasDevices ? "" : "none";
+    this.meterField.style.display = hasDevices ? "" : "none";
     this.missingBanner.style.display = "none";
     this.liveNote.style.display = "none";
     if (this.store.devices) {
@@ -1190,12 +1363,8 @@ export class SettingsScreen implements Screen {
       const atLimit = outCount >= BROWSER_OUTPUT_CHANNELS;
       this.channelLimitHint.textContent =
         `The browser sees ${count} input and ${outCount} output channel${outCount === 1 ? "" : "s"}.` +
-        (atLimit
-          ? ` That may be fewer than the interface has: Chrome opens at most ${BROWSER_INPUT_CHANNELS} ` +
-            `inputs and ${BROWSER_OUTPUT_CHANNELS} outputs of one device. On a Dante Virtual ` +
-            `Soundcard, patch the speaker's mic to input 1 or 2 and the headset feeds to outputs ` +
-            `1–${BROWSER_OUTPUT_CHANNELS}.`
-          : "");
+        (atLimit ? " That may be fewer than the interface has." : "");
+      this.channelLimitMore.style.display = atLimit ? "" : "none";
     }
 
     // An unlit scale, not a blank rectangle, when there's nothing to meter —

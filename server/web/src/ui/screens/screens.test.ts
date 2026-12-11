@@ -1856,3 +1856,46 @@ describe("SettingsScreen translation model", () => {
     expect(store.settings.storage.getItem("geminiLiveModel")).toBe("models/gemini-9-live-translate");
   });
 });
+
+// Regrouped 2026-12-11 by the job an operator comes to do, with the long
+// explanations folded behind "More". The facts a church may have promised
+// someone — where audio goes, who is billed, where the key lives — stay in
+// the short lines, outside any disclosure.
+describe("SettingsScreen layout", () => {
+  const mount = (): HTMLElement => {
+    const store = new AppStore({
+      settings: new Settings(fakeStorage()),
+      audioElement: document.createElement("audio"),
+    });
+    const screen = new SettingsScreen(store);
+    const root = document.createElement("div");
+    document.body.append(root);
+    screen.mount(root);
+    screen.update();
+    return root;
+  };
+
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  it("lists its sections in order, and the index points at each", () => {
+    const root = mount();
+    const stamps = [...root.querySelectorAll(".settings-section > .silkscreen")].map((s) => s.textContent);
+    expect(stamps).toEqual(["Languages", "Sound", "Phones & QR code", "Account & key", "Remote control"]);
+    const links = [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")];
+    expect(links.map((a) => a.textContent)).toEqual(stamps);
+    for (const a of links) expect(root.querySelector(a.getAttribute("href")!)).not.toBeNull();
+  });
+
+  it("keeps the relay, billing and key-location facts outside the More disclosures", () => {
+    const root = mount();
+    const clone = root.cloneNode(true) as HTMLElement;
+    for (const d of clone.querySelectorAll("details")) d.remove();
+    const shown = clone.textContent ?? "";
+    expect(shown).toContain("off-site, via Cloudflare");
+    expect(shown).toContain("bills to your organization's Google account");
+    expect(shown).toContain("The key stays in this browser");
+    expect(shown).toContain("Each one is billed");
+  });
+});
