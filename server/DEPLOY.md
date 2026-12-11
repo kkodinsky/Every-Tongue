@@ -234,12 +234,17 @@ second code on the printed QR sheet. That code is gone, and
 `supabase/migrations/20261211120000_strip_console_wifi.sql` deletes the two
 keys from every stored row. Nothing else in a row is touched.
 
-**Order: merge first, then apply.** The build on `main` before this change
-still writes the wifi it holds in a browser back into the row, so applying
-the migration first only clears it until that console's next sync. The new
-build deletes the keys from each browser on load and never sends them. The
-migration is safe for the old build either way (it treats a missing wifi as
-"no opinion"), and running it again later is harmless.
+**Order: safe either way, but apply it after the merge.** The build on `main`
+before this change treats a missing wifi as "no opinion", so the migration
+breaks nothing whichever goes first. But that build writes the wifi it holds
+in a browser back into the row, so applying first only clears it until that
+console's next sync. The new build deletes the keys from each browser on load
+and never sends them.
+
+**Then run it once more, about a week after the deploy.** A console tab left
+open on the old build (a booth laptop nobody reloaded) can still write its wifi
+back until it is reloaded. A second run clears whatever came back; running it
+again is always harmless.
 
 ## Stored event log
 
