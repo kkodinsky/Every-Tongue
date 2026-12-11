@@ -1478,6 +1478,89 @@ describe("AppStore — the paired remote", () => {
       store.stopRemote();
     });
 
+    it("waits for the sign-in before opening the control room, then opens it", async () => {
+      // Found 2026-12-11: on a deployment with accounts the room was opened at
+      // boot while the sign-in was still loading, its first request carried no
+      // token, the server said "signed out", the room stopped itself — and
+      // nothing opened it again once the sign-in arrived.
+      const actions: string[] = [];
+      const signal = new SignalClient("/api/signal", async (_url, init) => {
+        actions.push((JSON.parse(String(init?.body)) as { action: string }).action);
+        return { ok: true, status: 200, json: async () => ({ offers: [] }) } as unknown as Response;
+      });
+      const storage = fakeStorage();
+      const remoteSettings = new Settings(storage);
+      remoteSettings.remoteEnabled = true;
+      const account = new Account({ storage, client: null });
+      account.state = { kind: "loading" };
+      const remoteStore = new AppStore({
+        settings: remoteSettings,
+        audioElement: document.createElement("audio"),
+        signal,
+        account,
+        createRouter: silentRouter,
+      });
+      remoteStore.startRemote();
+      expect(remoteStore.remoteRoom).toBeNull();
+      expect(actions).toEqual([]);
+
+      account.state = { kind: "signed-in", church: { id: "c1", name: "Grace" }, email: "a@b.c" };
+      account.onChange?.();
+      expect(remoteStore.remoteRoom).toBe(remoteSettings.remoteRoom);
+      await vi.waitFor(() => expect(actions).toContain("claim-room"));
+
+      // A token refresh is an account change too, and must not open a second
+      // room or restart the first.
+      const room = remoteStore.remoteRoom;
+      account.onChange?.();
+      expect(remoteStore.remoteRoom).toBe(room);
+      remoteStore.stopRemote();
+    });
+
+    it("opens the room again on a later sign-in after the server refused it", async () => {
+      let refuse = true;
+      let claims = 0;
+      const signal = new SignalClient("/api/signal", async (_url, init) => {
+        const body = JSON.parse(String(init?.body)) as { action: string };
+        if (body.action === "claim-room") {
+          claims += 1;
+          if (refuse) {
+            return {
+              ok: false,
+              status: 401,
+              headers: new Headers(),
+              json: async () => ({ error: "not_signed_in" }),
+            } as unknown as Response;
+          }
+        }
+        return { ok: true, status: 200, json: async () => ({ offers: [] }) } as unknown as Response;
+      });
+      const storage = fakeStorage();
+      const remoteSettings = new Settings(storage);
+      remoteSettings.remoteEnabled = true;
+      const account = new Account({ storage, client: null });
+      account.state = { kind: "signed-in", church: { id: "c1", name: "Grace" }, email: "a@b.c" };
+      const remoteStore = new AppStore({
+        settings: remoteSettings,
+        audioElement: document.createElement("audio"),
+        signal,
+        account,
+        createRouter: silentRouter,
+      });
+      remoteStore.startRemote();
+      await vi.waitFor(() => expect(remoteStore.remoteRoom).toBeNull());
+      expect(claims).toBe(1);
+
+      account.state = { kind: "signed-out" };
+      account.onChange?.();
+      refuse = false;
+      account.state = { kind: "signed-in", church: { id: "c1", name: "Grace" }, email: "a@b.c" };
+      account.onChange?.();
+      expect(remoteStore.remoteRoom).toBe(remoteSettings.remoteRoom);
+      await vi.waitFor(() => expect(claims).toBe(2));
+      remoteStore.stopRemote();
+    });
+
     it("is safe to start twice and stop twice", () => {
       settings.remoteEnabled = true;
       store.startRemote();

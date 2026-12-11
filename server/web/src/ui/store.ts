@@ -855,6 +855,7 @@ export class AppStore {
       // Adopted only while idle — a token refresh mid-service must not move
       // the level under the room; Go Live re-reads it anyway.
       if (this.channels.length === 0) this.volume = this.settings.defaultVolume;
+      this.followAccountForRemote();
       this.emit();
     };
     // Any later pull too (token refresh, a lost write race): what the faders
@@ -2236,8 +2237,20 @@ export class AppStore {
   /// a remote that only worked once somebody at the desk had already started
   /// the service would solve nothing: the desk is precisely where nobody is
   /// standing (see channel/remoteControl.ts).
+  ///
+  /// Not before the account has settled, either. On a deployment with
+  /// accounts the room is opened with the sign-in's token, and a room asked
+  /// for while the sign-in was still loading went out without one: the
+  /// server answered "signed out", the room stopped itself, and nothing opened
+  /// it again once the sign-in arrived. So a start asked for too early is
+  /// remembered, and made when the account is signed in (or the deployment
+  /// has no accounts at all) — see followAccountForRemote.
   startRemote(): void {
+    this.remoteWanted = true;
     if (this.remote || !this.settings.remoteEnabled) return;
+    const account = this.remoteAccountKey();
+    if (account === null) return;
+    this.remoteAccount = account;
     const remote: RemoteControl = new RemoteControl({
       signal: this.signal,
       pairing: () => ({ room: this.settings.remoteRoom, key: this.settings.remoteKey }),
@@ -2291,6 +2304,36 @@ export class AppStore {
     remote.start();
   }
 
+  /// Something asked for the control room (the app shell, on boot). Until
+  /// then a sign-in opens nothing: a test or a page that never wanted a remote
+  /// must not start polling because an account arrived.
+  private remoteWanted = false;
+  /// Which account the control room was last (re)considered for, so a token
+  /// refresh or a balance read — each an account change — does not reopen a
+  /// room the server has just refused.
+  private remoteAccount: string | null = null;
+
+  /// Who may open the control room right now: the signed-in organization, or
+  /// "no accounts" on a deployment without them. Null while the sign-in is
+  /// loading, signed out, or anything else that would be refused.
+  private remoteAccountKey(): string | null {
+    const state = this.account.state;
+    if (state.kind === "signed-in") return `church:${state.church.id}`;
+    if (state.kind === "unconfigured") return "unconfigured";
+    return null;
+  }
+
+  /// Opens the control room the moment the account is ready for it: on the
+  /// first sign-in after boot, and again after any later sign-in — a room the
+  /// server refused while signed out stopped itself, and is opened afresh by
+  /// the sign-in that would now be accepted.
+  private followAccountForRemote(): void {
+    const key = this.remoteAccountKey();
+    if (key === this.remoteAccount) return;
+    this.remoteAccount = key;
+    if (key !== null && this.remoteWanted && !this.remote) this.startRemote();
+  }
+
   /// "Unpair all devices": a new key, and every device on the old one off now.
   ///
   /// Both halves, because the key alone only refuses the NEXT handshake. A
@@ -2308,6 +2351,7 @@ export class AppStore {
   }
 
   stopRemote(): void {
+    this.remoteWanted = false;
     if (!this.remote) return;
     this.remote.stop();
     this.remote = null;

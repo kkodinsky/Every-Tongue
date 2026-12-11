@@ -147,8 +147,10 @@ class App {
     // on, NOT on Go Live: the whole point of a paired device is that it can
     // start the service from wherever the operator is standing, and a room that
     // only opened once somebody had already pressed Go Live at the desk would
-    // be a remote for a console nobody is at. Off by default, so a church that
-    // has not set this up reaches no network for it at all.
+    // be a remote for a console nobody is at. On a deployment with accounts
+    // the store waits for the sign-in to settle before it opens the room: a
+    // room asked for while it was still loading went out unsigned, was
+    // refused, and stayed shut.
     this.store.startRemote();
 
     // Elapsed time / session age tick while a service is running.
