@@ -79,7 +79,7 @@ their phone. The console opens a translation for it there and then — audio to
 that phone only, never onto a headset channel — and drops it again once nobody
 is listening.
 
-Settings → Languages → **Languages started on request** is the ceiling: how
+Settings → Phones & QR code → **Languages started on request** is the ceiling: how
 many of these may run *at the same time*, on top of your configured feeds.
 **Two by default.** Each one is another session billed to your own API key, so
 this is a real number, not a formality; set it to **0** to offer phones only the
@@ -231,7 +231,7 @@ interpreter's mic again. Still moving means their signal is in the send.
   used as the send.** That is what happened on 2026-08-30 — the overall mix
   went to the laptop, so the app heard everything the house heard, interpreter
   included. Fixable: send an aux/matrix carrying **only the speaker's mic**,
-  and pick that channel in Settings → input channel. A fader pulled down works
+  and pick that channel in Settings → Sound → Input channel. A fader pulled down works
   for the rest of the service; the aux send works every week without anyone
   remembering.
 - **Acoustic** — their amplified voice reaches the speaker's own capsule
