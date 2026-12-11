@@ -15,12 +15,12 @@
     <script>document.documentElement.classList.add("js");</script>
     <style>
 /* Hallmark · shape: Product Stage · genre: atmospheric · theme: brand · redesign: full · job: sign up (open the console)
- * paper: oklch(15.6% 0.005 265) · accent: oklch(56% 0.17 37) · display: Piazzolla · body: Golos Text · hero: Stage · nav: edge-aligned, the mark and two links · footer: a mast, the wordmark over the links · signature: the console typing one speaker into two languages, live in the hero
- * axes: dark/serif/flame · paper oklch(15.6% 0.005 265), the console's own ground · posture: Restrained · contrast: pass · fold: pass · v2.0.0 */
+ * paper: oklch(16.8% 0.0045 264) · accent: oklch(56% 0.17 37) · display: Piazzolla · body: Golos Text · hero: Stage · nav: edge-aligned, the mark and two links · footer: a mast, the wordmark over the links · signature: the console typing one speaker into two languages, live in the hero
+ * axes: dark/serif/flame · paper oklch(16.8% 0.0045 264), the console's own ground · posture: Restrained · contrast: pass · fold: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P4 H5 E4 S5 R4 V4 · weakest: P, the page argues one thing (the words are the product) and shows it twice, in the console and on the phone, instead of describing it */
 /* Hallmark · waive 47c · the console demo is built inside a data-slot because a live session needs a Google key and a microphone, so it cannot be captured · replace with a capture of a live Every Tongue service */
 /* Hallmark · reworded "It sits at the sound desk, next to everything you already run." to "It sits at the sound desk." · 58, section heads six words or fewer */
-/* Hallmark · reworded "Built for how live rooms actually sound." to "It notices what the booth can't hear." · finish review, copy test */
+/* Hallmark · reworded "Built for how live rooms actually sound." to "It notices the silence first." · finish review, copy test */
 /* Hallmark · reworded "Bring every listener into the same room." to "Ready at the desk before the first word." · finish review, copy test */
 /* Hallmark · dropped "Whatever your audience speaks." · finish review: the language list is the head; it is the section's h2 now */
 /* Hallmark · finish-review: subagent · 7 findings · fixes taken for all 7 */
@@ -37,15 +37,15 @@
 
         /* The console's world: the same neutral graphite as the console
            (#0e0f11), so the candlelight is the only warm thing on it. */
-        --color-paper: oklch(15.6% 0.005 265);
-        --color-paper-2: oklch(19.6% 0.006 255);
-        --color-paper-3: oklch(22.8% 0.008 255);
-        --color-well: oklch(12% 0.004 265);
+        --color-paper: oklch(16.8% 0.0045 264);
+        --color-paper-2: oklch(20.8% 0.0067 258);
+        --color-paper-3: oklch(24.2% 0.0089 256);
+        --color-well: oklch(13.9% 0.0048 263);
         --color-ink: oklch(94% 0.008 85);
         --color-ink-2: oklch(86% 0.014 80);
         --color-muted: oklch(72% 0.012 80);
-        --color-rule: oklch(27% 0.01 255);
-        --color-rule-strong: oklch(33% 0.012 255);
+        --color-rule: oklch(28.3% 0.0108 254);
+        --color-rule-strong: oklch(35% 0.014 257);
         --color-edge: oklch(48% 0.012 255);
         /* Flame: interaction. The deep flame fills the one primary under white
            text; the bright one is the focus ring. */
@@ -179,7 +179,7 @@
 
       /* Languages: a statement in the voice the words are spoken in. */
       .langs .statement { font: 400 var(--text-display)/1.1 var(--font-display); font-optical-sizing: auto; letter-spacing: -0.02em; max-width: none; text-wrap: balance; }
-      .langs .statement span { color: var(--color-muted); }
+      .langs .statement .more { color: var(--color-muted); }
       .langs .note { margin-top: var(--space-xl); color: var(--color-muted); max-width: 60ch; }
 
       /* Close: a change of paper, the job again, and the plain facts. */
@@ -218,10 +218,9 @@
         :root { --gutter: 16px; --section-gap-s: 56px; --section-gap: 72px; --gap-columns: 16px; }
         .nav-links .nav-join { display: none; }
         .demo { min-height: 0; }
-        .cap-row .text { min-height: calc(3 * 1.4em); }
         .feeds { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
         .feeds > div:last-child { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--color-rule); }
-        .rows li { grid-template-columns: var(--space-3xl) minmax(0, 1fr); }
+        .rows li { grid-template-columns: var(--space-2xl) minmax(0, 1fr); gap: var(--space-md); }
         .rows li p { grid-column: 2; }
         .actions .btn { flex: 1 1 100%; }
       }
@@ -313,13 +312,13 @@
         <div class="container">
           <div class="head">
             <h2>It sits at the sound desk.</h2>
-            <p>Keynotes, all-hands, panels, Sunday services: if someone talks into a microphone, it works.</p>
+            <p>Keynotes, all-hands, panels, Sunday services: if it goes through your desk, it can be translated.</p>
           </div>
           <ol class="rows" aria-label="The signal path">
             <li><span class="k">In</span><h3>The microphone you already have</h3><p>An aux send from your board feeds the console.</p></li>
             <li><span class="k">Translate</span><h3>A laptop at the sound desk</h3><p>It translates as the speaker talks, with a meter, a gate and a log.</p></li>
             <li><span class="k">Out</span><h3>Two languages, two channels</h3><p>Each on its own output: headset transmitters, a stream mix or the hall.</p></li>
-            <li><span class="k">Out</span><h3>Listeners&rsquo; own phones</h3><p>On the venue wifi they scan a QR code and listen in their own earbuds.</p></li>
+            <li><span class="k">Out</span><h3>Listeners&rsquo; own phones</h3><p>They scan a QR code and listen in their own earbuds.</p></li>
           </ol>
         </div>
       </section>
@@ -338,7 +337,7 @@
               <li>Scan the code, choose a language, press start.</li>
               <li>The whole page speaks the language they chose.</li>
               <li>Sound starts off, so no phone speaks up mid-service.</li>
-              <li>No app, no account, no headsets to hand out.</li>
+              <li>No app, no account, nothing to hand out.</li>
             </ul>
           </div>
         </div>
@@ -347,7 +346,7 @@
       <section class="section">
         <div class="container">
           <div class="head">
-            <h2>It notices what the booth can&rsquo;t hear.</h2>
+            <h2>It notices the silence first.</h2>
           </div>
           <div class="three">
             <div class="lead-item">
@@ -370,7 +369,7 @@
 
       <section class="section langs">
         <div class="container">
-          <h2 class="statement">English, Русский, Українська, Eesti, Deutsch, Suomi, Svenska, Español, Français <span>and more.</span></h2>
+          <h2 class="statement"><span lang="en">English</span>, <span lang="ru">Русский</span>, <span lang="uk">Українська</span>, <span lang="et">Eesti</span>, <span lang="de">Deutsch</span>, <span lang="fi">Suomi</span>, <span lang="sv">Svenska</span>, <span lang="es">Español</span>, <span lang="fr">Français</span> <span class="more">and more.</span></h2>
           <!-- There is no source-language setting anywhere in the console: the
                engine identifies the speaker as they talk. -->
           <p class="note">The speaker&rsquo;s language is detected as they talk, with no setting to choose. Two languages run at once on your channels.</p>
@@ -481,6 +480,38 @@
       const out1 = $("cap-1");
       const out2 = $("cap-2");
 
+      // The card never changes height while it types: each caption row and the
+      // health line reserve the height of their longest text at this width.
+      const reserve = () => {
+        const fit = (node, texts) => {
+          const keep = node.textContent;
+          node.style.minHeight = "";
+          let tallest = 0;
+          for (const t of texts) {
+            node.textContent = t;
+            tallest = Math.max(tallest, node.getBoundingClientRect().height);
+          }
+          node.textContent = keep;
+          node.style.minHeight = `${Math.ceil(tallest)}px`;
+        };
+        const codes = Object.keys(LANGS);
+        fit(et, LINES.map((l) => l.et));
+        const outs = LINES.flatMap((l) => codes.map((c) => l[c]));
+        fit(out1, outs);
+        fit(out2, outs);
+        fit($("health"), PAIRS.map(([a, b]) => `${LANGS[a]} and ${LANGS[b]} are being spoken.`));
+        const via = $("targets").parentElement;
+        const keepVia = via.innerHTML;
+        via.style.minHeight = "";
+        let tallest = 0;
+        for (const [x, y] of PAIRS) {
+          $("targets").textContent = `${LANGS[x]} + ${LANGS[y]}`;
+          tallest = Math.max(tallest, via.getBoundingClientRect().height);
+        }
+        via.innerHTML = keepVia;
+        via.style.minHeight = `${Math.ceil(tallest)}px`;
+      };
+
       const setPair = ([a, b]) => {
         $("tag-1").textContent = `${LANGS[a]} on channel 1`;
         $("tag-2").textContent = `${LANGS[b]} on channel 2`;
@@ -495,12 +526,22 @@
       addEventListener("scroll", onScroll, { passive: true });
       onScroll();
 
-      // The demo runs only while it is on screen, not hovered or focused, and
-      // not paused; under reduced motion it holds one finished frame.
+      // The demo runs only while it is on screen, and holds while it is
+      // hovered or focused (a reader is reading it) or paused with its button.
+      // Pressing Play overrides the hover and focus hold until the pointer and
+      // focus have left the demo. Under reduced motion it holds one frame.
       const demo = document.querySelector("[data-loop]");
       const toggle = demo.querySelector("[data-loop-toggle]");
-      const state = { seen: false, hover: false, focus: false, held: matchMedia("(prefers-reduced-motion: reduce)").matches };
-      const running = () => state.seen && !state.hover && !state.focus && !state.held;
+      const state = { seen: false, hover: false, focus: false, played: false, held: matchMedia("(prefers-reduced-motion: reduce)").matches };
+      const running = () => state.seen && !state.held && (state.played || (!state.hover && !state.focus));
+
+      reserve();
+      let resizeFrame = 0;
+      addEventListener("resize", () => {
+        cancelAnimationFrame(resizeFrame);
+        resizeFrame = requestAnimationFrame(reserve);
+      });
+      document.fonts?.ready.then(reserve);
 
       if (state.held) {
         const [a, b] = PAIRS[0];
@@ -554,16 +595,20 @@
           toggle.textContent = state.held ? "Play" : "Pause";
           if (running() && timer === null) step();
         };
-        toggle.addEventListener("click", () => { state.held = !state.held; sync(); });
-        // Focus on the Pause button itself is the user choosing; it must not
-        // hold the demo, or Play would leave it frozen until focus moved.
+        toggle.addEventListener("click", () => {
+          state.held = !state.held;
+          state.played = !state.held;
+          sync();
+        });
         [["pointerenter", "hover", true], ["pointerleave", "hover", false], ["focusin", "focus", true], ["focusout", "focus", false]].forEach(([t, k, v]) =>
           demo.addEventListener(t, (e) => {
-            if (k === "focus" && e.target === toggle) return;
+            if (k === "focus" && !v && demo.contains(e.relatedTarget)) return;
             state[k] = v;
+            if (!state.hover && !state.focus) state.played = false;
             sync();
           }),
         );
+
         new IntersectionObserver(([e]) => { state.seen = e.isIntersecting; sync(); }).observe(demo);
       }
     </script>
