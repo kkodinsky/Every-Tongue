@@ -687,9 +687,9 @@ describe("Live band health and the rail's shared clock", () => {
   it("names the feed that has gone quiet instead of averaging it away", () => {
     const settings = new Settings(fakeStorage());
     settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
-    settings.channelSlots = [
-      { enabled: true, targetLanguage: "en", output: "m0" },
-      { enabled: true, targetLanguage: "ru", output: "m1" },
+    settings.feeds = [
+      { targetLanguage: "en", output: "m0" },
+      { targetLanguage: "ru", output: "m1" },
     ];
     const feeds: FakeChannel[] = [];
     const store = new AppStore({
@@ -744,9 +744,9 @@ describe("Live rail per-feed restart", () => {
   const twoFeeds = () => {
     const settings = new Settings(fakeStorage());
     settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
-    settings.channelSlots = [
-      { enabled: true, targetLanguage: "en", output: "m0" },
-      { enabled: true, targetLanguage: "ko", output: "m1" },
+    settings.feeds = [
+      { targetLanguage: "en", output: "m0" },
+      { targetLanguage: "ko", output: "m1" },
     ];
     const feeds: FakeChannel[] = [];
     const store = new AppStore({
@@ -1152,7 +1152,7 @@ describe("Live rail on-demand feeds", () => {
       n.textContent?.includes("On request"),
     );
     expect(line?.textContent).toContain("Korean");
-    expect(line?.textContent).toContain(`1/${store.settings.onDemandFeedLimit} extra feeds`);
+    expect(line?.textContent).toContain(`1/${store.onDemandLimit} extra feeds`);
   });
 });
 
@@ -2052,20 +2052,43 @@ describe("SettingsScreen layout", () => {
     });
   });
 
-  it("puts languages started on request with the phones that spend them", () => {
+  it("puts the phones' language switch with the phones that spend it", () => {
     const root = mount();
     const phones = root.querySelector("#settings-phones")!;
-    expect(phones.textContent).toContain("Languages started on request");
+    expect(phones.textContent).toContain("Let phones choose any language");
     expect(root.querySelector("#settings-languages")!.textContent).not.toContain(
-      "Languages started on request",
+      "Let phones choose any language",
     );
   });
 
-  it("marks an unticked second feed as off", () => {
+  // A list since 2026-12-11: only the feeds that exist are drawn.
+  it("draws one tile per listed language, and adds and removes them", () => {
     const root = mount();
-    const tiles = [...root.querySelectorAll(".feed.tile")];
-    expect(tiles[0]!.classList.contains("is-off")).toBe(false);
-    expect(tiles[1]!.classList.contains("is-off")).toBe(true);
+    const store = (mounted.at(-1) as unknown as { store: AppStore }).store;
+    const tiles = () => [...root.querySelectorAll("#settings-languages .feed.tile")];
+    expect(tiles()).toHaveLength(1);
+    const add = [...root.querySelectorAll<HTMLButtonElement>("#settings-languages button")].find((b) =>
+      b.textContent?.includes("Add another language"),
+    )!;
+    add.click();
+    mounted.at(-1)!.update();
+    expect(tiles()).toHaveLength(2);
+    expect(store.settings.feeds).toHaveLength(2);
+    // Another feed's language is not offered again.
+    const second = tiles()[1]!.querySelector("select")!;
+    const english = [...second.options].find((o) => o.value === "en")!;
+    expect(english.disabled).toBe(true);
+    tiles()[0]!.querySelector<HTMLButtonElement>(".feed-remove")!.click();
+    mounted.at(-1)!.update();
+    expect(tiles()).toHaveLength(1);
+    expect(store.settings.feeds[0]!.targetLanguage).not.toBe("en");
+  });
+
+  it("says what each language costs and how many this computer should run", () => {
+    const root = mount();
+    const text = root.querySelector("#settings-languages")!.textContent ?? "";
+    expect(text).toContain("Each language is its own live translation session");
+    expect(text).toMatch(/This computer should run about \d+ language/);
   });
 
   it("keeps the relay, billing and key-location facts outside the More disclosures", () => {
@@ -2076,6 +2099,6 @@ describe("SettingsScreen layout", () => {
     expect(shown).toContain("off-site, via Cloudflare");
     expect(shown).toContain("bills to your organization's Google account");
     expect(shown).toContain("The key stays in this browser; at most an encrypted backup leaves.");
-    expect(shown).toContain("Each one is billed");
+    expect(shown).toContain("starts a new billed session");
   });
 });

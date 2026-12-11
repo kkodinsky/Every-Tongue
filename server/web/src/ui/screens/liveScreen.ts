@@ -616,7 +616,7 @@ export class LiveScreen implements Screen {
       extra.length === 0
         ? ""
         : `On request: ${extra.map((c) => geminiTargetName(c.targetLanguage)).join(", ")} ` +
-          `— ${extra.length}/${this.store.settings.onDemandFeedLimit} extra feeds`;
+          `— ${extra.length}/${this.store.onDemandLimit} extra feeds`;
     this.listenerExtra.style.display = extra.length === 0 ? "none" : "";
   }
 
@@ -1012,12 +1012,11 @@ export class LiveScreen implements Screen {
     return "auto-detected";
   }
 
-  /// What the listeners get: every enabled feed ("English + Russian").
+  /// What the listeners get: every listed feed ("English + Russian"), or a
+  /// plain "none" when the list is empty.
   private describeTargets(): string {
-    return this.store.settings.channelSlots
-      .filter((slot) => slot.enabled)
-      .map((slot) => geminiTargetName(slot.targetLanguage))
-      .join(" + ");
+    const names = this.store.settings.feeds.map((feed) => geminiTargetName(feed.targetLanguage));
+    return names.length === 0 ? "none — add a language in Settings" : names.join(" + ");
   }
 
   /// Restart, pressed. On the organization's own key it restarts at once. On

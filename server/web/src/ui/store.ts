@@ -56,7 +56,8 @@ import type { NoiseGate } from "../lib/noiseGate";
 import type { CaptionBuffer, CaptionLine } from "../lib/captionBuffer";
 import { Account } from "../lib/account";
 import { KeySync } from "../lib/keySync";
-import { Settings, type ChannelSlot } from "../lib/settings";
+import { Settings, type Feed } from "../lib/settings";
+import { machineFacts, recommendedSessions } from "../lib/machine";
 import {
   canOperate,
   credentialFor,
@@ -155,7 +156,7 @@ export interface StoreDeps {
   /// Builds one feed. Takes the whole SLOT rather than a language, because a
   /// feed is a language plus the output channel it is routed to, and the two
   /// cannot be chosen independently. Tests substitute a fake here.
-  createChannel?: (slot: ChannelSlot, onChange: () => void) => ChannelHandle;
+  createChannel?: (slot: Feed, onChange: () => void) => ChannelHandle;
   /// Builds a feed a phone asked for. Takes a bare language and no slot,
   /// because that is precisely what it has: no operator chose it, and it is
   /// routed nowhere in the building. Kept a separate dep rather than a flag on
@@ -170,6 +171,10 @@ export interface StoreDeps {
   /// test host has no AudioContext, and the router's "output unavailable" is
   /// the console's honest report of that, not something a test should provoke.
   createRouter?: () => OutputRouter;
+  /// How many live sessions this computer should run at once. Injected so a
+  /// test does not depend on the machine it runs on; the default asks the
+  /// browser (lib/machine.ts).
+  sessionBudget?: () => number;
 }
 
 /// A fresh id for a session's stored log lines. `randomUUID` needs a secure
@@ -219,13 +224,13 @@ export class AppStore {
   /// recorded (and sent once the account is back), and if somebody else signs
   /// in on this laptop while it runs, they are not handed the rest of it.
   private logSessionChurchId: string | null = null;
-  /// Every running translation feed the operator configured: one per enabled
-  /// slot, each on its own Dante channel. Empty when idle.
+  /// Every running translation feed the operator configured: one per listed
+  /// language, each on its own output. Empty when idle.
   channels: ChannelHandle[] = [];
   /// Feeds a phone asked for, by language. Deliberately NOT in `channels`:
-  /// that array is the operator's configured slots, and half the console reads
-  /// it positionally against `settings.channelSlots` (output channels, feed
-  /// tiles, the primary feed). Appending a congregant's language to it would
+  /// that array is the operator's configured feeds, and half the console reads
+  /// it positionally against `liveFeeds` (output channels, feed tiles, the
+  /// primary feed). Appending a congregant's language to it would
   /// quietly re-index the operator's own routing.
   ///
   /// Empty on every console where nobody asks for anything, which is the
@@ -328,9 +333,11 @@ export class AppStore {
 
   private readonly audioElement: HTMLAudioElement | null;
   private readonly now: () => number;
-  private readonly createChannel: (slot: ChannelSlot, onChange: () => void) => ChannelHandle;
+  private readonly createChannel: (slot: Feed, onChange: () => void) => ChannelHandle;
+  /// How many sessions this computer should run at once (lib/machine.ts).
   private readonly signal: SignalClient;
   private readonly createRouter: () => OutputRouter;
+  private readonly sessionBudgetFn: () => number;
   private readonly createOnDemandChannel: (
     language: string,
     onChange: () => void,
@@ -654,8 +661,7 @@ export class AppStore {
   /// checklist that predicts a different service than the transport starts is
   /// worse than no checklist.
   private configuredLanguages(): string[] {
-    const enabled = this.settings.channelSlots.filter((slot) => slot.enabled);
-    return [...new Set(enabled.map((slot) => geminiTargetName(slot.targetLanguage)))];
+    return [...new Set(this.settings.feeds.map((feed) => geminiTargetName(feed.targetLanguage)))];
   }
 
   /// Audio-output state for Diagnostics: "running" when channel routing can
@@ -681,9 +687,7 @@ export class AppStore {
   /// Empty when every feed shares one output and there is nothing to choose.
   get audioTestTargets(): ToneTarget[] {
     return toneTargetOptions(
-      this.settings.channelSlots
-        .filter((slot) => slot.enabled)
-        .map((slot) => ({ name: geminiTargetName(slot.targetLanguage), output: slot.output })),
+      this.settings.feeds.map((feed) => ({ name: geminiTargetName(feed.targetLanguage), output: feed.output })),
     );
   }
 
@@ -739,7 +743,7 @@ export class AppStore {
   /// never travel a different path than the service.
   private planRouting(): { usesRouter: boolean; specs: OutputSpec[] } {
     return planOutputRouting({
-      slotOutputs: this.settings.channelSlots.filter((s) => s.enabled).map((s) => s.output),
+      slotOutputs: this.settings.feeds.map((feed) => feed.output),
       phonesWereSwitchedOn: this.settings.phonesWereSwitchedOn,
     });
   }
@@ -888,6 +892,14 @@ export class AppStore {
       ((language, onChange) => this.buildOnDemandChannel(language, onChange));
     this.signal = deps.signal ?? new SignalClient(undefined, undefined, () => this.account.accessToken);
     this.createRouter = deps.createRouter ?? (() => new OutputRouter());
+    this.sessionBudgetFn = deps.sessionBudget ?? (() => recommendedSessions(machineFacts()));
+  }
+
+  /// How many live sessions this computer should run at once: advice for the
+  /// desk's languages (Settings warns past it), and the ceiling for the ones
+  /// phones start (onDemandLimit).
+  get sessionBudget(): number {
+    return this.sessionBudgetFn();
   }
 
   private get signedInChurchId(): string | null {
@@ -1094,8 +1106,7 @@ export class AppStore {
 
     // One WebSocket session per feed: the API takes exactly one target language
     // per session, so N languages is N sessions, each on its own output channel.
-    // Slot 0 is always enabled, so this is never empty.
-    const enabled = this.settings.channelSlots.filter((s) => s.enabled);
+    const enabled = this.settings.feeds;
     // A slot whose language this build cannot speak (a synced row from a newer
     // build, say) is left out and named, rather than started and refused by
     // the engine in front of the congregation — and rather than silently
@@ -1111,6 +1122,15 @@ export class AppStore {
       );
     }
     if (slots.length === 0) {
+      // Said, not swallowed: a Go Live that starts nothing must leave a line
+      // explaining why, on the desk and on a paired remote.
+      if (enabled.length === 0) {
+        this.errorLog.record(
+          this.now(),
+          "error",
+          "nothing to start: no languages are listed — add one in Settings → Languages",
+        );
+      }
       this.logSessionId = null;
       this.logSessionChurchId = null;
       this.emit();
@@ -1154,6 +1174,10 @@ export class AppStore {
     }
 
     this.liveCaptionLines = this.settings.captionLineCount;
+    // Kept beside the channels, index for index: the tiles and the route table
+    // name each running feed's output from here, never from the list in
+    // Settings, which may have skipped a language this build cannot speak.
+    this.liveFeeds = slots;
     this.channels = slots.map((slot) => this.createChannel(slot, () => this.onChannelChange()));
 
     // Storage is the authority: every fader move writes it, and an account
@@ -1170,6 +1194,9 @@ export class AppStore {
     this.startListeners();
     this.emit();
   }
+
+  /// The feeds the running session started, in the order of `channels`.
+  private liveFeeds: Feed[] = [];
 
   /// The operator closed the phone room for this session, from the Live screen
   /// or a paired remote. Nothing is saved: the next Go Live opens it again.
@@ -1313,13 +1340,25 @@ export class AppStore {
     return [...this.onDemand.values()].map((entry) => entry.channel);
   }
 
+  /// The most languages phones may have started at once: none when the
+  /// church has switched "Let phones choose any language" off, otherwise
+  /// what this computer should run (sessionBudget) less the languages the
+  /// desk is running. A safety ceiling, not the church's number: a phone
+  /// must not be able to push the laptop carrying the service past what it
+  /// can do (Kyler's decision, 2026-12-11).
+  get onDemandLimit(): number {
+    if (!this.settings.phonesChooseLanguages) return 0;
+    const desk = this.channels.length > 0 ? this.channels.length : this.settings.feeds.length;
+    return Math.max(0, this.sessionBudget - desk);
+  }
+
   /// How many more on-demand feeds this console would start right now. Zero
   /// while idle: a feed cannot exist without a session to hang off, and
   /// publishing a menu of languages before Go Live would promise a service
   /// nobody has started.
   get onDemandHeadroom(): number {
     if (this.channels.length === 0) return 0;
-    const free = this.settings.onDemandFeedLimit - this.onDemand.size;
+    const free = this.onDemandLimit - this.onDemand.size;
     if (free > 0) return free;
     // Full, but one of the feeds is empty and only running out a slice it
     // paid for: it would give way, so there is room for one more.
@@ -1391,7 +1430,7 @@ export class AppStore {
         this.now(),
         "error",
         `listeners: ${geminiTargetName(language)} refused — on-demand limit ` +
-          `(${this.settings.onDemandFeedLimit}) reached`,
+          `(${this.onDemandLimit}) reached`,
       );
       this.emit();
       return null;
@@ -1399,7 +1438,7 @@ export class AppStore {
 
     // At the ceiling with an empty held feed: it gives way. Headroom was
     // positive only because it would.
-    if (this.settings.onDemandFeedLimit - this.onDemand.size <= 0) {
+    if (this.onDemandLimit - this.onDemand.size <= 0) {
       const evict = this.evictableFeed();
       if (evict !== null) {
         this.dropOnDemandFeed(evict, `nobody listening, making room for ${geminiTargetName(language)}`);
@@ -1417,7 +1456,7 @@ export class AppStore {
       this.now(),
       "state",
       `listeners: starting ${geminiTargetName(language)} on request ` +
-        `(${this.onDemand.size}/${this.settings.onDemandFeedLimit})`,
+        `(${this.onDemand.size}/${this.onDemandLimit})`,
     );
     channel.setVolume(this.volume);
     channel.start();
@@ -1680,7 +1719,7 @@ export class AppStore {
   /// playback. Gemini takes one target language per socket, so N languages is N
   /// sessions, and slot 0 is always enabled: every session is a slot, and there
   /// is no second shape to keep in step.
-  private buildChannel(slot: ChannelSlot, onChange: () => void): ChannelHandle {
+  private buildChannel(slot: Feed, onChange: () => void): ChannelHandle {
     const channel = new GeminiChannel({
       targetLanguage: slot.targetLanguage,
       apiKey: () => this.settings.geminiKeys.active(),
@@ -1775,6 +1814,7 @@ export class AppStore {
     this.evictionsMs = [];
     for (const channel of this.channels) channel.stop();
     this.channels = [];
+    this.liveFeeds = [];
     this.liveCaptionLines = null;
     this.gates.clear(); // each channel closed its own gate in stop()
     this.router?.close();
@@ -1936,10 +1976,9 @@ export class AppStore {
   /// While IDLE it describes the CONFIGURED feeds, so routing can be confirmed
   /// before going live rather than discovered during the service.
   feedFacts(): (FeedFacts & { language: string; holding: boolean; onDemand?: true })[] {
-    const slots = this.settings.channelSlots.filter((slot) => slot.enabled);
     if (this.channels.length === 0) {
-      // Slot 0 is always enabled, so there is always at least one tile.
-      return slots.map((slot) => ({
+      // The listed feeds, which may be none.
+      return this.settings.feeds.map((slot) => ({
         name: geminiTargetName(slot.targetLanguage),
         language: slot.targetLanguage,
         route: formatOutputSpec(slot.output),
@@ -1975,11 +2014,14 @@ export class AppStore {
       ...(onDemand ? { onDemand: true as const } : {}),
     });
     return [
-      // The operator's slots first and unchanged, indexed against the enabled
-      // slots for their output channel — the reason on-demand feeds are a
-      // separate list in the store rather than appended to `channels`.
+      // The operator's feeds first and unchanged, indexed against the feeds
+      // this session started for their output channel — the reason on-demand
+      // feeds are a separate list in the store rather than appended to
+      // `channels`. Not against Settings' list: a language this build cannot
+      // speak is left out at Go Live, and every tile after it was named with
+      // its neighbour's output.
       ...this.channels.map((channel, i) =>
-        facts(channel, formatOutputSpec(slots[i]?.output ?? "device"), false),
+        facts(channel, formatOutputSpec(this.liveFeeds[i]?.output ?? "device"), false),
       ),
       // Then the ones a phone caused. Where a slot names a Dante channel, these
       // say where they actually go: nowhere in the building.
@@ -2493,7 +2535,7 @@ export class AppStore {
           extra.length === 0
             ? null
             : `${extra.map((c) => geminiTargetName(c.targetLanguage)).join(", ")} — ` +
-              `${extra.length}/${this.settings.onDemandFeedLimit} extra feeds`,
+              `${extra.length}/${this.onDemandLimit} extra feeds`,
       },
       captions,
       // Newest last, tail only: a remote is looking for what just happened, and
@@ -2524,10 +2566,12 @@ export class AppStore {
       inputChannel: this.settings.inputChannel,
       inputChannelCount: this.inputChannelCount,
       outputChannelCount: this.outputChannelCount,
-      slots: this.settings.channelSlots.map((slot) => ({
-        enabled: slot.enabled,
-        language: slot.targetLanguage,
-        output: slot.output,
+      // Every listed feed, each enabled: the list has no switched-off slots.
+      // A remote adds one by naming the next index (applyRemoteSetup).
+      slots: this.settings.feeds.map((feed) => ({
+        enabled: true,
+        language: feed.targetLanguage,
+        output: feed.output,
       })),
       listing: this.devices !== null ? "listed" : this.deviceError !== null ? "refused" : "pending",
     };
@@ -2572,11 +2616,12 @@ export class AppStore {
         this.setInputChannel(cmd.ch);
         return null;
       case "feed": {
-        const slots = this.settings.channelSlots;
-        const slot = slots[cmd.slot];
-        if (!slot) return "no such feed";
-        // Feed 1 is the service: Settings offers no switch for it either.
-        if (cmd.slot === 0 && cmd.enabled === false) return "feed 1 is always on";
+        // The list: an index names a feed, `enabled: false` removes it, and
+        // the index one past the end adds one.
+        const feeds = this.settings.feeds;
+        const adding = cmd.slot === feeds.length;
+        const feed = feeds[cmd.slot];
+        if (!feed && !adding) return "no such feed";
         if (cmd.lang !== undefined && !isGeminiTarget(cmd.lang)) {
           return "this build does not speak that language";
         }
@@ -2584,13 +2629,25 @@ export class AppStore {
           const offered = outputChannelOptions(this.outputChannelCount).map((o) => o.value);
           if (!offered.includes(cmd.output)) return "the output device has no such channel";
         }
-        slots[cmd.slot] = {
-          ...slot,
-          ...(cmd.enabled === undefined ? {} : { enabled: cmd.enabled }),
-          ...(cmd.lang === undefined ? {} : { targetLanguage: cmd.lang }),
-          ...(cmd.output === undefined ? {} : { output: cmd.output }),
-        };
-        this.settings.channelSlots = slots;
+        if (cmd.enabled === false) {
+          if (!feed) return "no such feed";
+          feeds.splice(cmd.slot, 1);
+          this.settings.feeds = feeds;
+          this.emit();
+          return null;
+        }
+        const language =
+          cmd.lang ??
+          feed?.targetLanguage ??
+          GEMINI_TARGETS.find((t) => !feeds.some((f) => f.targetLanguage === t.code))?.code;
+        if (language === undefined) return "every language is already a feed";
+        if (feeds.some((f, i) => i !== cmd.slot && f.targetLanguage === language)) {
+          return "that language is already a feed";
+        }
+        const next = { targetLanguage: language, output: cmd.output ?? feed?.output ?? "device" };
+        if (adding) feeds.push(next);
+        else feeds[cmd.slot] = next;
+        this.settings.feeds = feeds;
         this.emit();
         return null;
       }
@@ -2659,7 +2716,7 @@ export class AppStore {
           return "a configured feed already speaks it";
         }
         if (this.onDemandHeadroom <= 0) {
-          return `the extra-feed limit (${this.settings.onDemandFeedLimit}) is reached`;
+          return `the extra-feed limit (${this.onDemandLimit}) is reached`;
         }
         // Not awaited: starting a feed is a fresh engine session and takes
         // seconds, and the ack is about whether the request was accepted. The

@@ -185,12 +185,15 @@ body {
   max-width: calc(50% - 20px);
 }
 
-/* The feeds share the columns' grid, so feed 2 lines up with the controls
-   under it, and an unticked feed holds its full height as a slot that is
-   switched off rather than shrinking to a stub. */
+/* The feeds share the columns' grid, so each pair lines up with the controls
+   under it. Only the feeds that exist are drawn; more wrap onto new rows. */
 .settings-section .feed-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px 40px;
+  margin-bottom: 16px;
+}
+
+.settings-section .feed-list-settings {
   margin-bottom: 24px;
 }
 
@@ -200,8 +203,7 @@ body {
   border-radius: var(--radius-card);
 }
 
-.settings-section .feed-title,
-.settings-section .feed-toggle {
+.settings-section .feed-title {
   font-weight: 500;
   margin: 0 0 16px;
 }
@@ -210,18 +212,21 @@ body {
   margin-bottom: 0;
 }
 
-/* An unticked feed is an empty slot on the panel: the tile keeps its place
-   and size, but drops its surface to a dashed hairline. */
-.settings-section .feed.tile.is-off {
-  background: transparent;
-  border-style: dashed;
-  border-color: var(--hairline-strong);
+/* A feed's name, with Remove at the far edge of its tile. */
+.settings-section .feed-head-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 16px;
 }
 
-.feed-off {
+.settings-section .feed-head-row .feed-title {
   margin: 0;
-  font: 400 13px/1.5 var(--font-sans);
-  color: var(--dim-text);
+}
+
+.settings-section .feed-add-row {
+  margin: 0 0 8px;
 }
 
 /* Settings' own reading sizes. Hints are read, so they clear 4.5:1 at a size that can be read from the desk. Three sizes
@@ -1816,22 +1821,6 @@ button.feed-restart:disabled {
   text-transform: none;
   color: var(--text);
   margin: 0 0 12px;
-}
-
-.feed-toggle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--text);
-  margin-bottom: 10px;
-  cursor: pointer;
-}
-
-.feed-toggle input {
-  width: 15px;
-  height: 15px;
-  accent-color: var(--accent);
 }
 
 input[type="checkbox"] {

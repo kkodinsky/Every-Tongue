@@ -6,7 +6,7 @@ import { defaultGeminiLiveModel, GEMINI_TARGETS, isGeminiTarget } from "../../li
 import { GEMINI_LIVE_MODELS } from "../../lib/geminiModels";
 import { checkGlossaryFile, formatGlossarySize, GLOSSARY_ACCEPT } from "../../lib/glossaryFile";
 import { outputChannelOptions } from "../../lib/outputChannels";
-import { ON_DEMAND_LIMIT_MAX, SLOT_COUNT, type ChannelSlot } from "../../lib/settings";
+import type { Feed } from "../../lib/settings";
 import { billingEnabled, CONTACT_EMAIL } from "../../lib/site";
 import { generateRoomCode, normalizeRoomCode, ROOM_CODE_LENGTH } from "../../lib/signaling";
 import { el, pointerHeld } from "../dom";
@@ -21,19 +21,16 @@ import type { Screen } from "./screen";
 /// reconnect, and the tone would play to the listeners; language changes
 /// apply on the next Go Live.
 ///
-/// The Languages section is per-feed: the church runs two simultaneous
-/// translations (e.g. English on Dante channel 1, Russian on channel 2), so
-/// each feed gets its own language and output channel. There is no voice
-/// picker — Gemini mimics the speaker.
-interface SlotControls {
+/// The Languages section is a list of feeds: each language the desk runs is
+/// its own tile with its own output channel (e.g. English on Dante channel 1,
+/// Russian on channel 2), and "Add another language" adds one. There is no
+/// voice picker — Gemini mimics the speaker.
+interface FeedControls {
   block: HTMLElement;
-  fields: HTMLElement;
-  /// What an unticked feed says instead of its pickers, so the tile reads as
-  /// a slot switched off rather than an empty box.
-  offNote: HTMLElement | null;
-  enable: HTMLInputElement | null;
+  title: HTMLElement;
   language: HTMLSelectElement;
   output: HTMLSelectElement;
+  remove: HTMLButtonElement;
 }
 
 /// Chrome's ceilings on one device's channels: capture is stereo at most, and
@@ -113,11 +110,16 @@ export class SettingsScreen implements Screen {
   private keySyncOff!: HTMLButtonElement;
   private keySyncError!: HTMLElement;
   private feedsSection!: HTMLElement;
-  private slots: SlotControls[] = [];
+  private feedGrid!: HTMLElement;
+  private feedRows: FeedControls[] = [];
+  private addFeedButton!: HTMLButtonElement;
+  private feedBudgetHint!: HTMLElement;
+  private feedBudgetWarn!: HTMLElement;
   private volumeInput!: HTMLInputElement;
   private volumeReadout!: HTMLElement;
   private volumeHeld: () => boolean = () => false;
-  private onDemandInput!: HTMLInputElement;
+  private phonesChooseInput!: HTMLInputElement;
+  private phonesChooseHint!: HTMLElement;
   private roomCodeInput!: HTMLInputElement;
   private roomCodeError!: HTMLElement;
   private remoteBlock!: HTMLElement;
@@ -522,16 +524,36 @@ export class SettingsScreen implements Screen {
       ]),
     ]);
 
-    this.slots = Array.from({ length: SLOT_COUNT }, (_, i) => this.buildSlot(i));
     // Feeds sit side by side rather than stacked: they're peers, and a
-    // two-language service should be comparable at a glance. The walkthrough's
-    // "languages" step rings the whole grid, not one feed's dropdown — the
-    // thing being taught is that there are two.
-    this.feedsSection = el(
-      "div",
-      { class: "feed-grid", "data-tour": "languages" },
-      this.slots.map((c) => c.block),
-    );
+    // two-language service should be comparable at a glance. Only the feeds
+    // that exist are drawn — no switched-off slots (2026-12-11) — and the
+    // walkthrough's "languages" step rings the whole list with its add button
+    // and the cost line, because the lesson is that each language is a feed
+    // and each feed is paid for.
+    this.feedGrid = el("div", { class: "feed-grid" });
+    this.addFeedButton = el("button", { class: "subtle", onclick: () => this.addFeed() }, [
+      "+ Add another language",
+    ]);
+    this.feedBudgetHint = el("div", { class: "hint" }, [""]);
+    this.feedBudgetWarn = el("div", { class: "hint hint-warn" }, [""]);
+    this.feedsSection = el("div", { class: "feed-list-settings", "data-tour": "languages" }, [
+      this.feedGrid,
+      el("div", { class: "row feed-add-row" }, [this.addFeedButton]),
+      el("div", { class: "hint" }, [
+        "Each language is its own live translation session, billed to your organization's Google key" +
+          (billingEnabled() ? " (or its own slice of included time)." : "."),
+      ]),
+      this.feedBudgetHint,
+      this.feedBudgetWarn,
+      more([
+        "There is no fixed number of languages. Every one you add opens another session with " +
+          "Google when you go live, another capture of the input and another audio graph on this " +
+          "laptop, so the cost and the load grow with each. The suggestion above is worked out " +
+          "from what the browser reports about this computer — half its processor cores, fewer " +
+          "if it reports little memory, at most 8. It is advice; nothing stops you going past it, " +
+          "but a laptop that is also running slides may start to drop audio.",
+      ]),
+    ]);
 
     // MARK: Account & key
 
@@ -592,26 +614,21 @@ export class SettingsScreen implements Screen {
         this.store.emit();
       },
     });
-    // The ceiling on feeds a congregant can cause. It sits under the listener
-    // switch, in Phones & QR code, because it is only ever spent by phones —
-    // and unlike the Languages section it is read live, so a change applies
-    // at once rather than at the next Go Live. It is a
-    // number rather than a switch because the honest question is not "may
-    // visitors pick their own language" but "how many at once is this church
-    // willing to pay for".
-    this.onDemandInput = el("input", {
-      type: "number",
-      min: 0,
-      max: ON_DEMAND_LIMIT_MAX,
-      value: s.onDemandFeedLimit,
+    // Whether a phone may start a language the desk is not running. A switch
+    // since 2026-12-11 (it was a number): how many may run at once is now a
+    // safety ceiling the console derives from this laptop, and the church's
+    // decision is only whether to allow it. The cost is said before the switch
+    // is turned on, in its short line, not after. Read live, so a change
+    // applies from the next request, even mid-service.
+    this.phonesChooseInput = el("input", {
+      type: "checkbox",
+      ...(s.phonesChooseLanguages ? { checked: true } : {}),
       onchange: (e) => {
-        s.onDemandFeedLimit = Number((e.target as HTMLInputElement).value);
-        // Rewritten to what was actually stored: the field must never show a
-        // number the console will not honour, and this one costs money.
-        this.onDemandInput.value = String(s.onDemandFeedLimit);
+        s.phonesChooseLanguages = (e.target as HTMLInputElement).checked;
         this.store.emit();
       },
     });
+    this.phonesChooseHint = el("span", { class: "switch-hint" }, [""]);
 
     // A permanent room code, so the QR can be printed instead of read off the
     // Live screen every week. Blank keeps the original behaviour (a fresh
@@ -797,20 +814,31 @@ export class SettingsScreen implements Screen {
               ]),
             ]),
           ]),
-          el("div", { class: "field" }, [
-            el("label", {}, ["Languages started on request"]),
-            this.onDemandInput,
-            el("label", { class: "hint" }, [
-              "Visitors can start other languages from their phones. Each one is billed.",
+          // The More sits outside the switch's <label>: a disclosure inside
+          // it would be a click that also flips the switch.
+          el("div", { class: "switch-block" }, [
+            el("label", { class: "switch-row" }, [
+              this.phonesChooseInput,
+              el("span", { class: "switch", "aria-hidden": "true" }),
+              el("span", { class: "switch-copy" }, [
+                el("span", { class: "switch-title" }, ["Let phones choose any language"]),
+                this.phonesChooseHint,
+              ]),
             ]),
             more([
-              "A visitor whose language nobody configured can pick it on their phone, and this " +
-                "console opens a translation for it — up to this many at once, on top of the " +
-                "feeds under Languages. Each one is another session billed to your " +
-                "organization's API key, and each appears on the Live screen while it runs. " +
-                "Feeds are dropped again once nobody is listening. A change counts from the next " +
-                "request, even mid-service; feeds already running carry on. Set 0 to offer " +
-                "phones only the languages you configured.",
+              el("p", {}, [
+                "On: a visitor whose language the desk is not running can pick it on their phone, " +
+                  "and this console opens a translation for it. Each one is another session billed " +
+                  "to your organization's key, appears on the Live screen while it runs, and is " +
+                  "dropped again once nobody is listening. Off: phones are offered only the " +
+                  "languages the desk is running.",
+              ]),
+              el("p", {}, [
+                "So phones cannot overload this laptop in the middle of a service, they can start " +
+                  "at most the number of sessions suggested for this computer under Languages, less " +
+                  "the languages the desk is running. A phone asking past that is told the language " +
+                  "is not available. A change applies from the next request, even mid-service.",
+              ]),
             ]),
           ]),
         ],
@@ -972,53 +1000,60 @@ export class SettingsScreen implements Screen {
     });
   }
 
-  /// One simultaneous feed's controls. Feed 1 is always on; feed 2 has an
-  /// enable checkbox so the single-language setup stays a single dropdown.
-  private buildSlot(index: number): SlotControls {
+  /// One feed's tile: its language, its output, and Remove.
+  private buildFeedRow(index: number): FeedControls {
     const language = el("select", {
-      onchange: (e) =>
-        this.patchSlot(index, { targetLanguage: (e.target as HTMLSelectElement).value }),
+      onchange: (e) => this.patchFeed(index, { targetLanguage: (e.target as HTMLSelectElement).value }),
     });
     const output = el("select", {
-      onchange: (e) => this.patchSlot(index, { output: (e.target as HTMLSelectElement).value }),
+      onchange: (e) => this.patchFeed(index, { output: (e.target as HTMLSelectElement).value }),
     });
-
-    const enable =
-      index === 0
-        ? null
-        : el("input", {
-            type: "checkbox",
-            onchange: (e) => this.patchSlot(index, { enabled: (e.target as HTMLInputElement).checked }),
-          });
-
-    // No voice picker: Gemini mimics the speaker. The engines that offered a
-    // fixed neural voice are gone (2026-08-20), and so is the slot's voiceId.
-    const fields = el("div", {}, [
-      el("div", { class: "field" }, [el("label", {}, ["Listeners hear"]), language]),
-      el("div", { class: "field" }, [
-        el("label", {}, ["Output"]),
-        output,
-        el("label", { class: "hint" }, ["Which channel of the interface this feed goes to."]),
-      ]),
+    const remove = el("button", { class: "subtle feed-remove", onclick: () => this.removeFeed(index) }, [
+      "Remove",
     ]);
-
-    const heading = enable
-      ? el("label", { class: "feed-toggle" }, [enable, ` Second language (feed ${index + 1})`])
-      : el("h3", { class: "feed-title" }, [`Feed ${index + 1}`]);
-    const offNote = enable
-      ? el("p", { class: "feed-off" }, ["Off. Tick it to send a second language to its own output."])
-      : null;
-
+    const title = el("h3", { class: "feed-title" }, [`Feed ${index + 1}`]);
     return {
       // Same tile treatment as the Live screen's feed tiles, so a feed looks
       // like the same object whether you're configuring it or watching it run.
-      block: el("div", { class: "feed tile" }, [heading, fields, ...(offNote ? [offNote] : [])]),
-      fields,
-      offNote,
-      enable,
+      block: el("div", { class: "feed tile" }, [
+        el("div", { class: "feed-head-row" }, [title, remove]),
+        el("div", { class: "field" }, [el("label", {}, ["Listeners hear"]), language]),
+        el("div", { class: "field" }, [
+          el("label", {}, ["Output"]),
+          output,
+          el("label", { class: "hint" }, ["Which channel of the interface this feed goes to."]),
+        ]),
+      ]),
+      title,
       language,
       output,
+      remove,
     };
+  }
+
+  private patchFeed(index: number, patch: Partial<Feed>): void {
+    const feeds = this.store.settings.feeds;
+    if (!feeds[index]) return;
+    feeds[index] = { ...feeds[index]!, ...patch };
+    this.store.settings.feeds = feeds;
+    this.store.emit();
+  }
+
+  private removeFeed(index: number): void {
+    const feeds = this.store.settings.feeds;
+    feeds.splice(index, 1);
+    this.store.settings.feeds = feeds;
+    this.store.emit();
+  }
+
+  /// A new feed in the first language not already listed, on the whole
+  /// output device; the operator picks the real ones in its tile.
+  private addFeed(): void {
+    const feeds = this.store.settings.feeds;
+    const free = GEMINI_TARGETS.find((t) => !feeds.some((f) => f.targetLanguage === t.code));
+    if (!free) return;
+    this.store.settings.feeds = [...feeds, { targetLanguage: free.code, output: "device" }];
+    this.store.emit();
   }
 
   /// Read a dropped/chosen glossary file into settings. Validation messages
@@ -1054,13 +1089,6 @@ export class SettingsScreen implements Screen {
     const a = el("a", { href: url, download: s.geminiGlossaryName ?? "glossary.md" });
     a.click();
     URL.revokeObjectURL(url);
-  }
-
-  private patchSlot(index: number, patch: Partial<ChannelSlot>): void {
-    const slots = this.store.settings.channelSlots;
-    slots[index] = { ...slots[index]!, ...patch };
-    this.store.settings.channelSlots = slots;
-    this.store.emit();
   }
 
   private snapshotKeys(): string {
@@ -1267,44 +1295,8 @@ export class SettingsScreen implements Screen {
     this.modelSelect.value = s.geminiLiveModel ?? modelDefault;
     this.modelSelect.disabled = active;
 
-    // Unconditional: every session is a set of feeds now. This used to be
-    // gated on the engine being multi-feed.
-    const slots = s.channelSlots;
-    const outputOptions = outputChannelOptions(this.store.outputChannelCount);
-    const languageOptions = GEMINI_TARGETS.map((t) => ({ value: t.code, label: t.name }));
-    this.slots.forEach((controls, i) => {
-      const slot = slots[i]!;
-      if (controls.enable) {
-        controls.enable.checked = slot.enabled;
-        controls.enable.disabled = active;
-      }
-      controls.fields.style.display = slot.enabled ? "" : "none";
-      if (controls.offNote) controls.offNote.style.display = slot.enabled ? "none" : "";
-      controls.block.classList.toggle("is-off", !slot.enabled);
-
-      // A stored code this build does not speak (a synced row from a newer
-      // build) is shown as itself, greyed, rather than as a blank picker or a
-      // silent fall-back to English that would then sync everywhere.
-      this.fillOptions(
-        controls.language,
-        isGeminiTarget(slot.targetLanguage)
-          ? languageOptions
-          : [
-              ...languageOptions,
-              {
-                value: slot.targetLanguage,
-                label: `${slot.targetLanguage} — not available in this build`,
-                disabled: true,
-              },
-            ],
-      );
-      controls.language.value = slot.targetLanguage;
-      controls.language.disabled = active;
-
-      this.fillOptions(controls.output, outputOptions);
-      controls.output.value = slot.output;
-      controls.output.disabled = active;
-    });
+    this.updateFeeds(active);
+    this.updatePhonesChoose();
 
     // The Audio card is always visible so the operator can always retry; the
     // device error and the pickers swap depending on whether access succeeded.
@@ -1388,6 +1380,80 @@ export class SettingsScreen implements Screen {
     this.meter.onLevel = (dbfs) => this.store.noteInputLevel(dbfs);
     if (this.store.inputStream && !active) this.meter.attach(this.store.inputStream, this.canvas);
     else this.meter.idle(this.canvas);
+  }
+
+  /// The feed tiles: one per listed language, rebuilt only when the count
+  /// changes so an open dropdown is not yanked away by an unrelated update.
+  private updateFeeds(active: boolean): void {
+    const feeds = this.store.settings.feeds;
+    if (this.feedRows.length !== feeds.length) {
+      this.feedRows = feeds.map((_, i) => this.buildFeedRow(i));
+      this.feedGrid.replaceChildren(...this.feedRows.map((r) => r.block));
+    }
+    this.feedGrid.style.display = feeds.length === 0 ? "none" : "";
+    const outputOptions = outputChannelOptions(this.store.outputChannelCount);
+    this.feedRows.forEach((controls, i) => {
+      const feed = feeds[i]!;
+      // Another feed's language is shown but not offered: two feeds in one
+      // language would bill twice for one sermon.
+      const taken = new Set(feeds.filter((_, j) => j !== i).map((f) => f.targetLanguage));
+      const languageOptions = GEMINI_TARGETS.map((t) => ({
+        value: t.code,
+        label: taken.has(t.code) ? `${t.name} — already a feed` : t.name,
+        ...(taken.has(t.code) ? { disabled: true } : {}),
+      }));
+      // A stored code this build does not speak (a synced row from a newer
+      // build) is shown as itself, greyed, rather than as a blank picker or a
+      // silent fall-back to English that would then sync everywhere.
+      this.fillOptions(
+        controls.language,
+        isGeminiTarget(feed.targetLanguage)
+          ? languageOptions
+          : [
+              ...languageOptions,
+              {
+                value: feed.targetLanguage,
+                label: `${feed.targetLanguage} — not available in this build`,
+                disabled: true,
+              },
+            ],
+      );
+      controls.language.value = feed.targetLanguage;
+      controls.language.disabled = active;
+      this.fillOptions(controls.output, outputOptions);
+      controls.output.value = feed.output;
+      controls.output.disabled = active;
+      controls.remove.disabled = active;
+    });
+    this.addFeedButton.textContent =
+      feeds.length === 0 ? "+ Add a language" : "+ Add another language";
+    this.addFeedButton.disabled =
+      active || GEMINI_TARGETS.every((t) => feeds.some((f) => f.targetLanguage === t.code));
+
+    const budget = this.store.sessionBudget;
+    this.feedBudgetHint.textContent =
+      `This computer should run about ${budget} language${budget === 1 ? "" : "s"} at once.`;
+    this.feedBudgetWarn.textContent =
+      feeds.length === 0
+        ? "No languages: Go Live will have nothing to start."
+        : feeds.length > budget
+          ? `${feeds.length} languages is more than suggested for this computer. It may drop audio — ` +
+            "a second console on another laptop is the safer way to add more."
+          : "";
+    this.feedBudgetWarn.style.display = this.feedBudgetWarn.textContent ? "" : "none";
+  }
+
+  /// The phones switch's short line: what turning it on costs while it is
+  /// off, and how many phones can start right now while it is on.
+  private updatePhonesChoose(): void {
+    const on = this.store.settings.phonesChooseLanguages;
+    if (document.activeElement !== this.phonesChooseInput) this.phonesChooseInput.checked = on;
+    const limit = this.store.onDemandLimit;
+    this.phonesChooseHint.textContent = !on
+      ? "Turning this on lets each language a phone picks start a new billed session."
+      : limit === 0
+        ? "On, but this computer has no room for more sessions beside the desk's languages."
+        : `Each language a phone picks starts a new billed session — up to ${limit} at once here.`;
   }
 
   /// Rebuild a select's options only when the set actually changed, so an open

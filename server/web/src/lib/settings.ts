@@ -32,6 +32,11 @@ const KEYS = {
   captionLineCount: "captionLineCount",
   tourSeen: "tourSeen",
   notesSeen: "notesSeenDate",
+  /// The languages the desk runs, as a list (since 2026-12-11).
+  feeds: "feeds",
+  /// The two-slot shape builds before the list read and wrote. Still written,
+  /// as the first two feeds, so an older console in the same church runs the
+  /// same service; and read back when an older build changed it since.
   channelSlots: "channelSlots",
   inputFloorDb: "inputFloorDb",
   geminiKey: "geminiApiKey",
@@ -178,54 +183,36 @@ export class NamedKeyStore {
 }
 
 /// One simultaneous translation feed: a target language onto a chosen output
-/// channel. The church runs two of these today (e.g. English on Dante channel
-/// 1, Russian on channel 2). Slot 0 is always on; slot 1 is opt-in, so the
-/// single-language setup keeps working unchanged.
+/// channel (e.g. English on Dante channel 1, Russian on channel 2). The desk
+/// runs as many as the church lists — there is no fixed number of slots since
+/// 2026-12-11 (Kyler's decision), and each one is its own live session billed
+/// to the church's key.
 ///
 /// No voice. The engine mimics the speaker; the `voiceId` a slot used to carry
 /// belonged to the engines that offered a fixed neural voice, and went with
 /// them (2026-08-20). A stored slot that still has one is read without it.
-export interface ChannelSlot {
-  enabled: boolean;
+export interface Feed {
   /// Normally a code from GEMINI_TARGETS, but stored and read back AS IS. A
   /// code this build does not know — a synced row from a newer build that
   /// speaks a language this one does not — is the church's setting, not this
   /// laptop's to correct: reading it as the default and writing that back
   /// would sync a silent revert to every other machine. The store skips such
-  /// a slot at Go Live and says so in the log; Settings shows the code and
+  /// a feed at Go Live and says so in the log; Settings shows the code and
   /// that it is not available here (see isGeminiTarget in lib/geminiLive.ts).
   targetLanguage: string;
   /// Encoded output channel: "device" | "m<n>" | "s<n>" (see outputChannels.ts).
   output: string;
 }
 
-export const SLOT_COUNT = 2;
+/// The two-slot shape older builds store under `channelSlots`.
+interface LegacySlot {
+  enabled: boolean;
+  targetLanguage: string;
+  output: string;
+}
 
-/// The most extra feeds a congregant's phone may cause to be started, over and
-/// above the operator's configured slots.
-///
-/// A hard ceiling on the ceiling. Each on-demand feed is another Gemini Live
-/// socket, another capture of the input device, and another AudioContext on the
-/// booth laptop; six plus the two slots is eight simultaneous sessions, which is
-/// past what a volunteer's machine will carry gracefully and well past what any
-/// congregation has ever needed at once. An operator who reaches for a number
-/// beyond this wants a second console, not a bigger slider.
-export const ON_DEMAND_LIMIT_MAX = 6;
-
-/// What a church gets without choosing.
-///
-/// TWO, not zero. Zero would ship the feature switched off, and the Sunday it
-/// was built for — the visiting family nobody anticipated — would go exactly as
-/// it went before, because the operator would first have to know the setting
-/// existed. Two is a visiting family and one more, and it can only ever run in a
-/// church that has already turned listener streaming on, which is itself off by
-/// default and switched on deliberately. So the church paying for these sessions
-/// has already decided that phones in the pews matter.
-///
-/// It is also bounded by the same number as the configured slots, which makes
-/// the worst case easy for the booth to hold in their head: at most twice the
-/// billing they already understand.
-export const ON_DEMAND_LIMIT_DEFAULT = 2;
+/// How many feeds the old two-slot shape can carry.
+const LEGACY_SLOTS = 2;
 
 /// Storage keys this console no longer reads, deleted on load.
 ///
@@ -265,15 +252,20 @@ const RETIRED_KEYS = [
   "wifiPassword",
 ] as const;
 
-function defaultSlots(): ChannelSlot[] {
-  return [
-    { enabled: true, targetLanguage: "en", output: "device" },
-    { enabled: false, targetLanguage: "ru", output: "device" },
-  ];
+/// What a console with nothing stored runs: one language, English, on the
+/// whole output device — the same service the two-slot default gave, whose
+/// second slot was off.
+function defaultFeeds(): Feed[] {
+  return [{ targetLanguage: "en", output: "device" }];
 }
 
-const clampOnDemand = (value: number) =>
-  Math.max(0, Math.min(Math.round(value), ON_DEMAND_LIMIT_MAX));
+function sameFeeds(a: Feed[], b: Feed[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((f, i) => f.targetLanguage === b[i]!.targetLanguage && f.output === b[i]!.output)
+  );
+}
+
 const clampVolume = (value: number) => Math.max(0, Math.min(value, 1));
 const clampLineCount = (value: number) => Math.max(1, Math.min(Math.round(value), 20));
 const clampFloor = (value: number) =>
@@ -347,28 +339,30 @@ export class Settings {
     else this.storage.setItem(KEYS.fixedRoomCode, normalized);
   }
 
-  /// How many feeds a congregant's phone may cause to be started beyond the
-  /// configured slots, at any one moment. 0 refuses on-demand languages
-  /// entirely — phones then get exactly the slots, which is how this worked
-  /// before 2026-08-30.
+  /// Whether a phone may ask for a language the desk is not running, which
+  /// starts a new billed session for it (Settings → Phones & QR code, "Let
+  /// phones choose any language"). On by default, as the old number was 2 by
+  /// default: the Sunday it was built for is the visiting family nobody
+  /// anticipated, and an operator would first have to know the setting
+  /// existed. Off, phones are offered only the languages the desk runs.
   ///
-  /// A ceiling and not a budget: it bounds what runs SIMULTANEOUSLY, not what a
-  /// service may start over its length. A feed that has been dropped frees its
-  /// place, so a morning where four different visitors each ask for a different
-  /// language at different times runs inside a limit of one.
+  /// How MANY phones may start at once is no longer the church's number: it is
+  /// a safety ceiling the console derives from what the laptop can carry
+  /// (AppStore.onDemandLimit, lib/machine.ts).
   ///
-  /// Stored as a plain integer, clamped on both read and write, because this
-  /// number is spendable: it travels with the church's account (consoleConfig),
-  /// and a corrupt or hand-edited value must resolve to something bounded
-  /// rather than to a console that opens sockets until the key is exhausted.
-  get onDemandFeedLimit(): number {
+  /// Stored in the old number's key so older consoles agree: off is "0", which
+  /// an older build reads as "none"; on removes the key, which an older build
+  /// reads as its default. A stored number above zero (set on an older build)
+  /// reads as on.
+  get phonesChooseLanguages(): boolean {
     const raw = this.storage.getItem(KEYS.onDemandLimit);
-    if (raw === null) return ON_DEMAND_LIMIT_DEFAULT;
+    if (raw === null) return true;
     const parsed = Number(raw);
-    return Number.isFinite(parsed) ? clampOnDemand(parsed) : ON_DEMAND_LIMIT_DEFAULT;
+    return !(Number.isFinite(parsed) && Math.round(parsed) <= 0);
   }
-  set onDemandFeedLimit(value: number) {
-    this.storage.setItem(KEYS.onDemandLimit, String(clampOnDemand(value)));
+  set phonesChooseLanguages(value: boolean) {
+    if (value) this.storage.removeItem(KEYS.onDemandLimit);
+    else this.storage.setItem(KEYS.onDemandLimit, "0");
   }
 
   get inputDeviceId(): string | null {
@@ -610,44 +604,118 @@ export class Settings {
     return room;
   }
 
-  /// The simultaneous translation feeds. Always returns exactly SLOT_COUNT
-  /// slots with slot 0 forced enabled, so malformed/partial stored data can
-  /// never leave the console with nothing to run.
-  get channelSlots(): ChannelSlot[] {
-    const raw = this.storage.getItem(KEYS.channelSlots);
-    const slots = defaultSlots();
-    if (raw) {
+  /// The languages the desk runs, in order. May be empty — a church that
+  /// removed every language gets a line in the log at Go Live rather than a
+  /// language it did not choose.
+  ///
+  /// Read from `feeds`, or — on a console that has never stored one, or whose
+  /// church row was written by an older build — from the old two-slot
+  /// `channelSlots` (its enabled slots). An older console changing
+  /// `channelSlots` after this build wrote both is detected the way the
+  /// volume pair is (defaultVolume): the slots no longer match the first two
+  /// feeds this build wrote, so they were written since, and win for those
+  /// first two places; any feeds past them are kept.
+  get feeds(): Feed[] {
+    const legacy = this.legacyFeeds();
+    const raw = this.storage.getItem(KEYS.feeds);
+    let stored: Feed[] | null = null;
+    if (raw !== null) {
       try {
         const parsed = JSON.parse(raw) as unknown;
         if (Array.isArray(parsed)) {
-          parsed.slice(0, SLOT_COUNT).forEach((entry, i) => {
-            if (typeof entry !== "object" || entry === null) return;
-            const e = entry as Partial<ChannelSlot>;
-            const slot = slots[i]!;
-            if (typeof e.enabled === "boolean") slot.enabled = e.enabled;
-            if (typeof e.targetLanguage === "string" && e.targetLanguage) {
-              slot.targetLanguage = e.targetLanguage;
-            }
-            if (typeof e.output === "string" && e.output) slot.output = e.output;
+          stored = parsed.flatMap((entry) => {
+            if (typeof entry !== "object" || entry === null) return [];
+            const e = entry as { language?: unknown; output?: unknown };
+            if (typeof e.language !== "string" || !e.language) return [];
+            return [
+              {
+                targetLanguage: e.language,
+                output: typeof e.output === "string" && e.output ? e.output : "device",
+              },
+            ];
           });
         }
       } catch {
-        // Corrupt JSON → defaults.
+        // Corrupt JSON: as if nothing were stored.
       }
     }
+    if (stored === null) return legacy ?? defaultFeeds();
+    // Not for an empty list, which leaves the old slots as they were (see the
+    // setter): there is nothing of this build's for them to disagree with.
+    if (legacy !== null && stored.length > 0 && !sameFeeds(legacy, stored.slice(0, LEGACY_SLOTS))) {
+      // An older build changed the slots after this one wrote them: its two
+      // places are the newer word.
+      return dedupe([...legacy, ...stored.slice(LEGACY_SLOTS)]);
+    }
+    return dedupe(stored);
+  }
+  set feeds(feeds: Feed[]) {
+    // Written field by field, not spread: an object carrying extra properties
+    // must not be stored with them and outlive the code that dropped them.
+    const list = dedupe(feeds).map(({ targetLanguage, output }) => ({ targetLanguage, output }));
+    this.storage.setItem(
+      KEYS.feeds,
+      JSON.stringify(list.map(({ targetLanguage, output }) => ({ language: targetLanguage, output }))),
+    );
+    // The first two again, in the old shape, for older consoles. Left alone
+    // with no feeds at all: an older build forces slot 1 on, and the slots it
+    // last had are as true as any it could be handed.
+    if (list.length === 0) return;
+    const previous = this.legacySlots();
+    const slots: LegacySlot[] = [0, 1].map((i) => {
+      const feed = list[i];
+      if (feed) return { enabled: true, targetLanguage: feed.targetLanguage, output: feed.output };
+      const kept = previous?.[i];
+      return {
+        enabled: false,
+        targetLanguage: kept?.targetLanguage ?? "ru",
+        output: kept?.output ?? "device",
+      };
+    });
+    this.storage.setItem(KEYS.channelSlots, JSON.stringify(slots));
+  }
+
+  /// The old `channelSlots` as stored, normalised as an older build read it
+  /// (slot 1 forced on), or null when there is none.
+  private legacySlots(): LegacySlot[] | null {
+    const raw = this.storage.getItem(KEYS.channelSlots);
+    if (!raw) return null;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+    if (!Array.isArray(parsed)) return null;
+    const slots: LegacySlot[] = [
+      { enabled: true, targetLanguage: "en", output: "device" },
+      { enabled: false, targetLanguage: "ru", output: "device" },
+    ];
+    parsed.slice(0, LEGACY_SLOTS).forEach((entry, i) => {
+      if (typeof entry !== "object" || entry === null) return;
+      const e = entry as Partial<LegacySlot>;
+      const slot = slots[i]!;
+      if (typeof e.enabled === "boolean") slot.enabled = e.enabled;
+      if (typeof e.targetLanguage === "string" && e.targetLanguage) slot.targetLanguage = e.targetLanguage;
+      if (typeof e.output === "string" && e.output) slot.output = e.output;
+    });
     slots[0]!.enabled = true;
     return slots;
   }
-  set channelSlots(slots: ChannelSlot[]) {
-    // Written field by field, not spread: a slot object that arrived carrying
-    // extra properties (a `voiceId` from an older build, say) would otherwise
-    // be stored with them and outlive the code that dropped them.
-    const normalized = slots.slice(0, SLOT_COUNT).map(({ enabled, targetLanguage, output }) => ({
-      enabled,
-      targetLanguage,
-      output,
-    }));
-    if (normalized[0]) normalized[0].enabled = true;
-    this.storage.setItem(KEYS.channelSlots, JSON.stringify(normalized));
+
+  /// The enabled old slots as feeds, or null when none are stored.
+  private legacyFeeds(): Feed[] | null {
+    const slots = this.legacySlots();
+    return slots === null
+      ? null
+      : slots.filter((s) => s.enabled).map(({ targetLanguage, output }) => ({ targetLanguage, output }));
   }
+}
+
+/// One feed per language: a second session in the same language would bill
+/// twice for one sermon, and the phones' menu could only offer it once. The
+/// first wins, which is the one the operator listed first.
+function dedupe(feeds: Feed[]): Feed[] {
+  const seen = new Set<string>();
+  return feeds.filter((f) => (seen.has(f.targetLanguage) ? false : (seen.add(f.targetLanguage), true)));
 }

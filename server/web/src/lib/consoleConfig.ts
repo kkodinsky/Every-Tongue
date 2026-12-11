@@ -49,6 +49,10 @@ import type { KeyValueStorage } from "./settings";
 /// from this list, add it to RETIRED_KEYS, and older laptops' rows sort
 /// themselves out.
 export const SYNCED_KEYS = [
+  // The desk's languages as a list (since 2026-12-11), and the same list's
+  // first two in the old two-slot shape for consoles on older builds. They
+  // move as a pair — see FEEDS_PAIR.
+  "feeds",
   "channelSlots",
   "geminiGlossary",
   "geminiGlossaryName",
@@ -59,10 +63,10 @@ export const SYNCED_KEYS = [
   "geminiLiveModel",
   "listenersEnabled",
   "fixedRoomCode",
-  // How many languages phones may ask this church to start. Spendable on the
-  // church's own key, and a decision about how this church runs a service
-  // rather than about this laptop — a volunteer on a different machine must not
-  // silently reopen a ceiling the church deliberately closed.
+  // Whether phones may start languages the desk is not running ("0" is off).
+  // Spendable on the church's own key, and a decision about how this church
+  // runs a service rather than about this laptop — a volunteer on a different
+  // machine must not silently reopen what the church deliberately closed.
   "onDemandFeedLimit",
   "captionLineCount",
   "defaultVolume",
@@ -81,6 +85,12 @@ export const SYNCED_KEYS = [
 /// builds playing different levels, so they move together.
 const VOLUME_PAIR = ["outputFader", "defaultVolume"] as const;
 const isVolumeKey = (key: string): boolean => (VOLUME_PAIR as readonly string[]).includes(key);
+
+/// The languages, written as a pair for the same reason as the volume: a
+/// merge that took the list from one side and the old slots from the other
+/// would read as an older build's edit (Settings.feeds) and rewrite the list.
+const FEEDS_PAIR = ["feeds", "channelSlots"] as const;
+const isFeedsKey = (key: string): boolean => (FEEDS_PAIR as readonly string[]).includes(key);
 
 export type ConsoleConfig = Record<string, string>;
 
@@ -139,11 +149,15 @@ export function configsEqual(a: ConsoleConfig, b: ConsoleConfig): boolean {
 /// changed since the server last confirmed it, when `before` is that
 /// confirmation. Lets a pull keep local edits instead of flattening them.
 ///
-/// The volume fields come as a pair: an edit to either makes both pending.
+/// The volume fields come as a pair, and so do the languages: an edit to
+/// either of a pair makes both pending.
 export function changedKeys(before: ConsoleConfig, after: ConsoleConfig): string[] {
   const changed: string[] = SYNCED_KEYS.filter((key) => before[key] !== after[key]);
   if (changed.some(isVolumeKey)) {
     for (const key of VOLUME_PAIR) if (!changed.includes(key)) changed.push(key);
+  }
+  if (changed.some(isFeedsKey)) {
+    for (const key of FEEDS_PAIR) if (!changed.includes(key)) changed.push(key);
   }
   return changed;
 }

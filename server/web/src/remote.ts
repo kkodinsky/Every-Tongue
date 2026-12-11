@@ -137,10 +137,14 @@ const setupInput = need<HTMLSelectElement>("setupInput");
 const setupInputChannel = need<HTMLSelectElement>("setupInputChannel");
 const setupInputChannelField = need("setupInputChannelField");
 const setupOutput = need<HTMLSelectElement>("setupOutput");
-const setupOn1 = need<HTMLInputElement>("setupOn1");
-const setupFeed1 = need("setupFeed1");
-const setupLang = [need<HTMLSelectElement>("setupLang0"), need<HTMLSelectElement>("setupLang1")];
-const setupOut = [need<HTMLSelectElement>("setupOut0"), need<HTMLSelectElement>("setupOut1")];
+const setupFeeds = need("setupFeeds");
+const setupAddLang = need<HTMLSelectElement>("setupAddLang");
+const setupAdd = need<HTMLButtonElement>("setupAdd");
+/// One row per feed the console lists, rebuilt when the count changes.
+let setupFeedRows: { lang: HTMLSelectElement; out: HTMLSelectElement; remove: HTMLButtonElement }[] = [];
+/// How many feeds the console listed in the last snapshot: an added feed is
+/// named by the index one past the end.
+let setupFeedCount = 0;
 const setupChannels = need("setupChannels");
 const setupRefresh = need<HTMLButtonElement>("setupRefresh");
 const confirm = need("confirm");
@@ -597,12 +601,10 @@ pick(setupInputChannel, () => ({
   ch: setupInputChannel.value === "" ? null : Number(setupInputChannel.value),
 }));
 pick(setupOutput, () => ({ do: "outputDevice", id: setupOutput.value || null }));
-setupOn1.addEventListener("change", () => {
-  send({ do: "feed", slot: 1, enabled: setupOn1.checked });
-  setupOn1.blur();
+setupAdd.addEventListener("click", () => {
+  const lang = setupAddLang.value;
+  if (lang) send({ do: "feed", slot: setupFeedCount, enabled: true, lang });
 });
-setupLang.forEach((select, slot) => pick(select, () => ({ do: "feed", slot, lang: select.value })));
-setupOut.forEach((select, slot) => pick(select, () => ({ do: "feed", slot, output: select.value })));
 setupRefresh.addEventListener("click", () => send({ do: "refreshDevices" }));
 listenerSwitch.addEventListener("change", () =>
   send({ do: "listeners", on: listenerSwitch.checked }),
@@ -863,20 +865,60 @@ function renderSetup(snapshot: RemoteSnapshot): void {
   );
 
   const outputs = outputChannelOptions(setup.outputChannelCount);
-  setup.slots.slice(0, 2).forEach((slot, i) => {
-    const languages = GEMINI_TARGETS.map((t) => ({ value: t.code, label: t.name }));
+  const feeds = setup.slots.filter((slot) => slot.enabled);
+  setupFeedCount = feeds.length;
+  if (setupFeedRows.length !== feeds.length) {
+    setupFeedRows = feeds.map((_, slot) => {
+      const lang = document.createElement("select");
+      lang.className = "feed-select";
+      lang.setAttribute("aria-label", `Feed ${slot + 1} language`);
+      const out = document.createElement("select");
+      out.className = "feed-select";
+      out.setAttribute("aria-label", `Feed ${slot + 1} output`);
+      const remove = document.createElement("button");
+      remove.className = "subtle";
+      remove.textContent = "Remove";
+      pick(lang, () => ({ do: "feed", slot, lang: lang.value }));
+      pick(out, () => ({ do: "feed", slot, output: out.value }));
+      remove.addEventListener("click", () => send({ do: "feed", slot, enabled: false }));
+      return { lang, out, remove };
+    });
+    setupFeeds.replaceChildren(
+      ...setupFeedRows.map((row, slot) => {
+        const field = document.createElement("div");
+        field.className = "field";
+        const label = document.createElement("span");
+        label.className = "microlabel";
+        label.textContent = `Feed ${slot + 1}`;
+        field.append(label, row.lang, row.out, row.remove);
+        return field;
+      }),
+    );
+  }
+  feeds.forEach((slot, i) => {
+    const row = setupFeedRows[i]!;
+    const taken = new Set(feeds.filter((_, j) => j !== i).map((f) => f.language));
+    const languages = GEMINI_TARGETS.filter((t) => !taken.has(t.code)).map((t) => ({
+      value: t.code,
+      label: t.name,
+    }));
     if (!isGeminiTarget(slot.language)) {
       languages.push({ value: slot.language, label: `${geminiTargetName(slot.language)} (not on this device)` });
     }
-    fillSelect(setupLang[i]!, languages, slot.language);
+    fillSelect(row.lang, languages, slot.language);
     const outs = outputs.some((o) => o.value === slot.output)
       ? outputs
       : [...outputs, { value: slot.output, label: `${slot.output} (not on this device)` }];
-    fillSelect(setupOut[i]!, outs, slot.output);
+    fillSelect(row.out, outs, slot.output);
   });
-  const second = setup.slots[1];
-  if (document.activeElement !== setupOn1) setupOn1.checked = second?.enabled ?? false;
-  setupFeed1.hidden = !(second?.enabled ?? false);
+  const addable = GEMINI_TARGETS.filter((t) => !feeds.some((f) => f.language === t.code)).map((t) => ({
+    value: t.code,
+    label: t.name,
+  }));
+  const keep = addable.some((o) => o.value === setupAddLang.value)
+    ? setupAddLang.value
+    : (addable[0]?.value ?? "");
+  fillSelect(setupAddLang, addable, keep);
 
   const plural = (n: number, word: string) => `${n} ${word} channel${n === 1 ? "" : "s"}`;
   setupChannels.textContent = known
@@ -888,13 +930,13 @@ function renderSetup(snapshot: RemoteSnapshot): void {
     setupInput,
     setupInputChannel,
     setupOutput,
-    setupOn1,
     setupRefresh,
-    ...setupLang,
-    ...setupOut,
+    setupAddLang,
+    ...setupFeedRows.flatMap((row) => [row.lang, row.out, row.remove]),
   ]) {
     control.disabled = live;
   }
+  setupAdd.disabled = live || addable.length === 0;
 }
 
 function renderFeeds(snapshot: RemoteSnapshot): void {

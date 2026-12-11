@@ -61,7 +61,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     screen: "settings",
     target: "languages",
     title: "Choose what it speaks",
-    body: "The language your listeners hear. The speaker's language is detected automatically, so there is nothing to set for it.",
+    body: "The languages your listeners hear, one feed each. The speaker's language is detected automatically, so there is nothing to set for it. Add another language for each group in the room — each one is its own billed session.",
     // Never skipped: there is always a default, and a church that never looks
     // at this ends up broadcasting whatever it happened to ship with.
     satisfied: () => false,

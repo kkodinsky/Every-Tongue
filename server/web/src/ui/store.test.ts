@@ -186,9 +186,9 @@ describe("AppStore", () => {
   /// A synced slot from a newer build may name a language this build cannot
   /// speak. It is skipped and named, never started and never rewritten.
   it("skips a slot whose language this build does not speak, and says so", () => {
-    store.settings.channelSlots = [
-      { enabled: true, targetLanguage: "en", output: "device" },
-      { enabled: true, targetLanguage: "xx", output: "device" },
+    store.settings.feeds = [
+      { targetLanguage: "en", output: "device" },
+      { targetLanguage: "xx", output: "device" },
     ];
     store.goLive();
     expect(store.channels.map((c) => c.targetLanguage)).toEqual(["en"]);
@@ -196,8 +196,28 @@ describe("AppStore", () => {
       expect.stringContaining('feed skipped: "xx"'),
     );
     // The setting itself is untouched: it belongs to the church, not this build.
-    expect(store.settings.channelSlots[1]?.targetLanguage).toBe("xx");
+    expect(store.settings.feeds[1]?.targetLanguage).toBe("xx");
   });
+  it("says why when there are no languages to start", () => {
+    store.settings.feeds = [];
+    store.goLive();
+    expect(store.channels).toHaveLength(0);
+    expect(store.errorLog.entries.map((e) => e.message)).toContainEqual(
+      expect.stringContaining("no languages are listed"),
+    );
+  });
+
+  // The tile used to take its route from Settings' list by position, so a
+  // skipped language gave every feed after it its neighbour's output.
+  it("names each running feed's own output when an earlier one was skipped", () => {
+    store.settings.feeds = [
+      { targetLanguage: "xx", output: "m0" },
+      { targetLanguage: "ru", output: "m1" },
+    ];
+    store.goLive();
+    expect(store.feedFacts()[0]).toMatchObject({ language: "ru", route: "ch 2 mono" });
+  });
+
   it("stopLive stops the channel and clears it", () => {
     store.goLive();
     store.stopLive();
@@ -370,7 +390,8 @@ describe("on-demand feeds", () => {
     extras = [];
     const settings = new Settings(fakeStorage());
     settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
-    if (limit !== undefined) settings.onDemandFeedLimit = limit;
+    // The ceiling is what the computer can carry less the desk's one language.
+    const budget = 1 + (limit ?? 2);
     const slot = new FakeChannel();
     slot.feed = { id: "slot" } as unknown as MediaStream;
     store = new AppStore({
@@ -378,6 +399,7 @@ describe("on-demand feeds", () => {
       settings,
       audioElement: document.createElement("audio"),
       now: () => clock,
+      sessionBudget: () => budget,
       createChannel: (s, onChange) => {
         slot.targetLanguage = s.targetLanguage;
         slot.onChange = onChange;
@@ -778,9 +800,9 @@ describe("AppStore with two feeds", () => {
     feeds = [];
     const settings = new Settings(fakeStorage());
     settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
-    settings.channelSlots = [
-      { enabled: true, targetLanguage: "en", output: "m0" },
-      { enabled: true, targetLanguage: "ru", output: "m1" },
+    settings.feeds = [
+      { targetLanguage: "en", output: "m0" },
+      { targetLanguage: "ru", output: "m1" },
     ];
     store = new AppStore({
       signal: offlineSignal(),
@@ -908,9 +930,9 @@ describe("the test tone", () => {
     beepedAt = [];
     const settings = new Settings(fakeStorage());
     settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
-    settings.channelSlots = [
-      { enabled: true, targetLanguage: "et", output: "m0" },
-      { enabled: true, targetLanguage: "ru", output: "m2" },
+    settings.feeds = [
+      { targetLanguage: "et", output: "m0" },
+      { targetLanguage: "ru", output: "m2" },
     ];
     store = new AppStore({
       signal: offlineSignal(),
@@ -1021,9 +1043,9 @@ describe("the test tone", () => {
 
   it("un-ticks the output step when a feed moves to an untested channel", async () => {
     await runTest();
-    store.settings.channelSlots = [
-      { enabled: true, targetLanguage: "et", output: "m0" },
-      { enabled: true, targetLanguage: "ru", output: "m4" },
+    store.settings.feeds = [
+      { targetLanguage: "et", output: "m0" },
+      { targetLanguage: "ru", output: "m4" },
     ];
     expect(store.setupSnapshot.outputTest).toBeNull();
     expect(store.setupSnapshot.untestedOutputs).toEqual(["ch 5 mono"]);
@@ -1046,6 +1068,7 @@ describe("AppStore — the paired remote", () => {
       now: () => (ticks += 1000),
       signal: offlineSignal(),
       createRouter: silentRouter,
+      sessionBudget: () => 3,
       createChannel: (slot, onChange) => {
         channel.targetLanguage = slot.targetLanguage;
         channel.onChange = onChange;
@@ -1109,7 +1132,7 @@ describe("AppStore — the paired remote", () => {
       // Every enabled slot naming a language this build cannot speak: goLive
       // logs each one and starts none, and the remote must not be told it
       // worked.
-      settings.channelSlots = [{ enabled: true, targetLanguage: "xx", output: "device" }];
+      settings.feeds = [{ targetLanguage: "xx", output: "device" }];
       expect(store.applyRemoteCommand({ do: "arm" })).toBe(
         "no feed could be started — see the log",
       );
@@ -1241,8 +1264,8 @@ describe("AppStore — the paired remote", () => {
       );
     });
 
-    it("refuses a language past the church's own ceiling", () => {
-      settings.onDemandFeedLimit = 0;
+    it("refuses a language when the church does not let phones choose", () => {
+      settings.phonesChooseLanguages = false;
       store.goLive();
       store.startListeners();
       expect(store.applyRemoteCommand({ do: "startFeed", lang: "ko" })).toBe(
@@ -1288,20 +1311,30 @@ describe("AppStore — the paired remote", () => {
     });
 
     // The church's tech team: re-patch from the remote when the laptop is busy.
-    it("re-patches a feed's language and output from the remote", () => {
+    it("re-patches, adds and removes feeds from the remote", () => {
       store.outputChannelCount = 4;
+      // One past the end adds.
       expect(store.applyRemoteCommand({ do: "feed", slot: 1, enabled: true, lang: "ko" })).toBeNull();
+      expect(store.applyRemoteCommand({ do: "feed", slot: 2, enabled: true, lang: "ja" })).toBeNull();
       expect(store.applyRemoteCommand({ do: "feed", slot: 0, output: "m3" })).toBeNull();
-      expect(settings.channelSlots[1]).toMatchObject({ enabled: true, targetLanguage: "ko" });
-      expect(settings.channelSlots[0]!.output).toBe("m3");
-      expect(store.remoteSnapshot().setup?.slots[1]).toMatchObject({ enabled: true, language: "ko" });
+      expect(settings.feeds.map((f) => f.targetLanguage)).toEqual(["en", "ko", "ja"]);
+      expect(settings.feeds[0]!.output).toBe("m3");
+      expect(store.remoteSnapshot().setup?.slots[2]).toMatchObject({ enabled: true, language: "ja" });
+      // Never the same language twice.
+      expect(store.applyRemoteCommand({ do: "feed", slot: 2, lang: "ko" })).toBe(
+        "that language is already a feed",
+      );
+      expect(store.applyRemoteCommand({ do: "feed", slot: 3, enabled: true, lang: "en" })).toBe(
+        "that language is already a feed",
+      );
+      // Off removes.
+      expect(store.applyRemoteCommand({ do: "feed", slot: 1, enabled: false })).toBeNull();
+      expect(settings.feeds.map((f) => f.targetLanguage)).toEqual(["en", "ja"]);
+      expect(store.applyRemoteCommand({ do: "feed", slot: 5, lang: "ru" })).toBe("no such feed");
     });
 
     it("refuses setup it cannot honour, in the operator's words", () => {
       store.outputChannelCount = 2;
-      expect(store.applyRemoteCommand({ do: "feed", slot: 0, enabled: false })).toBe(
-        "feed 1 is always on",
-      );
       expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "xx" })).toBe(
         "this build does not speak that language",
       );
@@ -1321,7 +1354,7 @@ describe("AppStore — the paired remote", () => {
       expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru" })).toBe(
         "end the session first — setup applies at the next Go Live",
       );
-      expect(settings.channelSlots[0]!.targetLanguage).toBe("en");
+      expect(settings.feeds[0]!.targetLanguage).toBe("en");
       // Refresh too: it re-opens the devices the service is running on.
       expect(store.applyRemoteCommand({ do: "refreshDevices" })).toBe(
         "end the session first — setup applies at the next Go Live",
@@ -1337,7 +1370,7 @@ describe("AppStore — the paired remote", () => {
       await vi.waitFor(() =>
         expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru" })).toBeNull(),
       );
-      expect(settings.channelSlots[0]!.targetLanguage).toBe("ru");
+      expect(settings.feeds[0]!.targetLanguage).toBe("ru");
     });
 
     it("does not go live from the remote on a device still being counted, and never waits for good", () => {
