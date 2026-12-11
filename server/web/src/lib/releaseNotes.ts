@@ -35,6 +35,18 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "1.8",
+    date: "2026-12-11",
+    title: "Phones always on, any number of languages, and a simpler Settings",
+    lines: [
+      "Phones are always on. Every Go Live opens the phone room. To keep phones off for one service, press Close room on the Listeners card; it opens again at the next Go Live.",
+      "Languages are a list. Add another language for each group in the room, or remove one. Each language is its own billed session, and Settings suggests how many this computer should run at once.",
+      "Let phones choose any language replaces the number of languages started on request. It is on unless you switch it off, and each language a phone picks is another billed session.",
+      "Remote control is always on. The pairing code in Settings is blurred until you click it, and it hides itself again after a few seconds. A paired phone or tablet needs reloading once after this update.",
+      "The interpreter switch and the wifi code on the printed sheet are gone. The sheet carries the room code alone, and the console still warns when an interpreter's voice reaches the input.",
+    ],
+  },
+  {
     version: "1.7",
     date: "2026-11-24",
     title: "The event log is kept after the service",
