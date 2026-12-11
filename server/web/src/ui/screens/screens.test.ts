@@ -1892,8 +1892,39 @@ describe("SettingsScreen layout", () => {
     const root = mount();
     const links = [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")];
     expect(links.filter((a) => a.hasAttribute("aria-current"))).toHaveLength(1);
-    links[2]!.click();
-    expect(links.map((a) => a.hasAttribute("aria-current"))).toEqual([false, false, true, false, false]);
+    links[3]!.click();
+    expect(links.map((a) => a.hasAttribute("aria-current"))).toEqual([false, false, false, true, false]);
+  });
+
+  it("holds a clicked entry through the scroll it causes, and moves focus to the section", async () => {
+    const root = mount();
+    const links = [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")];
+    links[3]!.click();
+    const phones = root.querySelector<HTMLElement>("#settings-phones")!;
+    expect(document.activeElement).toBe(phones);
+    expect(phones.getAttribute("tabindex")).toBe("-1");
+    expect(document.getElementById(phones.getAttribute("aria-labelledby")!)?.textContent).toBe(
+      "Phones & QR code",
+    );
+    window.dispatchEvent(new Event("scroll"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(links[3]!.hasAttribute("aria-current")).toBe(true);
+  });
+
+  it("puts languages started on request with the phones that spend them", () => {
+    const root = mount();
+    const phones = root.querySelector("#settings-phones")!;
+    expect(phones.textContent).toContain("Languages started on request");
+    expect(root.querySelector("#settings-languages")!.textContent).not.toContain(
+      "Languages started on request",
+    );
+  });
+
+  it("marks an unticked second feed as off", () => {
+    const root = mount();
+    const tiles = [...root.querySelectorAll(".feed.tile")];
+    expect(tiles[0]!.classList.contains("is-off")).toBe(false);
+    expect(tiles[1]!.classList.contains("is-off")).toBe(true);
   });
 
   it("keeps the relay, billing and key-location facts outside the More disclosures", () => {
@@ -1903,7 +1934,7 @@ describe("SettingsScreen layout", () => {
     const shown = clone.textContent ?? "";
     expect(shown).toContain("off-site, via Cloudflare");
     expect(shown).toContain("bills to your organization's Google account");
-    expect(shown).toContain("The key stays in this browser");
+    expect(shown).toContain("The key stays in this browser; at most an encrypted backup leaves.");
     expect(shown).toContain("Each one is billed");
   });
 });

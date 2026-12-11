@@ -154,6 +154,12 @@ body {
   outline-offset: -2px;
 }
 
+/* Focused by the index (tabindex=-1) so keyboard users land where the page
+   scrolled; the index's flame bar already says where that is. */
+.settings-section:focus {
+  outline: none;
+}
+
 .settings-section {
   padding: 20px 24px 24px;
   /* The index scrolls a section to the top; the masthead is sticky over it. */
@@ -199,7 +205,7 @@ body {
 
 /* An unticked feed is an empty slot on the panel: the tile keeps its place
    and size, but drops its surface to a dashed hairline. */
-.settings-section .feed.tile:has(.feed-off:not([style*="none"])) {
+.settings-section .feed.tile.is-off {
   background: transparent;
   border-style: dashed;
   border-color: var(--hairline-strong);
@@ -286,6 +292,17 @@ body {
 
 .settings-section button.subtle:hover:not(:disabled) {
   border-color: var(--muted);
+}
+
+/* Refused while live, and looking it: no raised edge, no hover. */
+.settings-section button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.settings-section button:disabled:hover {
+  border-color: var(--hairline-strong);
 }
 
 /* Only a row with a button showing takes space: the glossary's

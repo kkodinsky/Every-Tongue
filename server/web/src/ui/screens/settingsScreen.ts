@@ -67,6 +67,17 @@ const SECTIONS = [
   { id: "settings-remote", label: "Remote control" },
 ] as const;
 
+/// Keys that scroll the page, so pressing one ends an index click's hold.
+const SCROLL_KEYS = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "PageUp",
+  "PageDown",
+  "Home",
+  "End",
+  " ",
+]);
+
 export class SettingsScreen implements Screen {
   private readonly meter = new VuMeter();
   private root!: HTMLElement;
@@ -127,6 +138,17 @@ export class SettingsScreen implements Screen {
   private indexLinks: HTMLAnchorElement[] = [];
   private sectionEls: HTMLElement[] = [];
   private spyFrame = 0;
+  /// The section an index click asked for, held until the operator scrolls
+  /// by hand. Without it the smooth scroll's own events re-ran the spy, and a
+  /// section the page could not lift to the top (Phones, above a short last
+  /// section) lit the wrong entry.
+  private pinnedSection: number | null = null;
+  private readonly onManualScroll = (e: Event): void => {
+    if (e instanceof KeyboardEvent && !SCROLL_KEYS.has(e.key)) return;
+    if (this.pinnedSection === null) return;
+    this.pinnedSection = null;
+    this.onScroll();
+  };
   private readonly onScroll = (): void => {
     if (this.spyFrame) return;
     this.spyFrame = requestAnimationFrame(() => {
@@ -611,8 +633,10 @@ export class SettingsScreen implements Screen {
         this.store.emit();
       },
     });
-    // The ceiling on feeds a congregant can cause. It belongs next to the
-    // listener switch because it is only ever spent by phones, and it is a
+    // The ceiling on feeds a congregant can cause. It sits under the listener
+    // switch, in Phones & QR code, because it is only ever spent by phones —
+    // and unlike the Languages section it is read live, so a change applies
+    // at once rather than at the next Go Live. It is a
     // number rather than a switch because the honest question is not "may
     // visitors pick their own language" but "how many at once is this church
     // willing to pay for".
@@ -766,11 +790,23 @@ export class SettingsScreen implements Screen {
       attrs: Record<string, string> = {},
     ): HTMLElement => {
       const { id, label } = SECTIONS[index]!;
-      return el("section", { class: "chassis-section settings-section", id, ...attrs }, [
-        el("span", { class: "silkscreen" }, [label]),
-        el("p", { class: "section-hint" }, [hint]),
-        ...body,
-      ]);
+      // Focusable by script only, so an index link can move focus here and a
+      // keyboard or screen-reader user lands where the page scrolled to.
+      return el(
+        "section",
+        {
+          class: "chassis-section settings-section",
+          id,
+          tabindex: "-1",
+          "aria-labelledby": `${id}-stamp`,
+          ...attrs,
+        },
+        [
+          el("span", { class: "silkscreen", id: `${id}-stamp` }, [label]),
+          el("p", { class: "section-hint" }, [hint]),
+          ...body,
+        ],
+      );
     };
     const cols = (...columns: (Node | string)[][]): HTMLElement =>
       el(
@@ -784,20 +820,6 @@ export class SettingsScreen implements Screen {
       cols(
         [
           interpreterBlock,
-          el("div", { class: "field" }, [
-            el("label", {}, ["Languages started on request"]),
-            this.onDemandInput,
-            el("label", { class: "hint" }, [
-              "Visitors can start other languages from their phones. Each one is billed.",
-            ]),
-            more([
-              "A visitor whose language nobody configured can pick it on their phone, and this " +
-                "console opens a translation for it — up to this many at once, on top of the " +
-                "feeds above. Each one is another session billed to your organization's API key, " +
-                "and each appears on the Live screen while it runs. Feeds are dropped again once " +
-                "nobody is listening. Set 0 to offer phones only the languages you configured.",
-            ]),
-          ]),
         ],
         [
           glossaryField,
@@ -869,6 +891,22 @@ export class SettingsScreen implements Screen {
               ]),
             ]),
           ]),
+          el("div", { class: "field" }, [
+            el("label", {}, ["Languages started on request"]),
+            this.onDemandInput,
+            el("label", { class: "hint" }, [
+              "Visitors can start other languages from their phones. Each one is billed.",
+            ]),
+            more([
+              "A visitor whose language nobody configured can pick it on their phone, and this " +
+                "console opens a translation for it — up to this many at once, on top of the " +
+                "feeds under Languages. Each one is another session billed to your " +
+                "organization's API key, and each appears on the Live screen while it runs. " +
+                "Feeds are dropped again once nobody is listening. A change counts from the next " +
+                "request, even mid-service; feeds already running carry on. Set 0 to offer " +
+                "phones only the languages you configured.",
+            ]),
+          ]),
         ],
         [
           el("div", { class: "field" }, [
@@ -920,9 +958,14 @@ export class SettingsScreen implements Screen {
       ),
     ]);
 
+    // Exact on screen, not only behind More: the key itself stays here, but
+    // the backup below can send an encrypted copy, and with billing on an
+    // unselected key means included time rather than nothing at all.
     const account = section(
       0,
-      "Translation bills to your organization's Google account. The key stays in this browser.",
+      "Translation bills to your organization's Google account" +
+        (billingEnabled() ? "; with no key selected, the console runs on your included time" : "") +
+        ". The key stays in this browser; at most an encrypted backup leaves.",
       [keyMore, cols([this.geminiKeyPicker.element, this.keySyncBlock], [modelField])],
       { "data-tour": "key" },
     );
@@ -974,9 +1017,10 @@ export class SettingsScreen implements Screen {
                     e.preventDefault();
                     const still =
                       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
-                    document
-                      .getElementById(id)
-                      ?.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
+                    const target = document.getElementById(id);
+                    target?.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
+                    target?.focus({ preventScroll: true });
+                    this.pinnedSection = i;
                     this.setCurrentSection(i);
                   },
                 },
@@ -996,22 +1040,35 @@ export class SettingsScreen implements Screen {
     );
     window.addEventListener("scroll", this.onScroll, { passive: true });
     window.addEventListener("resize", this.onScroll, { passive: true });
+    for (const type of ["wheel", "touchmove", "keydown"] as const) {
+      window.addEventListener(type, this.onManualScroll, { passive: true });
+    }
     this.markCurrentSection();
     this.update();
   }
 
   /// The index says which section is under the masthead: the last one whose
   /// top has scrolled up past it, or the last section once the page bottoms
-  /// out (a short final section can never reach the top).
+  /// out with that section's top on screen (a short final section can never
+  /// reach the top). An index click's choice holds until a manual scroll.
   private markCurrentSection(): void {
     if (this.sectionEls.length === 0) return;
+    if (this.pinnedSection !== null) {
+      this.setCurrentSection(this.pinnedSection);
+      return;
+    }
     const line = 120;
     let current = 0;
     this.sectionEls.forEach((section, i) => {
       if (section.getBoundingClientRect().top <= line) current = i;
     });
     const doc = document.documentElement;
-    if (doc.scrollHeight > window.innerHeight && window.scrollY + window.innerHeight >= doc.scrollHeight - 2) {
+    const last = this.sectionEls[this.sectionEls.length - 1]!;
+    if (
+      doc.scrollHeight > window.innerHeight &&
+      window.scrollY + window.innerHeight >= doc.scrollHeight - 2 &&
+      last.getBoundingClientRect().top < window.innerHeight
+    ) {
       current = this.sectionEls.length - 1;
     }
     this.setCurrentSection(current);
@@ -1330,6 +1387,7 @@ export class SettingsScreen implements Screen {
       }
       controls.fields.style.display = slot.enabled ? "" : "none";
       if (controls.offNote) controls.offNote.style.display = slot.enabled ? "none" : "";
+      controls.block.classList.toggle("is-off", !slot.enabled);
 
       // A stored code this build does not speak (a synced row from a newer
       // build) is shown as itself, greyed, rather than as a blank picker or a
@@ -1472,6 +1530,10 @@ export class SettingsScreen implements Screen {
   unmount(): void {
     window.removeEventListener("scroll", this.onScroll);
     window.removeEventListener("resize", this.onScroll);
+    for (const type of ["wheel", "touchmove", "keydown"] as const) {
+      window.removeEventListener(type, this.onManualScroll);
+    }
+    this.pinnedSection = null;
     if (this.spyFrame) cancelAnimationFrame(this.spyFrame);
     this.spyFrame = 0;
     this.meter.onLevel = null;

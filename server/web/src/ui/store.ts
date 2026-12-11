@@ -2403,7 +2403,7 @@ export class AppStore {
     };
   }
 
-  /// The Settings → Audio and feed choices, for the remote's Setup block.
+  /// The Settings → Sound and feed choices, for the remote's Setup block.
   private remoteSetup(): RemoteSetup {
     const devices = (list: { deviceId: string; label: string }[] | undefined) =>
       (list ?? []).map((d) => ({ id: d.deviceId, label: d.label }));
