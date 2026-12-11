@@ -1,11 +1,6 @@
 import { FADER_MIN_AUDIBLE, faderToGain } from "./audioMath";
 import { describe, expect, it } from "vitest";
-import {
-  ON_DEMAND_LIMIT_DEFAULT,
-  ON_DEMAND_LIMIT_MAX,
-  Settings,
-  SLOT_COUNT,
-} from "./settings";
+import { Settings } from "./settings";
 
 // Port of Tests/LanguageTests.swift's LanguageStore round-trip tests, widened
 // to the console's whole persisted operator setup.
@@ -158,74 +153,139 @@ describe("Settings", () => {
     expect(storage.getItem("geminiLiveModel")).toBe("models/gemini-9-live-translate");
   });
 
-  it("assumes no human interpreter until the church says otherwise", () => {
-    // Off by default: it adds a sentence to every session's setup message, and
-    // a church with nobody on stage should send the baseline instruction.
-    expect(new Settings(fakeStorage()).interpreterInRoom).toBe(false);
+  // A new console starts with one language (2026-12-11), the same service the
+  // old default ran: English on slot 1, slot 2 off.
+  it("starts a new console with one language, English", () => {
+    expect(new Settings(fakeStorage()).feeds).toEqual([{ targetLanguage: "en", output: "device" }]);
   });
 
-  it("round-trips the human-interpreter switch and clears the key when off", () => {
+  it("round-trips a list of any length, and keeps an empty one", () => {
     const storage = fakeStorage();
     const settings = new Settings(storage);
-    settings.interpreterInRoom = true;
-    expect(new Settings(storage).interpreterInRoom).toBe(true);
-    settings.interpreterInRoom = false;
-    expect(storage.getItem("interpreterInRoom")).toBeNull();
-    expect(new Settings(storage).interpreterInRoom).toBe(false);
-  });
-
-  it("defaults to two slots with only the first enabled", () => {
-    const slots = new Settings(fakeStorage()).channelSlots;
-    expect(slots).toHaveLength(2);
-    expect(slots[0]).toEqual({ enabled: true, targetLanguage: "en", output: "device" });
-    expect(slots[1]?.enabled).toBe(false);
-  });
-
-  it("round-trips both slots", () => {
-    const storage = fakeStorage();
-    const settings = new Settings(storage);
-    settings.channelSlots = [
-      { enabled: true, targetLanguage: "en", output: "m0" },
-      { enabled: true, targetLanguage: "ru", output: "m1" },
+    const three = [
+      { targetLanguage: "en", output: "m0" },
+      { targetLanguage: "ru", output: "m1" },
+      { targetLanguage: "ko", output: "s2" },
     ];
-    const reloaded = new Settings(storage).channelSlots;
-    expect(reloaded[0]?.output).toBe("m0");
-    expect(reloaded[1]).toEqual({ enabled: true, targetLanguage: "ru", output: "m1" });
+    settings.feeds = three;
+    expect(new Settings(storage).feeds).toEqual(three);
+    settings.feeds = [];
+    expect(new Settings(storage).feeds).toEqual([]);
   });
 
-  it("always keeps slot 0 enabled even if stored as disabled", () => {
+  it("never lists the same language twice", () => {
+    const settings = new Settings(fakeStorage());
+    settings.feeds = [
+      { targetLanguage: "en", output: "m0" },
+      { targetLanguage: "en", output: "m1" },
+    ];
+    expect(settings.feeds).toEqual([{ targetLanguage: "en", output: "m0" }]);
+  });
+
+  // Upgrading must not change the service: the enabled old slots become the
+  // list, in order, and a switched-off slot is not resurrected.
+  it("migrates the old two slots on first load, keeping only enabled ones", () => {
     const storage = fakeStorage();
     storage.setItem(
       "channelSlots",
-      JSON.stringify([{ enabled: false, targetLanguage: "en", output: "device" }]),
+      JSON.stringify([
+        { enabled: true, targetLanguage: "et", output: "m0" },
+        { enabled: false, targetLanguage: "ru", output: "m1" },
+      ]),
     );
-    expect(new Settings(storage).channelSlots[0]?.enabled).toBe(true);
+    expect(new Settings(storage).feeds).toEqual([{ targetLanguage: "et", output: "m0" }]);
+    storage.setItem(
+      "channelSlots",
+      JSON.stringify([
+        { enabled: false, targetLanguage: "et", output: "m0" }, // slot 1 was always on
+        { enabled: true, targetLanguage: "ru", output: "m1" },
+      ]),
+    );
+    expect(new Settings(storage).feeds).toEqual([
+      { targetLanguage: "et", output: "m0" },
+      { targetLanguage: "ru", output: "m1" },
+    ]);
+  });
+
+  // An older build let both slots name one language; the list never does.
+  it("reads two old slots in the same language as one feed", () => {
+    const storage = fakeStorage();
+    storage.setItem(
+      "channelSlots",
+      JSON.stringify([
+        { enabled: true, targetLanguage: "ru", output: "m0" },
+        { enabled: true, targetLanguage: "ru", output: "m1" },
+      ]),
+    );
+    expect(new Settings(storage).feeds).toEqual([{ targetLanguage: "ru", output: "m0" }]);
+  });
+
+  // An older console in the same church still reads the two slots, so they
+  // are written too, as the list's first two.
+  it("keeps writing the first two feeds in the old slot shape", () => {
+    const storage = fakeStorage();
+    const settings = new Settings(storage);
+    settings.feeds = [
+      { targetLanguage: "en", output: "m0" },
+      { targetLanguage: "ru", output: "m1" },
+      { targetLanguage: "ko", output: "m2" },
+    ];
+    expect(JSON.parse(storage.getItem("channelSlots")!)).toEqual([
+      { enabled: true, targetLanguage: "en", output: "m0" },
+      { enabled: true, targetLanguage: "ru", output: "m1" },
+    ]);
+    settings.feeds = [{ targetLanguage: "et", output: "device" }];
+    const slots = JSON.parse(storage.getItem("channelSlots")!);
+    expect(slots[0]).toEqual({ enabled: true, targetLanguage: "et", output: "device" });
+    expect(slots[1].enabled).toBe(false);
+  });
+
+  // The defaultVolume rule, for the languages: slots that no longer match what
+  // this build wrote were written since, by an older build, and win.
+  it("takes an older build's later edit to the slots, keeping the feeds past them", () => {
+    const storage = fakeStorage();
+    const settings = new Settings(storage);
+    settings.feeds = [
+      { targetLanguage: "en", output: "m0" },
+      { targetLanguage: "ru", output: "m1" },
+      { targetLanguage: "ko", output: "m2" },
+    ];
+    storage.setItem(
+      "channelSlots",
+      JSON.stringify([
+        { enabled: true, targetLanguage: "et", output: "m0" },
+        { enabled: false, targetLanguage: "ru", output: "m1" },
+      ]),
+    );
+    expect(new Settings(storage).feeds).toEqual([
+      { targetLanguage: "et", output: "m0" },
+      { targetLanguage: "ko", output: "m2" },
+    ]);
   });
 
   // A code this build does not speak — a synced row from a newer build that
   // does — is the church's setting, and reads back exactly as stored. Reading
   // it as the default and writing that back (which this did for a day) synced
   // a silent revert to the laptop that could speak it. The store skips such a
-  // slot at Go Live and says so; Settings labels it. Neither rewrites it.
+  // feed at Go Live and says so; Settings labels it. Neither rewrites it.
   it("keeps a language this build does not know, rather than correcting it", () => {
     const storage = fakeStorage();
     storage.setItem(
-      "channelSlots",
+      "feeds",
       JSON.stringify([
-        { enabled: true, targetLanguage: "xx", output: "m0" },
-        { enabled: true, targetLanguage: "et", output: "m1" },
+        { language: "xx", output: "m0" },
+        { language: "et", output: "m1" },
       ]),
     );
     const settings = new Settings(storage);
-    expect(settings.channelSlots[0]?.targetLanguage).toBe("xx");
-    // And a round trip through the setter — any edit to any slot — leaves it.
-    settings.channelSlots = settings.channelSlots;
-    expect(JSON.parse(storage.getItem("channelSlots")!)[0].targetLanguage).toBe("xx");
+    expect(settings.feeds[0]?.targetLanguage).toBe("xx");
+    settings.feeds = settings.feeds;
+    expect(JSON.parse(storage.getItem("feeds")!)[0].language).toBe("xx");
   });
 
   // The voice picker went with the engines that had voices. A slot saved by an
   // older build still carries `voiceId`; it must neither surface nor be
-  // written back out once this build touches the slots.
+  // written back out once this build touches the feeds.
   it("drops the retired voiceId from stored slots", () => {
     const storage = fakeStorage();
     storage.setItem(
@@ -235,67 +295,104 @@ describe("Settings", () => {
       ]),
     );
     const settings = new Settings(storage);
-    expect(settings.channelSlots[0]).toEqual({ enabled: true, targetLanguage: "en", output: "m0" });
-    settings.channelSlots = settings.channelSlots;
+    expect(settings.feeds[0]).toEqual({ targetLanguage: "en", output: "m0" });
+    settings.feeds = settings.feeds;
     expect(storage.getItem("channelSlots")).not.toContain("voiceId");
+    expect(storage.getItem("feeds")).not.toContain("voiceId");
   });
 
-  it("falls back to defaults on corrupt slot data", () => {
+  it("falls back to the default on corrupt data", () => {
     const storage = fakeStorage();
+    storage.setItem("feeds", "{not json");
     storage.setItem("channelSlots", "{not json");
-    const slots = new Settings(storage).channelSlots;
-    expect(slots).toHaveLength(2);
-    expect(slots[0]?.targetLanguage).toBe("en");
+    expect(new Settings(storage).feeds).toEqual([{ targetLanguage: "en", output: "device" }]);
   });
 
-  it("ignores extra slots beyond the supported count", () => {
-    const storage = fakeStorage();
-    storage.setItem(
-      "channelSlots",
-      JSON.stringify([
-        { enabled: true, targetLanguage: "en", output: "m0" },
-        { enabled: true, targetLanguage: "ru", output: "m1" },
-        { enabled: true, targetLanguage: "uk", output: "m2" },
-      ]),
-    );
-    expect(new Settings(storage).channelSlots).toHaveLength(2);
+  // Off by default (Kyler, 2026-12-11): each language a phone starts is
+  // billed, so a church is asked first.
+  it("does not let phones choose languages on a new console", () => {
+    expect(new Settings(fakeStorage()).phonesChooseLanguages).toBe(false);
+    expect(new Settings(fakeStorage()).phonesChooseCap).toBeNull();
   });
 
-  // Spendable: every one of these is another Live API session on the church's
-  // own key, so a stored value that cannot be read must resolve to the
-  // conservative default rather than to whatever Number() made of it.
-  it("defaults the on-demand feed limit to something small", () => {
-    expect(new Settings(fakeStorage()).onDemandFeedLimit).toBe(ON_DEMAND_LIMIT_DEFAULT);
-    expect(ON_DEMAND_LIMIT_DEFAULT).toBeLessThanOrEqual(SLOT_COUNT);
+  // Nobody loses what they had: phones switched on before, and the old number
+  // not set to 0, starts on — capped at that number when there is one.
+  it("carries an older console's phones-on choice over, and its number as a cap", () => {
+    const had = (limit: string | null) => {
+      const storage = fakeStorage();
+      storage.setItem("listenersEnabled", "true");
+      if (limit !== null) storage.setItem("onDemandFeedLimit", limit);
+      return new Settings(storage);
+    };
+    expect(had(null).phonesChooseLanguages).toBe(true);
+    // No number stored: the old default, 2, is what that church ran with.
+    expect(had(null).phonesChooseCap).toBe(2);
+    // Clamped to the old setting's maximum, as an older build read it.
+    expect(had("40").phonesChooseCap).toBe(6);
+    expect(had("3").phonesChooseLanguages).toBe(true);
+    expect(had("3").phonesChooseCap).toBe(3);
+    expect(had("0").phonesChooseLanguages).toBe(false);
+    // A number without phones having been on is not a yes.
+    const numberOnly = fakeStorage();
+    numberOnly.setItem("onDemandFeedLimit", "4");
+    expect(new Settings(numberOnly).phonesChooseLanguages).toBe(false);
+    expect(new Settings(numberOnly).phonesChooseCap).toBe(4);
   });
 
-  it("round-trips an on-demand limit, including a deliberate zero", () => {
+  // Off writes "0" to the old key for older builds, which used to leave
+  // nothing to carry when it was turned on again.
+  it("keeps a carried cap through off and on again", () => {
+    for (const limit of [null, "3"]) {
+      const storage = fakeStorage();
+      storage.setItem("listenersEnabled", "true");
+      if (limit !== null) storage.setItem("onDemandFeedLimit", limit);
+      const settings = new Settings(storage);
+      const carried = limit === null ? 2 : 3;
+      settings.phonesChooseLanguages = false;
+      expect(settings.phonesChooseCap).toBe(carried);
+      settings.phonesChooseLanguages = true;
+      expect(new Settings(storage).phonesChooseCap).toBe(carried);
+    }
+  });
+
+  // A church that turns it on itself gets the machine's ceiling, uncapped.
+  it("carries no cap for a church that turns phones choosing on itself", () => {
     const storage = fakeStorage();
     const settings = new Settings(storage);
-    settings.onDemandFeedLimit = 4;
-    expect(new Settings(storage).onDemandFeedLimit).toBe(4);
-    // 0 is a real choice — offer phones only the configured languages — and
-    // must not read back as "unset" and become the default.
-    settings.onDemandFeedLimit = 0;
-    expect(new Settings(storage).onDemandFeedLimit).toBe(0);
+    settings.phonesChooseLanguages = true;
+    settings.phonesChooseLanguages = false;
+    settings.phonesChooseLanguages = true;
+    expect(settings.phonesChooseCap).toBeNull();
   });
 
-  it("clamps the on-demand limit to what a booth laptop can carry", () => {
-    const settings = new Settings(fakeStorage());
-    settings.onDemandFeedLimit = 99;
-    expect(settings.onDemandFeedLimit).toBe(ON_DEMAND_LIMIT_MAX);
-    settings.onDemandFeedLimit = -3;
-    expect(settings.onDemandFeedLimit).toBe(0);
-    settings.onDemandFeedLimit = 2.7;
-    expect(settings.onDemandFeedLimit).toBe(3);
-  });
-
-  it("reads a corrupt on-demand limit as the default, never as unbounded", () => {
+  it("stores the choice and keeps the old number in step for older builds", () => {
     const storage = fakeStorage();
-    storage.setItem("onDemandFeedLimit", "all of them");
-    expect(new Settings(storage).onDemandFeedLimit).toBe(ON_DEMAND_LIMIT_DEFAULT);
-    storage.setItem("onDemandFeedLimit", "1e9");
-    expect(new Settings(storage).onDemandFeedLimit).toBe(ON_DEMAND_LIMIT_MAX);
+    const settings = new Settings(storage);
+    settings.phonesChooseLanguages = true;
+    expect(new Settings(storage).phonesChooseLanguages).toBe(true);
+    expect(storage.getItem("onDemandFeedLimit")).toBeNull();
+    settings.phonesChooseLanguages = false;
+    expect(new Settings(storage).phonesChooseLanguages).toBe(false);
+    expect(storage.getItem("onDemandFeedLimit")).toBe("0");
+    // Turning it on keeps a number above zero the church set.
+    storage.setItem("onDemandFeedLimit", "3");
+    settings.phonesChooseLanguages = true;
+    expect(storage.getItem("onDemandFeedLimit")).toBe("3");
+    expect(settings.phonesChooseCap).toBe(3);
+  });
+
+  // A console that had the old remote switch on may have a paired device: it
+  // must not start on the slow never-paired poll. Read once (a flag says so),
+  // left in place for an older-build tab, and never undoes a later Unpair.
+  it("carries the old remote switch over as a past pairing, once", () => {
+    const storage = fakeStorage();
+    storage.setItem("remoteEnabled", "1");
+    const settings = new Settings(storage);
+    expect(settings.remotePaired).toBe(true);
+    expect(storage.getItem("remoteEnabled")).toBe("1");
+    settings.remotePaired = false;
+    expect(new Settings(storage).remotePaired).toBe(false);
+    expect(new Settings(fakeStorage()).remotePaired).toBe(false);
   });
 
   it("defaults input channel to null and round-trips a 0-based index", () => {
@@ -465,6 +562,9 @@ describe("named API keys", () => {
       translationEngine: "openai",
       targetLanguageCode: "ru",
       geminiTargetLanguage: "et",
+      interpreterInRoom: "true",
+      wifiSsid: "Church Guest",
+      wifiPassword: "psalm 23",
     };
     for (const [k, v] of Object.entries(retired)) storage.setItem(k, v);
     new Settings(storage);
@@ -482,20 +582,5 @@ describe("named API keys", () => {
     const reloaded = new Settings(storage);
     expect(reloaded.geminiKeys.active()).toBe("AIza-x");
     expect(reloaded.fixedRoomCode).toBe("J4K7PQ");
-  });
-});
-
-describe("Settings wifi", () => {
-  // "" is how a cleared name syncs as a removal; an absent key would read as
-  // "never set" and leave the other laptops' wifi in place (consoleConfig.ts).
-  it("stores a cleared network name as empty, and reads it as none", () => {
-    const storage = fakeStorage();
-    const settings = new Settings(storage);
-    expect(storage.getItem("wifiSsid")).toBeNull();
-    settings.wifiSsid = "  Church Guest ";
-    expect(settings.wifiSsid).toBe("Church Guest");
-    settings.wifiSsid = "   ";
-    expect(storage.getItem("wifiSsid")).toBe("");
-    expect(settings.wifiSsid).toBeNull();
   });
 });

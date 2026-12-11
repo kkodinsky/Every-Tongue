@@ -23,15 +23,13 @@ works on *your* phones, which is what these tests are for.
 
 ## Starting the console
 
-Run it as you normally would, with one extra step — listener streaming is off
-until you switch it on, and the setting is remembered per computer, so it has to
-be ticked on whichever laptop you use.
+Run it as you normally would. Listener streaming is always on, so there is
+nothing to switch on.
 
 1. Open the console (`/console` on your deployment)
-2. **Settings** → Phones & QR code → tick **Listeners on their phones**
-3. Still in Settings, check the input device and the target language. For a test
+2. In **Settings**, check the input device and the target language. For a test
    the laptop's own microphone is fine — you can just talk into it.
-4. Back to **Live** → **Go Live**
+3. Back to **Live** → **Go Live**
 
 The **Listeners** card now shows a six-character code and a QR. **Show big**
 fills the screen with the QR, which is handy when several people are joining.

@@ -56,7 +56,8 @@ import type { NoiseGate } from "../lib/noiseGate";
 import type { CaptionBuffer, CaptionLine } from "../lib/captionBuffer";
 import { Account } from "../lib/account";
 import { KeySync } from "../lib/keySync";
-import { Settings, type ChannelSlot } from "../lib/settings";
+import { Settings, type Feed } from "../lib/settings";
+import { machineFacts, recommendedSessions } from "../lib/machine";
 import {
   canOperate,
   credentialFor,
@@ -155,7 +156,7 @@ export interface StoreDeps {
   /// Builds one feed. Takes the whole SLOT rather than a language, because a
   /// feed is a language plus the output channel it is routed to, and the two
   /// cannot be chosen independently. Tests substitute a fake here.
-  createChannel?: (slot: ChannelSlot, onChange: () => void) => ChannelHandle;
+  createChannel?: (slot: Feed, onChange: () => void) => ChannelHandle;
   /// Builds a feed a phone asked for. Takes a bare language and no slot,
   /// because that is precisely what it has: no operator chose it, and it is
   /// routed nowhere in the building. Kept a separate dep rather than a flag on
@@ -170,6 +171,10 @@ export interface StoreDeps {
   /// test host has no AudioContext, and the router's "output unavailable" is
   /// the console's honest report of that, not something a test should provoke.
   createRouter?: () => OutputRouter;
+  /// How many live sessions this computer should run at once. Injected so a
+  /// test does not depend on the machine it runs on; the default asks the
+  /// browser (lib/machine.ts).
+  sessionBudget?: () => number;
 }
 
 /// A fresh id for a session's stored log lines. `randomUUID` needs a secure
@@ -219,13 +224,13 @@ export class AppStore {
   /// recorded (and sent once the account is back), and if somebody else signs
   /// in on this laptop while it runs, they are not handed the rest of it.
   private logSessionChurchId: string | null = null;
-  /// Every running translation feed the operator configured: one per enabled
-  /// slot, each on its own Dante channel. Empty when idle.
+  /// Every running translation feed the operator configured: one per listed
+  /// language, each on its own output. Empty when idle.
   channels: ChannelHandle[] = [];
   /// Feeds a phone asked for, by language. Deliberately NOT in `channels`:
-  /// that array is the operator's configured slots, and half the console reads
-  /// it positionally against `settings.channelSlots` (output channels, feed
-  /// tiles, the primary feed). Appending a congregant's language to it would
+  /// that array is the operator's configured feeds, and half the console reads
+  /// it positionally against `liveFeeds` (output channels, feed tiles, the
+  /// primary feed). Appending a congregant's language to it would
   /// quietly re-index the operator's own routing.
   ///
   /// Empty on every console where nobody asks for anything, which is the
@@ -328,9 +333,11 @@ export class AppStore {
 
   private readonly audioElement: HTMLAudioElement | null;
   private readonly now: () => number;
-  private readonly createChannel: (slot: ChannelSlot, onChange: () => void) => ChannelHandle;
+  private readonly createChannel: (slot: Feed, onChange: () => void) => ChannelHandle;
+  /// How many sessions this computer should run at once (lib/machine.ts).
   private readonly signal: SignalClient;
   private readonly createRouter: () => OutputRouter;
+  private readonly sessionBudgetFn: () => number;
   private readonly createOnDemandChannel: (
     language: string,
     onChange: () => void,
@@ -645,7 +652,6 @@ export class AppStore {
                 ? "pass"
                 : null,
       untestedOutputs: untested.length < this.plannedOutputs().length ? untested.map(formatOutputSpec) : [],
-      listenersEnabled: this.settings.listenersEnabled,
       fixedRoomCode: this.settings.fixedRoomCode,
     };
   }
@@ -655,8 +661,7 @@ export class AppStore {
   /// checklist that predicts a different service than the transport starts is
   /// worse than no checklist.
   private configuredLanguages(): string[] {
-    const enabled = this.settings.channelSlots.filter((slot) => slot.enabled);
-    return [...new Set(enabled.map((slot) => geminiTargetName(slot.targetLanguage)))];
+    return [...new Set(this.settings.feeds.map((feed) => geminiTargetName(feed.targetLanguage)))];
   }
 
   /// Audio-output state for Diagnostics: "running" when channel routing can
@@ -682,9 +687,7 @@ export class AppStore {
   /// Empty when every feed shares one output and there is nothing to choose.
   get audioTestTargets(): ToneTarget[] {
     return toneTargetOptions(
-      this.settings.channelSlots
-        .filter((slot) => slot.enabled)
-        .map((slot) => ({ name: geminiTargetName(slot.targetLanguage), output: slot.output })),
+      this.settings.feeds.map((feed) => ({ name: geminiTargetName(feed.targetLanguage), output: feed.output })),
     );
   }
 
@@ -740,8 +743,8 @@ export class AppStore {
   /// never travel a different path than the service.
   private planRouting(): { usesRouter: boolean; specs: OutputSpec[] } {
     return planOutputRouting({
-      slotOutputs: this.settings.channelSlots.filter((s) => s.enabled).map((s) => s.output),
-      listenersEnabled: this.settings.listenersEnabled,
+      slotOutputs: this.settings.feeds.map((feed) => feed.output),
+      phonesWereSwitchedOn: this.settings.phonesWereSwitchedOn,
     });
   }
 
@@ -855,6 +858,7 @@ export class AppStore {
       // Adopted only while idle — a token refresh mid-service must not move
       // the level under the room; Go Live re-reads it anyway.
       if (this.channels.length === 0) this.volume = this.settings.defaultVolume;
+      this.followAccountForRemote();
       this.emit();
     };
     // Any later pull too (token refresh, a lost write race): what the faders
@@ -888,6 +892,14 @@ export class AppStore {
       ((language, onChange) => this.buildOnDemandChannel(language, onChange));
     this.signal = deps.signal ?? new SignalClient(undefined, undefined, () => this.account.accessToken);
     this.createRouter = deps.createRouter ?? (() => new OutputRouter());
+    this.sessionBudgetFn = deps.sessionBudget ?? (() => recommendedSessions(machineFacts()));
+  }
+
+  /// How many live sessions this computer should run at once: advice for the
+  /// desk's languages (Settings warns past it), and the ceiling for the ones
+  /// phones start (onDemandLimit).
+  get sessionBudget(): number {
+    return this.sessionBudgetFn();
   }
 
   private get signedInChurchId(): string | null {
@@ -1094,8 +1106,7 @@ export class AppStore {
 
     // One WebSocket session per feed: the API takes exactly one target language
     // per session, so N languages is N sessions, each on its own output channel.
-    // Slot 0 is always enabled, so this is never empty.
-    const enabled = this.settings.channelSlots.filter((s) => s.enabled);
+    const enabled = this.settings.feeds;
     // A slot whose language this build cannot speak (a synced row from a newer
     // build, say) is left out and named, rather than started and refused by
     // the engine in front of the congregation — and rather than silently
@@ -1111,6 +1122,15 @@ export class AppStore {
       );
     }
     if (slots.length === 0) {
+      // Said, not swallowed: a Go Live that starts nothing must leave a line
+      // explaining why, on the desk and on a paired remote.
+      if (enabled.length === 0) {
+        this.errorLog.record(
+          this.now(),
+          "error",
+          "nothing to start: no languages are listed — add one in Settings → Languages",
+        );
+      }
       this.logSessionId = null;
       this.logSessionChurchId = null;
       this.emit();
@@ -1124,10 +1144,10 @@ export class AppStore {
       `session started: ${[...new Set(slots.map((s) => geminiTargetName(s.targetLanguage)))].join(", ")} — ` +
         `${this.credential === "included" ? "included time" : "own key"}, console ${appVersion() ?? "?"}`,
     );
-    // The router is the playback path whenever a feed names a channel, and also
-    // whenever listener streaming is on — the phone feeds are taps off its
-    // graph, and a whole-device <audio> path has nothing to tap (the reason
-    // phones connected and heard silence at church, 2026-08-09).
+    // The router is the playback path whenever a feed names a channel, or
+    // there is more than one, or the church had switched phones on before they
+    // became always-on (see planOutputRouting). A lone whole-device feed
+    // otherwise plays through its own graph, which phones tap directly.
     const { usesRouter: needsRouter, specs } = this.planRouting();
     if (needsRouter) {
       const router = this.createRouter();
@@ -1154,6 +1174,10 @@ export class AppStore {
     }
 
     this.liveCaptionLines = this.settings.captionLineCount;
+    // Kept beside the channels, index for index: the tiles and the route table
+    // name each running feed's output from here, never from the list in
+    // Settings, which may have skipped a language this build cannot speak.
+    this.liveFeeds = slots;
     this.channels = slots.map((slot) => this.createChannel(slot, () => this.onChannelChange()));
 
     // Storage is the authority: every fader move writes it, and an account
@@ -1164,8 +1188,36 @@ export class AppStore {
     this.liveSinceMs = this.now();
     this.resetActivity();
     for (const channel of this.channels) channel.start();
-    if (this.settings.listenersEnabled) this.startListeners();
+    // Phones are always on (2026-12-11): every session opens the room. A
+    // "Close room" from the last session does not carry over.
+    this.roomClosedThisSession = false;
+    this.startListeners();
     this.emit();
+  }
+
+  /// The feeds the running session started, in the order of `channels`.
+  private liveFeeds: Feed[] = [];
+
+  /// The operator closed the phone room for this session, from the Live screen
+  /// or a paired remote. Nothing is saved: the next Go Live opens it again.
+  roomClosedThisSession = false;
+  /// Refusals already written to the log on this page, so a console with no
+  /// plan (or signed out) says so once rather than as an error at every Go
+  /// Live.
+  private readonly roomRefusalsLogged = new Set<string>();
+  /// Why the server last refused to open the phone room, for the Live card;
+  /// null once a room opens.
+  phoneRoomRefused: string | null = null;
+
+  /// "Close room": every phone off now, for the rest of this session only.
+  closeRoom(): void {
+    if (this.channels.length === 0) return;
+    this.roomClosedThisSession = true;
+    if (!this.broadcast) {
+      this.emit();
+      return;
+    }
+    this.stopListeners();
   }
 
   /// Room code phones join with, or null when listener streaming is off.
@@ -1288,13 +1340,28 @@ export class AppStore {
     return [...this.onDemand.values()].map((entry) => entry.channel);
   }
 
+  /// The most languages phones may have started at once: none when "Let
+  /// phones choose any language" is off (the default), otherwise what this
+  /// computer should run (sessionBudget) less the languages the desk is
+  /// running, and never above a number the church set on an older build. A safety ceiling, not the church's number: a phone
+  /// must not be able to push the laptop carrying the service past what it
+  /// can do (Kyler's decision, 2026-12-11).
+  get onDemandLimit(): number {
+    if (!this.settings.phonesChooseLanguages) return 0;
+    const desk = this.channels.length > 0 ? this.channels.length : this.settings.feeds.length;
+    const machine = Math.max(0, this.sessionBudget - desk);
+    // Never above a number the church set itself on an older build.
+    const cap = this.settings.phonesChooseCap;
+    return cap === null ? machine : Math.min(cap, machine);
+  }
+
   /// How many more on-demand feeds this console would start right now. Zero
   /// while idle: a feed cannot exist without a session to hang off, and
   /// publishing a menu of languages before Go Live would promise a service
   /// nobody has started.
   get onDemandHeadroom(): number {
     if (this.channels.length === 0) return 0;
-    const free = this.settings.onDemandFeedLimit - this.onDemand.size;
+    const free = this.onDemandLimit - this.onDemand.size;
     if (free > 0) return free;
     // Full, but one of the feeds is empty and only running out a slice it
     // paid for: it would give way, so there is room for one more.
@@ -1366,7 +1433,7 @@ export class AppStore {
         this.now(),
         "error",
         `listeners: ${geminiTargetName(language)} refused — on-demand limit ` +
-          `(${this.settings.onDemandFeedLimit}) reached`,
+          `(${this.onDemandLimit}) reached`,
       );
       this.emit();
       return null;
@@ -1374,7 +1441,7 @@ export class AppStore {
 
     // At the ceiling with an empty held feed: it gives way. Headroom was
     // positive only because it would.
-    if (this.settings.onDemandFeedLimit - this.onDemand.size <= 0) {
+    if (this.onDemandLimit - this.onDemand.size <= 0) {
       const evict = this.evictableFeed();
       if (evict !== null) {
         this.dropOnDemandFeed(evict, `nobody listening, making room for ${geminiTargetName(language)}`);
@@ -1392,7 +1459,7 @@ export class AppStore {
       this.now(),
       "state",
       `listeners: starting ${geminiTargetName(language)} on request ` +
-        `(${this.onDemand.size}/${this.settings.onDemandFeedLimit})`,
+        `(${this.onDemand.size}/${this.onDemandLimit})`,
     );
     channel.setVolume(this.volume);
     channel.start();
@@ -1514,14 +1581,12 @@ export class AppStore {
   startListeners(): void {
     if (this.broadcast) return;
     if (this.channels.length === 0) {
-      this.errorLog.record(
-        this.now(),
-        "error",
-        "listeners: not live — go live with listener streaming enabled",
-      );
+      this.errorLog.record(this.now(), "error", "listeners: not live — go live first");
       this.emit();
       return;
     }
+    this.roomClosedThisSession = false;
+    this.phoneRoomRefused = null;
     this.broadcast = new ListenerBroadcast({
       signal: this.signal,
       feeds: () => this.listenerFeeds(),
@@ -1589,6 +1654,17 @@ export class AppStore {
         this.errorLog.record(this.now(), "error", `listeners: ${message}`);
         this.emit();
       },
+      // No plan, or signed out. Phones are on for every session now, so this
+      // is an expected state for a church that does not pay for phones, not a
+      // fault: said once on this page, as a state line.
+      onRefused: (message) => {
+        this.phoneRoomRefused = message.replace(/^phones: /, "");
+        if (!this.roomRefusalsLogged.has(message)) {
+          this.roomRefusalsLogged.add(message);
+          this.errorLog.record(this.now(), "state", `listeners: ${message}`);
+        }
+        this.emit();
+      },
     });
     const room = this.broadcast.start(this.settings.fixedRoomCode);
     this.errorLog.record(this.now(), "state", `listeners: room ${room} open`);
@@ -1646,7 +1722,7 @@ export class AppStore {
   /// playback. Gemini takes one target language per socket, so N languages is N
   /// sessions, and slot 0 is always enabled: every session is a slot, and there
   /// is no second shape to keep in step.
-  private buildChannel(slot: ChannelSlot, onChange: () => void): ChannelHandle {
+  private buildChannel(slot: Feed, onChange: () => void): ChannelHandle {
     const channel = new GeminiChannel({
       targetLanguage: slot.targetLanguage,
       apiKey: () => this.settings.geminiKeys.active(),
@@ -1665,7 +1741,6 @@ export class AppStore {
       label: geminiTargetName(slot.targetLanguage),
       glossary: this.settings.geminiGlossary,
       captionLines: this.settings.captionLineCount,
-      interpreterInRoom: this.settings.interpreterInRoom,
       model: () => this.settings.geminiLiveModel ?? defaultGeminiLiveModel(),
       onDiag: (message) => {
         this.errorLog.record(this.now(), "state", message);
@@ -1734,6 +1809,7 @@ export class AppStore {
     // Before the router and tap close: the listener feeds hang off their graphs.
     this.broadcast?.stop();
     this.broadcast = null;
+    this.phoneRoomRefused = null;
     // End Session ends every session, including the ones the operator did not
     // start. Nothing here may survive the transport going idle — a socket left
     // open after the service is a bill with no service attached to it.
@@ -1741,6 +1817,7 @@ export class AppStore {
     this.evictionsMs = [];
     for (const channel of this.channels) channel.stop();
     this.channels = [];
+    this.liveFeeds = [];
     this.liveCaptionLines = null;
     this.gates.clear(); // each channel closed its own gate in stop()
     this.router?.close();
@@ -1902,10 +1979,9 @@ export class AppStore {
   /// While IDLE it describes the CONFIGURED feeds, so routing can be confirmed
   /// before going live rather than discovered during the service.
   feedFacts(): (FeedFacts & { language: string; holding: boolean; onDemand?: true })[] {
-    const slots = this.settings.channelSlots.filter((slot) => slot.enabled);
     if (this.channels.length === 0) {
-      // Slot 0 is always enabled, so there is always at least one tile.
-      return slots.map((slot) => ({
+      // The listed feeds, which may be none.
+      return this.settings.feeds.map((slot) => ({
         name: geminiTargetName(slot.targetLanguage),
         language: slot.targetLanguage,
         route: formatOutputSpec(slot.output),
@@ -1941,11 +2017,14 @@ export class AppStore {
       ...(onDemand ? { onDemand: true as const } : {}),
     });
     return [
-      // The operator's slots first and unchanged, indexed against the enabled
-      // slots for their output channel — the reason on-demand feeds are a
-      // separate list in the store rather than appended to `channels`.
+      // The operator's feeds first and unchanged, indexed against the feeds
+      // this session started for their output channel — the reason on-demand
+      // feeds are a separate list in the store rather than appended to
+      // `channels`. Not against Settings' list: a language this build cannot
+      // speak is left out at Go Live, and every tile after it was named with
+      // its neighbour's output.
       ...this.channels.map((channel, i) =>
-        facts(channel, formatOutputSpec(slots[i]?.output ?? "device"), false),
+        facts(channel, formatOutputSpec(this.liveFeeds[i]?.output ?? "device"), false),
       ),
       // Then the ones a phone caused. Where a slot names a Dante channel, these
       // say where they actually go: nowhere in the building.
@@ -2236,8 +2315,21 @@ export class AppStore {
   /// a remote that only worked once somebody at the desk had already started
   /// the service would solve nothing: the desk is precisely where nobody is
   /// standing (see channel/remoteControl.ts).
+  ///
+  /// Not before the account has settled, either. On a deployment with
+  /// accounts the room is opened with the sign-in's token, and a room asked
+  /// for while the sign-in was still loading went out without one: the
+  /// server answered "signed out", the room stopped itself, and nothing opened
+  /// it again once the sign-in arrived. So a start asked for too early is
+  /// remembered, and made when the account is signed in (or the deployment
+  /// has no accounts at all) — see followAccountForRemote.
   startRemote(): void {
+    this.remoteWanted = true;
     if (this.remote || !this.settings.remoteEnabled) return;
+    const account = this.remoteAccountKey();
+    if (account === null) return;
+    this.remoteAccount = account;
+    this.remoteRefused = null;
     const remote: RemoteControl = new RemoteControl({
       signal: this.signal,
       pairing: () => ({ room: this.settings.remoteRoom, key: this.settings.remoteKey }),
@@ -2261,6 +2353,29 @@ export class AppStore {
         this.emit();
       },
       onChange: () => this.emit(),
+      // Always on (2026-12-11), so a console whose organization cannot open
+      // the room says so once, as a state line, not as an error at every boot.
+      onRefused: (message, why) => {
+        // In Settings, one plain sentence; the log keeps the line as said.
+        this.remoteRefused =
+          why === "no_plan"
+            ? billingEnabled()
+              ? "Remote control needs an active plan. Choose one under Account."
+              : "This sign-in cannot open remote control right now. Check the organization under Account."
+            : why === "not_signed_in"
+              ? "Signed out. Sign in again to use remote control."
+              : "Remote control needs this deployment's signalling store, which is not set up.";
+        if (!this.roomRefusalsLogged.has(message)) {
+          this.roomRefusalsLogged.add(message);
+          this.errorLog.record(this.now(), "state", message);
+        }
+        this.emit();
+      },
+      everPaired: () => this.settings.remotePaired,
+      onPaired: () => {
+        this.settings.remotePaired = true;
+      },
+      pairingShown: () => this.remotePairingShown,
       onStopped: (why) => {
         // Only the CURRENT instance may clear itself. One the operator already
         // replaced (switched off and on again) can still hear back from a
@@ -2291,6 +2406,49 @@ export class AppStore {
     remote.start();
   }
 
+  /// Why the server last refused the control room, for Settings; null when
+  /// it was not refused.
+  remoteRefused: string | null = null;
+
+  /// Whether Settings has the pairing code on screen. While it does, the
+  /// control room polls at its normal pace even if nothing has ever paired.
+  private remotePairingShown = false;
+  setRemotePairingShown(shown: boolean): void {
+    if (shown === this.remotePairingShown) return;
+    this.remotePairingShown = shown;
+    if (shown) this.remote?.nudge();
+  }
+
+  /// Something asked for the control room (the app shell, on boot). Until
+  /// then a sign-in opens nothing: a test or a page that never wanted a remote
+  /// must not start polling because an account arrived.
+  private remoteWanted = false;
+  /// Which account the control room was last (re)considered for, so a token
+  /// refresh or a balance read — each an account change — does not reopen a
+  /// room the server has just refused.
+  private remoteAccount: string | null = null;
+
+  /// Who may open the control room right now: the signed-in organization, or
+  /// "no accounts" on a deployment without them. Null while the sign-in is
+  /// loading, signed out, or anything else that would be refused.
+  private remoteAccountKey(): string | null {
+    const state = this.account.state;
+    if (state.kind === "signed-in") return `church:${state.church.id}`;
+    if (state.kind === "unconfigured") return "unconfigured";
+    return null;
+  }
+
+  /// Opens the control room the moment the account is ready for it: on the
+  /// first sign-in after boot, and again after any later sign-in — a room the
+  /// server refused while signed out stopped itself, and is opened afresh by
+  /// the sign-in that would now be accepted.
+  private followAccountForRemote(): void {
+    const key = this.remoteAccountKey();
+    if (key === this.remoteAccount) return;
+    this.remoteAccount = key;
+    if (key !== null && this.remoteWanted && !this.remote) this.startRemote();
+  }
+
   /// "Unpair all devices": a new key, and every device on the old one off now.
   ///
   /// Both halves, because the key alone only refuses the NEXT handshake. A
@@ -2298,6 +2456,7 @@ export class AppStore {
   /// — after the operator unpaired precisely to take that away.
   unpairRemotes(): void {
     this.settings.rotateRemoteKey();
+    this.settings.remotePaired = false;
     this.remote?.unpairAll();
     this.errorLog.record(
       this.now(),
@@ -2308,6 +2467,7 @@ export class AppStore {
   }
 
   stopRemote(): void {
+    this.remoteWanted = false;
     if (!this.remote) return;
     this.remote.stop();
     this.remote = null;
@@ -2377,14 +2537,16 @@ export class AppStore {
       },
       feeds,
       listeners: {
-        enabled: this.settings.listenersEnabled,
+        // Whether the room is open, or will open at the next Go Live: phones
+        // are always on, and only a "Close room" for this session says no.
+        enabled: !this.roomClosedThisSession,
         room: this.listenerRoom ?? this.settings.fixedRoomCode,
         count: this.listenerCount,
         extra:
           extra.length === 0
             ? null
             : `${extra.map((c) => geminiTargetName(c.targetLanguage)).join(", ")} — ` +
-              `${extra.length}/${this.settings.onDemandFeedLimit} extra feeds`,
+              `${extra.length}/${this.onDemandLimit} extra feeds`,
       },
       captions,
       // Newest last, tail only: a remote is looking for what just happened, and
@@ -2415,10 +2577,12 @@ export class AppStore {
       inputChannel: this.settings.inputChannel,
       inputChannelCount: this.inputChannelCount,
       outputChannelCount: this.outputChannelCount,
-      slots: this.settings.channelSlots.map((slot) => ({
-        enabled: slot.enabled,
-        language: slot.targetLanguage,
-        output: slot.output,
+      // Every listed feed, each enabled: the list has no switched-off slots.
+      // A remote adds one by naming the next index (applyRemoteSetup).
+      slots: this.settings.feeds.map((feed) => ({
+        enabled: true,
+        language: feed.targetLanguage,
+        output: feed.output,
       })),
       listing: this.devices !== null ? "listed" : this.deviceError !== null ? "refused" : "pending",
     };
@@ -2463,11 +2627,31 @@ export class AppStore {
         this.setInputChannel(cmd.ch);
         return null;
       case "feed": {
-        const slots = this.settings.channelSlots;
-        const slot = slots[cmd.slot];
-        if (!slot) return "no such feed";
-        // Feed 1 is the service: Settings offers no switch for it either.
-        if (cmd.slot === 0 && cmd.enabled === false) return "feed 1 is always on";
+        // The list: an index names a feed, `enabled: false` removes it, and
+        // the index one past the end adds one.
+        const feeds = this.settings.feeds;
+        const adding = cmd.slot === feeds.length;
+        const feed = feeds[cmd.slot];
+        if (!feed && !adding) return "no such feed";
+        // A removal names the language it means as well as the place, and is
+        // refused if the place now holds another: positions shift on every
+        // removal, so a double tap on Remove would otherwise take two feeds.
+        if (cmd.enabled === false) {
+          if (!feed) return "no such feed";
+          if (cmd.lang === undefined) return "say which language to remove";
+          if (feed.targetLanguage !== cmd.lang) return "that feed has changed — look again and retry";
+          feeds.splice(cmd.slot, 1);
+          this.settings.feeds = feeds;
+          this.emit();
+          return null;
+        }
+        // An edit names the language it expects in that place, for the same
+        // reason: a list that shifted under the remote must not have the
+        // wrong feed changed.
+        if (feed) {
+          if (cmd.cur === undefined) return "say which feed to change";
+          if (feed.targetLanguage !== cmd.cur) return "that feed has changed — look again and retry";
+        }
         if (cmd.lang !== undefined && !isGeminiTarget(cmd.lang)) {
           return "this build does not speak that language";
         }
@@ -2475,13 +2659,18 @@ export class AppStore {
           const offered = outputChannelOptions(this.outputChannelCount).map((o) => o.value);
           if (!offered.includes(cmd.output)) return "the output device has no such channel";
         }
-        slots[cmd.slot] = {
-          ...slot,
-          ...(cmd.enabled === undefined ? {} : { enabled: cmd.enabled }),
-          ...(cmd.lang === undefined ? {} : { targetLanguage: cmd.lang }),
-          ...(cmd.output === undefined ? {} : { output: cmd.output }),
-        };
-        this.settings.channelSlots = slots;
+        const language =
+          cmd.lang ??
+          feed?.targetLanguage ??
+          GEMINI_TARGETS.find((t) => !feeds.some((f) => f.targetLanguage === t.code))?.code;
+        if (language === undefined) return "every language is already a feed";
+        if (feeds.some((f, i) => i !== cmd.slot && f.targetLanguage === language)) {
+          return "that language is already a feed";
+        }
+        const next = { targetLanguage: language, output: cmd.output ?? feed?.output ?? "device" };
+        if (adding) feeds.push(next);
+        else feeds[cmd.slot] = next;
+        this.settings.feeds = feeds;
         this.emit();
         return null;
       }
@@ -2524,19 +2713,17 @@ export class AppStore {
         this.setInputFloorDb(cmd.db);
         return null;
       case "listeners":
+        // For this session only, like the Live screen's Close room: phones
+        // are always on, so nothing is saved and the next Go Live opens the
+        // room again.
         if (cmd.on) {
           if (this.channels.length === 0) return "not live";
           if (this.listenerRoom !== null) return "the room is already open";
-          // Persisted, like the Settings toggle: a room opened from the iPad
-          // must still be open after the console restarts mid-service, and an
-          // operator who turned phones on does not expect to do it twice.
-          this.settings.listenersEnabled = true;
           this.startListeners();
           return null;
         }
         if (this.listenerRoom === null) return "the room is not open";
-        this.settings.listenersEnabled = false;
-        this.stopListeners();
+        this.closeRoom();
         return null;
       case "startFeed": {
         if (this.channels.length === 0) return "not live";
@@ -2544,7 +2731,7 @@ export class AppStore {
         // bill until End Session with nobody able to hear it, and nothing
         // would ever reap it: the sweep runs on the room's own tick.
         if (!this.broadcast || this.broadcast.room === null) {
-          return "phones are off — turn listeners on first";
+          return "the phone room is closed — open it first";
         }
         if (!isGeminiTarget(cmd.lang)) return "this build does not speak that language";
         if (this.onDemand.has(cmd.lang)) return "already running";
@@ -2552,7 +2739,7 @@ export class AppStore {
           return "a configured feed already speaks it";
         }
         if (this.onDemandHeadroom <= 0) {
-          return `the extra-feed limit (${this.settings.onDemandFeedLimit}) is reached`;
+          return `the extra-feed limit (${this.onDemandLimit}) is reached`;
         }
         // Not awaited: starting a feed is a fresh engine session and takes
         // seconds, and the ack is about whether the request was accepted. The

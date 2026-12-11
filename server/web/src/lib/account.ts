@@ -588,8 +588,7 @@ export class Account {
     const local = snapshotConfig(this.storage);
     const pending = this.pushed ? changedKeys(this.pushed, local) : [];
     applyConfig(this.storage, remote);
-    // What the ROW says, not what this browser now holds: applyConfig keeps a
-    // local wifi the row has never carried, and that wifi still has to go up.
+    // What the ROW says, read through this build's list of synced keys.
     this.pushed = confirmedConfig(remote);
     for (const key of pending) {
       const value = local[key];

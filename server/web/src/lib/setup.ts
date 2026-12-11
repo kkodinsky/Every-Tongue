@@ -207,7 +207,6 @@ export interface SetupSnapshot {
   /// once at least one has, so the step can say "half done" instead of "not
   /// tested". "pass" above needs every output, not just the last one beeped.
   untestedOutputs: string[];
-  listenersEnabled: boolean;
   fixedRoomCode: string | null;
 }
 
@@ -348,22 +347,21 @@ function outputStep(snapshot: SetupSnapshot): SetupStep {
   };
 }
 
+/// Phones are always on since 2026-12-11, so this step only says which kind
+/// of code they get.
 function listenersStep(snapshot: SetupSnapshot): SetupStep {
-  const value = !snapshot.listenersEnabled
-    ? "Off · headsets from the desk"
-    : snapshot.fixedRoomCode
-      ? `On · permanent code ${snapshot.fixedRoomCode}`
-      : "On · new code each service";
+  const value = snapshot.fixedRoomCode
+    ? `On · permanent code ${snapshot.fixedRoomCode}`
+    : "On · new code each service";
   return {
     id: "listeners",
     stamp: "Phones",
     value,
     // Never a fix: this step is a choice, and the one thing worth saying is
     // the consequence a church cannot see from the setting's name.
-    fix:
-      snapshot.listenersEnabled && !snapshot.fixedRoomCode
-        ? "A printed sign cannot carry a code that changes. Set a permanent code in Settings → Phones & QR code if you want one."
-        : null,
+    fix: snapshot.fixedRoomCode
+      ? null
+      : "A printed sign cannot carry a code that changes. Set a permanent code in Settings → Phones & QR code if you want one.",
     state: "optional",
   };
 }

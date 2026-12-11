@@ -131,7 +131,7 @@
           <span class="switch" aria-hidden="true"></span>
           <span class="switch-copy">
             <span class="switch-title">Phones</span>
-            <span class="switch-hint">Opens or closes the listener room.</span>
+            <span class="switch-hint">Opens or closes the listener room for this session.</span>
           </span>
         </label>
       </section>
@@ -159,21 +159,12 @@
               <label class="microlabel" for="setupOutput">Output — to the headset transmitter</label>
               <select id="setupOutput" class="feed-select"></select>
             </div>
+            <!-- One field per language the desk runs, built from the snapshot. -->
+            <div id="setupFeeds"></div>
             <div class="field">
-              <span class="microlabel">Feed 1</span>
-              <select id="setupLang0" class="feed-select" aria-label="Feed 1 language"></select>
-              <select id="setupOut0" class="feed-select" aria-label="Feed 1 output"></select>
-            </div>
-            <label class="switch-row">
-              <input id="setupOn1" type="checkbox" />
-              <span class="switch" aria-hidden="true"></span>
-              <span class="switch-copy">
-                <span class="switch-title">Feed 2 — second language</span>
-              </span>
-            </label>
-            <div id="setupFeed1" class="field">
-              <select id="setupLang1" class="feed-select" aria-label="Feed 2 language"></select>
-              <select id="setupOut1" class="feed-select" aria-label="Feed 2 output"></select>
+              <span class="microlabel">Add a language</span>
+              <select id="setupAddLang" class="feed-select" aria-label="Language to add"></select>
+              <button id="setupAdd" class="subtle">Add language</button>
             </div>
             <div id="setupChannels" class="hint"></div>
             <button id="setupRefresh" class="subtle">Refresh devices</button>

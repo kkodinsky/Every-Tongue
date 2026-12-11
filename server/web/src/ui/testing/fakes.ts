@@ -7,7 +7,9 @@
 ///
 /// Not a test file itself (no `.test.` in the name), so vitest never runs it;
 /// imported by nothing in the shipped bundle.
+import { afterEach } from "vitest";
 import type { OutputRouter } from "../../channel/outputRouter";
+import { AppStore } from "../store";
 import { SignalClient } from "../../lib/signaling";
 import type { KeyValueStorage } from "../../lib/settings";
 
@@ -62,4 +64,33 @@ export function silentRouter(): OutputRouter {
     close: () => {},
   } satisfies RouterSurface;
   return router as unknown as OutputRouter;
+}
+
+/// Ends every session and control room a test file's stores opened, after each
+/// test. A store that goes live opens the phone room, and every store's remote
+/// polls, on real timers; a test that failed before its own cleanup used to
+/// leave those loops running into the next test (and, it seems, keep a whole
+/// run from finishing). Call once at the top of a test file.
+export function stopStoresAfterEach(): void {
+  const touched = new Set<AppStore>();
+  const proto = AppStore.prototype as unknown as Record<string, (...args: unknown[]) => unknown> & {
+    __tracked?: Set<AppStore>;
+  };
+  if (!proto.__tracked) {
+    for (const method of ["goLive", "startRemote", "startListeners"]) {
+      const original = proto[method]!;
+      proto[method] = function (this: AppStore, ...args: unknown[]) {
+        proto.__tracked?.add(this);
+        return original.apply(this, args);
+      };
+    }
+  }
+  proto.__tracked = touched;
+  afterEach(() => {
+    for (const store of touched) {
+      if (store.sessionOpen) store.stopLive();
+      store.stopRemote();
+    }
+    touched.clear();
+  });
 }

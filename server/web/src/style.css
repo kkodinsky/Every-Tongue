@@ -185,12 +185,15 @@ body {
   max-width: calc(50% - 20px);
 }
 
-/* The feeds share the columns' grid, so feed 2 lines up with the controls
-   under it, and an unticked feed holds its full height as a slot that is
-   switched off rather than shrinking to a stub. */
+/* The feeds share the columns' grid, so each pair lines up with the controls
+   under it. Only the feeds that exist are drawn; more wrap onto new rows. */
 .settings-section .feed-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px 40px;
+  margin-bottom: 16px;
+}
+
+.settings-section .feed-list-settings {
   margin-bottom: 24px;
 }
 
@@ -200,8 +203,7 @@ body {
   border-radius: var(--radius-card);
 }
 
-.settings-section .feed-title,
-.settings-section .feed-toggle {
+.settings-section .feed-title {
   font-weight: 500;
   margin: 0 0 16px;
 }
@@ -210,18 +212,21 @@ body {
   margin-bottom: 0;
 }
 
-/* An unticked feed is an empty slot on the panel: the tile keeps its place
-   and size, but drops its surface to a dashed hairline. */
-.settings-section .feed.tile.is-off {
-  background: transparent;
-  border-style: dashed;
-  border-color: var(--hairline-strong);
+/* A feed's name, with Remove at the far edge of its tile. */
+.settings-section .feed-head-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 16px;
 }
 
-.feed-off {
+.settings-section .feed-head-row .feed-title {
   margin: 0;
-  font: 400 13px/1.5 var(--font-sans);
-  color: var(--dim-text);
+}
+
+.settings-section .feed-add-row {
+  margin: 0 0 8px;
 }
 
 /* Settings' own reading sizes. Hints are read, so they clear 4.5:1 at a size that can be read from the desk. Three sizes
@@ -332,22 +337,6 @@ body {
   padding: 20px 16px;
 }
 
-/* The two wifi strings sit side by side, each named by a small caption —
-   the field's own label belongs to the network name (linkFieldLabels), and
-   the password names itself to assistive tech. */
-.wifi-row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.field-caption {
-  display: block;
-  font: 400 12px/1.4 var(--font-sans);
-  color: var(--dim-text);
-  margin-bottom: 4px;
-}
-
 /* The relay fact qualifies the switch above it, so it hangs from the row. */
 .relay-note {
   margin-top: 8px;
@@ -425,39 +414,38 @@ body {
   margin-top: 8px;
 }
 
-/* "Pair a device" is a deliberate act behind a closed disclosure (it reveals
-   a key that can end a service), labelled like a field, not browser chrome. */
-.pairing-details > summary {
-  list-style: none;
-  cursor: pointer;
-  display: inline-block;
-  margin-top: 8px;
-  font: 500 13px/1.4 var(--font-sans);
-  color: var(--text);
+/* The pairing code is on the page but blurred until clicked, and blurs itself
+   again a few seconds later: it is a key that can end a service, and this is
+   a screen people project and share. The click target sits over the blur. */
+.pairing-reveal {
+  display: grid;
+  width: max-content;
+  max-width: 100%;
+  margin: 8px 0 4px;
 }
 
-.pairing-details > summary::-webkit-details-marker {
-  display: none;
+.pairing-reveal > * {
+  grid-area: 1 / 1;
 }
 
-.pairing-details > summary::before {
-  content: "▸ ";
-  color: var(--dim);
+.pairing-code {
+  transition: filter var(--t-state) var(--ease-out);
 }
 
-.pairing-details[open] > summary::before {
-  content: "▾ ";
-}
-
-.pairing-details > summary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 2px;
+.pairing-code.is-blurred {
+  filter: blur(14px);
+  user-select: none;
+  pointer-events: none;
 }
 
 .pairing-body .qr-plate {
   width: max-content;
-  margin: 8px 0 4px;
+  margin: 0 0 4px;
+}
+
+.pairing-reveal-button {
+  place-self: center;
+  white-space: nowrap;
 }
 
 @supports (interpolate-size: allow-keywords) {
@@ -1835,22 +1823,6 @@ button.feed-restart:disabled {
   margin: 0 0 12px;
 }
 
-.feed-toggle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--text);
-  margin-bottom: 10px;
-  cursor: pointer;
-}
-
-.feed-toggle input {
-  width: 15px;
-  height: 15px;
-  accent-color: var(--accent);
-}
-
 input[type="checkbox"] {
   accent-color: var(--accent);
 }
@@ -2762,8 +2734,8 @@ div.plan-choice select {
   shape-rendering: crispEdges;
 }
 /* The largest square that leaves room for what is under it. Sizing on vh alone
-   pushed the code and the print button off the bottom of a laptop screen the
-   moment the sheet grew a second step — and a room code the projector cuts off
+   pushed the code and the print button off the bottom of a laptop screen — and
+   a room code the projector cuts off
    is the one thing this overlay exists to show. */
 .qr-plate-huge svg {
   width: min(calc(100vh - 230px), 62vw);
@@ -2823,44 +2795,12 @@ div.plan-choice select {
   margin-top: 22px;
 }
 
-/* A network name is not a room code. It is set in the same meter face because
-   it is still a string to be typed exactly, but it is deliberately smaller:
-   only one thing on this sheet is the code, and someone reading from the back
-   of a room has to be able to tell which. */
-.qr-wifi-name {
-  font-size: clamp(16px, 3vh, 30px);
-  letter-spacing: 0.1em;
-  color: var(--muted, #7d8790);
-}
-
 .qr-overlay-title {
   font: 12px/1.5 var(--font-mono);
   color: var(--muted, #7d8790);
   text-transform: uppercase;
   letter-spacing: 0.18em;
   padding-bottom: 26px;
-}
-
-/* Two codes, in the order they are scanned. One QR cannot carry both a network
-   and a URL, so the sheet does what the phone cannot: wifi, then the room. */
-.qr-steps {
-  display: flex;
-  gap: 44px;
-  align-items: flex-start;
-  justify-content: center;
-}
-.qr-step-label {
-  font: 12px/1.5 var(--font-mono);
-  color: var(--muted, #7d8790);
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-  padding-bottom: 12px;
-}
-/* Two plates share the width one had, and the step labels above them cost more
-   height. Still the largest pair of squares that fits. */
-.qr-overlay.has-wifi .qr-plate-huge svg {
-  width: min(calc(100vh - 260px), 34vw);
-  height: min(calc(100vh - 260px), 34vw);
 }
 
 /* MARK: - The printed sheet
@@ -2886,28 +2826,17 @@ div.plan-choice select {
   .qr-overlay-inner {
     animation: none;
   }
-  .qr-plate-huge svg,
-  .qr-overlay.has-wifi .qr-plate-huge svg {
+  .qr-plate-huge svg {
     width: 72mm;
     height: 72mm;
   }
-  .qr-overlay.has-wifi .qr-plate-huge svg {
-    width: 62mm;
-    height: 62mm;
-  }
   .qr-overlay-code,
-  .qr-step-label,
   .qr-overlay-hint {
     color: #000;
   }
   .qr-overlay-code {
     font-size: 28pt;
     padding: 10mm 0 4mm;
-  }
-  /* The room code is the only thing on this sheet that is a code. Left at the
-     shared 28pt, the network name reads as a second one. */
-  .qr-wifi-name {
-    font-size: 16pt;
   }
   .qr-overlay-title {
     font-size: 11pt;

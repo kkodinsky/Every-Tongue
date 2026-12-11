@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
+import { offlineSignal } from "../ui/testing/fakes";
 import { AppStore } from "../ui/store";
 import { SettingsScreen } from "../ui/screens/settingsScreen";
 import { Settings, type KeyValueStorage } from "./settings";
@@ -24,7 +25,6 @@ const snapshot = (overrides: Partial<SetupSnapshot> = {}): SetupSnapshot => ({
   inputHasSignal: false,
   outputTest: null,
   untestedOutputs: [],
-  listenersEnabled: false,
   fixedRoomCode: null,
   ...overrides,
 });
@@ -55,6 +55,7 @@ describe("what a fresh console is walked through", () => {
   // The only list that cannot drift from the DOM is the DOM.
   it("only points at controls the Settings screen actually tags", () => {
     const store = new AppStore({
+      signal: offlineSignal(),
       settings: new Settings(fakeStorage()),
       audioElement: document.createElement("audio"),
     });
@@ -122,7 +123,6 @@ describe("a console that is partly set up", () => {
       hasOwnKey: true,
       inputHasSignal: true,
       outputTest: "pass",
-      listenersEnabled: true,
       fixedRoomCode: "GRACE3",
     });
     expect(ids(configured)).toContain("listeners");

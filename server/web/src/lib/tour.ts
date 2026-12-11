@@ -61,7 +61,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     screen: "settings",
     target: "languages",
     title: "Choose what it speaks",
-    body: "The language your listeners hear. The speaker's language is detected automatically, so there is nothing to set for it.",
+    body: "The languages your listeners hear, one feed each. The speaker's language is detected automatically, so there is nothing to set for it. Add another language for each group in the room — each one is its own billed session.",
     // Never skipped: there is always a default, and a church that never looks
     // at this ends up broadcasting whatever it happened to ship with.
     satisfied: () => false,
@@ -110,8 +110,8 @@ export const TOUR_STEPS: readonly TourStep[] = [
     id: "listeners",
     screen: "settings",
     target: "listeners",
-    title: "Phones, if you want them",
-    body: "Optional. Listeners can use their own phones instead of a headset, over the venue wifi. You can turn this on later.",
+    title: "Phones are always on",
+    body: "Listeners can use their own phones instead of a headset: every Go Live opens a room, and they scan its code from the Live screen. Set a permanent code here if you want to print it.",
     // Optional, and a church on headsets is fully set up — but it is shown
     // once, because nobody discovers a feature they were never told about.
     satisfied: () => false,

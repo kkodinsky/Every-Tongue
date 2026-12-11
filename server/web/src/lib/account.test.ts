@@ -608,154 +608,36 @@ describe("two laptops on one church", () => {
   });
 });
 
-/// The church wifi follows the account like any church setting, with three
-/// failure modes ruled out: a laptop that never had it erasing it elsewhere, a
-/// stale laptop writing an old one back, and a fresh edit lost to a re-read.
-describe("the church wifi across laptops", () => {
+/// The church wifi left the printed sheet on 2026-12-11. A row still carrying
+/// it from an older build must not bring it back into a browser, and this
+/// build's next write leaves it out.
+describe("the retired church wifi in a stored row", () => {
   const signedIn = (email: string) => ({
     auth: { getSession: async () => ({ data: { session: sessionFor(email) } }) },
   });
-  const laptop = (db: Db, email: string) => {
-    const store = storage();
-    const account = new Account({
-      storage: store,
-      client: fakeClient(db, signedIn(email)).client as never,
-    });
-    return { store, account };
-  };
-  const rowConfig = (db: Db) => db.rows("console_config")[0]?.["config"] as Record<string, string>;
 
-  it("reaches a second machine, and a machine without it never erases it", async () => {
-    const db = new Db();
-    const office = laptop(db, "office@church.org");
-    office.store.setItem("wifiSsid", "Church Guest");
-    office.store.setItem("wifiPassword", "psalm 23 ");
-    await office.account.init();
-    await flushSync(office.account);
-
-    // The desk has never typed a wifi, and changes something else.
-    const desk = laptop(db, "desk@church.org");
-    await desk.account.init();
-    expect(desk.store.getItem("wifiSsid")).toBe("Church Guest");
-    expect(desk.store.getItem("wifiPassword")).toBe("psalm 23 ");
-    desk.store.setItem("captionLineCount", "8");
-    await flushSync(desk.account);
-
-    expect(rowConfig(db)).toMatchObject({ wifiSsid: "Church Guest", wifiPassword: "psalm 23 " });
-  });
-
-  it("sends up a wifi that was set before the row carried one", async () => {
-    // The church row predates wifi sync; this laptop has the wifi locally.
+  it("is not written into this browser, and the next write drops it", async () => {
     const db = new Db();
     db.rows("console_config").push({
       church_id: "c1",
-      config: { inputFloorDb: "-45" },
+      config: { wifiSsid: "Church Guest", wifiPassword: "pw", inputFloorDb: "-45" },
       updated_at: db.stamp(),
     });
-    const office = laptop(db, "office@church.org");
-    office.store.setItem("wifiSsid", "Church Guest");
-    office.store.setItem("wifiPassword", "pw");
-    await office.account.init();
-    expect(office.store.getItem("wifiSsid")).toBe("Church Guest");
-    await flushSync(office.account);
-    expect(rowConfig(db)).toMatchObject({ wifiSsid: "Church Guest", wifiPassword: "pw" });
-  });
-
-  it("does not let a stale laptop's unrelated edit revert a newer wifi", async () => {
-    const db = new Db();
-    const office = laptop(db, "office@church.org");
-    office.store.setItem("wifiSsid", "Old Net");
-    office.store.setItem("wifiPassword", "old-pass");
-    await office.account.init();
-    await flushSync(office.account);
-    const booth = laptop(db, "booth@church.org");
-    await booth.account.init();
-    expect(booth.store.getItem("wifiSsid")).toBe("Old Net");
-
-    // Office changes the wifi; the booth, unaware, changes the caption count.
-    office.store.setItem("wifiSsid", "New Net");
-    office.store.setItem("wifiPassword", "new-pass");
-    await flushSync(office.account);
-    booth.store.setItem("captionLineCount", "8");
-    await flushSync(booth.account);
-    await flushSync(booth.account);
-
-    expect(rowConfig(db)).toMatchObject({
-      wifiSsid: "New Net",
-      wifiPassword: "new-pass",
-      captionLineCount: "8",
-    });
-    expect(booth.store.getItem("wifiSsid")).toBe("New Net");
-    expect(booth.store.getItem("wifiPassword")).toBe("new-pass");
-  });
-
-  it("never ends up with one laptop's network name and another's password", async () => {
-    const db = new Db();
-    const office = laptop(db, "office@church.org");
-    office.store.setItem("wifiSsid", "Old Net");
-    office.store.setItem("wifiPassword", "old-pass");
-    await office.account.init();
-    await flushSync(office.account);
-    const booth = laptop(db, "booth@church.org");
-    await booth.account.init();
-
-    // Office moves to a new network; the booth, unaware, fixes only a password.
-    office.store.setItem("wifiSsid", "New Net");
-    office.store.setItem("wifiPassword", "new-pass");
-    await flushSync(office.account);
-    booth.store.setItem("wifiPassword", "booth-pass");
-    await flushSync(booth.account);
-    await flushSync(booth.account);
-
-    // The booth's edit is the newer one, and it wins whole: its own name with
-    // its own password, never "New Net" with "booth-pass".
-    const row = rowConfig(db);
-    expect([row["wifiSsid"], row["wifiPassword"]]).toEqual(["Old Net", "booth-pass"]);
-  });
-
-  it("keeps a wifi edit still inside the debounce when the row is re-read", async () => {
-    const db = new Db();
     const store = storage();
-    store.setItem("wifiSsid", "Old Net");
-    store.setItem("wifiPassword", "old-pass");
-    const fake = fakeClient(db);
-    const account = new Account({ storage: store, client: fake.client as never });
+    const account = new Account({
+      storage: store,
+      client: fakeClient(db, signedIn("office@church.org")).client as never,
+    });
     await account.init();
-    fake.fire("SIGNED_IN", "a@church.org");
-    await settle();
+    expect(store.getItem("wifiSsid")).toBeNull();
+    expect(store.getItem("wifiPassword")).toBeNull();
+    expect(store.getItem("inputFloorDb")).toBe("-45");
+
+    store.setItem("captionLineCount", "8");
+    account.scheduleSync();
     await flushSync(account);
-
-    store.setItem("wifiSsid", "New Net"); // pending, not yet pushed
-    fake.fire("TOKEN_REFRESHED", "a@church.org");
-    await settle();
-    await settle();
-
-    expect(store.getItem("wifiSsid")).toBe("New Net");
-    expect(store.getItem("wifiPassword")).toBe("old-pass");
-    await flushSync(account);
-    expect(rowConfig(db)).toMatchObject({ wifiSsid: "New Net", wifiPassword: "old-pass" });
-  });
-
-  it("carries a removal to the other laptops", async () => {
-    const db = new Db();
-    const office = laptop(db, "office@church.org");
-    office.store.setItem("wifiSsid", "Church Guest");
-    office.store.setItem("wifiPassword", "pw");
-    await office.account.init();
-    await flushSync(office.account);
-    const booth = laptop(db, "booth@church.org");
-    await booth.account.init();
-
-    office.store.setItem("wifiSsid", ""); // what Settings writes for a cleared name
-    office.store.removeItem("wifiPassword");
-    await flushSync(office.account);
-
-    const later = laptop(db, "booth@church.org");
-    later.store.setItem("wifiSsid", "Church Guest");
-    later.store.setItem("wifiPassword", "pw");
-    await later.account.init();
-    expect(later.store.getItem("wifiSsid")).toBe("");
-    expect(later.store.getItem("wifiPassword")).toBeNull();
+    const row = db.rows("console_config")[0]?.["config"] as Record<string, string>;
+    expect(row).toEqual({ inputFloorDb: "-45", captionLineCount: "8" });
   });
 });
 
