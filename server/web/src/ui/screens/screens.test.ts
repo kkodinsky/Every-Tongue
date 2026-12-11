@@ -1862,12 +1862,15 @@ describe("SettingsScreen translation model", () => {
 // someone — where audio goes, who is billed, where the key lives — stay in
 // the short lines, outside any disclosure.
 describe("SettingsScreen layout", () => {
+  // Unmounted after each test, so no screen's window listeners outlive it.
+  let mounted: SettingsScreen[] = [];
   const mount = (): HTMLElement => {
     const store = new AppStore({
       settings: new Settings(fakeStorage()),
       audioElement: document.createElement("audio"),
     });
     const screen = new SettingsScreen(store);
+    mounted.push(screen);
     const root = document.createElement("div");
     document.body.append(root);
     screen.mount(root);
@@ -1876,6 +1879,8 @@ describe("SettingsScreen layout", () => {
   };
 
   afterEach(() => {
+    for (const screen of mounted) screen.unmount();
+    mounted = [];
     document.body.replaceChildren();
   });
 
@@ -1924,7 +1929,11 @@ describe("SettingsScreen layout", () => {
         };
       }
     };
+    let scrollYDescriptor: PropertyDescriptor | undefined;
     beforeEach(() => {
+      tops.clear();
+      atBottom = false;
+      scrollYDescriptor = Object.getOwnPropertyDescriptor(window, "scrollY");
       Object.defineProperty(document.documentElement, "scrollHeight", {
         configurable: true,
         get: () => 4000,
@@ -1936,7 +1945,8 @@ describe("SettingsScreen layout", () => {
     });
     afterEach(() => {
       delete (document.documentElement as unknown as Record<string, unknown>).scrollHeight;
-      delete (window as unknown as Record<string, unknown>).scrollY;
+      if (scrollYDescriptor) Object.defineProperty(window, "scrollY", scrollYDescriptor);
+      else delete (window as unknown as Record<string, unknown>).scrollY;
     });
     const current = (root: HTMLElement) =>
       root.querySelector(".settings-index a[aria-current]")?.textContent;
@@ -1971,6 +1981,38 @@ describe("SettingsScreen layout", () => {
       window.dispatchEvent(new Event("scroll"));
       await settle();
       expect(current(root)).toBe("Remote control");
+    });
+
+    it("lets go of a click at once on a wheel, before its scroll settles", () => {
+      const root = mount();
+      place(root);
+      [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")][3]!.click();
+      tops.set("settings-account", -900);
+      tops.set("settings-languages", 40);
+      tops.set("settings-sound", 900);
+      tops.set("settings-phones", 1600);
+      tops.set("settings-remote", 2200);
+      window.dispatchEvent(new Event("scroll"));
+      expect(current(root)).toBe("Phones & QR code");
+      window.dispatchEvent(new Event("wheel"));
+      expect(current(root)).toBe("Languages");
+    });
+
+    it("leaves no timer or frame behind when unmounted mid-settle", () => {
+      vi.useFakeTimers();
+      try {
+        const root = mount();
+        place(root);
+        const before = vi.getTimerCount();
+        [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")][3]!.click();
+        window.dispatchEvent(new Event("scroll"));
+        expect(vi.getTimerCount()).toBeGreaterThan(before);
+        mounted.pop()!.unmount();
+        expect(vi.getTimerCount()).toBe(before);
+        expect(() => vi.runAllTimers()).not.toThrow();
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("lets go of a click once its scroll settles, with no wheel or key", async () => {
