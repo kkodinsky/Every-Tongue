@@ -1886,7 +1886,7 @@ describe("SettingsScreen layout", () => {
 
   it("lists its sections in order, and the index points at each", () => {
     const root = mount();
-    const stamps = [...root.querySelectorAll(".settings-section > .silkscreen")].map((s) => s.textContent);
+    const stamps = [...root.querySelectorAll(".settings-section > .settings-heading")].map((s) => s.textContent);
     expect(stamps).toEqual(["Account & key", "Languages", "Sound", "Phones & QR code", "Remote control"]);
     const links = [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")];
     expect(links.map((a) => a.textContent)).toEqual(stamps);

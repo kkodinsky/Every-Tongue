@@ -789,8 +789,8 @@ export class SettingsScreen implements Screen {
     // MARK: Layout
     //
     // One chassis, five sections in the order an operator comes to do things,
-    // divided by hairlines and named by the silkscreen stamp — the same
-    // machine face as the Live rail. A side index lists them (2026-12-11):
+    // divided by hairlines and named by a real heading (a silkscreen stamp
+    // until 2026-12-11, when Kyler asked for headings that read as headings). A side index lists them (2026-12-11):
     // the old 2×2 grid filed things by where they had fitted, and a long
     // "Preferences" column sat beside a near-empty Audio one. Inside a
     // section, two columns carry the density, so nothing stretches to the
@@ -814,7 +814,7 @@ export class SettingsScreen implements Screen {
           ...attrs,
         },
         [
-          el("span", { class: "silkscreen", id: `${id}-stamp` }, [label]),
+          el("h2", { class: "settings-heading", id: `${id}-stamp` }, [label]),
           el("p", { class: "section-hint" }, [hint]),
           ...body,
         ],

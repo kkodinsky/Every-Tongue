@@ -224,15 +224,17 @@ body {
   color: var(--dim-text);
 }
 
-/* Settings' own reading sizes. The stamps are what an operator scans for, so
-   they take the readable muted ink here rather than --dim; hints are read,
-   so they clear 4.5:1 at a size that can be read from the desk. Three sizes
+/* Settings' own reading sizes. Hints are read, so they clear 4.5:1 at a size that can be read from the desk. Three sizes
    carry the prose: 14 for a section's line, 13 for labels and hints, 12 for
    the More switch and captions. */
-.settings-section > .silkscreen {
-  font-size: 11px;
-  color: var(--muted);
-  margin-bottom: 8px;
+/* Each section opens on a real heading in ink, sentence case: the thing an
+   operator scans for when looking for where a setting lives. */
+.settings-section > .settings-heading {
+  margin: 0 0 6px;
+  font: 600 22px/1.2 var(--font-sans);
+  letter-spacing: -0.012em;
+  color: var(--text);
+  text-transform: none;
 }
 
 .settings-section .section-hint {
