@@ -53,7 +53,7 @@ The free tier is also rate-limited, which a real service can hit.
   project's servers.
 - By default it does not travel with your church account, so a second laptop
   needs its own copy. If you would rather it followed the account, **Settings →
-  API key → Keys on other machines** asks you for a passphrase and the console
+  Account & key → Keys on other machines** asks you for a passphrase and the console
   encrypts the keys in your browser before anything is stored. The passphrase
   is never sent anywhere, so what the server holds is unreadable to it — and to
   us. That is also why there is no "forgot your passphrase" path: lose it and

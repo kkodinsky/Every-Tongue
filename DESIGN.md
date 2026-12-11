@@ -379,10 +379,12 @@ backup, translation model) — the one section a new console cannot run
 without, and where the walkthrough and Setup send a first-timer before
 anything else; it is short, so a weekly visitor scrolls past little — then in
 the order an operator comes to do things: **Languages** (the two feed tiles,
-languages started on request, the interpreter switch, glossary, caption
-lines), **Sound** (input, channel, output, meter, output volume, test tone),
-**Phones & QR code** (the listener switch with the relay note hanging under
-it and sharing its one More, permanent room code, venue wifi as network and
+the interpreter switch, glossary, caption lines — everything here applies at
+the next Go Live, which the section line says once), **Sound** (input,
+channel, output, meter, output volume, test tone), **Phones & QR code** (the
+listener switch with the relay note hanging under it and sharing its one
+More, languages started on request — spent only by phones, and read live —
+permanent room code, venue wifi as network and
 password side by side), **Remote control** (one column: the pairing block
 sits under its switch, still behind its closed disclosure). A sticky index of
 the section names runs down the left edge and marks the section in view with
@@ -397,7 +399,7 @@ each control one short line (≤ ~14 words) in plain words; the rest of the
 explanation folds behind a small **More** disclosure under the field, so
 nothing true is lost. Facts a church may have promised someone stay in the
 short line: audio may go off-site via the Cloudflare relay, translation bills
-to the organization's Google account, the key stays in the browser, each
+to the organization's Google account, the key stays in the browser (at most an encrypted backup leaves), each
 on-request language is billed. In Settings the stamps take `--muted` rather
 than `--dim`, the section line is 14px, labels and hints 13px (labels and
 switch titles at 500, not 600), hints in `--muted`, and links are ink underlined in
