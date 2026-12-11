@@ -28,6 +28,9 @@ import type { Screen } from "./screen";
 interface SlotControls {
   block: HTMLElement;
   fields: HTMLElement;
+  /// What an unticked feed says instead of its pickers, so the tile reads as
+  /// a slot switched off rather than an empty box.
+  offNote: HTMLElement | null;
   enable: HTMLInputElement | null;
   language: HTMLSelectElement;
   output: HTMLSelectElement;
@@ -51,11 +54,16 @@ function more(body: (Node | string)[]): HTMLDetailsElement {
 
 /// The sections, in the order an operator comes to do things, and the ids
 /// the side index scrolls to.
+///
+/// Account & key leads (2026-12-11): it is the one section a new console
+/// cannot run without, and the walkthrough and Setup both send a first-time
+/// operator to it before anything else. It is short, so the operator who
+/// came to change a language scrolls past very little.
 const SECTIONS = [
+  { id: "settings-account", label: "Account & key" },
   { id: "settings-languages", label: "Languages" },
   { id: "settings-sound", label: "Sound" },
   { id: "settings-phones", label: "Phones & QR code" },
-  { id: "settings-account", label: "Account & key" },
   { id: "settings-remote", label: "Remote control" },
 ] as const;
 
@@ -116,6 +124,16 @@ export class SettingsScreen implements Screen {
   /// re-encode a QR that has not changed. Rotating the key changes the URL,
   /// which is exactly when a redraw is wanted.
   private renderedPairingUrl: string | null = null;
+  private indexLinks: HTMLAnchorElement[] = [];
+  private sectionEls: HTMLElement[] = [];
+  private spyFrame = 0;
+  private readonly onScroll = (): void => {
+    if (this.spyFrame) return;
+    this.spyFrame = requestAnimationFrame(() => {
+      this.spyFrame = 0;
+      this.markCurrentSection();
+    });
+  };
   private wifiPasswordInput!: HTMLInputElement;
   private lineCountInput!: HTMLInputElement;
   /// The key store as the backup last heard about it — list and selection,
@@ -307,7 +325,7 @@ export class SettingsScreen implements Screen {
             "data-tour": "test-tone",
             onclick: () => void this.store.testAudioOutput(),
           },
-          ["♪ Test audio output"],
+          ["Send test tone"],
         )),
       ]),
       this.audioTestResult,
@@ -336,7 +354,7 @@ export class SettingsScreen implements Screen {
         class: "glossary-drop",
         onclick: () => this.glossaryFileInput.click(),
       },
-      ["Drop the glossary file here — or click to choose (.md / .txt / .csv)"],
+      ["Drop a glossary file here, or click to choose · .md .txt .csv"],
     );
     for (const evt of ["dragover", "dragenter"] as const) {
       this.glossaryDrop.addEventListener(evt, (e) => {
@@ -761,7 +779,7 @@ export class SettingsScreen implements Screen {
         columns.map((c) => el("div", { class: "settings-col" }, c)),
       );
 
-    const languages = section(0, "What listeners hear, and where each feed goes. Next Go Live.", [
+    const languages = section(1, "What listeners hear, and where each feed goes. Next Go Live.", [
       this.feedsSection,
       cols(
         [
@@ -792,7 +810,7 @@ export class SettingsScreen implements Screen {
       ),
     ]);
 
-    const sound = section(1, "Sound in from the desk, translation out to the room.", [
+    const sound = section(2, "Sound in from the desk, translation out to the room.", [
       this.deviceErrorBanner,
       this.missingBanner,
       this.liveNote,
@@ -815,7 +833,7 @@ export class SettingsScreen implements Screen {
       ),
     ]);
 
-    const phones = section(2, "Let listeners hear on their own phones, and print the codes.", [
+    const phones = section(3, "Let listeners hear on their own phones, and print the codes.", [
       cols(
         [
           // The headline preference gets a real switch on a raised row — the
@@ -831,22 +849,24 @@ export class SettingsScreen implements Screen {
                 ]),
               ]),
             ]),
-            more([
-              `Listeners scan the QR, or open ${joinHost()}${LISTEN_PATH} on the venue wifi and ` +
-                "enter the code shown on the Live screen. Audio goes direct to their phones over " +
-                "the local network.",
-            ]),
-          ]),
-          // Said in the short line, not only behind More: where the audio
-          // goes is a fact a church may have promised its congregation.
-          el("div", { class: "field relay-note" }, [
-            el("span", { class: "hint" }, [
+            // Said in the short line, not only behind More: where the audio
+            // goes is a fact a church may have promised its congregation. It
+            // sits under the switch it qualifies, sharing that switch's one
+            // More, rather than as a second floating note with its own.
+            el("span", { class: "hint relay-note" }, [
               "Phones that can't reach this laptop may get audio off-site, via Cloudflare.",
             ]),
             more([
-              "Only when the deployment's phone relay is configured. A phone that cannot reach " +
-                "the laptop (guest wifi that isolates devices, or cellular) gets its audio " +
-                "through that relay instead.",
+              el("p", {}, [
+                `Listeners scan the QR, or open ${joinHost()}${LISTEN_PATH} on the venue wifi and ` +
+                  "enter the code shown on the Live screen. Audio goes direct to their phones over " +
+                  "the local network.",
+              ]),
+              el("p", {}, [
+                "The relay is used only when the deployment's phone relay is configured. A phone " +
+                  "that cannot reach the laptop (guest wifi that isolates devices, or cellular) " +
+                  "gets its audio through it instead.",
+              ]),
             ]),
           ]),
         ],
@@ -875,8 +895,16 @@ export class SettingsScreen implements Screen {
           ]),
           el("div", { class: "field" }, [
             el("label", {}, ["Venue wifi (printed sheet)"]),
-            this.wifiSsidInput,
-            this.wifiPasswordInput,
+            el("div", { class: "wifi-row" }, [
+              el("div", {}, [
+                el("span", { class: "field-caption", "aria-hidden": "true" }, ["Network"]),
+                this.wifiSsidInput,
+              ]),
+              el("div", {}, [
+                el("span", { class: "field-caption", "aria-hidden": "true" }, ["Password"]),
+                this.wifiPasswordInput,
+              ]),
+            ]),
             el("label", { class: "hint" }, [
               "Adds a wifi QR to the printed sheet. Leave the name blank to skip it.",
             ]),
@@ -893,38 +921,39 @@ export class SettingsScreen implements Screen {
     ]);
 
     const account = section(
-      3,
+      0,
       "Translation bills to your organization's Google account. The key stays in this browser.",
       [keyMore, cols([this.geminiKeyPicker.element, this.keySyncBlock], [modelField])],
       { "data-tour": "key" },
     );
 
+    // One column: the pairing block belongs under the switch that reveals
+    // it, and with the feature off there is nothing to put beside it.
     const remote = section(4, "Watch and run this console from a phone or tablet.", [
-      cols(
-        [
-          el("div", { class: "switch-block" }, [
-            el("label", { class: "switch-row" }, [
-              this.remoteInput,
-              el("span", { class: "switch", "aria-hidden": "true" }),
-              el("span", { class: "switch-copy" }, [
-                el("span", { class: "switch-title" }, ["Remote control from another device"]),
-                el("span", { class: "switch-hint" }, [
-                  "Mirrors this console and can hold, resume, start and end the session.",
-                ]),
+      el("div", { class: "settings-single" }, [
+        el("div", { class: "switch-block" }, [
+          el("label", { class: "switch-row" }, [
+            this.remoteInput,
+            el("span", { class: "switch", "aria-hidden": "true" }),
+            el("span", { class: "switch-copy" }, [
+              el("span", { class: "switch-title" }, ["Remote control from another device"]),
+              el("span", { class: "switch-hint" }, [
+                "Mirrors this console and can hold, resume, start and end the session.",
               ]),
             ]),
-            more([
-              "Shows the meter, feeds, captions and event log. For a booth where this laptop is " +
-                "also running the slides. The device talks straight to this laptop over the " +
-                "local network; nothing about the event passes through our servers.",
-            ]),
           ]),
-        ],
-        [this.remoteBlock],
-      ),
+          more([
+            "Shows the meter, feeds, captions and event log. For a booth where this laptop is " +
+              "also running the slides. The device talks straight to this laptop over the " +
+              "local network; nothing about the event passes through our servers.",
+          ]),
+        ]),
+        this.remoteBlock,
+      ]),
     ]);
 
-    const sections = [languages, sound, phones, account, remote];
+    const sections = [account, languages, sound, phones, remote];
+    this.sectionEls = sections;
     const index = el(
       "nav",
       { class: "settings-index", "aria-label": "Settings sections" },
@@ -932,9 +961,9 @@ export class SettingsScreen implements Screen {
         el(
           "ul",
           {},
-          SECTIONS.map(({ id, label }) =>
+          SECTIONS.map(({ id, label }, i) =>
             el("li", {}, [
-              el(
+              (this.indexLinks[i] = el(
                 "a",
                 {
                   href: `#${id}`,
@@ -948,10 +977,11 @@ export class SettingsScreen implements Screen {
                     document
                       .getElementById(id)
                       ?.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
+                    this.setCurrentSection(i);
                   },
                 },
                 [label],
-              ),
+              )),
             ]),
           ),
         ),
@@ -964,7 +994,34 @@ export class SettingsScreen implements Screen {
         el("div", { class: "settings-sections" }, sections),
       ]),
     );
+    window.addEventListener("scroll", this.onScroll, { passive: true });
+    window.addEventListener("resize", this.onScroll, { passive: true });
+    this.markCurrentSection();
     this.update();
+  }
+
+  /// The index says which section is under the masthead: the last one whose
+  /// top has scrolled up past it, or the last section once the page bottoms
+  /// out (a short final section can never reach the top).
+  private markCurrentSection(): void {
+    if (this.sectionEls.length === 0) return;
+    const line = 120;
+    let current = 0;
+    this.sectionEls.forEach((section, i) => {
+      if (section.getBoundingClientRect().top <= line) current = i;
+    });
+    const doc = document.documentElement;
+    if (doc.scrollHeight > window.innerHeight && window.scrollY + window.innerHeight >= doc.scrollHeight - 2) {
+      current = this.sectionEls.length - 1;
+    }
+    this.setCurrentSection(current);
+  }
+
+  private setCurrentSection(index: number): void {
+    this.indexLinks.forEach((a, i) => {
+      if (i === index) a.setAttribute("aria-current", "location");
+      else a.removeAttribute("aria-current");
+    });
   }
 
   /// One simultaneous feed's controls. Feed 1 is always on; feed 2 has an
@@ -1000,12 +1057,16 @@ export class SettingsScreen implements Screen {
     const heading = enable
       ? el("label", { class: "feed-toggle" }, [enable, ` Second language (feed ${index + 1})`])
       : el("h3", { class: "feed-title" }, [`Feed ${index + 1}`]);
+    const offNote = enable
+      ? el("p", { class: "feed-off" }, ["Off. Tick it to send a second language to its own output."])
+      : null;
 
     return {
       // Same tile treatment as the Live screen's feed tiles, so a feed looks
       // like the same object whether you're configuring it or watching it run.
-      block: el("div", { class: "feed tile" }, [heading, fields]),
+      block: el("div", { class: "feed tile" }, [heading, fields, ...(offNote ? [offNote] : [])]),
       fields,
+      offNote,
       enable,
       language,
       output,
@@ -1268,6 +1329,7 @@ export class SettingsScreen implements Screen {
         controls.enable.disabled = active;
       }
       controls.fields.style.display = slot.enabled ? "" : "none";
+      if (controls.offNote) controls.offNote.style.display = slot.enabled ? "none" : "";
 
       // A stored code this build does not speak (a synced row from a newer
       // build) is shown as itself, greyed, rather than as a blank picker or a
@@ -1408,6 +1470,10 @@ export class SettingsScreen implements Screen {
   }
 
   unmount(): void {
+    window.removeEventListener("scroll", this.onScroll);
+    window.removeEventListener("resize", this.onScroll);
+    if (this.spyFrame) cancelAnimationFrame(this.spyFrame);
+    this.spyFrame = 0;
     this.meter.onLevel = null;
     this.meter.detach();
     this.root.replaceChildren();

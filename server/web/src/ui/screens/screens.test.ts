@@ -1409,8 +1409,8 @@ describe("SettingsScreen permanent room code", () => {
     document.body.append(root);
     screen.mount(root);
     screen.update();
-    const input = root.querySelector<HTMLInputElement>(".room-code-row input")!;
-    const error = () => root.querySelector<HTMLElement>(".room-code-row + .hint-warn")!.textContent;
+    const input = root.querySelector<HTMLInputElement>("#settings-phones .room-code-row input")!;
+    const error = () => root.querySelector<HTMLElement>("#settings-phones .room-code-row + .hint-warn")!.textContent;
     const type = async (value: string) => {
       input.value = value;
       input.dispatchEvent(new Event("change"));
@@ -1882,10 +1882,18 @@ describe("SettingsScreen layout", () => {
   it("lists its sections in order, and the index points at each", () => {
     const root = mount();
     const stamps = [...root.querySelectorAll(".settings-section > .silkscreen")].map((s) => s.textContent);
-    expect(stamps).toEqual(["Languages", "Sound", "Phones & QR code", "Account & key", "Remote control"]);
+    expect(stamps).toEqual(["Account & key", "Languages", "Sound", "Phones & QR code", "Remote control"]);
     const links = [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")];
     expect(links.map((a) => a.textContent)).toEqual(stamps);
     for (const a of links) expect(root.querySelector(a.getAttribute("href")!)).not.toBeNull();
+  });
+
+  it("marks exactly one index entry as the section in view, and moves it on click", () => {
+    const root = mount();
+    const links = [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")];
+    expect(links.filter((a) => a.hasAttribute("aria-current"))).toHaveLength(1);
+    links[2]!.click();
+    expect(links.map((a) => a.hasAttribute("aria-current"))).toEqual([false, false, true, false, false]);
   });
 
   it("keeps the relay, billing and key-location facts outside the More disclosures", () => {
