@@ -4,8 +4,7 @@ Live translation for churches and events.
 
 A laptop at the sound position takes an aux send from the mixing desk. The
 speaker's words come back as translated speech on the house channels, as live
-captions, and — when the operator turns it on — as audio on listeners'
-phones. Two languages can run at once, each on its own output channel.
+captions, and as audio on listeners' phones. Several languages can run at once, each on its own output channel.
 
 It is free and open source ([AGPL-3.0](LICENSE)). Translation runs on your own
 Google AI key, which Google bills directly. You can use the hosted site or run

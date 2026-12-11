@@ -30,7 +30,9 @@ to `NEEDED` is telling you something changed.
 
    One consequence worth knowing: signing in on a *new* laptop brings back every
    other setting, but not the key. Somebody has to paste it once per machine.
-2. **Languages** — Settings → Languages. Which languages it speaks. (The translation model, if you want to change it from the default, is under Settings → Account & key.)
+2. **Languages** — Settings → Languages. Which languages it speaks: one feed
+   per language, as many as you add. Each is its own billed session, and the
+   line under the list says how many this computer should run at once. (The translation model, if you want to change it from the default, is under Settings → Account & key.)
 3. **Sound in** — pick the desk's send in Settings → Sound, then talk into the
    speaker's mic. This row only completes when the meter actually moves: a
    correctly chosen device carrying nothing is the failure nobody notices.
@@ -80,16 +82,19 @@ console, not cellular, not a guest SSID that stops devices seeing each other.
 
 ### Languages you did not configure
 
-A visitor whose language is not on either of your feeds can still pick it on
+A visitor whose language is not one of your feeds can still pick it on
 their phone. The console opens a translation for it there and then — audio to
 that phone only, never onto a headset channel — and drops it again once nobody
 is listening.
 
-Settings → Phones & QR code → **Languages started on request** is the ceiling: how
-many of these may run *at the same time*, on top of your configured feeds.
-**Two by default.** Each one is another session billed to your own API key, so
-this is a real number, not a formality; set it to **0** to offer phones only the
-languages you configured.
+Settings → Phones & QR code → **Let phones choose any language** turns this on
+or off. **On by default.** Each language a phone starts is another session
+billed to your own API key; switch it off to offer phones only the languages
+your desk is running.
+
+How many may run *at the same time* is not a number you set: the console allows
+what this laptop should carry (the suggestion under Settings → Languages) less
+the languages your desk is running, so phones cannot overload it mid-service.
 
 While one is running, the Live screen shows it — a feed tile in ENGINE reading
 *on request · phones*, with the same state word and utterance count as your own
@@ -285,7 +290,8 @@ is the fix, and the warning above still tells you when it is needed.
 No Dante needed. Any stereo output (USB dongle, laptop jack) is two mono
 channels:
 
-1. Settings → Languages → enable both feeds (e.g. English + Russian).
+1. Settings → Languages → **Add another language** so there are two feeds (e.g.
+   English + Russian).
 2. Feed 1 output → **ch 1 mono** (left); feed 2 → **ch 2 mono** (right).
 3. Pick the stereo device as the output device.
 
