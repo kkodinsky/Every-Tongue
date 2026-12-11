@@ -541,31 +541,39 @@ internal rigs). Mobile-first, controls ≥56px:
 
 ## Landing page (`server/web/index.html`, Persuade)
 
-**The console's own world** (since 2026-12-11, pending Kyler's OK):
+**The console's own world** (since 2026-12-11, pending Kyler's OK; built
+with the Hallmark design skill as a full redesign that kept the brand):
 self-contained single file on the graphite ground, so clicking into the
-console never crosses a seam. Sticky blurred nav: the mark and name, Join a
-room, GitHub, Open the console. The hero is centred: a mono lamp-gold
-eyebrow, a large tight Golos headline ("One speaker. *Every* listener's
-language.", the one word in lamp gold), a two-line lede, the flame CTA and a
-quiet "How it works". A faint drafting grid and one warm light sit behind it;
-four greeting cards in the demo's languages sit at the edges (hidden under
-1100px). Directly under the CTA, framed like a product screenshot, is the
-console itself running the labelled demo: status band with the health
-sentence, the captions in Piazzolla with the ember caret on the phrase still
-arriving, and a rail (input meter, two feed tiles, listener count and a room
-code). Truth rules unchanged: the demo lines are written for the page and
-labelled `Demo`; no invented customers, prices, or claims.
+console never crosses a seam. Tokens in OKLCH at `:root`; every colour,
+font and space goes through them.
 
-Sections: How it works (four steps along the signal path), Tested in real
-rooms (three tiles), Languages (native names in Piazzolla), Free and open
-source (own key, AGPL, GitHub), and a centred close. Headings are Golos;
-Piazzolla is kept for spoken language only. The flame fills the primary CTA
-alone. Motion: one short rise as the page arrives, then only the demo moves;
-`prefers-reduced-motion` gets the static demo set.
+- **Nav:** edge-aligned. The mark and the wordmark in Piazzolla; Join a room
+  and an outlined Open the console.
+- **Hero (Stage):** the words on five columns (the Piazzolla headline, one
+  line, the flame CTA and a "How it works" link, then "Here to listen? Enter
+  your room code"), and on seven the console itself typing the labelled demo:
+  the lamp tally, the clock, the health sentence, the captions in Piazzolla
+  with the ember caret on the phrase still arriving, and the two feeds and
+  phones beneath. The demo runs only while on screen, pauses on hover or
+  focus, and has a visible Pause. It is built in a `data-slot` because a live
+  session cannot be captured headless; a capture of a real service replaces it.
+- **Sections:** It sits at the sound desk (four numbered rows along the signal
+  path, the head sticky beside them); Their language, on their own phone (a
+  real capture of the listener page in Spanish, beside four plain facts);
+  Built for how live rooms sound (three across, parted by rules); Whatever
+  your audience speaks (the native names set as a Piazzolla statement); a
+  close on a change of paper with the CTA again and the plain facts (runs in,
+  audio, listeners need, source code); a mast footer.
+- **No eyebrows, no tracked-capital labels, no middle-dot strings, no
+  coloured word in a heading.** Mono is the outlier for figures only (clock,
+  count, room code). The flame fills the primary CTA alone; lamp gold marks
+  only live state.
+- Motion: the hero settles once on arrival; only the demo moves after that;
+  `prefers-reduced-motion` gets one finished frame.
 
 **The mark** is provisional until Kyler picks one: a flame parting into two
-tongues (Acts 2:3), flat `--flame`. It is the favicon (`public/favicon.svg`)
-and sits in the nav.
+tongues (Acts 2:3), flat flame. It is the favicon (`public/favicon.svg`) and
+sits in the nav.
 
 ## Accessibility
 
@@ -617,4 +625,4 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-11-22 | The event log is kept, and past sessions are read in its own well | After a service where one language stalled, the log that would have explained it was 50 lines in a browser that had since been reloaded. Lines now go to the organization's account. Reading them back is a button in the log's head, not a screen: the console rejects information-heavy UI, and a history page would be a second place to look for the same telemetry. Not built: search, export, and the lines written outside a session (sound check, device warnings), which are stored but only reachable by query |
 | 2026-11-29 | Restore classic language dropdown + Start listening button | The auto-joining language rows (2026-11-13) were confusing in practice: tapping a language joined immediately instead of letting the congregant preview/choose their language and confirm with an explicit Start listening button. Restored the `<select>` + flame-filled **Start listening** flow for all states (room-aware options, live languages first, on-demand note underneath) |
 | 2026-12-05 | The gate's dim line follows the billing switch | Every Tongue went free and open source first. With billing off (the default) there is no trial and no plan to name, so the line under the sign-in card says it is free and runs on the organization's own key. Same position, same dim style; only the words change. Shipped with the self-host release |
-| 2026-12-11 | Landing moves to the console's dark ground; centred hero over the running console | Kyler: the page should feel as modern as t3.codes and need not stay on cream. The paper hero described the product beside a small card; now the console, framed like a screenshot, is the first thing under the headline, and the copy is roughly halved. Headings move to Golos; Piazzolla stays the voice of spoken language. Adds a GitHub link and an open-source section. Pending Kyler's OK |
+| 2026-12-11 | Landing moves to the console's dark ground, rebuilt with Hallmark | Kyler: the page should feel modern and need not stay on cream, and asked to try the Hallmark skill. Its linter put the old page at 49 Floor failures (literal colours, off-scale spacing, tracked-caps labels, eyebrows, dot-joined strings) and a first dark draft modelled on t3.codes added more (eyebrows, a coloured headline word, a drawn browser bar). The redesign keeps every link, script hook and fact, keeps Piazzolla, Golos, flame and lamp as the brand, and shows the product: the console demo in the hero and a real capture of the listener page. Adds a GitHub link. Pending Kyler's OK |
