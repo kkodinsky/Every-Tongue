@@ -1188,6 +1188,41 @@ describe("AppStore — the paired remote", () => {
       store.stopLive();
     });
 
+    it("says a refused phone room once, quietly, however many sessions run", async () => {
+      const refusing = new SignalClient("/api/signal", async (_url, init) => {
+        const body = JSON.parse(String(init?.body)) as { action: string };
+        if (body.action === "claim-room") {
+          return {
+            ok: false,
+            status: 402,
+            headers: new Headers(),
+            json: async () => ({ error: "no_plan" }),
+          } as unknown as Response;
+        }
+        return { ok: true, status: 200, json: async () => ({ offers: [] }) } as unknown as Response;
+      });
+      const quiet = new AppStore({
+        settings,
+        audioElement: null,
+        signal: refusing,
+        createRouter: silentRouter,
+        createChannel: (_slot, onChange) => {
+          const c = new FakeChannel();
+          c.onChange = onChange;
+          return c;
+        },
+      });
+      for (let i = 0; i < 2; i++) {
+        quiet.goLive();
+        await vi.waitFor(() => expect(quiet.listenerRoom).toBeNull());
+        expect(quiet.phoneRoomRefused).not.toBeNull();
+        quiet.stopLive();
+      }
+      const lines = quiet.errorLog.entries.filter((e) => /plan|cannot open/.test(e.message));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]?.kind).toBe("state");
+    });
+
     it("refuses a language this build cannot speak", () => {
       store.goLive();
       store.startListeners();

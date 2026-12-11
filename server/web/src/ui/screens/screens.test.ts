@@ -1097,6 +1097,25 @@ describe("Live rail on-demand feeds", () => {
     return store;
   };
 
+  it("closes the phone room for this session from the Listeners card", () => {
+    const store = liveWithExtras();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    const button = () =>
+      [...host.querySelectorAll<HTMLButtonElement>(".listener-card button")].find((b) =>
+        /^Close/.test(b.textContent ?? ""),
+      )!;
+    expect(store.listenerRoom).not.toBeNull();
+    expect(button().style.display).toBe("");
+    button().click();
+    screen.update();
+    expect(store.listenerRoom).toBeNull();
+    expect(store.roomClosedThisSession).toBe(true);
+    expect(host.textContent).toContain("Closed for this session");
+    expect(button().style.display).toBe("none");
+    screen.unmount();
+  });
+
   it("shows a feed a phone caused, with where it actually goes", async () => {
     const store = liveWithExtras();
     const screen = new LiveScreen(store);
