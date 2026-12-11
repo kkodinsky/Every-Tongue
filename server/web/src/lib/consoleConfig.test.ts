@@ -179,3 +179,12 @@ describe("the volume pair", () => {
     expect(changedKeys(before, after).sort()).toEqual(["defaultVolume", "outputFader"]);
   });
 });
+
+describe("the languages pair", () => {
+  // The list and the old two slots move together: a merge that took one from
+  // each side would read as an older build's edit and rewrite the list.
+  it("counts both language keys as changed when either moved", () => {
+    expect(changedKeys({}, { feeds: "[]" }).sort()).toEqual(["channelSlots", "feeds"]);
+    expect(changedKeys({}, { channelSlots: "[]" }).sort()).toEqual(["channelSlots", "feeds"]);
+  });
+});
