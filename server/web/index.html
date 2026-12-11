@@ -1,18 +1,15 @@
 <!doctype html>
 <!--
-THESIS: the product sells itself by being seen working — and what's working
-is language, alive. "The Living Word", Ember temperature (2026-08-11).
-OWN-WORLD: the threshold. Warm sanctuary paper on the light side (copy,
-Piazzolla headlines), the lamplit console on the dark side, and a real
-demonstration becoming other languages across the seam. The live
-state is candlelight (gold lamp), the accent is flame; spoken language is
-serif, UI is Golos Text, telemetry is JetBrains Mono.
+THESIS: the product sells itself by being seen working, and what's working is
+language, alive. "The Living Word", Ember temperature, in the console's own
+dark world (2026-12-11: the landing moved off paper to graphite, so a visitor
+who clicks into the console never crosses a seam).
 STORY: an event's AV lead (a conference, an all-hands, a church) watches one
-speaker become three languages in real time, believes it because nothing on the page decorates or invents,
-and writes to us.
-FIRST VIEWPORT: paper masthead; a serif headline at poster scale beside the
-running console — ON AIR lamp, ticking tabular clock, typing trilingual
-captions from a short demonstration, labeled Demo.
+speaker become other languages in the hero, believes it because nothing on
+the page decorates or invents, and opens the console.
+FIRST VIEWPORT: centred headline, one flame CTA, and directly under it the
+console itself running a short labelled demo: ON AIR lamp, ticking clock,
+captions typing into two languages.
 -->
 
 <html lang="en">
@@ -24,51 +21,42 @@ captions from a short demonstration, labeled Demo.
       name="description"
       content="Real-time speech translation for any live event, run from your own sound desk: translated audio on your house channels and on every listener's phone, in their own language."
     />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <meta name="theme-color" content="#fbf7ee" />
+    <meta name="theme-color" content="#0b0c0e" />
     <link rel="stylesheet" href="/fonts/fonts.css" />
     <style>
-      /* The Living Word, Ember temperature. The landing page is the
-         threshold: warm sanctuary paper on the light side, the lamplit
-         console on the dark side, and the product carrying language across
-         the seam. Spoken language is Piazzolla; prose and UI are Golos Text;
-         JetBrains Mono is telemetry only. Nothing here is a stock photo —
-         the hero object is the console itself, running a short demonstration. */
+      /* The landing wears the console's ground: neutral graphite, with the
+         candlelight (lamp gold) and flame as the only warm things on it.
+         Prose and headings are Golos Text; Piazzolla is kept for spoken
+         language (the demo captions, the language list); JetBrains Mono is
+         telemetry only. */
       :root {
-        color-scheme: light;
-        --paper: #fbf7ee;
-        --paper-deep: #f3ebd9;
-        --surface: #fffdf6;
-        --ink: #201c16;
-        --muted: #7a7263;
-        /* For prose set straight on the body gradient rather than on a card.
-           --muted is the surface tone's reading ink (4.67:1 on --surface) but
-           the gradient runs darker than the surface — 4.45:1 at its top,
-           4.01:1 at --paper-deep — so bare-paper text takes a step down:
-           5.16:1 / 4.64:1 across the gradient, 5.42:1 on the surface. */
-        --muted-paper: #706858;
-        --dim: #a39a87;
-        --hairline: #e6dcc7;
-        --hairline-strong: #d5c9ae;
+        color-scheme: dark;
+        --bg: #0b0c0e;
+        --bg-2: #0e0f11;
+        --panel: #141619;
+        --panel-2: #1a1d21;
+        --well: #08090b;
+        --hairline: #22262b;
+        --hairline-strong: #31363d;
+
+        --ink: #f0efe9;
+        /* 7.0:1 on --bg, 6.3:1 on --panel: prose that recedes but is read. */
+        --muted: #a29f96;
+        /* 5.3:1 on --bg: footnotes. Never below this for a sentence. */
+        --dim-text: #8c887f;
+        --dim: #5c5950;
 
         --flame: #e4572e;
-        /* Filled buttons carrying white text take a deeper flame: the accent
-           itself is 3.68:1 under white. Rings and rules keep the bright hue. */
+        /* Filled controls carrying white text: the accent is 3.68:1 under
+           white, the deeper flame clears 4.5. */
         --flame-strong: #c9451f;
         --lamp: #ffc875;
         --lamp-ink: #2a1d07;
 
-        /* The dark half: the console's own world — neutral graphite, so the
-           candlelight (lamp, clock glow) is the only warm thing on it. */
-        --booth: #0e0f11;
-        --booth-panel: #16181b;
-        --booth-hairline: #262a2f;
-        --booth-ink: #f0efe9;
-        --booth-muted: #97948b;
-        --booth-dim: #686459;
-
-        --radius: 12px;
-        --radius-lg: 18px;
+        --radius: 8px;
+        --radius-lg: 16px;
 
         --serif: "Piazzolla", Georgia, serif;
         --sans: "Golos Text", system-ui, sans-serif;
@@ -88,168 +76,347 @@ captions from a short demonstration, labeled Demo.
 
       body {
         margin: 0;
-        background: linear-gradient(180deg, var(--paper) 0%, var(--paper-deep) 100%) fixed;
+        background: var(--bg);
         color: var(--ink);
         font-family: var(--sans);
-        font-size: 16.5px;
-        line-height: 1.65;
+        font-size: 16px;
+        line-height: 1.6;
         -webkit-font-smoothing: antialiased;
-      }
-
-      .rack {
-        max-width: 1080px;
-        margin: 0 auto;
-        padding: 0 24px 96px;
+        overflow-x: hidden;
       }
 
       a {
-        color: var(--ink);
+        color: inherit;
       }
 
-      .mono {
-        font-family: var(--mono);
-        font-variant-numeric: tabular-nums;
+      a:focus-visible,
+      .button:focus-visible {
+        outline: 2.5px solid var(--flame);
+        outline-offset: 3px;
+        border-radius: 4px;
       }
 
-      .microlabel {
-        font: 500 11.5px/1.4 var(--sans);
-        letter-spacing: 0.09em;
+      .wrap {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 0 24px;
+      }
+
+      .eyebrow {
+        font: 500 12px/1.4 var(--mono);
+        letter-spacing: 0.12em;
         text-transform: uppercase;
-        color: var(--muted);
+        color: var(--lamp);
       }
 
-      /* MARK: Masthead */
+      /* MARK: Nav */
 
-      .masthead {
+      .nav {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        background: rgba(11, 12, 14, 0.72);
+        backdrop-filter: blur(14px) saturate(140%);
+        -webkit-backdrop-filter: blur(14px) saturate(140%);
+        border-bottom: 1px solid transparent;
+        transition: border-color 200ms var(--ease-out);
+      }
+
+      .nav.scrolled {
+        border-bottom-color: var(--hairline);
+      }
+
+      .nav-inner {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 16px;
-        flex-wrap: wrap;
-        padding: 22px 0 0;
+        height: 64px;
       }
 
-      .masthead-nav {
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        text-decoration: none;
+        font: 600 17px/1 var(--sans);
+        letter-spacing: -0.02em;
+        white-space: nowrap;
+      }
+
+      .brand svg {
+        width: 22px;
+        height: 28px;
+        flex: none;
+      }
+
+      .nav-links {
         display: flex;
         align-items: center;
-        gap: 12px;
-        flex-wrap: wrap;
+        gap: 4px;
       }
 
-      .masthead a.nav-listen {
-        font: 500 13.5px/1 var(--sans);
-        color: var(--muted-paper);
+      .nav-links a {
+        white-space: nowrap;
+        font: 500 14px/1 var(--sans);
+        color: var(--muted);
         text-decoration: none;
         display: inline-flex;
         align-items: center;
-        min-height: 44px;
-        padding: 10px 12px;
-        transition: color 140ms var(--ease-out);
-      }
-
-      .masthead a.nav-listen:hover {
-        color: var(--ink);
-      }
-
-      .masthead a.nav-console {
-        font: 500 13.5px/1 var(--sans);
-        color: var(--ink);
-        text-decoration: none;
-        display: inline-flex;
-        align-items: center;
-        min-height: 44px;
-        border: 1.5px solid var(--hairline-strong);
+        gap: 6px;
+        min-height: 40px;
+        padding: 0 12px;
         border-radius: 999px;
-        padding: 10px 18px;
-        transition:
-          border-color 140ms var(--ease-out),
-          color 140ms var(--ease-out);
-      }
-
-      .masthead a.nav-console:hover {
-        border-color: var(--ink);
-      }
-
-      .masthead a:focus-visible,
-      .listen-entry a:focus-visible,
-      .button:focus-visible {
-        outline: 2.5px solid var(--flame);
-        outline-offset: 2px;
-      }
-
-      .listen-entry {
-        font-size: 14.5px;
-        color: var(--muted-paper);
-        margin: 12px 0 0;
-      }
-
-      .listen-entry a {
-        color: var(--ink);
-        font-weight: 500;
-        display: inline-flex;
-        align-items: center;
-        min-height: 44px;
-        text-underline-offset: 3px;
         transition: color 140ms var(--ease-out);
       }
 
-      .listen-entry a:hover {
-        color: var(--flame-strong);
+      .nav-links a:hover {
+        color: var(--ink);
       }
 
-      /* MARK: Hero — the threshold */
+      .nav-links a.nav-console {
+        color: var(--ink);
+        border: 1px solid var(--hairline-strong);
+        padding: 0 16px;
+        margin-left: 6px;
+        transition: border-color 140ms var(--ease-out);
+      }
+
+      .nav-links a.nav-console:hover {
+        border-color: var(--muted);
+      }
+
+      .nav-links svg {
+        width: 15px;
+        height: 15px;
+      }
+
+      /* MARK: Hero */
 
       .hero {
-        display: grid;
-        grid-template-columns: 5fr 6fr;
-        gap: 40px;
-        align-items: center;
-        margin-top: 64px;
+        position: relative;
+        padding: 96px 0 0;
+        text-align: center;
+        isolation: isolate;
       }
 
-      .hero-copy > .microlabel {
-        color: #a3491f;
+      /* A faint drafting grid, faded out at the edges, and one warm light
+         behind the headline: candlelight in a dark room, not a gradient. */
+      .hero::before {
+        content: "";
+        position: absolute;
+        inset: -64px 0 auto;
+        height: 900px;
+        z-index: -1;
+        background-image:
+          linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+          linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+        background-size: 56px 56px;
+        mask-image: radial-gradient(ellipse 70% 60% at 50% 30%, #000 30%, transparent 75%);
+        -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 30%, #000 30%, transparent 75%);
       }
+
+      .hero::after {
+        content: "";
+        position: absolute;
+        left: 50%;
+        top: -40px;
+        width: 900px;
+        height: 520px;
+        transform: translateX(-50%);
+        z-index: -1;
+        background: radial-gradient(ellipse at center, rgba(255, 170, 90, 0.13), transparent 62%);
+        pointer-events: none;
+      }
+
+      /* Greetings in the languages the demo speaks, scattered like the cards
+         on a desk. They arrive once with the page and then hold still. */
+      .greet {
+        position: absolute;
+        z-index: -1;
+        font: 500 15px/1 var(--serif);
+        color: var(--muted);
+        background: var(--panel);
+        border: 1px solid var(--hairline);
+        border-radius: 12px;
+        padding: 12px 16px;
+        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+        white-space: nowrap;
+      }
+
+      .greet small {
+        display: block;
+        font: 500 10px/1 var(--mono);
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--dim-text);
+        margin-bottom: 7px;
+      }
+
+      .g1 { left: 2%; top: 110px; transform: rotate(-4deg); }
+      .g2 { right: 3%; top: 90px; transform: rotate(3deg); }
+      .g3 { left: 7%; top: 330px; transform: rotate(3deg); }
+      .g4 { right: 6%; top: 320px; transform: rotate(-3deg); }
 
       h1 {
-        font: 700 clamp(40px, 5.6vw, 62px)/1.04 var(--serif);
-        font-optical-sizing: auto;
-        letter-spacing: -0.018em;
-        margin: 18px 0 20px;
+        font: 600 clamp(44px, 7.4vw, 88px)/0.98 var(--sans);
+        letter-spacing: -0.045em;
+        margin: 22px auto 24px;
+        max-width: 12ch;
+        text-wrap: balance;
+      }
+
+      h1 em {
+        font-style: normal;
+        color: var(--lamp);
       }
 
       .lede {
-        font-size: 17px;
-        line-height: 1.65;
-        color: var(--muted-paper);
-        margin: 0 0 30px;
+        font-size: 19px;
+        line-height: 1.55;
+        color: var(--muted);
+        max-width: 560px;
+        margin: 0 auto 34px;
+        text-wrap: pretty;
       }
 
-      .lede b {
+      .actions {
+        display: flex;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 12px;
+      }
+
+      .button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        font: 600 15px/1 var(--sans);
+        text-decoration: none;
+        min-height: 50px;
+        padding: 0 24px;
+        border-radius: var(--radius);
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+        transition:
+          border-color 140ms var(--ease-out),
+          background-color 140ms var(--ease-out),
+          transform 180ms var(--ease-out);
+      }
+
+      .button:active {
+        transform: scale(0.98);
+        transition-duration: var(--t-press);
+      }
+
+      .button.primary {
+        background: var(--flame-strong);
+        color: #fff;
+        box-shadow:
+          inset 0 1px 0 rgba(255, 255, 255, 0.18),
+          0 10px 34px rgba(228, 87, 46, 0.28);
+      }
+
+      .button.primary:hover {
+        background: #b73a16;
+      }
+
+      .button.quiet {
         color: var(--ink);
-        font-weight: 600;
+        background: var(--panel);
+        border: 1px solid var(--hairline-strong);
       }
 
-      /* MARK: The demo console (the dark half) */
+      .button.quiet:hover {
+        border-color: var(--muted);
+      }
+
+      .button svg {
+        width: 16px;
+        height: 16px;
+      }
+
+      .listen-entry {
+        margin: 18px 0 0;
+        font-size: 14.5px;
+        color: var(--dim-text);
+      }
+
+      .listen-entry a {
+        white-space: nowrap;
+        color: var(--ink);
+        font-weight: 500;
+        text-underline-offset: 3px;
+        text-decoration-color: var(--hairline-strong);
+      }
+
+      .listen-entry a:hover {
+        text-decoration-color: var(--flame);
+      }
+
+      /* MARK: The product frame — the console, running the demo */
+
+      .frame {
+        margin: 72px auto 0;
+        max-width: 1040px;
+        border-radius: 18px;
+        padding: 8px;
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02));
+        box-shadow:
+          0 40px 120px rgba(0, 0, 0, 0.6),
+          0 0 0 1px rgba(255, 255, 255, 0.04);
+        text-align: left;
+      }
 
       .console {
-        background: linear-gradient(180deg, #1b1e21 0%, var(--booth) 70%);
-        border: 1px solid var(--booth-hairline);
-        border-radius: var(--radius-lg);
+        background: var(--bg-2);
+        border: 1px solid var(--hairline);
+        border-radius: 12px;
         overflow: hidden;
-        color: var(--booth-ink);
-        box-shadow:
-          0 2px 6px rgba(32, 28, 22, 0.14),
-          0 32px 80px rgba(32, 28, 22, 0.28);
+      }
+
+      .chrome {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        height: 44px;
+        padding: 0 16px;
+        border-bottom: 1px solid var(--hairline);
+        font: 500 12px/1 var(--sans);
+        color: var(--dim-text);
+      }
+
+      .chrome .tabs {
+        display: flex;
+        gap: 4px;
+        margin: 0 auto;
+      }
+
+      .chrome .tabs span {
+        padding: 6px 12px;
+        border-radius: 999px;
+      }
+
+      .chrome .tabs span.on {
+        background: var(--panel-2);
+        color: var(--ink);
+      }
+
+      .chrome .label {
+        font: 500 11px/1 var(--mono);
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
       }
 
       .statusband {
         display: flex;
         align-items: center;
-        gap: 20px;
+        gap: 22px;
         flex-wrap: wrap;
         padding: 18px 22px;
-        border-bottom: 1px solid var(--booth-hairline);
+        border-bottom: 1px solid var(--hairline);
+        background: var(--panel);
       }
 
       /* The lamp: live is candlelight, never broadcast green. */
@@ -268,50 +435,63 @@ captions from a short demonstration, labeled Demo.
       }
 
       .elapsed {
-        font: 600 30px/1 var(--mono);
+        font: 600 34px/1 var(--mono);
         font-variant-numeric: tabular-nums;
         letter-spacing: -0.02em;
         text-shadow: 0 0 16px rgba(255, 220, 170, 0.3);
       }
 
-      .routes {
-        font: 400 11px/1.55 var(--mono);
-        color: var(--booth-dim);
+      .health {
+        font: 500 16px/1.35 var(--sans);
       }
 
-      .routes b {
-        color: var(--booth-muted);
-        font-weight: 400;
+      .health small {
+        display: block;
+        font: 400 11.5px/1.5 var(--mono);
+        color: var(--dim-text);
+        margin-top: 3px;
       }
 
       .demo-note {
         margin-left: auto;
-        color: var(--booth-dim);
+        font: 500 11px/1 var(--mono);
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--dim-text);
+        border: 1px solid var(--hairline-strong);
+        border-radius: 4px;
+        padding: 6px 8px;
+      }
+
+      .console-body {
+        display: grid;
+        grid-template-columns: 1fr 280px;
       }
 
       /* The captions: the words are the product. Serif, alive. */
       .captions {
-        padding: 20px 22px 22px;
+        padding: 22px 24px 26px;
         display: flex;
         flex-direction: column;
-        gap: 16px;
-        min-height: 240px;
+        gap: 18px;
+        min-height: 280px;
+        background: var(--well);
       }
 
       .cap-row .tag {
         display: block;
-        font: 600 9.5px/1 var(--mono);
+        font: 600 10px/1 var(--mono);
         letter-spacing: 0.14em;
         text-transform: uppercase;
-        color: var(--booth-dim);
-        margin-bottom: 6px;
+        color: var(--dim-text);
+        margin-bottom: 8px;
       }
 
       .cap-row .text {
-        font: 500 19px/1.5 var(--serif);
+        font: 500 21px/1.45 var(--serif);
         font-optical-sizing: auto;
-        color: var(--booth-ink);
-        min-height: 1.5em;
+        color: var(--ink);
+        min-height: 1.45em;
         display: block;
       }
 
@@ -320,187 +500,215 @@ captions from a short demonstration, labeled Demo.
         color: #d8d0bf;
       }
 
-      /* MARK: CTAs — the primary is a lit flame. */
-
-      .actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 12px;
-      }
-
-      .button {
+      /* The ember caret: only on the phrase still arriving. */
+      .cap-row .text.open::after {
+        content: "";
         display: inline-block;
-        font: 600 15px/1 var(--sans);
-        letter-spacing: 0.01em;
-        text-decoration: none;
-        text-align: center;
-        padding: 16px 26px;
-        border-radius: var(--radius);
-        touch-action: manipulation;
-        -webkit-tap-highlight-color: transparent;
-        transition:
-          border-color 140ms var(--ease-out),
-          background-color 140ms var(--ease-out),
-          color 140ms var(--ease-out),
-          transform 180ms var(--ease-out);
+        width: 3px;
+        height: 1em;
+        margin-left: 3px;
+        vertical-align: -0.12em;
+        border-radius: 2px;
+        background: var(--flame);
+        box-shadow: 0 0 10px rgba(228, 87, 46, 0.8);
       }
 
-      .button:active {
-        transform: scale(0.98);
-        transition-duration: var(--t-press);
+      .rail {
+        border-left: 1px solid var(--hairline);
+        padding: 18px 18px 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+        background: var(--bg-2);
       }
 
-      .button.primary {
-        background: var(--flame-strong);
-        border: 1.5px solid var(--flame-strong);
-        color: #fff;
-        flex: 1 1 220px;
-        box-shadow:
-          0 2px 6px rgba(228, 87, 46, 0.25),
-          0 12px 30px rgba(228, 87, 46, 0.22);
+      .stamp {
+        font: 600 10px/1 var(--mono);
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--dim-text);
+        margin-bottom: 10px;
+        display: block;
       }
 
-      .button.primary:hover {
-        background: #b73a16;
+      .meter {
+        display: grid;
+        grid-template-columns: repeat(12, 1fr);
+        gap: 3px;
+        height: 10px;
       }
 
-      .button.quiet {
-        color: var(--ink);
-        border: 1.5px solid var(--hairline-strong);
-        background: transparent;
+      .meter i {
+        border-radius: 1px;
+        background: #1f2226;
       }
 
-      .button.quiet:hover {
-        border-color: var(--ink);
+      .meter i.lit {
+        background: var(--lamp);
+        box-shadow: 0 0 6px rgba(255, 200, 117, 0.45);
+      }
+
+      .meter i.lit.amber {
+        background: #f0b429;
+      }
+
+      .feed {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 10px 12px;
+        border: 1px solid var(--hairline);
+        border-radius: 8px;
+        background: var(--panel);
+        font: 500 13.5px/1.2 var(--sans);
+      }
+
+      .feed + .feed {
+        margin-top: 6px;
+      }
+
+      .feed .st {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font: 600 10px/1 var(--mono);
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--lamp);
+      }
+
+      .feed .st::before {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--lamp);
+        box-shadow: 0 0 8px rgba(255, 200, 117, 0.8);
+      }
+
+      .listeners {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+      }
+
+      .listeners b {
+        font: 600 26px/1 var(--mono);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .listeners .code {
+        font: 600 15px/1 var(--mono);
+        letter-spacing: 0.14em;
+        color: var(--lamp);
       }
 
       /* MARK: Sections */
 
       section {
-        margin-top: 110px;
+        padding: 140px 0 0;
       }
 
-      section > .microlabel {
-        display: flex;
-        align-items: center;
-        gap: 14px;
-        margin-bottom: 14px;
-      }
-
-      section > .microlabel::after {
-        content: "";
-        flex: 1;
-        height: 1px;
-        background: var(--hairline);
+      .sec-head {
+        max-width: 760px;
+        margin-bottom: 40px;
       }
 
       h2 {
-        font: 600 clamp(28px, 3.4vw, 38px)/1.12 var(--serif);
-        font-optical-sizing: auto;
-        letter-spacing: -0.014em;
-        margin: 0 0 14px;
-        max-width: 640px;
+        font: 600 clamp(32px, 4.4vw, 48px)/1.04 var(--sans);
+        letter-spacing: -0.035em;
+        margin: 14px 0 16px;
+        text-wrap: balance;
       }
 
-      .body {
-        max-width: 620px;
-        color: var(--muted-paper);
-        margin: 0 0 30px;
+      .sec-head p {
+        color: var(--muted);
+        font-size: 17.5px;
+        margin: 0;
+        text-wrap: pretty;
       }
 
-      /* MARK: Route table */
+      /* MARK: Route — the signal path, as four steps */
 
-      /* The route IS the console's signal path — the same in / engine / out
-         the operator reads on the Live rail. Describing it on paper cards told
-         a visitor about the instrument in a language the instrument does not
-         speak, and left the dark world a one-off in the hero. Here the section
-         is the instrument: booth panel, silkscreen keys, hairline divisions. */
-      .routetable {
-        border: 1px solid var(--booth-hairline);
-        border-radius: var(--radius-lg);
-        background: linear-gradient(180deg, #1b1e21 0%, var(--booth) 60%);
-        color: var(--booth-ink);
-        overflow: hidden;
-        box-shadow:
-          inset 0 1px 0 rgba(255, 255, 255, 0.05),
-          0 2px 6px rgba(32, 28, 22, 0.14),
-          0 24px 60px rgba(32, 28, 22, 0.22);
-      }
-
-      .routetable .r {
+      .steps {
         display: grid;
-        grid-template-columns: 150px 1fr;
-        gap: 18px;
-        padding: 20px 24px;
-      }
-
-      .routetable .r + .r {
-        border-top: 1px solid var(--booth-hairline);
-      }
-
-      .routetable .k {
-        font: 600 11px/1.6 var(--mono);
-        letter-spacing: 0.1em;
-        text-transform: uppercase;
-        color: var(--booth-dim);
-      }
-
-      .routetable .v {
-        font-weight: 600;
-      }
-
-      .routetable .v small {
-        display: block;
-        font-size: 14.5px;
-        font-weight: 400;
-        color: var(--booth-muted);
-        margin-top: 3px;
-        line-height: 1.6;
-      }
-
-      /* MARK: Evidence + language tiles */
-
-      .evidence {
-        display: grid;
-        grid-template-columns: repeat(3, 1fr);
+        grid-template-columns: repeat(4, 1fr);
         border: 1px solid var(--hairline);
         border-radius: var(--radius-lg);
-        background: var(--surface);
+        background: var(--panel);
         overflow: hidden;
-        box-shadow: 0 12px 32px rgba(32, 28, 22, 0.06);
       }
 
-      .evidence .tile + .tile {
+      .step {
+        padding: 26px 24px 28px;
+        position: relative;
+      }
+
+      .step + .step {
         border-left: 1px solid var(--hairline);
       }
 
-      .tile {
-        padding: 24px;
+      .step .k {
+        font: 600 11px/1 var(--mono);
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--dim-text);
       }
 
-      .tile h3 {
-        font: 600 19px/1.3 var(--serif);
-        margin: 10px 0 8px;
+      .step h3 {
+        font: 600 19px/1.25 var(--sans);
+        letter-spacing: -0.015em;
+        margin: 18px 0 8px;
       }
 
-      .tile p {
+      .step p {
         font-size: 14.5px;
-        line-height: 1.65;
+        line-height: 1.6;
         color: var(--muted);
         margin: 0;
+      }
+
+      .step .icon {
+        width: 40px;
+        height: 40px;
+        border-radius: 10px;
+        display: grid;
+        place-items: center;
+        margin-top: 18px;
+        background: var(--panel-2);
+        border: 1px solid var(--hairline-strong);
+        color: var(--lamp);
+      }
+
+      .step .icon svg {
+        width: 20px;
+        height: 20px;
+      }
+
+      /* MARK: Features */
+
+      .features {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 16px;
+      }
+
+      .feature {
+        border: 1px solid var(--hairline);
+        border-radius: var(--radius-lg);
+        background: linear-gradient(180deg, var(--panel), var(--bg-2));
+        padding: 26px 24px 28px;
       }
 
       .state {
         display: inline-flex;
         align-items: center;
-        gap: 7px;
-        font: 600 11px/1 var(--sans);
-        letter-spacing: 0.08em;
+        gap: 8px;
+        font: 600 11px/1 var(--mono);
+        letter-spacing: 0.12em;
         text-transform: uppercase;
-      }
-
-      .state.ok {
-        color: #8a5a10;
+        color: var(--lamp);
       }
 
       .state .dot {
@@ -511,131 +719,261 @@ captions from a short demonstration, labeled Demo.
         box-shadow: 0 0 8px rgba(255, 200, 117, 0.8);
       }
 
-      .langs {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        border: 1px solid var(--hairline);
-        border-radius: var(--radius-lg);
-        background: var(--surface);
-        overflow: hidden;
-        box-shadow: 0 12px 32px rgba(32, 28, 22, 0.06);
+      .feature h3 {
+        font: 600 20px/1.25 var(--sans);
+        letter-spacing: -0.015em;
+        margin: 16px 0 8px;
       }
 
-      .langs .tile + .tile {
-        border-left: 1px solid var(--hairline);
-      }
-
-      .langs .list {
-        font: 500 18px/1.6 var(--serif);
-        margin: 10px 0 6px;
-      }
-
-      .langs .note {
-        font-size: 13.5px;
+      .feature p {
+        font-size: 15px;
+        line-height: 1.6;
         color: var(--muted);
         margin: 0;
       }
 
+      /* MARK: Languages */
+
+      .langs {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+      }
+
+      .lang-card {
+        border: 1px solid var(--hairline);
+        border-radius: var(--radius-lg);
+        background: var(--panel);
+        padding: 26px 24px 28px;
+      }
+
+      .lang-card .list {
+        font: 500 clamp(22px, 2.6vw, 28px)/1.45 var(--serif);
+        font-optical-sizing: auto;
+        letter-spacing: -0.01em;
+        margin: 16px 0 14px;
+      }
+
+      .lang-card .list span {
+        color: var(--dim);
+      }
+
+      .lang-card .note {
+        font-size: 14.5px;
+        color: var(--muted);
+        margin: 0;
+      }
+
+      /* MARK: Open source */
+
+      .open {
+        display: grid;
+        grid-template-columns: 1.1fr 1fr;
+        gap: 40px;
+        align-items: center;
+        border: 1px solid var(--hairline);
+        border-radius: var(--radius-lg);
+        background:
+          radial-gradient(ellipse 60% 90% at 100% 0%, rgba(255, 170, 90, 0.08), transparent 70%),
+          var(--panel);
+        padding: 44px;
+      }
+
+      .open h2 {
+        margin-top: 12px;
+      }
+
+      .open p {
+        color: var(--muted);
+        margin: 0 0 24px;
+        font-size: 16.5px;
+      }
+
+      .facts {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        border-top: 1px solid var(--hairline);
+      }
+
+      .facts li {
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 14px 0;
+        border-bottom: 1px solid var(--hairline);
+        font-size: 15px;
+      }
+
+      .facts li span:first-child {
+        color: var(--muted);
+      }
+
+      .facts li span:last-child {
+        font-weight: 500;
+        text-align: right;
+      }
+
       /* MARK: Close */
 
-      /* The last thing before the console, so it is already the console's
-         world: click "Set up your event" from warm paper and you land on a
-         black sign-in, and that jolt is the seam a visitor feels as two
-         different products. Ending in the dark prepares the handover. */
       .close {
-        margin-top: 120px;
         text-align: center;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 6px;
-        background: linear-gradient(180deg, #1b1e21 0%, var(--booth) 60%);
-        color: var(--booth-ink);
-        border: 1px solid var(--booth-hairline);
-        border-radius: var(--radius-lg);
-        padding: 56px 32px 48px;
-        box-shadow:
-          inset 0 1px 0 rgba(255, 255, 255, 0.05),
-          0 24px 60px rgba(32, 28, 22, 0.22);
+        padding: 160px 0 120px;
+        position: relative;
+        isolation: isolate;
       }
 
-      .close .microlabel {
-        color: var(--booth-dim);
-      }
-
-      /* Footnotes are still read. --booth-dim is a rule colour (3.25:1 on the
-         booth ground); the muted ink is the quietest that clears 4.5:1. The
-         link inside then steps up to ink so it is visibly a link. */
-      .close .fine {
-        color: var(--booth-muted);
-      }
-
-      .close .fine a {
-        color: var(--booth-ink);
+      .close::before {
+        content: "";
+        position: absolute;
+        left: 50%;
+        top: 60px;
+        width: 760px;
+        height: 420px;
+        transform: translateX(-50%);
+        z-index: -1;
+        background: radial-gradient(ellipse at center, rgba(255, 170, 90, 0.1), transparent 62%);
       }
 
       .close h2 {
+        font-size: clamp(36px, 5.4vw, 64px);
+        max-width: 16ch;
+        margin: 16px auto 30px;
+      }
+
+      .fine {
+        font-size: 13.5px;
+        color: var(--dim-text);
+        margin: 26px auto 0;
         max-width: 560px;
       }
 
-      .close .button {
-        margin-top: 14px;
-        /* The primary button carries `flex: 1 1 220px` for the hero's ROW of
-           actions. This close is a flex column, where that basis becomes a
-           220px minimum height and the button inflates into a slab. */
-        flex: 0 0 auto;
+      .fine a {
+        color: var(--ink);
+        text-underline-offset: 3px;
+        text-decoration-color: var(--hairline-strong);
       }
 
-      /* 13px prose in --dim was 2.61:1 on paper — a footnote nobody could
-         read is a footnote that was not published. And --muted only reads
-         4.5:1 on a card: the hero footnote sits on the bare body gradient,
-         which is fixed to the viewport and darkens towards the bottom, where
-         --muted drops to 4.01:1. The paper ink clears 4.5 along the whole run. */
-      .fine {
-        font-size: 13px;
-        color: var(--muted-paper);
-        margin-top: 22px;
+      footer.foot {
+        border-top: 1px solid var(--hairline);
+        padding: 28px 0 40px;
+        font-size: 13.5px;
+        color: var(--dim-text);
+      }
+
+      footer.foot .wrap {
+        display: flex;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 12px;
+      }
+
+      footer.foot a {
+        color: var(--muted);
+        text-decoration: none;
+        margin-left: 18px;
+      }
+
+      footer.foot a:hover {
+        color: var(--ink);
+      }
+
+      /* MARK: Arrival — one short rise on load, then everything holds still. */
+
+      @keyframes rise {
+        from {
+          opacity: 0;
+          transform: translateY(10px);
+        }
+      }
+
+      [data-rise] {
+        animation: rise 620ms var(--ease-out) both;
+        animation-delay: var(--d, 0ms);
       }
 
       /* MARK: Responsive */
 
+      @media (max-width: 1100px) {
+        .greet {
+          display: none;
+        }
+      }
+
       @media (max-width: 900px) {
         .hero {
-          grid-template-columns: 1fr;
-          gap: 30px;
-          margin-top: 40px;
+          padding-top: 64px;
         }
 
-        .evidence {
+        .console-body {
           grid-template-columns: 1fr;
         }
 
-        .evidence .tile + .tile {
+        .rail {
           border-left: none;
           border-top: 1px solid var(--hairline);
         }
 
-        .langs {
-          grid-template-columns: 1fr;
+        .steps {
+          grid-template-columns: 1fr 1fr;
         }
 
-        .langs .tile + .tile {
+        .step:nth-child(3) {
           border-left: none;
+        }
+
+        .step:nth-child(n + 3) {
           border-top: 1px solid var(--hairline);
         }
 
-        .routetable .r {
+        .features,
+        .langs,
+        .open {
           grid-template-columns: 1fr;
-          gap: 4px;
+        }
+
+        .open {
+          padding: 32px 24px;
         }
 
         .demo-note {
           margin-left: 0;
-          flex-basis: 100%;
+        }
+
+        section {
+          padding-top: 104px;
         }
       }
 
-      /* Reduced motion: the demo goes static via JS; this removes the rest. */
+      @media (max-width: 560px) {
+        .nav-links a.nav-gh,
+        .nav-links a.nav-join {
+          display: none;
+        }
+
+        .steps {
+          grid-template-columns: 1fr;
+        }
+
+        .step + .step {
+          border-left: none;
+          border-top: 1px solid var(--hairline);
+        }
+
+        .chrome .tabs {
+          display: none;
+        }
+
+        .actions .button {
+          flex: 1 1 100%;
+        }
+
+        .eyebrow {
+          font-size: 11px;
+          letter-spacing: 0.08em;
+        }
+      }
+
       @media (prefers-reduced-motion: reduce) {
         html {
           scroll-behavior: auto;
@@ -644,205 +982,273 @@ captions from a short demonstration, labeled Demo.
         *::before,
         *::after {
           animation-duration: 0.01ms !important;
+          animation-delay: 0ms !important;
           transition-duration: 0.01ms !important;
         }
       }
     </style>
   </head>
   <body>
-    <div class="rack">
-      <header class="masthead">
-        <span class="microlabel">Every Tongue</span>
-        <nav class="masthead-nav" aria-label="Primary">
-          <a class="nav-listen" href="/listen">Join a room</a>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <!-- The mark. One definition, used by the nav and the footer. -->
+      <symbol id="mark" viewBox="-40 -56 80 112">
+        <path
+          fill="#e4572e"
+          d="M 0 52 C -24 52 -36 36 -34 16 C -32 -6 -20 -28 -12 -52 C -4 -36 2 -24 2 -10 C 6 -24 12 -34 20 -44 C 30 -24 36 -4 34 18 C 32 38 20 52 0 52 Z"
+        />
+      </symbol>
+      <symbol id="gh" viewBox="0 0 24 24">
+        <path
+          fill="currentColor"
+          d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 007.86 10.93c.58.1.79-.25.79-.56v-2c-3.2.69-3.88-1.37-3.88-1.37-.52-1.33-1.27-1.69-1.27-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.02 1.76 2.68 1.25 3.33.96.1-.75.4-1.25.72-1.54-2.55-.29-5.24-1.27-5.24-5.67 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.45.11-3.02 0 0 .96-.31 3.15 1.18a10.96 10.96 0 015.74 0c2.19-1.49 3.15-1.18 3.15-1.18.62 1.57.23 2.73.11 3.02.74.8 1.18 1.83 1.18 3.08 0 4.41-2.7 5.38-5.27 5.66.41.36.78 1.06.78 2.13v3.16c0 .31.21.67.8.56A11.5 11.5 0 0023.5 12C23.5 5.65 18.35.5 12 .5z"
+        />
+      </symbol>
+    </svg>
+
+    <nav class="nav" id="nav" aria-label="Primary">
+      <div class="wrap nav-inner">
+        <a class="brand" href="/" aria-label="Every Tongue home">
+          <svg aria-hidden="true"><use href="#mark" /></svg>
+          Every Tongue
+        </a>
+        <div class="nav-links">
+          <a class="nav-join" href="/listen">Join a room</a>
+          <a class="nav-gh" href="https://github.com/kkodinsky/Every-Tongue" rel="noopener">
+            <svg aria-hidden="true"><use href="#gh" /></svg>GitHub
+          </a>
           <a class="nav-console" href="/console">Open the console</a>
-        </nav>
-      </header>
-
-      <!-- The threshold: warm paper copy on the left, the lamplit console on
-           the right, the product carrying language across the seam. -->
-      <div class="hero">
-        <div class="hero-copy">
-          <span class="microlabel">Live translation console · Conferences · Corporate events · Churches</span>
-          <h1>One speaker, in every listener&rsquo;s language.</h1>
-          <p class="lede">
-            Live translation that runs from <b>your own sound desk</b>: the speaker&rsquo;s words
-            become translated audio on your house channels and on listeners&rsquo; own phones —
-            each language on its own feed, while the event simply carries on. Keynotes, all-hands,
-            trainings, panels, Sunday services: if someone is talking into a microphone, it works.
-          </p>
-          <div class="actions">
-            <a class="button primary" href="/console">Set up your event</a>
-            <a class="button quiet" href="#route">How it works</a>
-          </div>
-          <p class="listen-entry">
-            Listening to a live event? <a href="/listen">Enter your room code &rarr;</a>
-          </p>
-          <!-- The first question an organizer asks, answered before they have
-               to write and wait for a reply. Stated plainly because it is
-               plainly true: the translation is billed by the provider, to them. -->
-          <p class="fine">
-            Free to use. You bring your own Google API key, so the translation bills to your
-            account and nobody stands between you and it.
-          </p>
-        </div>
-
-        <!-- The hero object is the product: the console's own status band and
-             caption surface, running a short demonstration. The
-             clock and typing captions are the page's one orchestrated motion —
-             they report the (labeled) demo's state, matching the console's
-             rule that nothing moves decoratively. -->
-        <div class="console" aria-label="The operator console showing a short demonstration">
-          <div class="statusband">
-            <span class="tally">On air</span>
-            <span class="elapsed" id="clock">47:12</span>
-            <span class="routes">
-              source <b>Estonian</b><br />
-              targets <b id="targets">English + Русский</b>
-            </span>
-            <span class="microlabel demo-note">Demo</span>
-          </div>
-          <div class="captions">
-            <div class="cap-row source">
-              <span class="tag">Eesti</span>
-              <span class="text" id="cap-et"></span>
-            </div>
-            <div class="cap-row render">
-              <span class="tag" id="tag-1">English · ch 1</span>
-              <span class="text" id="cap-1"></span>
-            </div>
-            <div class="cap-row render">
-              <span class="tag" id="tag-2">Русский · ch 2</span>
-              <span class="text" id="cap-2"></span>
-            </div>
-          </div>
         </div>
       </div>
+    </nav>
 
-      <section id="route">
-        <span class="microlabel">01 · Route</span>
-        <h2>It sits at the sound desk, next to everything you already run.</h2>
-        <p class="body">
-          No new stage gear and no app your audience must download. A laptop at the sound
-          position takes a feed from the board and gives you back translated audio, routed
-          wherever your room needs it.
-        </p>
-        <div class="routetable">
-          <div class="r">
-            <span class="k">In</span>
-            <span class="v">Speaker microphone
-              <small>The same mic and board you already run — an aux send feeds the console.</small>
-            </span>
+    <main>
+      <header class="hero">
+        <div class="greet g1" aria-hidden="true" data-rise style="--d: 520ms"><small>Eesti</small>Tere tulemast</div>
+        <div class="greet g2" aria-hidden="true" data-rise style="--d: 600ms"><small>Русский</small>Добро пожаловать</div>
+        <div class="greet g3" aria-hidden="true" data-rise style="--d: 680ms"><small>Español</small>Bienvenido</div>
+        <div class="greet g4" aria-hidden="true" data-rise style="--d: 760ms"><small>Українська</small>Ласкаво просимо</div>
+
+        <div class="wrap">
+          <span class="eyebrow" data-rise>Live translation · conferences · events · churches</span>
+          <h1 data-rise style="--d: 80ms">One speaker. <em>Every</em> listener&rsquo;s language.</h1>
+          <p class="lede" data-rise style="--d: 180ms">
+            Runs from your own sound desk. The speaker&rsquo;s words become translated audio on your
+            house channels and on listeners&rsquo; own phones, live.
+          </p>
+          <div class="actions" data-rise style="--d: 260ms">
+            <a class="button primary" href="/console">Set up your event</a>
+            <a class="button quiet" href="#how">How it works</a>
           </div>
-          <div class="r">
-            <span class="k">Engine</span>
-            <span class="v">Real-time translation
-              <small>A laptop in the booth transcribes and translates as the speaker talks, with a
-              meter, an input gate, and an event log so the operator always knows it&rsquo;s working.</small>
-            </span>
+          <p class="listen-entry" data-rise style="--d: 320ms">
+            Listening to a live event? <a href="/listen">Enter your room code &rarr;</a>
+          </p>
+
+          <!-- The hero object is the product: the console's status band,
+               captions and rail, running a short labelled demonstration. The
+               clock and typing captions are the page's one orchestrated motion. -->
+          <div class="frame" data-rise style="--d: 420ms">
+            <div class="console" aria-label="The operator console showing a short demonstration">
+              <div class="chrome" aria-hidden="true">
+                <span class="label">Every Tongue</span>
+                <span class="tabs"><span class="on">Live</span><span>Setup</span><span>Settings</span></span>
+                <span class="label">CLT-1</span>
+              </div>
+              <div class="statusband">
+                <span class="tally">On air</span>
+                <span class="elapsed" id="clock">47:12</span>
+                <span class="health">
+                  <span id="health">English and Русский are being spoken.</span>
+                  <small>source Estonian · targets <span id="targets">English + Русский</span></small>
+                </span>
+                <span class="demo-note">Demo</span>
+              </div>
+              <div class="console-body">
+                <div class="captions">
+                  <div class="cap-row source">
+                    <span class="tag">Eesti · speaker</span>
+                    <span class="text" id="cap-et"></span>
+                  </div>
+                  <div class="cap-row render">
+                    <span class="tag" id="tag-1">English · ch 1</span>
+                    <span class="text" id="cap-1"></span>
+                  </div>
+                  <div class="cap-row render">
+                    <span class="tag" id="tag-2">Русский · ch 2</span>
+                    <span class="text" id="cap-2"></span>
+                  </div>
+                </div>
+                <div class="rail" aria-hidden="true">
+                  <div>
+                    <span class="stamp">Input</span>
+                    <div class="meter" id="meter">
+                      <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+                    </div>
+                  </div>
+                  <div>
+                    <span class="stamp">Translation</span>
+                    <div class="feed"><span id="feed-1">English</span><span class="st">On air</span></div>
+                    <div class="feed"><span id="feed-2">Русский</span><span class="st">On air</span></div>
+                  </div>
+                  <div>
+                    <span class="stamp">Listeners</span>
+                    <div class="listeners"><b>24</b><span class="code">KX7P4M</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
-          <div class="r">
-            <span class="k">Out · ch 1</span>
-            <span class="v">First language
-              <small>To headset transmitters, a stream mix, or the hall — any channel of your interface.</small>
-            </span>
+        </div>
+      </header>
+
+      <section id="how">
+        <div class="wrap">
+          <div class="sec-head">
+            <span class="eyebrow">How it works</span>
+            <h2>It sits at the sound desk, next to everything you already run.</h2>
+            <p>No new stage gear and no app to download. A laptop takes a feed from the board and gives back translated audio, wherever the room needs it.</p>
           </div>
-          <div class="r">
-            <span class="k">Out · phones</span>
-            <span class="v">Listeners&rsquo; own phones
-              <small>On the venue wifi, they scan a QR code and hear their language in their own
-              earbuds &mdash; no app, no account, no headsets to hand out.</small>
-            </span>
-          </div>
-          <div class="r">
-            <span class="k">Out · ch 2</span>
-            <span class="v">Second language, simultaneously
-              <small>Two feeds run at once, each on its own output channel. The voice follows the
-              speaker&rsquo;s own &mdash; there is nothing to choose.</small>
-            </span>
+          <div class="steps">
+            <div class="step">
+              <span class="k">In</span>
+              <div class="icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0014 0M12 18v3" /></svg>
+              </div>
+              <h3>The mic you already have</h3>
+              <p>An aux send from your board feeds the console.</p>
+            </div>
+            <div class="step">
+              <span class="k">Engine</span>
+              <div class="icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2" /><path d="M8 21h8M7 9h4M7 12h7" /></svg>
+              </div>
+              <h3>A laptop in the booth</h3>
+              <p>Translates as the speaker talks, with a meter, a gate and a log so you know it&rsquo;s working.</p>
+            </div>
+            <div class="step">
+              <span class="k">Out · channels</span>
+              <div class="icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M4 12h16M4 17h7" /><circle cx="17" cy="7" r="2" /><circle cx="14" cy="17" r="2" /></svg>
+              </div>
+              <h3>Two languages at once</h3>
+              <p>Each on its own output channel: headset transmitters, a stream mix, or the hall.</p>
+            </div>
+            <div class="step">
+              <span class="k">Out · phones</span>
+              <div class="icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5" /><path d="M11 18.5h2" /></svg>
+              </div>
+              <h3>Listeners&rsquo; own phones</h3>
+              <p>They scan a QR code and hear their language in their own earbuds. No app, no account.</p>
+            </div>
           </div>
         </div>
       </section>
 
       <section>
-        <span class="microlabel">02 · Tested in real rooms</span>
-        <h2>Built for how live rooms actually sound.</h2>
-        <div class="evidence">
-          <div class="tile">
-            <!-- Truth rule: the console does not "handle" a second voice on its
-                 input — it notices, and says so. The fix is at the desk (an aux
-                 send carrying only the speaker's mic), and pretending otherwise
-                 would send an organizer into their first event expecting a thing the
-                 software does not do. See src/lib/interpreterBleed.ts. -->
-            <span class="state ok"><span class="dot"></span>Noticed</span>
-            <h3>Two voices on one send</h3>
-            <p>
-              Plenty of events already interpret in the room, speaker and interpreter taking
-              turns. If the interpreter&rsquo;s microphone ends up in the feed the console is given,
-              it translates both &mdash; so the console listens to what is arriving and says so on
-              the Live screen once the speech keeps switching alphabets. The fix is one aux send
-              at the desk, and now you find out within the first minutes, not from the audience.
-            </p>
+        <div class="wrap">
+          <div class="sec-head">
+            <span class="eyebrow">Tested in real rooms</span>
+            <h2>Built for how live rooms actually sound.</h2>
           </div>
-          <div class="tile">
-            <span class="state ok"><span class="dot"></span>Watched</span>
-            <h3>Silence gets noticed</h3>
-            <p>
-              The console&rsquo;s job is to make an unnoticed failure impossible: output telemetry,
-              per-feed state, and an event log answer &ldquo;is it still working?&rdquo; at a
-              glance, before anyone in the room wonders.
-            </p>
-          </div>
-          <div class="tile">
-            <span class="state ok"><span class="dot"></span>Yours</span>
-            <h3>Your room, your routing</h3>
-            <p>
-              Every feed goes to the channel you choose on your own interface. The operator sets an
-              input gate against a live meter, runs a test tone, and confirms routing before the
-              first word.
-            </p>
+          <div class="features">
+            <div class="feature">
+              <span class="state"><span class="dot"></span>Watched</span>
+              <h3>Silence gets noticed</h3>
+              <p>Per-language state, a live meter and an event log answer &ldquo;is it still working?&rdquo; at a glance, before anyone in the room wonders.</p>
+            </div>
+            <div class="feature">
+              <!-- Truth rule: the console does not "handle" a second voice on
+                   its input. It notices, and says so. The fix is at the desk. -->
+              <span class="state"><span class="dot"></span>Noticed</span>
+              <h3>Two voices on one send</h3>
+              <p>If an interpreter&rsquo;s mic leaks into the feed, the console spots it and tells you in the first minutes, not the audience. The fix is one aux send.</p>
+            </div>
+            <div class="feature">
+              <span class="state"><span class="dot"></span>Yours</span>
+              <h3>Your room, your routing</h3>
+              <p>Every language goes to the channel you choose. Set the gate against a live meter and send a test tone before the first word.</p>
+            </div>
           </div>
         </div>
       </section>
 
       <section>
-        <span class="microlabel">03 · Languages</span>
-        <h2>Whatever your audience speaks.</h2>
-        <div class="langs">
-          <div class="tile">
-            <span class="microlabel">The speaker speaks</span>
-            <p class="list">Eesti · Русский · Українська · English · Latviešu · Lietuvių</p>
-            <!-- There is no source-language setting anywhere in the console: the
-                 engine identifies the speaker as they talk. "Or let it detect"
-                 implied a choice that does not exist. -->
-            <p class="note">Detected as the speaker talks &mdash; there is no source language to set.</p>
+        <div class="wrap">
+          <div class="sec-head">
+            <span class="eyebrow">Languages</span>
+            <h2>Whatever your audience speaks.</h2>
           </div>
-          <div class="tile">
-            <span class="microlabel">Listeners hear</span>
-            <p class="list">English · Русский · Українська · Eesti · Deutsch · Suomi · Svenska · Español · Français · and more</p>
-            <p class="note">Two simultaneous languages, each on its own output channel.</p>
+          <div class="langs">
+            <div class="lang-card">
+              <span class="stamp">The speaker speaks</span>
+              <p class="list">Eesti <span>·</span> Русский <span>·</span> Українська <span>·</span> English <span>·</span> Latviešu <span>·</span> Lietuvių</p>
+              <!-- There is no source-language setting anywhere in the console:
+                   the engine identifies the speaker as they talk. -->
+              <p class="note">Detected as the speaker talks. There is no source language to set.</p>
+            </div>
+            <div class="lang-card">
+              <span class="stamp">Listeners hear</span>
+              <p class="list">English <span>·</span> Русский <span>·</span> Українська <span>·</span> Eesti <span>·</span> Deutsch <span>·</span> Suomi <span>·</span> Svenska <span>·</span> Español <span>·</span> Français <span>·</span> and more</p>
+              <p class="note">Two at once on your channels, each on its own output.</p>
+            </div>
           </div>
         </div>
       </section>
 
-      <footer class="close">
-        <span class="microlabel">Ready when you are</span>
-        <h2>Bring every listener into the same room.</h2>
-        <a class="button primary" href="/console">Set up your event</a>
-        <p class="fine">
-          Runs in Chrome or Edge alongside your existing AV setup · audio is never recorded or
-          stored. Questions first?
-          <a href="mailto:__CONTACT_EMAIL__?subject=Every%20Tongue">Write to us</a>.
-        </p>
-      </footer>
-    </div>
+      <section>
+        <div class="wrap">
+          <div class="open">
+            <div>
+              <span class="eyebrow">Free and open source</span>
+              <h2>No middleman between you and the translation.</h2>
+              <!-- Stated plainly because it is plainly true: the translation is
+                   billed by the provider, to them. -->
+              <p>You bring your own Google AI key, so translation bills to your account. Use it here, or run the whole thing on your own server.</p>
+              <div class="actions" style="justify-content: flex-start">
+                <a class="button quiet" href="https://github.com/kkodinsky/Every-Tongue" rel="noopener">
+                  <svg aria-hidden="true"><use href="#gh" /></svg>View on GitHub
+                </a>
+              </div>
+            </div>
+            <ul class="facts">
+              <li><span>Runs in</span><span>Chrome or Edge</span></li>
+              <li><span>Listeners need</span><span>A phone and earbuds</span></li>
+              <li><span>Audio</span><span>Never recorded or stored</span></li>
+              <li><span>License</span><span>AGPL, self-hostable</span></li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="close">
+        <div class="wrap">
+          <span class="eyebrow">Ready when you are</span>
+          <h2>Bring every listener into the same room.</h2>
+          <div class="actions">
+            <a class="button primary" href="/console">Set up your event</a>
+          </div>
+          <p class="fine">
+            Questions first? <a href="mailto:__CONTACT_EMAIL__?subject=Every%20Tongue">Write to us</a>.
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <div class="wrap">
+        <span>Every Tongue</span>
+        <span>
+          <a href="/listen">Join a room</a><a href="/console">Console</a><a href="https://github.com/kkodinsky/Every-Tongue" rel="noopener">GitHub</a>
+        </span>
+      </div>
+    </footer>
 
     <script>
       // The one orchestrated moment: the console types a short demonstration,
       // not a recording. Clock ticks, the Estonian source types in, and the
       // two output feeds rotate through the language roster each pass — tags,
-      // routing line, and renderings swap together, as if the operator
-      // reconfigured the feeds.
+      // routing line, feed tiles and renderings swap together, as if the
+      // operator reconfigured the feeds.
       const LINES = [
         {
           et: "Tere tulemast. Täna kuulete seda oma keeles.",
@@ -890,8 +1296,6 @@ captions from a short demonstration, labeled Demo.
         es: "Español",
         fr: "Français",
       };
-      // The roster the feeds cycle through, in the order an operator might
-      // have configured them.
       const ROSTER = [
         ["en", "ru"],
         ["de", "fi"],
@@ -899,15 +1303,9 @@ captions from a short demonstration, labeled Demo.
         ["es", "fr"],
       ];
 
-      // Whatever language the visitor arrives in leads the rotation: a German
-      // organizer should find Deutsch in the first frame, not seven seconds and
-      // one pass later, having already concluded this does English and
-      // Russian. `?lang=de` is the deterministic form, for a link sent to a
-      // particular organizer; the browser's own preference is the fallback, and
-      // it is a preference rather than a location — plenty of German speakers
-      // browse in English. So this only ever *reorders* the roster. Every
-      // language still comes round, and a wrong guess costs the visitor one
-      // pass instead of hiding their language behind three.
+      // Whatever language the visitor arrives in leads the rotation. `?lang=de`
+      // is the deterministic form; the browser's own preference is the
+      // fallback. This only ever *reorders* the roster.
       const baseLanguage = (code) => code.toLowerCase().split(/[-_]/)[0];
       const leadLanguage = () => {
         const asked = new URLSearchParams(location.search).get("lang");
@@ -915,14 +1313,10 @@ captions from a short demonstration, labeled Demo.
         for (const code of wanted) {
           if (!code) continue;
           const base = baseLanguage(code);
-          // English already leads the default roster; anything we can't speak
-          // falls through to the next preference the browser offered.
           if (base === "en") return null;
-          // Own properties only: `in` walks the prototype, so `?lang=constructor`
-          // resolved to Object's constructor and the demo threw on first paint.
-          // The long form rather than Object.hasOwn, which is ES2022 and throws
-          // on Safari before 15.4 — a visitor's older iPhone opening the
-          // landing page would lose the whole demo to the fix for a hostile URL.
+          // Own properties only: `in` walks the prototype (`?lang=constructor`
+          // threw on first paint). The long form rather than Object.hasOwn,
+          // which throws on Safari before 15.4.
           if (Object.prototype.hasOwnProperty.call(LANGS, base)) return base;
         }
         return null;
@@ -931,48 +1325,68 @@ captions from a short demonstration, labeled Demo.
       const lead = leadLanguage();
       const PAIRS = lead ? [[lead, "en"], ...ROSTER] : ROSTER;
 
-      const et = document.getElementById("cap-et");
-      const out1 = document.getElementById("cap-1");
-      const out2 = document.getElementById("cap-2");
-      const tag1 = document.getElementById("tag-1");
-      const tag2 = document.getElementById("tag-2");
-      const targets = document.getElementById("targets");
-      const clock = document.getElementById("clock");
+      const $ = (id) => document.getElementById(id);
+      const et = $("cap-et");
+      const out1 = $("cap-1");
+      const out2 = $("cap-2");
       const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
       const setPair = ([a, b]) => {
-        tag1.textContent = `${LANGS[a]} · ch 1`;
-        tag2.textContent = `${LANGS[b]} · ch 2`;
-        targets.textContent = `${LANGS[a]} + ${LANGS[b]}`;
+        $("tag-1").textContent = `${LANGS[a]} · ch 1`;
+        $("tag-2").textContent = `${LANGS[b]} · ch 2`;
+        $("targets").textContent = `${LANGS[a]} + ${LANGS[b]}`;
+        $("feed-1").textContent = LANGS[a];
+        $("feed-2").textContent = LANGS[b];
+        $("health").textContent = `${LANGS[a]} and ${LANGS[b]} are being spoken.`;
       };
 
+      // The nav gains its hairline once the page has scrolled under it.
+      const nav = $("nav");
+      const onScroll = () => nav.classList.toggle("scrolled", scrollY > 8);
+      addEventListener("scroll", onScroll, { passive: true });
+      onScroll();
+
       if (reduced) {
-        // Reads the lead pair like everyone else: a visitor who asked for less
-        // motion still gets their own language, not the roster's first entry.
         const [a, b] = PAIRS[0];
         setPair(PAIRS[0]);
         et.textContent = LINES[0].et;
         out1.textContent = LINES[0][a];
         out2.textContent = LINES[0][b];
+        [...$("meter").children].slice(0, 6).forEach((el) => el.classList.add("lit"));
       } else {
-        // Elapsed clock, like the console's: tabular digits, no jitter.
         let seconds = 47 * 60 + 12;
         setInterval(() => {
           seconds += 1;
           const m = String(Math.floor(seconds / 60)).padStart(2, "0");
           const s = String(seconds % 60).padStart(2, "0");
-          clock.textContent = `${m}:${s}`;
+          $("clock").textContent = `${m}:${s}`;
         }, 1000);
+
+        // The meter reports the (demo) speaker: lit while source words type,
+        // falling to nothing in the pause between lines.
+        const bars = [...$("meter").children];
+        let speaking = false;
+        setInterval(() => {
+          const n = speaking ? 5 + Math.floor(Math.random() * 4) : 0;
+          bars.forEach((el, i) => {
+            el.classList.toggle("lit", i < n);
+            el.classList.toggle("amber", i >= 8 && i < n);
+          });
+        }, 120);
 
         let i = 0;
         const type = (node, text, done) => {
           let n = 0;
           node.textContent = "";
+          node.classList.add("open");
           const tick = () => {
             n += 2;
             node.textContent = text.slice(0, n);
             if (n < text.length) setTimeout(tick, 34);
-            else done && done();
+            else {
+              node.classList.remove("open");
+              done && done();
+            }
           };
           tick();
         };
@@ -983,7 +1397,9 @@ captions from a short demonstration, labeled Demo.
           setPair(pair);
           out1.textContent = "";
           out2.textContent = "";
+          speaking = true;
           type(et, line.et, () => {
+            speaking = false;
             setTimeout(() => type(out1, line[pair[0]]), 420);
             setTimeout(() => type(out2, line[pair[1]], () => setTimeout(cycle, 4200)), 980);
           });

@@ -541,18 +541,31 @@ internal rigs). Mobile-first, controls ≥56px:
 
 ## Landing page (`server/web/index.html`, Persuade)
 
-**The threshold:** self-contained single file, warm paper ground; the hero
-is a 5/6 grid — serif headline at poster scale + flame CTA on the light
-side, and on the dark side the console itself (graphite panel, gold ON AIR
-lamp, ticking tabular clock) typing a short demonstration into rotating
-language pairs. Copy and truth rules unchanged: the demo lines are written
-for the page and labeled `Demo`; no invented customers, prices, or claims.
+**The console's own world** (since 2026-12-11, pending Kyler's OK):
+self-contained single file on the graphite ground, so clicking into the
+console never crosses a seam. Sticky blurred nav: the mark and name, Join a
+room, GitHub, Open the console. The hero is centred: a mono lamp-gold
+eyebrow, a large tight Golos headline ("One speaker. *Every* listener's
+language.", the one word in lamp gold), a two-line lede, the flame CTA and a
+quiet "How it works". A faint drafting grid and one warm light sit behind it;
+four greeting cards in the demo's languages sit at the edges (hidden under
+1100px). Directly under the CTA, framed like a product screenshot, is the
+console itself running the labelled demo: status band with the health
+sentence, the captions in Piazzolla with the ember caret on the phrase still
+arriving, and a rail (input meter, two feed tiles, listener count and a room
+code). Truth rules unchanged: the demo lines are written for the page and
+labelled `Demo`; no invented customers, prices, or claims.
 
-Sections keep the datasheet register (numbered microlabels, hairline
-carrying across) on paper cards with shared edges: `01 · Route` table,
-`02 · Tested on real services` evidence tiles, `03 · Languages`, and a
-centered close. Serif carries every heading; the primary CTA is the page's
-only flame; `prefers-reduced-motion` gets the static demo set.
+Sections: How it works (four steps along the signal path), Tested in real
+rooms (three tiles), Languages (native names in Piazzolla), Free and open
+source (own key, AGPL, GitHub), and a centred close. Headings are Golos;
+Piazzolla is kept for spoken language only. The flame fills the primary CTA
+alone. Motion: one short rise as the page arrives, then only the demo moves;
+`prefers-reduced-motion` gets the static demo set.
+
+**The mark** is provisional until Kyler picks one: a flame parting into two
+tongues (Acts 2:3), flat `--flame`. It is the favicon (`public/favicon.svg`)
+and sits in the nav.
 
 ## Accessibility
 
@@ -604,3 +617,4 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-11-22 | The event log is kept, and past sessions are read in its own well | After a service where one language stalled, the log that would have explained it was 50 lines in a browser that had since been reloaded. Lines now go to the organization's account. Reading them back is a button in the log's head, not a screen: the console rejects information-heavy UI, and a history page would be a second place to look for the same telemetry. Not built: search, export, and the lines written outside a session (sound check, device warnings), which are stored but only reachable by query |
 | 2026-11-29 | Restore classic language dropdown + Start listening button | The auto-joining language rows (2026-11-13) were confusing in practice: tapping a language joined immediately instead of letting the congregant preview/choose their language and confirm with an explicit Start listening button. Restored the `<select>` + flame-filled **Start listening** flow for all states (room-aware options, live languages first, on-demand note underneath) |
 | 2026-12-05 | The gate's dim line follows the billing switch | Every Tongue went free and open source first. With billing off (the default) there is no trial and no plan to name, so the line under the sign-in card says it is free and runs on the organization's own key. Same position, same dim style; only the words change. Shipped with the self-host release |
+| 2026-12-11 | Landing moves to the console's dark ground; centred hero over the running console | Kyler: the page should feel as modern as t3.codes and need not stay on cream. The paper hero described the product beside a small card; now the console, framed like a screenshot, is the first thing under the headline, and the copy is roughly halved. Headings move to Golos; Piazzolla stays the voice of spoken language. Adds a GitHub link and an open-source section. Pending Kyler's OK |
