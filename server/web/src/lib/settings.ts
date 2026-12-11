@@ -52,6 +52,10 @@ const KEYS = {
   onDemandLimit: "onDemandFeedLimit",
   /// "Let phones choose any language", once chosen on this build: "1" or "0".
   phonesChoose: "phonesChooseLanguages",
+  /// The ceiling a church carried over from the old "languages started on
+  /// request", saved the first time the switch is touched on this build, so
+  /// turning it off and on (which rewrites the old key) cannot lose it.
+  phonesChooseCapCarried: "phonesChooseCapCarried",
   // The paired-remote trio. DELIBERATELY ABSENT from consoleConfig's
   // SYNCED_KEYS, and it must stay that way: pairing is an agreement between two
   // specific devices, so carrying the key to a fresh laptop would let an iPad
@@ -64,6 +68,9 @@ const KEYS = {
   /// Set the first time a device pairs, cleared by Unpair. Local for the same
   /// reason as the trio above. Only the remote's poll cadence reads it.
   remotePaired: "remotePaired",
+  /// Set once the old switch has been read for remotePaired (see the
+  /// constructor), so it is read once and never again.
+  remotePairedSeeded: "remotePairedSeeded",
 } as const;
 
 /// One operator-supplied API key, remembered under a name the booth chooses.
@@ -213,6 +220,13 @@ interface LegacySlot {
   output: string;
 }
 
+/// The old "languages started on request" setting's default and maximum. An
+/// older build read a missing number as 2 and clamped any number to 0…6, so
+/// that is what a church carried over was actually running with.
+const OLD_ON_DEMAND_DEFAULT = 2;
+const OLD_ON_DEMAND_MAX = 6;
+const clampOldLimit = (n: number): number => Math.max(1, Math.min(Math.round(n), OLD_ON_DEMAND_MAX));
+
 /// How many feeds the old two-slot shape can carry.
 const LEGACY_SLOTS = 2;
 
@@ -292,11 +306,12 @@ export class Settings {
     // A console that had remote control switched on before it became always
     // on may have a device paired with it, and must not drop to the slow poll
     // that a console nothing has paired with gets (remoteControl.ts). The old
-    // switch's value is read once, carried over, and removed: this build never
-    // writes it, and left in place it would undo every later Unpair.
-    if (storage.getItem(KEYS.remoteEnabled) === "1") {
-      storage.setItem(KEYS.remotePaired, "1");
-      storage.removeItem(KEYS.remoteEnabled);
+    // switch's value is read once and carried over. It is left in place, for
+    // an older-build tab sharing this storage; the one-time flag is what stops
+    // it undoing every later Unpair.
+    if (storage.getItem(KEYS.remotePairedSeeded) === null) {
+      if (storage.getItem(KEYS.remoteEnabled) === "1") storage.setItem(KEYS.remotePaired, "1");
+      storage.setItem(KEYS.remotePairedSeeded, "1");
     }
   }
 
@@ -375,18 +390,48 @@ export class Settings {
     return this.phonesWereSwitchedOn;
   }
   set phonesChooseLanguages(value: boolean) {
+    // The first choice on this build saves what the church carried over,
+    // before the old key is rewritten under it.
+    if (this.storage.getItem(KEYS.phonesChoose) === null) {
+      const carried = this.oldSettingsCap();
+      if (carried !== null && this.storage.getItem(KEYS.phonesChooseCapCarried) === null) {
+        this.storage.setItem(KEYS.phonesChooseCapCarried, String(carried));
+      }
+    }
     this.storage.setItem(KEYS.phonesChoose, value ? "1" : "0");
     if (!value) this.storage.setItem(KEYS.onDemandLimit, "0");
     else if ((this.oldOnDemandLimit() ?? 0) <= 0) this.storage.removeItem(KEYS.onDemandLimit);
   }
 
-  /// The most languages phones may start at once that this church set itself
-  /// on an older build ("languages started on request"), when it set a number
-  /// above zero; null otherwise. The console's own ceiling never goes above
-  /// it (AppStore.onDemandLimit), so upgrading cannot raise a church's spend.
+  /// The most languages phones may start at once that this church carried
+  /// over from an older build, or null when it carried nothing — a church
+  /// that turns the switch on itself gets the console's machine-based
+  /// ceiling alone. The ceiling never goes above this (AppStore.onDemandLimit),
+  /// so upgrading cannot raise a church's spend.
+  ///
+  /// What it carried: the old "languages started on request" number when it
+  /// set one above zero (clamped to that setting's old maximum, 6); or, for a
+  /// church that had phones switched on and never set the number, the old
+  /// default of 2 — the number it was in fact running with. Read from the
+  /// saved copy once the switch has been touched here (see the setter).
   get phonesChooseCap(): number | null {
+    const saved = this.storage.getItem(KEYS.phonesChooseCapCarried);
+    if (saved !== null) {
+      const n = Number(saved);
+      if (Number.isFinite(n) && n > 0) return clampOldLimit(n);
+    }
+    if (this.storage.getItem(KEYS.phonesChoose) === null) return this.oldSettingsCap();
+    // Chosen here with nothing carried: only a number an older-build tab has
+    // set since (above zero) still counts.
     const old = this.oldOnDemandLimit();
-    return old !== null && old > 0 ? old : null;
+    return old !== null && old > 0 ? clampOldLimit(old) : null;
+  }
+
+  /// The cap the old settings imply, before anything was chosen here.
+  private oldSettingsCap(): number | null {
+    const old = this.oldOnDemandLimit();
+    if (old !== null) return old > 0 ? clampOldLimit(old) : null;
+    return this.phonesWereSwitchedOn ? OLD_ON_DEMAND_DEFAULT : null;
   }
 
   /// The old number as stored, rounded, or null when absent or unreadable.
@@ -562,7 +607,7 @@ export class Settings {
   /// (Kyler's decision): the switch is gone, and what keeps a stranger out is
   /// the pairing key, shown only in Settings and blurred until clicked. The
   /// setter is a no-op; the stored key from the old switch is read once on
-  /// load, as "a device may be paired" (see the constructor), and removed.
+  /// load, as "a device may be paired" (see the constructor), and left alone.
   get remoteEnabled(): boolean {
     return true;
   }

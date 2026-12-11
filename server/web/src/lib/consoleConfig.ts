@@ -71,6 +71,10 @@ export const SYNCED_KEYS = [
   // "Let phones choose any language" as chosen on this build ("1"/"0"); the
   // number above is kept in step for older builds and caps the ceiling.
   "phonesChooseLanguages",
+  // The cap a church carried over from the old number (Settings
+  // .phonesChooseCap). Synced because it is the church's spending limit, like
+  // the number it came from: a second laptop must not lift it.
+  "phonesChooseCapCarried",
   "captionLineCount",
   "defaultVolume",
   "outputFader",
@@ -134,10 +138,20 @@ export function confirmedConfig(config: unknown): ConsoleConfig {
 export function applyConfig(storage: KeyValueStorage, config: unknown): void {
   const record = typeof config === "object" && config !== null ? (config as Record<string, unknown>) : {};
   const keepFeeds = typeof record["feeds"] !== "string" && rowAgreesWithLocalFeeds(storage, record["channelSlots"]);
+  // The same for the phones switch, which an older build cannot carry either:
+  // a row without it keeps this browser's choice (and its carried cap) while
+  // the old number in the row says the same thing — "0" for off, anything
+  // else for on. An older build that changed the number changed the answer.
+  const localChoice = storage.getItem("phonesChooseLanguages");
+  const keepChoice =
+    typeof record["phonesChooseLanguages"] !== "string" &&
+    localChoice !== null &&
+    (record["onDemandFeedLimit"] === "0") === (localChoice === "0");
   for (const key of SYNCED_KEYS) {
     const value = record[key];
     if (typeof value === "string") storage.setItem(key, value);
     else if (key === "feeds" && keepFeeds) continue;
+    else if ((key === "phonesChooseLanguages" || key === "phonesChooseCapCarried") && keepChoice) continue;
     else storage.removeItem(key);
   }
 }

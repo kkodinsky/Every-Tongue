@@ -325,7 +325,10 @@ describe("Settings", () => {
       return new Settings(storage);
     };
     expect(had(null).phonesChooseLanguages).toBe(true);
-    expect(had(null).phonesChooseCap).toBeNull();
+    // No number stored: the old default, 2, is what that church ran with.
+    expect(had(null).phonesChooseCap).toBe(2);
+    // Clamped to the old setting's maximum, as an older build read it.
+    expect(had("40").phonesChooseCap).toBe(6);
     expect(had("3").phonesChooseLanguages).toBe(true);
     expect(had("3").phonesChooseCap).toBe(3);
     expect(had("0").phonesChooseLanguages).toBe(false);
@@ -334,6 +337,32 @@ describe("Settings", () => {
     numberOnly.setItem("onDemandFeedLimit", "4");
     expect(new Settings(numberOnly).phonesChooseLanguages).toBe(false);
     expect(new Settings(numberOnly).phonesChooseCap).toBe(4);
+  });
+
+  // Off writes "0" to the old key for older builds, which used to leave
+  // nothing to carry when it was turned on again.
+  it("keeps a carried cap through off and on again", () => {
+    for (const limit of [null, "3"]) {
+      const storage = fakeStorage();
+      storage.setItem("listenersEnabled", "true");
+      if (limit !== null) storage.setItem("onDemandFeedLimit", limit);
+      const settings = new Settings(storage);
+      const carried = limit === null ? 2 : 3;
+      settings.phonesChooseLanguages = false;
+      expect(settings.phonesChooseCap).toBe(carried);
+      settings.phonesChooseLanguages = true;
+      expect(new Settings(storage).phonesChooseCap).toBe(carried);
+    }
+  });
+
+  // A church that turns it on itself gets the machine's ceiling, uncapped.
+  it("carries no cap for a church that turns phones choosing on itself", () => {
+    const storage = fakeStorage();
+    const settings = new Settings(storage);
+    settings.phonesChooseLanguages = true;
+    settings.phonesChooseLanguages = false;
+    settings.phonesChooseLanguages = true;
+    expect(settings.phonesChooseCap).toBeNull();
   });
 
   it("stores the choice and keeps the old number in step for older builds", () => {
@@ -350,6 +379,20 @@ describe("Settings", () => {
     settings.phonesChooseLanguages = true;
     expect(storage.getItem("onDemandFeedLimit")).toBe("3");
     expect(settings.phonesChooseCap).toBe(3);
+  });
+
+  // A console that had the old remote switch on may have a paired device: it
+  // must not start on the slow never-paired poll. Read once (a flag says so),
+  // left in place for an older-build tab, and never undoes a later Unpair.
+  it("carries the old remote switch over as a past pairing, once", () => {
+    const storage = fakeStorage();
+    storage.setItem("remoteEnabled", "1");
+    const settings = new Settings(storage);
+    expect(settings.remotePaired).toBe(true);
+    expect(storage.getItem("remoteEnabled")).toBe("1");
+    settings.remotePaired = false;
+    expect(new Settings(storage).remotePaired).toBe(false);
+    expect(new Settings(fakeStorage()).remotePaired).toBe(false);
   });
 
   it("defaults input channel to null and round-trips a 0-based index", () => {

@@ -216,3 +216,24 @@ describe("a row from an older build, which has no list", () => {
     expect(desk.map.get("channelSlots")).toBe(slots("et"));
   });
 });
+
+describe("a row from an older build, which has no phones switch", () => {
+  it("keeps this browser's choice and carried cap while the old number agrees", () => {
+    const desk = fakeStorage({ phonesChooseLanguages: "1", phonesChooseCapCarried: "3" });
+    applyConfig(desk, { onDemandFeedLimit: "3" });
+    expect(desk.map.get("phonesChooseLanguages")).toBe("1");
+    expect(desk.map.get("phonesChooseCapCarried")).toBe("3");
+    const off = fakeStorage({ phonesChooseLanguages: "0" });
+    applyConfig(off, { onDemandFeedLimit: "0" });
+    expect(off.map.get("phonesChooseLanguages")).toBe("0");
+  });
+
+  it("lets an older build's change of the number stand", () => {
+    const desk = fakeStorage({ phonesChooseLanguages: "1" });
+    applyConfig(desk, { onDemandFeedLimit: "0" });
+    expect(desk.map.has("phonesChooseLanguages")).toBe(false);
+    const off = fakeStorage({ phonesChooseLanguages: "0" });
+    applyConfig(off, { onDemandFeedLimit: "4" });
+    expect(off.map.has("phonesChooseLanguages")).toBe(false);
+  });
+});
