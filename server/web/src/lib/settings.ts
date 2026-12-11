@@ -44,8 +44,6 @@ const KEYS = {
   geminiLiveModel: "geminiLiveModel",
   listenersEnabled: "listenersEnabled",
   fixedRoomCode: "fixedRoomCode",
-  wifiSsid: "wifiSsid",
-  wifiPassword: "wifiPassword",
   onDemandLimit: "onDemandFeedLimit",
   // The paired-remote trio. DELIBERATELY ABSENT from consoleConfig's
   // SYNCED_KEYS, and it must stay that way: pairing is an agreement between two
@@ -246,6 +244,11 @@ export const ON_DEMAND_LIMIT_DEFAULT = 2;
 ///   added a prose note to every session's setup. Retired 2026-12-11 (Kyler's
 ///   decision); proper echo protection is planned in its place. The
 ///   interpreter-bleed warning on the Live screen does not depend on it.
+/// - `wifiSsid`, `wifiPassword` — the venue wifi for a second code on the
+///   printed sheet. Retired 2026-12-11 (Kyler's decision). The password was
+///   the guest network's key in plain text, so it is deleted from every
+///   browser that loads this build, and a migration strips both keys from the
+///   organizations' stored rows.
 const RETIRED_KEYS = [
   "operatorToken",
   "openaiApiKey",
@@ -255,6 +258,8 @@ const RETIRED_KEYS = [
   "targetLanguageCode",
   "geminiTargetLanguage",
   "interpreterInRoom",
+  "wifiSsid",
+  "wifiPassword",
 ] as const;
 
 function defaultSlots(): ChannelSlot[] {
@@ -325,47 +330,6 @@ export class Settings {
     const normalized = code === null ? null : normalizeRoomCode(code);
     if (normalized === null) this.storage.removeItem(KEYS.fixedRoomCode);
     else this.storage.setItem(KEYS.fixedRoomCode, normalized);
-  }
-
-  /// The church wifi, so the printed sheet can carry a second QR that joins it.
-  ///
-  /// Listener audio goes phone-to-laptop across the local network, so a
-  /// visitor on cellular hears nothing unless the deployment has a relay and
-  /// this console is signed in (see listenerBroadcast). Getting them onto the
-  /// wifi is therefore part of getting them the audio, and without this it is
-  /// done by someone reading a password aloud across a foyer.
-  ///
-  /// A PASSWORD IN localStorage, deliberately, and it is worth being plain
-  /// about what that is: the church's own guest wifi key, on the church's own
-  /// sound-desk laptop, which the console then prints onto a sheet of paper
-  /// meant to be pinned to a wall. Every one of those is more exposed than the
-  /// browser store. Blank is the default and the feature simply does not appear
-  /// — a church that would rather not do this does nothing.
-  ///
-  /// Both fields follow the church account like the other church settings
-  /// (SYNCED_KEYS), the password included, stored readable in the church's row.
-  get wifiSsid(): string | null {
-    const raw = this.storage.getItem(KEYS.wifiSsid)?.trim();
-    return raw ? raw : null;
-  }
-  ///
-  /// Cleared is stored as "", not removed. The name follows the church account
-  /// (consoleConfig.ts), and there "" means "this church took its wifi off the
-  /// sheet" while an absent key means "never set here" — the difference between
-  /// a removal that should reach the other laptops and a fresh laptop that must
-  /// not erase theirs.
-  set wifiSsid(ssid: string | null) {
-    this.storage.setItem(KEYS.wifiSsid, ssid?.trim() ?? "");
-  }
-
-  /// NOT trimmed, unlike the SSID: a trailing space is a legal character in a
-  /// wifi password, and silently eating one would print a QR that cannot join.
-  get wifiPassword(): string {
-    return this.storage.getItem(KEYS.wifiPassword) ?? "";
-  }
-  set wifiPassword(password: string) {
-    if (password === "") this.storage.removeItem(KEYS.wifiPassword);
-    else this.storage.setItem(KEYS.wifiPassword, password);
   }
 
   /// How many feeds a congregant's phone may cause to be started beyond the

@@ -385,8 +385,7 @@ protection for a room with a live interpreter is planned, not built), **Sound** 
 channel, output, meter, output volume, test tone), **Phones & QR code** (the
 listener switch with the relay note hanging under it and sharing its one
 More, languages started on request — spent only by phones, and read live —
-permanent room code, venue wifi as network and
-password side by side), **Remote control** (one column: the pairing block
+permanent room code), **Remote control** (one column: the pairing block
 sits under its switch, still behind its closed disclosure). A sticky index of
 the section names runs down the left edge and marks the section in view with
 a 2px flame bar (`aria-current`); inside a section two columns carry the
@@ -413,19 +412,17 @@ The VU meter draws the ember scale: lamp gold → amber (≥ −12dB) → warm r
 (it gets projected) and materializes in; dismissal is instant on purpose.
 
 **The overlay is also the printed sheet.** It carries a mono title line
-(`LIVE TRANSLATION`), then the codes in scan order — the church wifi first
-when one is configured, then the room — each under a numbered mono step
-label. Only the room code takes the display size; the network name is the
-same meter face at roughly half, because exactly one string on the sheet is
-the code and someone reading from the back of a room has to be able to tell
-which. Plates size against the viewport *minus* the chrome beneath them
-(`min(calc(100vh - 230px), 62vw)`, tighter when there are two), since a code
-the projector cuts off is the one thing this surface exists to show.
+(`LIVE TRANSLATION`), then the room's one code at the display size. The plate
+sizes against the viewport *minus* the chrome beneath it
+(`min(calc(100vh - 230px), 62vw)`), since a code the projector cuts off is the
+one thing this surface exists to show. (From 2026-08-30 to 2026-12-11 it could
+carry a second code for the venue wifi; that was removed, see the decisions
+log.)
 
 `@media print` drops the console, lays the same overlay on white at physical
-millimetres (72mm alone, 62mm each when paired — a QR read at arm's length in
-a foyer is a physical size, not a viewport fraction), and removes the two
-things that are only true on a screen: the print button and "click to close".
+millimetres (72mm — a QR read at arm's length in a foyer is a physical size,
+not a viewport fraction), and removes the two things that are only true on a
+screen: the print button and "click to close".
 It does not depend on the overlay being open, so ⌘P anywhere on Live prints
 the sheet.
 
@@ -634,3 +631,4 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-12-05 | The gate's dim line follows the billing switch | Every Tongue went free and open source first. With billing off (the default) there is no trial and no plan to name, so the line under the sign-in card says it is free and runs on the organization's own key. Same position, same dim style; only the words change. Shipped with the self-host release |
 | 2026-12-11 | Settings regrouped by job, with an index and folded prose (pending Kyler's OK) | The 2×2 grid filed things by where they fitted: a "Preferences" grab bag held phones, remote pairing, on-request languages, room code, wifi, volume and caption lines, the model picker sat under "API key", and Audio was a near-empty quadrant. Nearly every control carried a 4–5 line paragraph in 11px dim text, and links were browser blue. Now five sections in operator order with a sticky index, one short line per control and the rest behind "More", legible stamps and hints, links in palette. No setting's behaviour changed; walkthrough targets unchanged. Same day, an unslop polish pass: Account & key moved first (matches the walkthrough and Setup), the index marks the section in view, one More per control (the relay note joined the listener switch), controls run to the column edge, an unticked feed 2 reads as an empty slot, small actions became real buttons, spacing on a 4px grid, label weight 500. Then, at Kyler's request, the section stamps became real headings (22px Golos, ink, sentence case), reversing the 2026-08-12 call against big headings for this one screen |
 | 2026-12-11 | The interpreter switch is gone (Kyler's decision) | "Someone also interprets out loud in the room" added a sentence to every session's setup asking the model to skip what an interpreter had said. Nothing could tell whether it was obeyed, and `echoTargetLanguage: false` already asks for the same thing. The stored value is deleted on load and no longer synced; the interpreter-bleed warning stays. Proper echo protection is planned and not built |
+| 2026-12-11 | The venue wifi leaves the printed sheet (Kyler's decision) | The sheet's second code, for the guest wifi, kept the network password in plain text in every browser and in the organization's synced row. The sheet is back to one room code at the single-plate size; the stored keys are deleted from each browser on load, no longer synced, and a migration (`20261211120000_strip_console_wifi.sql`) strips them from stored rows. Supersedes the 2026-08-30 wifi row |

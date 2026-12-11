@@ -156,50 +156,17 @@ describe("deciding whether to write", () => {
   });
 });
 
-/// The wifi is one value in two keys, and "never set" is not "removed".
-describe("the church wifi", () => {
-  it("travels with the church's setup, name and password together", () => {
-    const office = fakeStorage({ wifiSsid: "Church Guest", wifiPassword: "psalm 23 " });
+/// The church wifi left the printed sheet on 2026-12-11. A row an older build
+/// wrote still carries it; this build neither applies it nor sends it back.
+describe("the retired church wifi", () => {
+  it("is not applied from a row, and not sent from a browser", () => {
     const desk = fakeStorage();
-    applyConfig(desk, snapshotConfig(office));
-    expect(desk.map.get("wifiSsid")).toBe("Church Guest");
-    expect(desk.map.get("wifiPassword")).toBe("psalm 23 ");
-  });
-
-  it("leaves a browser's wifi alone when the church has never had one", () => {
-    // A row written before the wifi synced, or by a laptop that never typed it.
-    const desk = fakeStorage({ wifiSsid: "Church Guest", wifiPassword: "pw" });
-    applyConfig(desk, { inputFloorDb: "-45" });
-    expect(desk.map.get("wifiSsid")).toBe("Church Guest");
-    expect(desk.map.get("wifiPassword")).toBe("pw");
-  });
-
-  it("does carry a removal, as an empty name", () => {
-    const desk = fakeStorage({ wifiSsid: "Church Guest", wifiPassword: "pw" });
-    applyConfig(desk, { wifiSsid: "" });
-    expect(desk.map.get("wifiSsid")).toBe("");
-    // The old password does not linger under the church's (absent) network.
+    applyConfig(desk, { wifiSsid: "Church Guest", wifiPassword: "pw", captionLineCount: "8" });
+    expect(desk.map.has("wifiSsid")).toBe(false);
     expect(desk.map.has("wifiPassword")).toBe(false);
-  });
-
-  it("never mixes the row's name with this browser's password", () => {
-    const desk = fakeStorage({ wifiSsid: "Old Net", wifiPassword: "old-pass" });
-    applyConfig(desk, { wifiSsid: "Open Net" }); // an open network: no password
-    expect(desk.map.get("wifiSsid")).toBe("Open Net");
-    expect(desk.map.has("wifiPassword")).toBe(false);
-  });
-
-  it("does not send a password with no name", () => {
-    expect(snapshotConfig(fakeStorage({ wifiPassword: "stray" }))).toEqual({});
-    expect(confirmedConfig({ wifiPassword: "stray" })).toEqual({});
-  });
-
-  it("counts an edit to either field as an edit to both", () => {
-    const before = { wifiSsid: "Net", wifiPassword: "a" };
-    expect(changedKeys(before, { wifiSsid: "Net", wifiPassword: "b" }).sort()).toEqual([
-      "wifiPassword",
-      "wifiSsid",
-    ]);
+    expect(desk.map.get("captionLineCount")).toBe("8");
+    expect(snapshotConfig(fakeStorage({ wifiSsid: "Net", wifiPassword: "pw" }))).toEqual({});
+    expect(confirmedConfig({ wifiSsid: "Net", wifiPassword: "pw" })).toEqual({});
   });
 });
 

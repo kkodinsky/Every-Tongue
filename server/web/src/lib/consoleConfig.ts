@@ -21,9 +21,10 @@
 ///   which is a different thing from a synced setting and is kept in a
 ///   different place so it stays different.
 ///
-///   The one credential that IS here is the church's guest wifi password,
-///   deliberately (2026-10-26): it is printed on the sheet the console makes
-///   for the wall, so the row exposes nothing the foyer does not.
+///   The church's guest wifi password was here from 2026-10-26, for the
+///   printed sheet's wifi code. The wifi left the sheet on 2026-12-11 and its
+///   keys left this list with it (see RETIRED_KEYS in settings.ts, and the
+///   migration that strips them from stored rows).
 /// - **Device ids.** `inputDeviceId` is a browser-scoped identifier: the same
 ///   interface has a different id in a different browser, and on a different
 ///   laptop it names nothing at all. Syncing it would point a fresh machine at
@@ -40,8 +41,8 @@ import type { KeyValueStorage } from "./settings";
 ///
 /// `translationEngine` and `targetLanguageCode` were dropped on 2026-08-20 with
 /// the OpenAI engine, and `geminiTargetLanguage` on 2026-09-03 (the per-feed
-/// slots had replaced it; nothing read it), and `interpreterInRoom` on
-/// 2026-12-11 with its switch. A church row written before then
+/// slots had replaced it; nothing read it), and `interpreterInRoom`,
+/// `wifiSsid` and `wifiPassword` on 2026-12-11 with their settings. A church row written before then
 /// still carries them; applyConfig only applies keys on this list, so the stale
 /// values are ignored on the way in, and Settings deletes them locally on load
 /// (RETIRED_KEYS). That is the contract for retiring any key here: remove it
@@ -72,35 +73,12 @@ export const SYNCED_KEYS = [
   // demands meter proof before it calls the input done, so a machine with a
   // different interface cannot quietly inherit a wrong channel.
   "inputChannel",
-  // The church wifi for the printed sheet. The password is a credential, and it
-  // is here in a readable row on purpose (2026-10-26): it is the guest
-  // network's key, printed on a sheet pinned to a wall, and a church should not
-  // need the passphrase key backup to stop retyping it. They behave as ONE
-  // value, never two — see WIFI_PAIR.
-  "wifiSsid",
-  "wifiPassword",
 ] as const;
-
-/// The church wifi, applied and merged as a unit.
-///
-/// A name with no password draws an open-network QR (see wifiPayload), so a
-/// sheet built from one laptop's name and another's password is a sheet that
-/// cannot join. Wherever the per-key rules below would split the pair, the pair
-/// follows whichever side owns `wifiSsid`.
-///
-/// And the pair is only an opinion when `wifiSsid` is present. Settings writes
-/// "" for a name the operator cleared, so a present-but-empty name means
-/// "this organization has no wifi on its sheet" and propagates; an ABSENT name means
-/// nobody has ever set or synced it here, and says nothing. That is what keeps
-/// a laptop that never typed the wifi — or a church row written before the
-/// wifi synced at all — from erasing it on the machines that have it.
-const WIFI_PAIR = ["wifiSsid", "wifiPassword"] as const;
-const isWifiKey = (key: string): boolean => (WIFI_PAIR as readonly string[]).includes(key);
 
 /// The output volume, written as a pair: the dB fader position and the same
 /// level as the old linear gain, for consoles on an older build. A merge that
 /// took one from this browser and the other from the row would leave the two
-/// builds playing different levels, so they move together like the wifi.
+/// builds playing different levels, so they move together.
 const VOLUME_PAIR = ["outputFader", "defaultVolume"] as const;
 const isVolumeKey = (key: string): boolean => (VOLUME_PAIR as readonly string[]).includes(key);
 
@@ -115,17 +93,13 @@ export function snapshotConfig(storage: KeyValueStorage): ConsoleConfig {
     const value = storage.getItem(key);
     if (value !== null) config[key] = value;
   }
-  // A stray password with no name is not a wifi this browser holds an opinion
-  // about (see WIFI_PAIR) and must not travel on its own.
-  if (config["wifiSsid"] === undefined) delete config["wifiPassword"];
   return config;
 }
 
 /// What the church's row says, in the shape snapshotConfig would give after
-/// applyConfig wrote it — the setup this browser can call confirmed. Differs
-/// from a snapshot taken after applying only where applyConfig KEPT a local
-/// value (a wifi the row has never carried), which is exactly the part that
-/// still needs to go up.
+/// applyConfig wrote it — the setup this browser can call confirmed. Keys this
+/// build does not sync (a retired one an older build still writes) are left
+/// out, so they never count as a difference worth a write.
 export function confirmedConfig(config: unknown): ConsoleConfig {
   const record = typeof config === "object" && config !== null ? (config as Record<string, unknown>) : {};
   const confirmed: ConsoleConfig = {};
@@ -133,7 +107,6 @@ export function confirmedConfig(config: unknown): ConsoleConfig {
     const value = record[key];
     if (typeof value === "string") confirmed[key] = value;
   }
-  if (confirmed["wifiSsid"] === undefined) delete confirmed["wifiPassword"];
   return confirmed;
 }
 
@@ -148,18 +121,9 @@ export function confirmedConfig(config: unknown): ConsoleConfig {
 export function applyConfig(storage: KeyValueStorage, config: unknown): void {
   const record = typeof config === "object" && config !== null ? (config as Record<string, unknown>) : {};
   for (const key of SYNCED_KEYS) {
-    if (isWifiKey(key)) continue;
     const value = record[key];
     if (typeof value === "string") storage.setItem(key, value);
     else storage.removeItem(key);
-  }
-  // The wifi only when the row has an opinion about it, and then both fields,
-  // so this browser never holds the row's name with its own old password.
-  if (typeof record["wifiSsid"] === "string") {
-    storage.setItem("wifiSsid", record["wifiSsid"]);
-    const password = record["wifiPassword"];
-    if (typeof password === "string") storage.setItem("wifiPassword", password);
-    else storage.removeItem("wifiPassword");
   }
 }
 
@@ -175,14 +139,9 @@ export function configsEqual(a: ConsoleConfig, b: ConsoleConfig): boolean {
 /// changed since the server last confirmed it, when `before` is that
 /// confirmation. Lets a pull keep local edits instead of flattening them.
 ///
-/// The wifi fields come as a pair: an edit to either makes both pending, so a
-/// merge re-applies this browser's whole wifi rather than its password over
-/// another laptop's network name.
+/// The volume fields come as a pair: an edit to either makes both pending.
 export function changedKeys(before: ConsoleConfig, after: ConsoleConfig): string[] {
   const changed: string[] = SYNCED_KEYS.filter((key) => before[key] !== after[key]);
-  if (changed.some(isWifiKey)) {
-    for (const key of WIFI_PAIR) if (!changed.includes(key)) changed.push(key);
-  }
   if (changed.some(isVolumeKey)) {
     for (const key of VOLUME_PAIR) if (!changed.includes(key)) changed.push(key);
   }

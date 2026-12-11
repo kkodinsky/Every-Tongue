@@ -117,7 +117,6 @@ export class SettingsScreen implements Screen {
   private onDemandInput!: HTMLInputElement;
   private roomCodeInput!: HTMLInputElement;
   private roomCodeError!: HTMLElement;
-  private wifiSsidInput!: HTMLInputElement;
   private remoteInput!: HTMLInputElement;
   private remoteBlock!: HTMLElement;
   private remoteStatus!: HTMLElement;
@@ -167,7 +166,6 @@ export class SettingsScreen implements Screen {
     if (this.settleTimer !== null) clearTimeout(this.settleTimer);
     this.settleTimer = setTimeout(this.settle, SCROLL_SETTLE_MS);
   }
-  private wifiPasswordInput!: HTMLInputElement;
   private lineCountInput!: HTMLInputElement;
   /// The key store as the backup last heard about it — list and selection,
   /// serialised. The picker calls onChange for every event it has, including
@@ -644,37 +642,6 @@ export class SettingsScreen implements Screen {
       onchange: (e) => void this.saveRoomCode((e.target as HTMLInputElement).value.trim()),
     });
     this.roomCodeError = el("div", { class: "hint hint-warn" });
-    // The church wifi, for the second QR on the printed sheet. Optional in
-    // every sense: leave the name blank and no wifi code is drawn, printed, or
-    // stored. See settings.wifiSsid for what saving one actually means.
-    this.wifiSsidInput = el("input", {
-      type: "text",
-      placeholder: "No wifi code on the sheet",
-      spellcheck: false,
-      value: s.wifiSsid ?? "",
-      onchange: (e) => {
-        s.wifiSsid = (e.target as HTMLInputElement).value;
-        this.store.emit();
-      },
-    });
-    // type=text, not password. The operator is checking a string they are about
-    // to PRINT ON A WALL against the router — dots would hide exactly the typo
-    // that makes the printed sheet useless, and hide nothing from anyone
-    // standing at the sound desk.
-    this.wifiPasswordInput = el("input", {
-      type: "text",
-      // The field's label goes to the network name beside it (linkFieldLabels
-      // ties a label to the first control), so this one names itself.
-      "aria-label": "Venue wifi password",
-      placeholder: "Open network",
-      spellcheck: false,
-      autocapitalize: "none",
-      value: s.wifiPassword,
-      onchange: (e) => {
-        s.wifiPassword = (e.target as HTMLInputElement).value;
-        this.store.emit();
-      },
-    });
     // REMOTE CONTROL. A second device that mirrors this console and can drive
     // it — for the booth where the same laptop is running the slides, so the
     // one surface that answers "is the translation still working?" spends the
@@ -823,7 +790,7 @@ export class SettingsScreen implements Screen {
       ),
     ]);
 
-    const phones = section(3, "Let listeners hear on their own phones, and print the codes.", [
+    const phones = section(3, "Let listeners hear on their own phones, and print the code.", [
       cols(
         [
           // The headline preference gets a real switch on a raised row — the
@@ -898,29 +865,6 @@ export class SettingsScreen implements Screen {
               "Set one and the QR never changes. Blank: a new code each session.",
             ]),
             more(["So it can be printed on an agenda, a program or a sign by the door."]),
-          ]),
-          el("div", { class: "field" }, [
-            el("label", {}, ["Venue wifi (printed sheet)"]),
-            el("div", { class: "wifi-row" }, [
-              el("div", {}, [
-                el("span", { class: "field-caption", "aria-hidden": "true" }, ["Network"]),
-                this.wifiSsidInput,
-              ]),
-              el("div", {}, [
-                el("span", { class: "field-caption", "aria-hidden": "true" }, ["Password"]),
-                this.wifiPasswordInput,
-              ]),
-            ]),
-            el("label", { class: "hint" }, [
-              "Adds a wifi QR to the printed sheet. Leave the name blank to skip it.",
-            ]),
-            more([
-              "A visitor scans the wifi code, then the room code. A phone on the same network as " +
-                "this laptop connects directly; without the relay, a phone on cellular hears " +
-                "nothing — this is how they get on the network without asking anyone. When you " +
-                "are signed in, the wifi follows the organization's account to any machine you " +
-                "sign in on.",
-            ]),
           ]),
         ],
       ),
@@ -1318,13 +1262,6 @@ export class SettingsScreen implements Screen {
     // The volume follows the Live fader, the remote and a sign-in's pull.
     this.volumeReadout.textContent = faderLabel(this.store.volume);
     if (!this.volumeHeld()) this.volumeInput.value = String(this.store.volume);
-    // Signing in can bring the church's wifi onto this machine. Left alone
-    // while focused, so a store update mid-typing does not put back the value
-    // the operator is replacing.
-    if (document.activeElement !== this.wifiSsidInput) this.wifiSsidInput.value = s.wifiSsid ?? "";
-    if (document.activeElement !== this.wifiPasswordInput) {
-      this.wifiPasswordInput.value = s.wifiPassword;
-    }
     const active = this.store.channel?.isActive ?? false;
 
     this.updateRemote();
