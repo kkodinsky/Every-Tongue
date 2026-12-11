@@ -45,7 +45,7 @@ but appear on no congregant- or operator-facing surface.)
 
 Two grounds, one world. Ember is the temperature of *light*, never of walls.
 
-**Paper (listener page + landing light side):** ground `#fbf7ee→#f3ebd9`,
+**Paper (the listener page in light mode):** ground `#fbf7ee→#f3ebd9`,
 surface `#fffdf6`, ink `#201c16`, muted `#7a7263`, muted-paper `#706858` for
 prose set straight on the ground (the gradient's bottom end is darker than the
 surface tone, and muted only reaches 4.01:1 there), hairlines
@@ -74,7 +74,7 @@ the accent: `#e4572e` under white is 3.68:1, below the 4.5 this document
 promises, on the one control a congregant must press. The bright accent stays
 wherever it carries no text — focus rings, the ember caret, rules.
 
-**Graphite (console + landing dark side):** ground `#0e0f11`, panels
+**Graphite (console, remote and the landing page):** ground `#0e0f11`, panels
 `#16181b`/`#1d2024`, hairlines `#262a2f`/`#363b42`, ink `#f0efe9`, muted
 `#97948b`, dim `#686459`, dim-text `#8c887f` (the quietest ink that still
 clears 4.5:1 on both panels — `dim` is 3.01:1 and 2.77:1 there, so it is for
