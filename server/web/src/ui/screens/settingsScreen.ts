@@ -833,14 +833,15 @@ export class SettingsScreen implements Screen {
                     ? "billed to your organization's key, or spending its included time, "
                     : "billed to your organization's key, ") +
                   "appears on the Live screen while it runs, and is " +
-                  "dropped again once nobody is listening. Off: phones are offered only the " +
-                  "languages the desk is running.",
+                  "dropped again once nobody is listening. Off (the default): phones are offered " +
+                  "only the languages the desk is running.",
               ]),
               el("p", {}, [
                 "So phones cannot overload this laptop in the middle of a service, they can start " +
                   "at most the number of sessions suggested for this computer under Languages, less " +
-                  "the languages the desk is running. A phone asking past that is told the language " +
-                  "is not available. A change applies from the next request, even mid-service.",
+                  "the languages the desk is running, and never more than a number you set for this " +
+                  "on an older version. A phone asking past that is told the language is not " +
+                  "available. A change applies from the next request, even mid-service.",
               ]),
             ]),
           ]),

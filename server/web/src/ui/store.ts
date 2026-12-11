@@ -1340,16 +1340,19 @@ export class AppStore {
     return [...this.onDemand.values()].map((entry) => entry.channel);
   }
 
-  /// The most languages phones may have started at once: none when the
-  /// church has switched "Let phones choose any language" off, otherwise
-  /// what this computer should run (sessionBudget) less the languages the
-  /// desk is running. A safety ceiling, not the church's number: a phone
+  /// The most languages phones may have started at once: none when "Let
+  /// phones choose any language" is off (the default), otherwise what this
+  /// computer should run (sessionBudget) less the languages the desk is
+  /// running, and never above a number the church set on an older build. A safety ceiling, not the church's number: a phone
   /// must not be able to push the laptop carrying the service past what it
   /// can do (Kyler's decision, 2026-12-11).
   get onDemandLimit(): number {
     if (!this.settings.phonesChooseLanguages) return 0;
     const desk = this.channels.length > 0 ? this.channels.length : this.settings.feeds.length;
-    return Math.max(0, this.sessionBudget - desk);
+    const machine = Math.max(0, this.sessionBudget - desk);
+    // Never above a number the church set itself on an older build.
+    const cap = this.settings.phonesChooseCap;
+    return cap === null ? machine : Math.min(cap, machine);
   }
 
   /// How many more on-demand feeds this console would start right now. Zero

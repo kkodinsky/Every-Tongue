@@ -68,6 +68,9 @@ export const SYNCED_KEYS = [
   // runs a service rather than about this laptop — a volunteer on a different
   // machine must not silently reopen what the church deliberately closed.
   "onDemandFeedLimit",
+  // "Let phones choose any language" as chosen on this build ("1"/"0"); the
+  // number above is kept in step for older builds and caps the ceiling.
+  "phonesChooseLanguages",
   "captionLineCount",
   "defaultVolume",
   "outputFader",

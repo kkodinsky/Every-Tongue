@@ -395,6 +395,7 @@ describe("on-demand feeds", () => {
     settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
     // The ceiling is what the computer can carry less the desk's one language.
     const budget = 1 + (limit ?? 2);
+    settings.phonesChooseLanguages = true;
     const slot = new FakeChannel();
     slot.feed = { id: "slot" } as unknown as MediaStream;
     store = new AppStore({
@@ -1063,6 +1064,8 @@ describe("AppStore — the paired remote", () => {
   beforeEach(() => {
     let ticks = 1000;
     settings = new Settings(fakeStorage());
+    // Off by default; these tests are about what phones may start.
+    settings.phonesChooseLanguages = true;
     settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
     channel = new FakeChannel();
     store = new AppStore({
@@ -1265,6 +1268,15 @@ describe("AppStore — the paired remote", () => {
       expect(store.applyRemoteCommand({ do: "startFeed", lang: "en" })).toBe(
         "a configured feed already speaks it",
       );
+    });
+
+    it("never lets phones start more than a number the church set on an older build", () => {
+      store.goLive(); // budget 3, one desk language: room for 2
+      expect(store.onDemandLimit).toBe(2);
+      settings.storage.setItem("onDemandFeedLimit", "1");
+      expect(store.onDemandLimit).toBe(1);
+      settings.storage.setItem("onDemandFeedLimit", "5");
+      expect(store.onDemandLimit).toBe(2);
     });
 
     it("refuses a language when the church does not let phones choose", () => {

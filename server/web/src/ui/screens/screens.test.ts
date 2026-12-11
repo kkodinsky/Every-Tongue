@@ -1077,6 +1077,7 @@ describe("Live rail on-demand feeds", () => {
 
   const liveWithExtras = () => {
     const settings = new Settings(fakeStorage());
+    settings.phonesChooseLanguages = true;
     settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
     const slot = new FakeChannel();
     store = new AppStore({
@@ -2102,6 +2103,8 @@ describe("SettingsScreen layout", () => {
     expect(shown).toContain("off-site, via Cloudflare");
     expect(shown).toContain("bills to your organization's Google account");
     expect(shown).toContain("The key stays in this browser; at most an encrypted backup leaves.");
-    expect(shown).toContain("starts a new billed session");
+    // The cost of letting phones choose is said beside the switch, before it
+    // is turned on (it is off on a new console).
+    expect(shown).toContain("start a new billed session");
   });
 });

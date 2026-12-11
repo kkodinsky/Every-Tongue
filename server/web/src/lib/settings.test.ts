@@ -308,37 +308,48 @@ describe("Settings", () => {
     expect(new Settings(storage).feeds).toEqual([{ targetLanguage: "en", output: "device" }]);
   });
 
-  // On by default, as the old number was 2 by default; stored in the old
-  // number's key, so an older build agrees: "0" is off, absent is its default.
-  // A console that had the old remote switch on may have a paired device: it
-  // must not start on the slow never-paired poll. Read once, then removed, so
-  // a later Unpair sticks.
-  it("carries the old remote switch over as a past pairing, once", () => {
-    const storage = fakeStorage();
-    storage.setItem("remoteEnabled", "1");
-    const settings = new Settings(storage);
-    expect(settings.remotePaired).toBe(true);
-    expect(storage.getItem("remoteEnabled")).toBeNull();
-    settings.remotePaired = false;
-    expect(new Settings(storage).remotePaired).toBe(false);
-    expect(new Settings(fakeStorage()).remotePaired).toBe(false);
+  // Off by default (Kyler, 2026-12-11): each language a phone starts is
+  // billed, so a church is asked first.
+  it("does not let phones choose languages on a new console", () => {
+    expect(new Settings(fakeStorage()).phonesChooseLanguages).toBe(false);
+    expect(new Settings(fakeStorage()).phonesChooseCap).toBeNull();
   });
 
-  it("lets phones choose any language unless the church switched it off", () => {
+  // Nobody loses what they had: phones switched on before, and the old number
+  // not set to 0, starts on — capped at that number when there is one.
+  it("carries an older console's phones-on choice over, and its number as a cap", () => {
+    const had = (limit: string | null) => {
+      const storage = fakeStorage();
+      storage.setItem("listenersEnabled", "true");
+      if (limit !== null) storage.setItem("onDemandFeedLimit", limit);
+      return new Settings(storage);
+    };
+    expect(had(null).phonesChooseLanguages).toBe(true);
+    expect(had(null).phonesChooseCap).toBeNull();
+    expect(had("3").phonesChooseLanguages).toBe(true);
+    expect(had("3").phonesChooseCap).toBe(3);
+    expect(had("0").phonesChooseLanguages).toBe(false);
+    // A number without phones having been on is not a yes.
+    const numberOnly = fakeStorage();
+    numberOnly.setItem("onDemandFeedLimit", "4");
+    expect(new Settings(numberOnly).phonesChooseLanguages).toBe(false);
+    expect(new Settings(numberOnly).phonesChooseCap).toBe(4);
+  });
+
+  it("stores the choice and keeps the old number in step for older builds", () => {
     const storage = fakeStorage();
     const settings = new Settings(storage);
-    expect(settings.phonesChooseLanguages).toBe(true);
-    settings.phonesChooseLanguages = false;
-    expect(storage.getItem("onDemandFeedLimit")).toBe("0");
-    expect(new Settings(storage).phonesChooseLanguages).toBe(false);
     settings.phonesChooseLanguages = true;
+    expect(new Settings(storage).phonesChooseLanguages).toBe(true);
     expect(storage.getItem("onDemandFeedLimit")).toBeNull();
-    // A number an older build stored reads as on, and garbage does not read
-    // as off.
-    storage.setItem("onDemandFeedLimit", "4");
-    expect(new Settings(storage).phonesChooseLanguages).toBe(true);
-    storage.setItem("onDemandFeedLimit", "all of them");
-    expect(new Settings(storage).phonesChooseLanguages).toBe(true);
+    settings.phonesChooseLanguages = false;
+    expect(new Settings(storage).phonesChooseLanguages).toBe(false);
+    expect(storage.getItem("onDemandFeedLimit")).toBe("0");
+    // Turning it on keeps a number above zero the church set.
+    storage.setItem("onDemandFeedLimit", "3");
+    settings.phonesChooseLanguages = true;
+    expect(storage.getItem("onDemandFeedLimit")).toBe("3");
+    expect(settings.phonesChooseCap).toBe(3);
   });
 
   it("defaults input channel to null and round-trips a 0-based index", () => {

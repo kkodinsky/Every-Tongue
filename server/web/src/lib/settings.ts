@@ -50,6 +50,8 @@ const KEYS = {
   listenersEnabled: "listenersEnabled",
   fixedRoomCode: "fixedRoomCode",
   onDemandLimit: "onDemandFeedLimit",
+  /// "Let phones choose any language", once chosen on this build: "1" or "0".
+  phonesChoose: "phonesChooseLanguages",
   // The paired-remote trio. DELIBERATELY ABSENT from consoleConfig's
   // SYNCED_KEYS, and it must stay that way: pairing is an agreement between two
   // specific devices, so carrying the key to a fresh laptop would let an iPad
@@ -350,28 +352,49 @@ export class Settings {
 
   /// Whether a phone may ask for a language the desk is not running, which
   /// starts a new billed session for it (Settings → Phones & QR code, "Let
-  /// phones choose any language"). On by default, as the old number was 2 by
-  /// default: the Sunday it was built for is the visiting family nobody
-  /// anticipated, and an operator would first have to know the setting
-  /// existed. Off, phones are offered only the languages the desk runs.
+  /// phones choose any language"). Off, phones are offered only the
+  /// languages the desk runs.
   ///
-  /// How MANY phones may start at once is no longer the church's number: it is
-  /// a safety ceiling the console derives from what the laptop can carry
-  /// (AppStore.onDemandLimit, lib/machine.ts).
+  /// OFF by default (Kyler's decision, 2026-12-11): every phone-started
+  /// language is money, and phones are now on in every church, not only the
+  /// ones that switched them on. So a church is asked, with the cost in front
+  /// of it, before phones can start sessions. Nobody loses what they had: a
+  /// church that had switched phones on under the old setting, and had not
+  /// set the old "languages started on request" number to 0, starts ON.
   ///
-  /// Stored in the old number's key so older consoles agree: off is "0", which
-  /// an older build reads as "none"; on removes the key, which an older build
-  /// reads as its default. A stored number above zero (set on an older build)
-  /// reads as on.
+  /// Stored in its own key once anyone has chosen here. Until then it is read
+  /// from the old settings as above. The setter also keeps the old number's
+  /// key in step for consoles on older builds: off writes "0"; on keeps a
+  /// number above zero the church set, or removes the key (an older build
+  /// then uses its default of 2).
   get phonesChooseLanguages(): boolean {
-    const raw = this.storage.getItem(KEYS.onDemandLimit);
-    if (raw === null) return true;
-    const parsed = Number(raw);
-    return !(Number.isFinite(parsed) && Math.round(parsed) <= 0);
+    const chosen = this.storage.getItem(KEYS.phonesChoose);
+    if (chosen !== null) return chosen === "1";
+    const old = this.oldOnDemandLimit();
+    if (old === 0) return false;
+    return this.phonesWereSwitchedOn;
   }
   set phonesChooseLanguages(value: boolean) {
-    if (value) this.storage.removeItem(KEYS.onDemandLimit);
-    else this.storage.setItem(KEYS.onDemandLimit, "0");
+    this.storage.setItem(KEYS.phonesChoose, value ? "1" : "0");
+    if (!value) this.storage.setItem(KEYS.onDemandLimit, "0");
+    else if ((this.oldOnDemandLimit() ?? 0) <= 0) this.storage.removeItem(KEYS.onDemandLimit);
+  }
+
+  /// The most languages phones may start at once that this church set itself
+  /// on an older build ("languages started on request"), when it set a number
+  /// above zero; null otherwise. The console's own ceiling never goes above
+  /// it (AppStore.onDemandLimit), so upgrading cannot raise a church's spend.
+  get phonesChooseCap(): number | null {
+    const old = this.oldOnDemandLimit();
+    return old !== null && old > 0 ? old : null;
+  }
+
+  /// The old number as stored, rounded, or null when absent or unreadable.
+  private oldOnDemandLimit(): number | null {
+    const raw = this.storage.getItem(KEYS.onDemandLimit);
+    if (raw === null) return null;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? Math.max(0, Math.round(parsed)) : null;
   }
 
   get inputDeviceId(): string | null {
