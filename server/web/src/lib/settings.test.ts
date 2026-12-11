@@ -297,6 +297,20 @@ describe("Settings", () => {
 
   // On by default, as the old number was 2 by default; stored in the old
   // number's key, so an older build agrees: "0" is off, absent is its default.
+  // A console that had the old remote switch on may have a paired device: it
+  // must not start on the slow never-paired poll. Read once, then removed, so
+  // a later Unpair sticks.
+  it("carries the old remote switch over as a past pairing, once", () => {
+    const storage = fakeStorage();
+    storage.setItem("remoteEnabled", "1");
+    const settings = new Settings(storage);
+    expect(settings.remotePaired).toBe(true);
+    expect(storage.getItem("remoteEnabled")).toBeNull();
+    settings.remotePaired = false;
+    expect(new Settings(storage).remotePaired).toBe(false);
+    expect(new Settings(fakeStorage()).remotePaired).toBe(false);
+  });
+
   it("lets phones choose any language unless the church switched it off", () => {
     const storage = fakeStorage();
     const settings = new Settings(storage);

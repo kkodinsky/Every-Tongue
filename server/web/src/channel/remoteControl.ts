@@ -32,10 +32,10 @@
 ///
 /// Remote control has no off switch since 2026-12-11, so every open console
 /// runs this room — including the many that will never pair anything. Until a
-/// device has paired with this console it polls once every thirty seconds,
-/// and quickens only while the pairing code is on screen in Settings (the one
-/// place a device can be paired from). That keeps an unused remote under three
-/// thousand requests a day per console, and the ones that matter fast.
+/// device has paired with this console it polls once every fifteen seconds
+/// while idle, and quickens while the pairing code is on screen in Settings
+/// (the one place a device can be paired from) or a session is live. That
+/// keeps an unused, idle remote under six thousand requests a day per console.
 import { billingEnabled } from "../lib/site";
 import {
   AUTH_TIMEOUT_MS,
@@ -109,7 +109,11 @@ const POLL_IDLE_SLOW_MS = 20_000;
 /// No device has ever paired with this console, and the pairing code is not on
 /// screen: nobody can be trying to join. Inside the room's claim (180 s), so
 /// the room stays this console's.
-export const POLL_UNPAIRED_MS = 30_000;
+///
+/// 15 s, inside the remote page's own 20 s answer window (remote.ts,
+/// ANSWER_TIMEOUT_MS): a device this console has forgotten pairing with (a
+/// cleared browser) still gets answered on its first offer.
+export const POLL_UNPAIRED_MS = 15_000;
 /// How long an idle console with nobody watching polls at the quicker rate
 /// before it backs off. Five minutes covers the pre-service window where
 /// somebody is actually picking the iPad up.
@@ -141,11 +145,12 @@ export function pollDelayFor(state: {
   // Something is connected, so this rate is set by what a SECOND device needs
   // in order to pair on its first attempt — see POLL_CONNECTED_MS.
   if (state.connected > 0) return POLL_CONNECTED_MS;
+  // Mid-service with nothing connected: somebody is about to pick the device
+  // up, and a join should land within a breath. Before the unpaired rule: a
+  // live service is no time to be slow about a device, paired or not.
+  if (state.live) return POLL_LIVE_MS;
   // Nobody has ever paired and nobody can be pairing now: the slow idle poll.
   if (state.everPaired === false && !state.pairingShown) return POLL_UNPAIRED_MS;
-  // Mid-service with nothing connected: somebody is about to pick the device
-  // up, and a join should land within a breath.
-  if (state.live) return POLL_LIVE_MS;
   return state.idleForMs > IDLE_PATIENCE_MS ? POLL_IDLE_SLOW_MS : POLL_IDLE_MS;
 }
 

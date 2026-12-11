@@ -287,6 +287,15 @@ export class Settings {
     this.geminiKeys = new NamedKeyStore(storage, KEYS.geminiKeys, KEYS.geminiKeyId, KEYS.geminiKey);
     this.geminiKeys.migrate();
     for (const key of RETIRED_KEYS) storage.removeItem(key);
+    // A console that had remote control switched on before it became always
+    // on may have a device paired with it, and must not drop to the slow poll
+    // that a console nothing has paired with gets (remoteControl.ts). The old
+    // switch's value is read once, carried over, and removed: this build never
+    // writes it, and left in place it would undo every later Unpair.
+    if (storage.getItem(KEYS.remoteEnabled) === "1") {
+      storage.setItem(KEYS.remotePaired, "1");
+      storage.removeItem(KEYS.remoteEnabled);
+    }
   }
 
   /// Whether going live also opens a listener room for phones. Always, since
@@ -529,7 +538,8 @@ export class Settings {
   /// Whether this console accepts a paired remote. Always, since 2026-12-11
   /// (Kyler's decision): the switch is gone, and what keeps a stranger out is
   /// the pairing key, shown only in Settings and blurred until clicked. The
-  /// setter is a no-op; the stored key from the old switch is left alone.
+  /// setter is a no-op; the stored key from the old switch is read once on
+  /// load, as "a device may be paired" (see the constructor), and removed.
   get remoteEnabled(): boolean {
     return true;
   }
