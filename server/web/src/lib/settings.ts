@@ -39,7 +39,6 @@ const KEYS = {
   geminiKeyId: "geminiApiKeyId",
   geminiGlossary: "geminiGlossary",
   geminiGlossaryName: "geminiGlossaryName",
-  interpreterInRoom: "interpreterInRoom",
   /// Which Live translate model a session opens. Absent means the deployment
   /// default (Gemini 4 unless VITE_GEMINI_LIVE_MODEL names another allowlisted id).
   geminiLiveModel: "geminiLiveModel",
@@ -243,6 +242,10 @@ export const ON_DEMAND_LIMIT_DEFAULT = 2;
 ///   per-feed slots. Nothing read it for weeks while it still synced with the
 ///   church's config (consoleConfig.ts), so a stale value was being faithfully
 ///   carried to every new laptop and applied to nothing. Retired 2026-09-03.
+/// - `interpreterInRoom` — the "someone also interprets out loud" switch, which
+///   added a prose note to every session's setup. Retired 2026-12-11 (Kyler's
+///   decision); proper echo protection is planned in its place. The
+///   interpreter-bleed warning on the Live screen does not depend on it.
 const RETIRED_KEYS = [
   "operatorToken",
   "openaiApiKey",
@@ -251,6 +254,7 @@ const RETIRED_KEYS = [
   "translationEngine",
   "targetLanguageCode",
   "geminiTargetLanguage",
+  "interpreterInRoom",
 ] as const;
 
 function defaultSlots(): ChannelSlot[] {
@@ -496,25 +500,6 @@ export class Settings {
     } else {
       this.storage.setItem(KEYS.geminiGlossary, value);
     }
-  }
-
-  /// Whether a human interpreter is speaking in the room alongside the console.
-  ///
-  /// Off by default, and it configures ONE thing: a sentence added to the
-  /// session's systemInstruction asking the model not to re-translate what the
-  /// interpreter has already said (INTERPRETER_INSTRUCTION). It changes nothing
-  /// about capture, the gate, or routing, and it is not a fix — the fix is an
-  /// aux send carrying only the speaker's mic, which is what the console tells
-  /// the operator when it sees two languages on the input.
-  ///
-  /// Setup rather than an operating control: it takes effect at the next Go
-  /// Live, because it is part of the session's setup message.
-  get interpreterInRoom(): boolean {
-    return this.storage.getItem(KEYS.interpreterInRoom) === "true";
-  }
-  set interpreterInRoom(value: boolean) {
-    if (value) this.storage.setItem(KEYS.interpreterInRoom, "true");
-    else this.storage.removeItem(KEYS.interpreterInRoom);
   }
 
   /// The Live translate model saved for this console, or null when nothing

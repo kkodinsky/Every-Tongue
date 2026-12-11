@@ -258,16 +258,13 @@ change to notice. Nothing about it touches the audio: it never moves the gate,
 never changes the level, never stops the session. The fix is still the aux send,
 and it is still yours to make.
 
-### Settings → Languages → *Someone also interprets out loud in the room*
+### There is no interpreter switch any more
 
-Tick it if your services always run with one. It asks the translator not to
-re-translate speech that has already been said in the target language, and not
-to repeat itself. It applies at the next Go Live.
-
-Set expectations low: it is a request, not a control. The console already asks
-the same thing a second way, and that has been observed to fail on this exact
-audio. **It is not a substitute for the aux send** — if the interpreter is
-reaching the input, the desk is the thing that fixes it.
+Settings used to have *Someone also interprets out loud in the room*, which
+added a sentence to every session asking the translator to skip what the
+interpreter had already said. It was removed on 2026-12-11: nobody could tell
+whether it worked. Proper echo protection is planned. Until then the aux send
+is the fix, and the warning above still tells you when it is needed.
 
 ## Two languages on a plain stereo sound card
 

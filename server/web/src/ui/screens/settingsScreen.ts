@@ -108,7 +108,6 @@ export class SettingsScreen implements Screen {
   private keySyncAction!: HTMLButtonElement;
   private keySyncOff!: HTMLButtonElement;
   private keySyncError!: HTMLElement;
-  private interpreterInput!: HTMLInputElement;
   private feedsSection!: HTMLElement;
   private slots: SlotControls[] = [];
   private volumeInput!: HTMLInputElement;
@@ -502,46 +501,6 @@ export class SettingsScreen implements Screen {
         this.store.emit();
       },
     });
-    // The church runs a human stage interpreter, taking turns with the speaker.
-    // This asks the model, in prose, not to translate what the interpreter has
-    // already said — a second attempt at what `echoTargetLanguage: false`
-    // already requests as a flag and was field-observed to ignore.
-    //
-    // Setup, not an operating control: it is part of the session's setup
-    // message, so it takes effect at the next Go Live. And it is NOT the fix.
-    // The fix is an aux send carrying only the speaker's mic, which is what the
-    // Live screen says when it sees two languages on the input — so this switch
-    // is written as a fact about the room, never as a remedy the operator can
-    // reach for when the console warns them.
-    this.interpreterInput = el("input", {
-      type: "checkbox",
-      ...(s.interpreterInRoom ? { checked: true } : {}),
-      onchange: (e) => {
-        s.interpreterInRoom = (e.target as HTMLInputElement).checked;
-        this.store.emit();
-      },
-    });
-    // The More sits outside the switch's <label>: a disclosure inside it would
-    // be a click that also flips the switch.
-    const interpreterBlock = el("div", { class: "switch-block" }, [
-      el("label", { class: "switch-row" }, [
-        this.interpreterInput,
-        el("span", { class: "switch", "aria-hidden": "true" }),
-        el("span", { class: "switch-copy" }, [
-          el("span", { class: "switch-title" }, ["Someone also interprets out loud in the room"]),
-          el("span", { class: "switch-hint" }, [
-            "Asks the translator to skip what the interpreter already said. Next Go Live.",
-          ]),
-        ]),
-      ]),
-      more([
-        "Turn this on if a person translates the sermon aloud (a stage interpreter) and their " +
-          "voice can reach this input. The translator is then asked to skip sentences that are " +
-          "already in the listeners' language, so they don't hear them twice. It only helps — it " +
-          "can't remove the interpreter's voice. The real fix is to send this console the " +
-          "speaker's mic alone, without the interpreter.",
-      ]),
-    ]);
     const glossaryField = el("div", { class: "field" }, [
       el("label", {}, ["Translation glossary (optional)"]),
       this.glossaryFileInput,
@@ -830,11 +789,8 @@ export class SettingsScreen implements Screen {
     const languages = section(1, "What listeners hear, and where each feed goes. Next Go Live.", [
       this.feedsSection,
       cols(
+        [glossaryField],
         [
-          interpreterBlock,
-        ],
-        [
-          glossaryField,
           el("div", { class: "field" }, [
             el("label", {}, ["Caption lines on screen"]),
             this.lineCountInput,

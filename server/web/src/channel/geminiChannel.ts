@@ -91,11 +91,6 @@ export interface GeminiDeps {
   /// Operator terminology guidance (religious register, scripture-reference
   /// handling), sent as the session's systemInstruction when non-empty.
   glossary?: string | null;
-  /// The church has a human interpreter on stage. Composes a second, prose
-  /// request for what `echoTargetLanguage: false` already asks for as a flag —
-  /// see INTERPRETER_INSTRUCTION. Read at connect time like the key, so a
-  /// setting changed between services is picked up by the next session.
-  interpreterInRoom?: boolean;
   /// Which Live translate model to open, read at connect time like the key.
   /// Absent, blank, or not on the allowlist means the deployment default
   /// (Gemini 4 unless VITE_GEMINI_LIVE_MODEL names another allowlisted id). The
@@ -447,10 +442,7 @@ export class GeminiChannel implements ChannelHandle {
             this.targetLanguage,
             resolveGeminiLiveModel(this.deps.model?.(), defaultGeminiLiveModel()),
             this.deps.glossary ?? null,
-            {
-              liftSessionCap: this.askedToLiftCap,
-              interpreterInRoom: this.deps.interpreterInRoom ?? false,
-            },
+            { liftSessionCap: this.askedToLiftCap },
           ),
         ),
       );

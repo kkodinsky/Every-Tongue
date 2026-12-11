@@ -1666,7 +1666,6 @@ export class AppStore {
       label: geminiTargetName(slot.targetLanguage),
       glossary: this.settings.geminiGlossary,
       captionLines: this.settings.captionLineCount,
-      interpreterInRoom: this.settings.interpreterInRoom,
       model: () => this.settings.geminiLiveModel ?? defaultGeminiLiveModel(),
       onDiag: (message) => {
         this.errorLog.record(this.now(), "state", message);

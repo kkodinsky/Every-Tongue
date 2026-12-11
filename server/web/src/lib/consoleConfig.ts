@@ -40,7 +40,8 @@ import type { KeyValueStorage } from "./settings";
 ///
 /// `translationEngine` and `targetLanguageCode` were dropped on 2026-08-20 with
 /// the OpenAI engine, and `geminiTargetLanguage` on 2026-09-03 (the per-feed
-/// slots had replaced it; nothing read it). A church row written before then
+/// slots had replaced it; nothing read it), and `interpreterInRoom` on
+/// 2026-12-11 with its switch. A church row written before then
 /// still carries them; applyConfig only applies keys on this list, so the stale
 /// values are ignored on the way in, and Settings deletes them locally on load
 /// (RETIRED_KEYS). That is the contract for retiring any key here: remove it
@@ -50,9 +51,6 @@ export const SYNCED_KEYS = [
   "channelSlots",
   "geminiGlossary",
   "geminiGlossaryName",
-  // Whether the church runs a human interpreter on stage. A fact about how this
-  // congregation holds a service, true on any laptop at the desk.
-  "interpreterInRoom",
   // Which Live translate model this church runs. Not a secret — it is a model
   // id — and a second laptop should open the same one. Absent on a church row
   // from before the picker means the deployment default, which is what that

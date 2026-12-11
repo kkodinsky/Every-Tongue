@@ -158,22 +158,6 @@ describe("Settings", () => {
     expect(storage.getItem("geminiLiveModel")).toBe("models/gemini-9-live-translate");
   });
 
-  it("assumes no human interpreter until the church says otherwise", () => {
-    // Off by default: it adds a sentence to every session's setup message, and
-    // a church with nobody on stage should send the baseline instruction.
-    expect(new Settings(fakeStorage()).interpreterInRoom).toBe(false);
-  });
-
-  it("round-trips the human-interpreter switch and clears the key when off", () => {
-    const storage = fakeStorage();
-    const settings = new Settings(storage);
-    settings.interpreterInRoom = true;
-    expect(new Settings(storage).interpreterInRoom).toBe(true);
-    settings.interpreterInRoom = false;
-    expect(storage.getItem("interpreterInRoom")).toBeNull();
-    expect(new Settings(storage).interpreterInRoom).toBe(false);
-  });
-
   it("defaults to two slots with only the first enabled", () => {
     const slots = new Settings(fakeStorage()).channelSlots;
     expect(slots).toHaveLength(2);
@@ -465,6 +449,7 @@ describe("named API keys", () => {
       translationEngine: "openai",
       targetLanguageCode: "ru",
       geminiTargetLanguage: "et",
+      interpreterInRoom: "true",
     };
     for (const [k, v] of Object.entries(retired)) storage.setItem(k, v);
     new Settings(storage);
