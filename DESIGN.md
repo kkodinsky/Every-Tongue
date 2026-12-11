@@ -45,7 +45,7 @@ but appear on no congregant- or operator-facing surface.)
 
 Two grounds, one world. Ember is the temperature of *light*, never of walls.
 
-**Paper (listener page + landing light side):** ground `#fbf7ee→#f3ebd9`,
+**Paper (the listener page in light mode):** ground `#fbf7ee→#f3ebd9`,
 surface `#fffdf6`, ink `#201c16`, muted `#7a7263`, muted-paper `#706858` for
 prose set straight on the ground (the gradient's bottom end is darker than the
 surface tone, and muted only reaches 4.01:1 there), hairlines
@@ -74,7 +74,7 @@ the accent: `#e4572e` under white is 3.68:1, below the 4.5 this document
 promises, on the one control a congregant must press. The bright accent stays
 wherever it carries no text — focus rings, the ember caret, rules.
 
-**Graphite (console + landing dark side):** ground `#0e0f11`, panels
+**Graphite (console, remote and the landing page):** ground `#0e0f11`, panels
 `#16181b`/`#1d2024`, hairlines `#262a2f`/`#363b42`, ink `#f0efe9`, muted
 `#97948b`, dim `#686459`, dim-text `#8c887f` (the quietest ink that still
 clears 4.5:1 on both panels — `dim` is 3.01:1 and 2.77:1 there, so it is for
@@ -541,18 +541,28 @@ internal rigs). Mobile-first, controls ≥56px:
 
 ## Landing page (`server/web/index.html`, Persuade)
 
-**The threshold:** self-contained single file, warm paper ground; the hero
-is a 5/6 grid — serif headline at poster scale + flame CTA on the light
-side, and on the dark side the console itself (graphite panel, gold ON AIR
-lamp, ticking tabular clock) typing a short demonstration into rotating
-language pairs. Copy and truth rules unchanged: the demo lines are written
-for the page and labeled `Demo`; no invented customers, prices, or claims.
+**T3-style, in the console's world** (since 2026-12-11, pending Kyler's OK).
+Kyler asked for a page as modern as t3.codes and the high-tech studios, so it
+takes their structure and keeps the brand: near-black ground (`#08090b`), a
+faint 48px grid masked to the hero, one big centred Golos headline ("One
+speaker. Every language in the room."), an open-source badge, the flame CTA
+beside a ghost button, and six greeting cards floating round the headline
+(real greetings from the listener page, the way t3.codes floats its harness
+marks; hidden under 900px). Under it, huge and framed, the operator console
+runs the labelled demo (status band, captions in Piazzolla with the ember
+caret, input meter, two feeds with activity traces, listeners and room code);
+it pauses on hover/focus and has a Pause/Play button, and its card height is
+reserved so nothing moves. Then a two-row marquee of the 21 greetings
+(pausable, static under reduced motion); a bento of what it does (silence
+called out on the shared clock, phones with a real QR to `/listen`, two
+channels, the glossary, the iPad remote); "Your key. Your desk. Your server."
+(own Google key, any desk, self-host commands); a glowing close; a one-line
+footer. Lamp gold still marks only live state; the flame fills the primary
+CTA alone. This supersedes the Hallmark build earlier the same day.
 
-Sections keep the datasheet register (numbered microlabels, hairline
-carrying across) on paper cards with shared edges: `01 · Route` table,
-`02 · Tested on real services` evidence tiles, `03 · Languages`, and a
-centered close. Serif carries every heading; the primary CTA is the page's
-only flame; `prefers-reduced-motion` gets the static demo set.
+**The mark** is provisional until Kyler picks one: a flame parting into two
+tongues (Acts 2:3), flat flame. It is the favicon (`public/favicon.svg`) and
+sits in the nav.
 
 ## Accessibility
 
@@ -604,3 +614,4 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-11-22 | The event log is kept, and past sessions are read in its own well | After a service where one language stalled, the log that would have explained it was 50 lines in a browser that had since been reloaded. Lines now go to the organization's account. Reading them back is a button in the log's head, not a screen: the console rejects information-heavy UI, and a history page would be a second place to look for the same telemetry. Not built: search, export, and the lines written outside a session (sound check, device warnings), which are stored but only reachable by query |
 | 2026-11-29 | Restore classic language dropdown + Start listening button | The auto-joining language rows (2026-11-13) were confusing in practice: tapping a language joined immediately instead of letting the congregant preview/choose their language and confirm with an explicit Start listening button. Restored the `<select>` + flame-filled **Start listening** flow for all states (room-aware options, live languages first, on-demand note underneath) |
 | 2026-12-05 | The gate's dim line follows the billing switch | Every Tongue went free and open source first. With billing off (the default) there is no trial and no plan to name, so the line under the sign-in card says it is free and runs on the organization's own key. Same position, same dim style; only the words change. Shipped with the self-host release |
+| 2026-12-11 | Landing moves to the console's dark ground, rebuilt with Hallmark, then restyled after t3.codes at Kyler's request | Kyler: the page should feel modern and need not stay on cream, and asked to try the Hallmark skill. Its linter put the old page at 49 Floor failures (literal colours, off-scale spacing, tracked-caps labels, eyebrows, dot-joined strings) and a first dark draft modelled on t3.codes added more (eyebrows, a coloured headline word, a drawn browser bar). The redesign keeps every link, script hook and fact, keeps Piazzolla, Golos, flame and lamp as the brand, and shows the product: the console demo in the hero and a real capture of the listener page. Adds a GitHub link. Pending Kyler's OK |

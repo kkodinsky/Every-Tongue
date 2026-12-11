@@ -1,848 +1,598 @@
 <!doctype html>
-<!--
-THESIS: the product sells itself by being seen working — and what's working
-is language, alive. "The Living Word", Ember temperature (2026-08-11).
-OWN-WORLD: the threshold. Warm sanctuary paper on the light side (copy,
-Piazzolla headlines), the lamplit console on the dark side, and a real
-demonstration becoming other languages across the seam. The live
-state is candlelight (gold lamp), the accent is flame; spoken language is
-serif, UI is Golos Text, telemetry is JetBrains Mono.
-STORY: an event's AV lead (a conference, an all-hands, a church) watches one
-speaker become three languages in real time, believes it because nothing on the page decorates or invents,
-and writes to us.
-FIRST VIEWPORT: paper masthead; a serif headline at poster scale beside the
-running console — ON AIR lamp, ticking tabular clock, typing trilingual
-captions from a short demonstration, labeled Demo.
--->
-
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Every Tongue — live translation for conferences, events and churches</title>
+    <title>Every Tongue: live translation for conferences, events and churches</title>
     <meta
       name="description"
       content="Real-time speech translation for any live event, run from your own sound desk: translated audio on your house channels and on every listener's phone, in their own language."
     />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <meta name="theme-color" content="#fbf7ee" />
+    <meta name="theme-color" content="#08090b" />
     <link rel="stylesheet" href="/fonts/fonts.css" />
+    <script>document.documentElement.classList.add("js");</script>
     <style>
-      /* The Living Word, Ember temperature. The landing page is the
-         threshold: warm sanctuary paper on the light side, the lamplit
-         console on the dark side, and the product carrying language across
-         the seam. Spoken language is Piazzolla; prose and UI are Golos Text;
-         JetBrains Mono is telemetry only. Nothing here is a stock photo —
-         the hero object is the console itself, running a short demonstration. */
+      /* Every Tongue landing, 2026-12-11. Direction from Kyler: as modern as
+         t3.codes and the high-tech studios: near-black ground, a faint grid,
+         one big centred headline, the product huge beneath it, then a bento of
+         what it does. The brand stays: flame for the one action, lamp gold
+         only for live state, Piazzolla for spoken words, Golos for the rest. */
       :root {
-        color-scheme: light;
-        --paper: #fbf7ee;
-        --paper-deep: #f3ebd9;
-        --surface: #fffdf6;
-        --ink: #201c16;
-        --muted: #7a7263;
-        /* For prose set straight on the body gradient rather than on a card.
-           --muted is the surface tone's reading ink (4.67:1 on --surface) but
-           the gradient runs darker than the surface — 4.45:1 at its top,
-           4.01:1 at --paper-deep — so bare-paper text takes a step down:
-           5.16:1 / 4.64:1 across the gradient, 5.42:1 on the surface. */
-        --muted-paper: #706858;
-        --dim: #a39a87;
-        --hairline: #e6dcc7;
-        --hairline-strong: #d5c9ae;
-
+        color-scheme: dark;
+        --bg: #08090b;
+        --bg-2: #0c0d10;
+        --card: #111316;
+        --card-2: #16181b;
+        --well: #060708;
+        --line: rgba(255, 255, 255, 0.07);
+        --line-2: rgba(255, 255, 255, 0.12);
+        --line-3: rgba(255, 255, 255, 0.2);
+        --ink: #f0efe9;
+        --ink-2: #cfccc4;
+        --muted: #a29f96;
+        --dim: #7d7a72;
         --flame: #e4572e;
-        /* Filled buttons carrying white text take a deeper flame: the accent
-           itself is 3.68:1 under white. Rings and rules keep the bright hue. */
         --flame-strong: #c9451f;
+        --flame-hover: #b73a16;
         --lamp: #ffc875;
         --lamp-ink: #2a1d07;
-
-        /* The dark half: the console's own world — neutral graphite, so the
-           candlelight (lamp, clock glow) is the only warm thing on it. */
-        --booth: #0e0f11;
-        --booth-panel: #16181b;
-        --booth-hairline: #262a2f;
-        --booth-ink: #f0efe9;
-        --booth-muted: #97948b;
-        --booth-dim: #686459;
-
-        --radius: 12px;
-        --radius-lg: 18px;
-
+        --danger: #e0654e;
+        --radius: 14px;
+        --sans: "Golos Text", ui-sans-serif, system-ui, sans-serif;
         --serif: "Piazzolla", Georgia, serif;
-        --sans: "Golos Text", system-ui, sans-serif;
         --mono: "JetBrains Mono", ui-monospace, monospace;
-
-        --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-        --t-press: 70ms;
-      }
-
-      * {
-        box-sizing: border-box;
-      }
-
-      html {
-        scroll-behavior: smooth;
-      }
-
-      body {
-        margin: 0;
-        background: linear-gradient(180deg, var(--paper) 0%, var(--paper-deep) 100%) fixed;
-        color: var(--ink);
-        font-family: var(--sans);
-        font-size: 16.5px;
-        line-height: 1.65;
-        -webkit-font-smoothing: antialiased;
-      }
-
-      .rack {
-        max-width: 1080px;
-        margin: 0 auto;
-        padding: 0 24px 96px;
-      }
-
-      a {
-        color: var(--ink);
-      }
-
-      .mono {
-        font-family: var(--mono);
-        font-variant-numeric: tabular-nums;
-      }
-
-      .microlabel {
-        font: 500 11.5px/1.4 var(--sans);
-        letter-spacing: 0.09em;
-        text-transform: uppercase;
-        color: var(--muted);
-      }
-
-      /* MARK: Masthead */
-
-      .masthead {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 16px;
-        flex-wrap: wrap;
-        padding: 22px 0 0;
-      }
-
-      .masthead-nav {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        flex-wrap: wrap;
-      }
-
-      .masthead a.nav-listen {
-        font: 500 13.5px/1 var(--sans);
-        color: var(--muted-paper);
-        text-decoration: none;
-        display: inline-flex;
-        align-items: center;
-        min-height: 44px;
-        padding: 10px 12px;
-        transition: color 140ms var(--ease-out);
-      }
-
-      .masthead a.nav-listen:hover {
-        color: var(--ink);
-      }
-
-      .masthead a.nav-console {
-        font: 500 13.5px/1 var(--sans);
-        color: var(--ink);
-        text-decoration: none;
-        display: inline-flex;
-        align-items: center;
-        min-height: 44px;
-        border: 1.5px solid var(--hairline-strong);
-        border-radius: 999px;
-        padding: 10px 18px;
-        transition:
-          border-color 140ms var(--ease-out),
-          color 140ms var(--ease-out);
-      }
-
-      .masthead a.nav-console:hover {
-        border-color: var(--ink);
-      }
-
-      .masthead a:focus-visible,
-      .listen-entry a:focus-visible,
-      .button:focus-visible {
-        outline: 2.5px solid var(--flame);
-        outline-offset: 2px;
-      }
-
-      .listen-entry {
-        font-size: 14.5px;
-        color: var(--muted-paper);
-        margin: 12px 0 0;
-      }
-
-      .listen-entry a {
-        color: var(--ink);
-        font-weight: 500;
-        display: inline-flex;
-        align-items: center;
-        min-height: 44px;
-        text-underline-offset: 3px;
-        transition: color 140ms var(--ease-out);
-      }
-
-      .listen-entry a:hover {
-        color: var(--flame-strong);
-      }
-
-      /* MARK: Hero — the threshold */
-
-      .hero {
-        display: grid;
-        grid-template-columns: 5fr 6fr;
-        gap: 40px;
-        align-items: center;
-        margin-top: 64px;
-      }
-
-      .hero-copy > .microlabel {
-        color: #a3491f;
-      }
-
-      h1 {
-        font: 700 clamp(40px, 5.6vw, 62px)/1.04 var(--serif);
-        font-optical-sizing: auto;
-        letter-spacing: -0.018em;
-        margin: 18px 0 20px;
-      }
-
-      .lede {
-        font-size: 17px;
-        line-height: 1.65;
-        color: var(--muted-paper);
-        margin: 0 0 30px;
-      }
-
-      .lede b {
-        color: var(--ink);
-        font-weight: 600;
-      }
-
-      /* MARK: The demo console (the dark half) */
-
-      .console {
-        background: linear-gradient(180deg, #1b1e21 0%, var(--booth) 70%);
-        border: 1px solid var(--booth-hairline);
-        border-radius: var(--radius-lg);
-        overflow: hidden;
-        color: var(--booth-ink);
-        box-shadow:
-          0 2px 6px rgba(32, 28, 22, 0.14),
-          0 32px 80px rgba(32, 28, 22, 0.28);
-      }
-
-      .statusband {
-        display: flex;
-        align-items: center;
-        gap: 20px;
-        flex-wrap: wrap;
-        padding: 18px 22px;
-        border-bottom: 1px solid var(--booth-hairline);
-      }
-
-      /* The lamp: live is candlelight, never broadcast green. */
-      .tally {
-        font: 600 12px/1 var(--sans);
-        letter-spacing: 0.09em;
-        text-transform: uppercase;
-        padding: 9px 14px;
-        border-radius: 6px;
-        background: var(--lamp);
-        color: var(--lamp-ink);
-        box-shadow:
-          0 0 22px rgba(255, 200, 117, 0.3),
-          0 0 3px rgba(255, 200, 117, 0.55);
-        white-space: nowrap;
-      }
-
-      .elapsed {
-        font: 600 30px/1 var(--mono);
-        font-variant-numeric: tabular-nums;
-        letter-spacing: -0.02em;
-        text-shadow: 0 0 16px rgba(255, 220, 170, 0.3);
-      }
-
-      .routes {
-        font: 400 11px/1.55 var(--mono);
-        color: var(--booth-dim);
-      }
-
-      .routes b {
-        color: var(--booth-muted);
-        font-weight: 400;
-      }
-
-      .demo-note {
-        margin-left: auto;
-        color: var(--booth-dim);
-      }
-
-      /* The captions: the words are the product. Serif, alive. */
-      .captions {
-        padding: 20px 22px 22px;
-        display: flex;
-        flex-direction: column;
-        gap: 16px;
-        min-height: 240px;
-      }
-
-      .cap-row .tag {
-        display: block;
-        font: 600 9.5px/1 var(--mono);
-        letter-spacing: 0.14em;
-        text-transform: uppercase;
-        color: var(--booth-dim);
-        margin-bottom: 6px;
-      }
-
-      .cap-row .text {
-        font: 500 19px/1.5 var(--serif);
-        font-optical-sizing: auto;
-        color: var(--booth-ink);
-        min-height: 1.5em;
-        display: block;
-      }
-
-      .cap-row.render .text {
-        font-weight: 400;
-        color: #d8d0bf;
-      }
-
-      /* MARK: CTAs — the primary is a lit flame. */
-
-      .actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 12px;
-      }
-
-      .button {
-        display: inline-block;
-        font: 600 15px/1 var(--sans);
-        letter-spacing: 0.01em;
-        text-decoration: none;
-        text-align: center;
-        padding: 16px 26px;
-        border-radius: var(--radius);
-        touch-action: manipulation;
-        -webkit-tap-highlight-color: transparent;
-        transition:
-          border-color 140ms var(--ease-out),
-          background-color 140ms var(--ease-out),
-          color 140ms var(--ease-out),
-          transform 180ms var(--ease-out);
+        --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+        --wrap: 1180px;
+      }
+
+      *, *::before, *::after { box-sizing: border-box; }
+      html, body { overflow-x: clip; }
+      html { scroll-behavior: smooth; scroll-padding-top: 88px; }
+      body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+      a { color: inherit; }
+      img, svg { display: block; }
+      p { margin: 0; text-wrap: pretty; }
+      h1, h2, h3 { margin: 0; font-weight: 600; text-wrap: balance; overflow-wrap: break-word; min-width: 0; }
+      ul { margin: 0; padding: 0; list-style: none; }
+      :focus-visible { outline: 2px solid var(--flame); outline-offset: 3px; border-radius: 6px; }
+      .wrap { width: 100%; max-width: calc(var(--wrap) + 48px); margin: 0 auto; padding: 0 24px; }
+      .skip { position: absolute; left: 16px; top: -80px; z-index: 100; padding: 8px 14px; background: var(--ink); color: var(--bg); border-radius: 8px; }
+      .skip:focus { top: 12px; }
+
+      /* Buttons */
+      .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 20px; border-radius: 10px; font: 600 15px/1 var(--sans); text-decoration: none; white-space: nowrap; border: 1px solid transparent; transition: background-color 160ms var(--ease), border-color 160ms var(--ease), transform 160ms var(--ease); cursor: pointer; }
+      .btn:active { transform: translateY(1px); }
+      .btn-primary { background: var(--flame-strong); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 30px -8px rgba(228, 87, 46, 0.55); }
+      .btn-primary:hover { background: var(--flame-hover); transform: translateY(-1px); }
+      .btn-ghost { color: var(--ink); background: rgba(255, 255, 255, 0.04); border-color: var(--line-2); }
+      .btn-ghost:hover { background: rgba(255, 255, 255, 0.07); border-color: var(--line-3); }
+      .btn svg { width: 16px; height: 16px; flex: none; }
+
+      /* Nav */
+      .nav { position: sticky; top: 0; z-index: 50; transition: background-color 200ms var(--ease), border-color 200ms var(--ease); border-bottom: 1px solid transparent; }
+      .nav.scrolled { background: rgba(8, 9, 11, 0.78); border-bottom-color: var(--line); backdrop-filter: blur(14px) saturate(140%); -webkit-backdrop-filter: blur(14px) saturate(140%); }
+      .nav-inner { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 64px; }
+      .brand { display: inline-flex; align-items: center; gap: 9px; text-decoration: none; font-weight: 600; font-size: 16px; letter-spacing: -0.02em; white-space: nowrap; }
+      .brand svg { width: 18px; height: 25px; color: var(--flame); }
+      .nav-links { display: flex; align-items: center; gap: 6px; }
+      .nav-links a { color: var(--muted); font-size: 14px; font-weight: 500; text-decoration: none; padding: 8px 10px; border-radius: 8px; white-space: nowrap; transition: color 160ms var(--ease); }
+      .nav-links a:hover { color: var(--ink); }
+      .nav-links a.gh { display: inline-flex; align-items: center; gap: 6px; }
+      .nav-links a.gh svg { width: 15px; height: 15px; }
+      .nav-links .btn { min-height: 36px; padding: 0 14px; font-size: 14px; margin-left: 6px; color: var(--ink); }
+
+      /* Hero */
+      .hero { position: relative; padding: 140px 0 0; text-align: center; isolation: isolate; }
+      .hero-grid { position: absolute; inset: -64px 0 auto; height: 980px; z-index: -2; pointer-events: none; background-image: linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px), linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px); background-size: 48px 48px; mask-image: radial-gradient(80% 60% at 50% 35%, #000 35%, transparent 100%); -webkit-mask-image: radial-gradient(80% 60% at 50% 35%, #000 35%, transparent 100%); }
+      .hero-glow { position: absolute; left: 50%; top: 520px; width: min(1200px, 120vw); height: 700px; transform: translateX(-50%); z-index: -1; pointer-events: none; background: radial-gradient(50% 50% at 50% 50%, rgba(228, 87, 46, 0.18), rgba(228, 87, 46, 0.05) 45%, transparent 70%); }
+
+      /* Greetings floating around the headline, the way t3.codes floats its
+         harness marks: each is a real greeting the listener page speaks. */
+      .float { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+      .mark { position: absolute; left: calc(50% + var(--x)); top: var(--y); transform: translateX(-50%); }
+      .mark-card { display: grid; gap: 4px; padding: 12px 16px; text-align: left; background: rgba(17, 19, 22, 0.86); border: 1px solid var(--line-2); border-radius: 14px; box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.8); transform: rotate(var(--rot)); animation: mark-in 1s var(--ease) var(--d) both; white-space: nowrap; }
+      .mark-card small { font-size: 11px; color: var(--dim); font-weight: 500; }
+      .mark-card span { font: 500 19px/1.1 var(--serif); color: var(--ink-2); }
+      @keyframes mark-in { from { opacity: 0; transform: translate(var(--fx), var(--fy)) rotate(calc(var(--rot) + 18deg)) scale(0.7); } }
+      .m1 { --x: max(-560px, -40vw); --y: 90px; --rot: -7deg; --d: 0.35s; --fx: -120px; --fy: -40px; }
+      .m2 { --x: min(560px, 40vw); --y: 80px; --rot: 6deg; --d: 0.42s; --fx: 120px; --fy: -40px; }
+      .m3 { --x: max(-430px, -32vw); --y: 360px; --rot: 5deg; --d: 0.5s; --fx: -100px; --fy: 60px; }
+      .m4 { --x: min(440px, 32vw); --y: 360px; --rot: -5deg; --d: 0.56s; --fx: 100px; --fy: 60px; }
+      .m5 { --x: max(-330px, -24vw); --y: 10px; --rot: 4deg; --d: 0.62s; --fx: -40px; --fy: -60px; }
+      .m6 { --x: min(330px, 24vw); --y: 6px; --rot: -4deg; --d: 0.68s; --fx: 40px; --fy: -60px; }
+
+      .badge { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px; border: 1px solid var(--line-2); border-radius: 999px; background: rgba(255, 255, 255, 0.03); color: var(--ink-2); font-size: 13px; font-weight: 500; text-decoration: none; transition: border-color 160ms var(--ease); }
+      .badge:hover { border-color: var(--line-3); }
+      .badge b { padding: 2px 8px; border-radius: 999px; background: rgba(255, 200, 117, 0.12); color: var(--lamp); font-weight: 600; font-size: 12px; }
+      h1 { margin: 26px auto 22px; max-width: 13ch; font-size: clamp(44px, 7vw, 88px); line-height: 0.98; letter-spacing: -0.045em; }
+      .lede { max-width: 560px; margin: 0 auto; font-size: clamp(17px, 1.6vw, 19px); line-height: 1.55; color: var(--muted); }
+      .actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
+      .sublinks { margin-top: 18px; font-size: 14px; color: var(--dim); }
+      .sublinks a { color: var(--ink-2); text-underline-offset: 3px; text-decoration-color: var(--line-3); }
+      .sublinks a:hover { text-decoration-color: var(--flame); }
+
+      /* The product, huge: the operator console running the demo. */
+      .stage { position: relative; margin: 72px auto 0; width: min(1120px, calc(100vw - 24px)); perspective: 2400px; }
+      .frame { position: relative; padding: 6px; border-radius: 18px; background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.03) 40%, rgba(255, 255, 255, 0.02)); box-shadow: 0 50px 120px -30px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.04); text-align: left; transform-origin: 50% 0; animation: tilt-in 1.2s var(--ease) 0.35s both; }
+      @keyframes tilt-in { from { opacity: 0; transform: rotateX(16deg) translateY(30px) scale(0.97); } }
+      .app { background: var(--bg-2); border: 1px solid var(--line); border-radius: 13px; overflow: hidden; }
+      .app-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 48px; padding: 0 18px; border-bottom: 1px solid var(--line); }
+      .app-top .mast { display: flex; align-items: center; gap: 10px; font: 500 11px/1 var(--mono); letter-spacing: 0.14em; color: var(--dim); text-transform: uppercase; }
+      .app-top .mast b { font-weight: 600; color: var(--muted); border: 1px solid var(--line-2); border-radius: 4px; padding: 3px 6px; letter-spacing: 0.06em; }
+      .app-tabs { display: flex; gap: 2px; }
+      .app-tabs span { font-size: 13px; color: var(--dim); padding: 6px 12px; border-radius: 999px; }
+      .app-tabs span.on { color: var(--ink); background: var(--card-2); }
+      .app-top .right { display: flex; align-items: center; gap: 10px; }
+      .demo-label { font: 500 11px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); border: 1px solid var(--line-2); border-radius: 4px; padding: 5px 7px; }
+      .toggle { display: inline-grid; min-height: 28px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-2); background: transparent; color: var(--ink-2); font: 500 12px/1 var(--sans); cursor: pointer; }
+      .toggle:hover { border-color: var(--line-3); }
+      .toggle > span { grid-area: 1 / 1; align-self: center; }
+      .toggle .when-held, .toggle.is-held .when-running { visibility: hidden; }
+      .toggle.is-held .when-held { visibility: visible; }
+      html:not(.js) .toggle { display: none; }
+
+      .band { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; padding: 20px 24px; border-bottom: 1px solid var(--line); background: var(--card); }
+      .tally { font: 600 12px/1 var(--sans); letter-spacing: 0.09em; text-transform: uppercase; padding: 10px 14px; border-radius: 6px; background: var(--lamp); color: var(--lamp-ink); box-shadow: 0 0 24px rgba(255, 200, 117, 0.3), 0 0 3px rgba(255, 200, 117, 0.6); white-space: nowrap; }
+      .clock { font: 600 40px/1 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; text-shadow: 0 0 18px rgba(255, 220, 170, 0.28); }
+      .health { flex: 1 1 260px; min-width: 0; }
+      .health p { font-size: 17px; font-weight: 500; line-height: 1.35; }
+      .health small { display: block; margin-top: 4px; font: 400 12px/1.5 var(--mono); color: var(--dim); }
+
+      .app-body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
+      .loom { background: var(--well); padding: 28px 28px 32px; display: grid; align-content: start; gap: 22px; }
+      .cap .tag { display: block; margin-bottom: 8px; font: 600 10px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
+      .cap .text { display: block; font: 400 clamp(19px, 2vw, 24px)/1.42 var(--serif); font-optical-sizing: auto; color: #d8d0bf; }
+      .cap.source .text { color: var(--ink); font-weight: 500; }
+      .cap .text.open::after { content: ""; display: inline-block; width: 3px; height: 1em; margin-left: 4px; vertical-align: -0.12em; border-radius: 2px; background: var(--flame); box-shadow: 0 0 10px rgba(228, 87, 46, 0.8); }
+
+      .rail { border-left: 1px solid var(--line); padding: 20px; display: grid; align-content: start; gap: 22px; background: var(--bg-2); }
+      .stamp { display: block; margin-bottom: 10px; font: 600 10px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
+      .meter { display: grid; grid-template-columns: repeat(14, 1fr); gap: 3px; height: 10px; }
+      .meter i { border-radius: 1px; background: #1c1f23; transition: background-color 90ms linear; }
+      .meter i.lit { background: var(--lamp); }
+      .meter i.lit.hot { background: #f0b429; }
+      .ruler { display: flex; justify-content: space-between; margin-top: 6px; font: 400 9px/1 var(--mono); color: var(--dim); }
+      .feed { display: grid; grid-template-columns: 1fr auto; gap: 8px 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); font-size: 13.5px; font-weight: 500; }
+      .feed + .feed { margin-top: 6px; }
+      .feed .st { display: inline-flex; align-items: center; gap: 6px; font: 600 10px/1 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--lamp); }
+      .feed .st::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--lamp); box-shadow: 0 0 8px rgba(255, 200, 117, 0.8); }
+      .trace { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(36, 1fr); gap: 2px; align-items: end; height: 16px; }
+      .trace i { background: rgba(255, 200, 117, 0.7); border-radius: 1px; }
+      .listeners { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+      .listeners b { font: 600 28px/1 var(--mono); font-variant-numeric: tabular-nums; }
+      .listeners .code { font: 600 15px/1 var(--mono); letter-spacing: 0.14em; color: var(--lamp); }
+      .listeners small { display: block; margin-top: 4px; color: var(--dim); font-size: 12px; }
+
+      /* Marquee of real greetings: every language a listener can pick. */
+      .langs { padding: 120px 0 0; overflow: hidden; }
+      .langs-head { text-align: center; margin-bottom: 40px; }
+      .langs-head h2 { font-size: clamp(30px, 4vw, 48px); letter-spacing: -0.035em; line-height: 1.05; }
+      .langs-head p { margin-top: 12px; color: var(--muted); font-size: 17px; }
+      .marquee { --gap: 12px; display: flex; gap: var(--gap); width: max-content; animation: slide 70s linear infinite; }
+      .marquee.rev { animation-direction: reverse; margin-top: 12px; }
+      .marquee-wrap { mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent); -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent); }
+      .marquee-wrap:hover .marquee, .marquee-wrap:focus-within .marquee, .marquee-wrap.paused .marquee { animation-play-state: paused; }
+      .marquee-group { display: flex; gap: var(--gap); }
+      .chip { display: grid; gap: 6px; min-width: 200px; white-space: nowrap; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+      .chip small { font-size: 12px; color: var(--dim); font-weight: 500; }
+      .chip span { font: 500 22px/1.15 var(--serif); color: var(--ink); }
+      @keyframes slide { to { transform: translateX(calc(-50% - var(--gap) / 2)); } }
+      .marquee-ctl { display: flex; justify-content: center; margin-top: 20px; }
+      html:not(.js) .marquee-ctl { display: none; }
+
+      /* Section heads */
+      .section { padding: 140px 0 0; }
+      .head { max-width: 680px; margin-bottom: 48px; }
+      .head h2 { font-size: clamp(32px, 4.4vw, 54px); letter-spacing: -0.04em; line-height: 1.02; }
+      .head p { margin-top: 16px; font-size: 18px; color: var(--muted); max-width: 54ch; }
+      .head.center { margin-left: auto; margin-right: auto; text-align: center; }
+      .head.center p { margin-left: auto; margin-right: auto; }
+
+      /* Bento */
+      .bento { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }
+      .tile { position: relative; display: flex; flex-direction: column; gap: 18px; padding: 26px; border: 1px solid var(--line); border-radius: var(--radius); background: linear-gradient(180deg, var(--card), var(--bg-2)); overflow: hidden; }
+      .tile::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: radial-gradient(60% 50% at 50% 0%, rgba(255, 255, 255, 0.05), transparent 70%); }
+      .tile h3 { font-size: 20px; letter-spacing: -0.02em; line-height: 1.2; }
+      .tile p { color: var(--muted); font-size: 15px; line-height: 1.55; }
+      .t-wide { grid-column: span 4; }
+      .t-tall { grid-column: span 2; }
+      .t-third { grid-column: span 2; }
+      .viz { margin-top: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--well); padding: 16px; }
+
+      /* Silence: the shared clock, drawn from the console's own design. */
+      .sentence { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin-bottom: 14px; border: 1px solid rgba(224, 101, 78, 0.35); border-radius: 8px; background: rgba(224, 101, 78, 0.08); font-size: 14px; font-weight: 500; }
+      .sentence .pill { flex: none; font: 600 10px/1 var(--sans); letter-spacing: 0.09em; text-transform: uppercase; padding: 6px 8px; border-radius: 4px; background: #bb342f; color: #fff; }
+      .rows { display: grid; gap: 10px; }
+      .row { display: grid; grid-template-columns: 76px minmax(0, 1fr) 64px; gap: 12px; align-items: center; font-size: 12px; color: var(--muted); }
+      .row .who { font-weight: 500; color: var(--ink-2); }
+      .row .bars { display: grid; grid-template-columns: repeat(48, 1fr); gap: 2px; align-items: end; height: 22px; }
+      .row .bars i { border-radius: 1px; background: rgba(240, 239, 233, 0.35); }
+      .row.feedrow .bars i { background: rgba(255, 200, 117, 0.75); }
+      .row .bars i.gap { background: repeating-linear-gradient(135deg, rgba(224, 101, 78, 0.65) 0 2px, transparent 2px 5px); height: 100% !important; }
+      .row .age { text-align: right; font: 500 11px/1 var(--mono); }
+      .row .age.bad { color: var(--danger); }
+
+      /* Phones */
+      .qr-wrap { display: flex; align-items: center; gap: 16px; }
+      .qr { width: 104px; height: 104px; flex: none; padding: 8px; border-radius: 10px; background: #fff; }
+      .qr svg { width: 100%; height: 100%; }
+      .steps-mini { display: grid; gap: 8px; font-size: 13.5px; color: var(--ink-2); }
+      .steps-mini li { display: flex; gap: 8px; align-items: baseline; }
+      .steps-mini b { font: 600 11px/1 var(--mono); color: var(--dim); }
+
+      /* Routing */
+      .route { display: grid; gap: 8px; }
+      .route li { display: grid; grid-template-columns: minmax(0, 1fr) 18px minmax(0, 1fr); gap: 8px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font-size: 13.5px; }
+      .route li span:first-child { font-weight: 500; }
+      .route li span:last-child { color: var(--muted); font: 500 12px/1.3 var(--mono); }
+      .route li svg { width: 16px; height: 16px; color: var(--dim); }
+
+      /* Glossary */
+      .file { font: 400 12.5px/1.7 var(--mono); color: var(--muted); }
+      .file .fn { display: block; margin-bottom: 8px; color: var(--dim); font-size: 11px; }
+      .file b { color: var(--ink-2); font-weight: 500; }
+
+      /* Remote */
+      .remote { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+      .remote .tally { padding: 8px 10px; font-size: 11px; }
+      .remote .mini-clock { font: 600 22px/1 var(--mono); }
+      .remote .rbtn { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line-2); font-size: 12.5px; font-weight: 500; color: var(--ink-2); }
+      .remote .rbtn.end { border-color: rgba(224, 101, 78, 0.4); color: var(--danger); }
+
+      /* Terminal */
+      .term { font: 400 13px/1.8 var(--mono); color: var(--ink-2); }
+      .term .p { color: var(--dim); user-select: none; }
+      .term .c { color: var(--dim); }
+
+      /* Yours: three plain cards */
+      .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+      .card { padding: 24px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); }
+      .card .ico { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line-2); background: var(--card-2); color: var(--ink-2); margin-bottom: 18px; }
+      .card .ico svg { width: 20px; height: 20px; }
+      .card h3 { font-size: 18px; letter-spacing: -0.015em; margin-bottom: 8px; }
+      .card p { color: var(--muted); font-size: 15px; }
+
+      /* Close */
+      .cta { position: relative; text-align: center; padding: 160px 0 140px; isolation: isolate; }
+      .cta::before { content: ""; position: absolute; left: 50%; top: 60px; width: min(900px, 110vw); height: 460px; transform: translateX(-50%); z-index: -1; background: radial-gradient(50% 50% at 50% 50%, rgba(228, 87, 46, 0.16), transparent 70%); }
+      .cta h2 { font-size: clamp(38px, 5.6vw, 72px); letter-spacing: -0.045em; line-height: 1; max-width: 14ch; margin: 0 auto; }
+      .cta p { margin: 18px auto 0; max-width: 520px; color: var(--muted); font-size: 18px; }
+
+      footer { border-top: 1px solid var(--line); padding: 28px 0 44px; color: var(--dim); font-size: 14px; }
+      footer .wrap { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+      footer nav { display: flex; gap: 22px; flex-wrap: wrap; }
+      footer a { color: var(--muted); text-decoration: none; }
+      footer a:hover { color: var(--ink); }
+
+      /* Responsive */
+      @media (max-width: 1100px) {
+        .m1, .m2 { --y: 30px; }
+        .m5, .m6 { display: none; }
       }
-
-      .button:active {
-        transform: scale(0.98);
-        transition-duration: var(--t-press);
-      }
-
-      .button.primary {
-        background: var(--flame-strong);
-        border: 1.5px solid var(--flame-strong);
-        color: #fff;
-        flex: 1 1 220px;
-        box-shadow:
-          0 2px 6px rgba(228, 87, 46, 0.25),
-          0 12px 30px rgba(228, 87, 46, 0.22);
-      }
-
-      .button.primary:hover {
-        background: #b73a16;
-      }
-
-      .button.quiet {
-        color: var(--ink);
-        border: 1.5px solid var(--hairline-strong);
-        background: transparent;
-      }
-
-      .button.quiet:hover {
-        border-color: var(--ink);
-      }
-
-      /* MARK: Sections */
-
-      section {
-        margin-top: 110px;
-      }
-
-      section > .microlabel {
-        display: flex;
-        align-items: center;
-        gap: 14px;
-        margin-bottom: 14px;
-      }
-
-      section > .microlabel::after {
-        content: "";
-        flex: 1;
-        height: 1px;
-        background: var(--hairline);
-      }
-
-      h2 {
-        font: 600 clamp(28px, 3.4vw, 38px)/1.12 var(--serif);
-        font-optical-sizing: auto;
-        letter-spacing: -0.014em;
-        margin: 0 0 14px;
-        max-width: 640px;
-      }
-
-      .body {
-        max-width: 620px;
-        color: var(--muted-paper);
-        margin: 0 0 30px;
-      }
-
-      /* MARK: Route table */
-
-      /* The route IS the console's signal path — the same in / engine / out
-         the operator reads on the Live rail. Describing it on paper cards told
-         a visitor about the instrument in a language the instrument does not
-         speak, and left the dark world a one-off in the hero. Here the section
-         is the instrument: booth panel, silkscreen keys, hairline divisions. */
-      .routetable {
-        border: 1px solid var(--booth-hairline);
-        border-radius: var(--radius-lg);
-        background: linear-gradient(180deg, #1b1e21 0%, var(--booth) 60%);
-        color: var(--booth-ink);
-        overflow: hidden;
-        box-shadow:
-          inset 0 1px 0 rgba(255, 255, 255, 0.05),
-          0 2px 6px rgba(32, 28, 22, 0.14),
-          0 24px 60px rgba(32, 28, 22, 0.22);
-      }
-
-      .routetable .r {
-        display: grid;
-        grid-template-columns: 150px 1fr;
-        gap: 18px;
-        padding: 20px 24px;
-      }
-
-      .routetable .r + .r {
-        border-top: 1px solid var(--booth-hairline);
-      }
-
-      .routetable .k {
-        font: 600 11px/1.6 var(--mono);
-        letter-spacing: 0.1em;
-        text-transform: uppercase;
-        color: var(--booth-dim);
-      }
-
-      .routetable .v {
-        font-weight: 600;
-      }
-
-      .routetable .v small {
-        display: block;
-        font-size: 14.5px;
-        font-weight: 400;
-        color: var(--booth-muted);
-        margin-top: 3px;
-        line-height: 1.6;
-      }
-
-      /* MARK: Evidence + language tiles */
-
-      .evidence {
-        display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        border: 1px solid var(--hairline);
-        border-radius: var(--radius-lg);
-        background: var(--surface);
-        overflow: hidden;
-        box-shadow: 0 12px 32px rgba(32, 28, 22, 0.06);
-      }
-
-      .evidence .tile + .tile {
-        border-left: 1px solid var(--hairline);
-      }
-
-      .tile {
-        padding: 24px;
-      }
-
-      .tile h3 {
-        font: 600 19px/1.3 var(--serif);
-        margin: 10px 0 8px;
-      }
-
-      .tile p {
-        font-size: 14.5px;
-        line-height: 1.65;
-        color: var(--muted);
-        margin: 0;
-      }
-
-      .state {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        font: 600 11px/1 var(--sans);
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-      }
-
-      .state.ok {
-        color: #8a5a10;
-      }
-
-      .state .dot {
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        background: var(--lamp);
-        box-shadow: 0 0 8px rgba(255, 200, 117, 0.8);
-      }
-
-      .langs {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        border: 1px solid var(--hairline);
-        border-radius: var(--radius-lg);
-        background: var(--surface);
-        overflow: hidden;
-        box-shadow: 0 12px 32px rgba(32, 28, 22, 0.06);
-      }
-
-      .langs .tile + .tile {
-        border-left: 1px solid var(--hairline);
-      }
-
-      .langs .list {
-        font: 500 18px/1.6 var(--serif);
-        margin: 10px 0 6px;
-      }
-
-      .langs .note {
-        font-size: 13.5px;
-        color: var(--muted);
-        margin: 0;
-      }
-
-      /* MARK: Close */
-
-      /* The last thing before the console, so it is already the console's
-         world: click "Set up your event" from warm paper and you land on a
-         black sign-in, and that jolt is the seam a visitor feels as two
-         different products. Ending in the dark prepares the handover. */
-      .close {
-        margin-top: 120px;
-        text-align: center;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 6px;
-        background: linear-gradient(180deg, #1b1e21 0%, var(--booth) 60%);
-        color: var(--booth-ink);
-        border: 1px solid var(--booth-hairline);
-        border-radius: var(--radius-lg);
-        padding: 56px 32px 48px;
-        box-shadow:
-          inset 0 1px 0 rgba(255, 255, 255, 0.05),
-          0 24px 60px rgba(32, 28, 22, 0.22);
-      }
-
-      .close .microlabel {
-        color: var(--booth-dim);
-      }
-
-      /* Footnotes are still read. --booth-dim is a rule colour (3.25:1 on the
-         booth ground); the muted ink is the quietest that clears 4.5:1. The
-         link inside then steps up to ink so it is visibly a link. */
-      .close .fine {
-        color: var(--booth-muted);
-      }
-
-      .close .fine a {
-        color: var(--booth-ink);
-      }
-
-      .close h2 {
-        max-width: 560px;
-      }
-
-      .close .button {
-        margin-top: 14px;
-        /* The primary button carries `flex: 1 1 220px` for the hero's ROW of
-           actions. This close is a flex column, where that basis becomes a
-           220px minimum height and the button inflates into a slab. */
-        flex: 0 0 auto;
-      }
-
-      /* 13px prose in --dim was 2.61:1 on paper — a footnote nobody could
-         read is a footnote that was not published. And --muted only reads
-         4.5:1 on a card: the hero footnote sits on the bare body gradient,
-         which is fixed to the viewport and darkens towards the bottom, where
-         --muted drops to 4.01:1. The paper ink clears 4.5 along the whole run. */
-      .fine {
-        font-size: 13px;
-        color: var(--muted-paper);
-        margin-top: 22px;
-      }
-
-      /* MARK: Responsive */
-
       @media (max-width: 900px) {
-        .hero {
-          grid-template-columns: 1fr;
-          gap: 30px;
-          margin-top: 40px;
-        }
-
-        .evidence {
-          grid-template-columns: 1fr;
-        }
-
-        .evidence .tile + .tile {
-          border-left: none;
-          border-top: 1px solid var(--hairline);
-        }
-
-        .langs {
-          grid-template-columns: 1fr;
-        }
-
-        .langs .tile + .tile {
-          border-left: none;
-          border-top: 1px solid var(--hairline);
-        }
-
-        .routetable .r {
-          grid-template-columns: 1fr;
-          gap: 4px;
-        }
-
-        .demo-note {
-          margin-left: 0;
-          flex-basis: 100%;
-        }
+        .float { display: none; }
+        .hero { padding-top: 72px; }
+        .app-body { grid-template-columns: 1fr; }
+        .rail { border-left: 0; border-top: 1px solid var(--line); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .rail > :last-child { grid-column: 1 / -1; }
+        .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .t-wide { grid-column: 1 / -1; }
+        .t-tall, .t-third { grid-column: span 1; }
+        .three { grid-template-columns: 1fr; }
+        .section { padding-top: 104px; }
+        .app-tabs { display: none; }
       }
-
-      /* Reduced motion: the demo goes static via JS; this removes the rest. */
+      @media (max-width: 640px) {
+        .nav-links a.join, .nav-links a.gh { display: none; }
+        .bento { grid-template-columns: 1fr; }
+        .t-tall, .t-third { grid-column: 1 / -1; }
+        .rail { grid-template-columns: 1fr; }
+        .loom { padding: 22px 18px 26px; }
+        .band { padding: 18px; gap: 14px 18px; }
+        .clock { font-size: 32px; }
+        .app-top .mast { display: none; }
+        .badge .long { display: none; }
+        .row { grid-template-columns: 62px minmax(0, 1fr) 52px; gap: 8px; }
+        .actions .btn { flex: 1 1 100%; }
+      }
       @media (prefers-reduced-motion: reduce) {
-        html {
-          scroll-behavior: auto;
-        }
-        *,
-        *::before,
-        *::after {
-          animation-duration: 0.01ms !important;
-          transition-duration: 0.01ms !important;
-        }
+        html { scroll-behavior: auto; }
+        *, *::before, *::after { animation: none !important; transition-duration: 0.01ms !important; }
+        .marquee { width: auto; flex-wrap: wrap; justify-content: center; padding: 0 24px; }
+        .marquee-group[aria-hidden="true"], .marquee.rev, .marquee-ctl { display: none; }
+        .marquee-wrap { mask-image: none; -webkit-mask-image: none; }
+        .toggle { display: none; }
       }
     </style>
   </head>
   <body>
-    <div class="rack">
-      <header class="masthead">
-        <span class="microlabel">Every Tongue</span>
-        <nav class="masthead-nav" aria-label="Primary">
-          <a class="nav-listen" href="/listen">Join a room</a>
-          <a class="nav-console" href="/console">Open the console</a>
+    <a class="skip" href="#main">Skip to content</a>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="mark" viewBox="-40 -56 80 112"><path fill="currentColor" d="M 0 52 C -24 52 -36 36 -34 16 C -32 -6 -20 -28 -12 -52 C -4 -36 2 -24 2 -10 C 6 -24 12 -34 20 -44 C 30 -24 36 -4 34 18 C 32 38 20 52 0 52 Z" /></symbol>
+      <symbol id="gh" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 007.86 10.93c.58.1.79-.25.79-.56v-2c-3.2.69-3.88-1.37-3.88-1.37-.52-1.33-1.27-1.69-1.27-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.02 1.76 2.68 1.25 3.33.96.1-.75.4-1.25.72-1.54-2.55-.29-5.24-1.27-5.24-5.67 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.45.11-3.02 0 0 .96-.31 3.15 1.18a10.96 10.96 0 015.74 0c2.19-1.49 3.15-1.18 3.15-1.18.62 1.57.23 2.73.11 3.02.74.8 1.18 1.83 1.18 3.08 0 4.41-2.7 5.38-5.27 5.66.41.36.78 1.06.78 2.13v3.16c0 .31.21.67.8.56A11.5 11.5 0 0023.5 12C23.5 5.65 18.35.5 12 .5z" /></symbol>
+      <symbol id="arrow" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M13 6l6 6-6 6" /></symbol>
+    </svg>
+
+    <header class="nav" id="nav">
+      <div class="wrap nav-inner">
+        <a class="brand" href="/" aria-label="Every Tongue home"><svg aria-hidden="true"><use href="#mark" /></svg>Every Tongue</a>
+        <nav class="nav-links" aria-label="Primary">
+          <a class="join" href="/listen">Join a room</a>
+          <a class="gh" href="https://github.com/kkodinsky/Every-Tongue" rel="noopener"><svg aria-hidden="true"><use href="#gh" /></svg>GitHub</a>
+          <a class="btn btn-ghost" href="/console">Open the console</a>
         </nav>
-      </header>
-
-      <!-- The threshold: warm paper copy on the left, the lamplit console on
-           the right, the product carrying language across the seam. -->
-      <div class="hero">
-        <div class="hero-copy">
-          <span class="microlabel">Live translation console · Conferences · Corporate events · Churches</span>
-          <h1>One speaker, in every listener&rsquo;s language.</h1>
-          <p class="lede">
-            Live translation that runs from <b>your own sound desk</b>: the speaker&rsquo;s words
-            become translated audio on your house channels and on listeners&rsquo; own phones —
-            each language on its own feed, while the event simply carries on. Keynotes, all-hands,
-            trainings, panels, Sunday services: if someone is talking into a microphone, it works.
-          </p>
-          <div class="actions">
-            <a class="button primary" href="/console">Set up your event</a>
-            <a class="button quiet" href="#route">How it works</a>
-          </div>
-          <p class="listen-entry">
-            Listening to a live event? <a href="/listen">Enter your room code &rarr;</a>
-          </p>
-          <!-- The first question an organizer asks, answered before they have
-               to write and wait for a reply. Stated plainly because it is
-               plainly true: the translation is billed by the provider, to them. -->
-          <p class="fine">
-            Free to use. You bring your own Google API key, so the translation bills to your
-            account and nobody stands between you and it.
-          </p>
-        </div>
-
-        <!-- The hero object is the product: the console's own status band and
-             caption surface, running a short demonstration. The
-             clock and typing captions are the page's one orchestrated motion —
-             they report the (labeled) demo's state, matching the console's
-             rule that nothing moves decoratively. -->
-        <div class="console" aria-label="The operator console showing a short demonstration">
-          <div class="statusband">
-            <span class="tally">On air</span>
-            <span class="elapsed" id="clock">47:12</span>
-            <span class="routes">
-              source <b>Estonian</b><br />
-              targets <b id="targets">English + Русский</b>
-            </span>
-            <span class="microlabel demo-note">Demo</span>
-          </div>
-          <div class="captions">
-            <div class="cap-row source">
-              <span class="tag">Eesti</span>
-              <span class="text" id="cap-et"></span>
-            </div>
-            <div class="cap-row render">
-              <span class="tag" id="tag-1">English · ch 1</span>
-              <span class="text" id="cap-1"></span>
-            </div>
-            <div class="cap-row render">
-              <span class="tag" id="tag-2">Русский · ch 2</span>
-              <span class="text" id="cap-2"></span>
-            </div>
-          </div>
-        </div>
       </div>
+    </header>
 
-      <section id="route">
-        <span class="microlabel">01 · Route</span>
-        <h2>It sits at the sound desk, next to everything you already run.</h2>
-        <p class="body">
-          No new stage gear and no app your audience must download. A laptop at the sound
-          position takes a feed from the board and gives you back translated audio, routed
-          wherever your room needs it.
-        </p>
-        <div class="routetable">
-          <div class="r">
-            <span class="k">In</span>
-            <span class="v">Speaker microphone
-              <small>The same mic and board you already run — an aux send feeds the console.</small>
-            </span>
+    <main id="main">
+      <section class="hero">
+        <div class="hero-grid" aria-hidden="true"></div>
+        <div class="hero-glow" aria-hidden="true"></div>
+        <div class="float" aria-hidden="true">
+          <div class="mark m1"><div class="mark-card"><small>Eesti keel</small><span lang="et">Tere tulemast</span></div></div>
+          <div class="mark m2"><div class="mark-card"><small>한국어</small><span lang="ko">환영합니다</span></div></div>
+          <div class="mark m3"><div class="mark-card"><small>Español</small><span lang="es">Bienvenido</span></div></div>
+          <div class="mark m4"><div class="mark-card"><small>Українська</small><span lang="uk">Ласкаво просимо</span></div></div>
+          <div class="mark m5"><div class="mark-card"><small>日本語</small><span lang="ja">ようこそ</span></div></div>
+          <div class="mark m6"><div class="mark-card"><small>Deutsch</small><span lang="de">Willkommen</span></div></div>
+        </div>
+
+        <div class="wrap">
+          <a class="badge" href="https://github.com/kkodinsky/Every-Tongue" rel="noopener"><b>Open source</b><span>Free to use<span class="long">, or run it on your own server</span></span></a>
+          <h1>One speaker. Every language in the room.</h1>
+          <p class="lede">Live translation from your sound desk to every channel and every phone. For conferences, events and church services.</p>
+          <div class="actions">
+            <a class="btn btn-primary" href="/console">Set up your event</a>
+            <a class="btn btn-ghost" href="#how">See how it works</a>
           </div>
-          <div class="r">
-            <span class="k">Engine</span>
-            <span class="v">Real-time translation
-              <small>A laptop in the booth transcribes and translates as the speaker talks, with a
-              meter, an input gate, and an event log so the operator always knows it&rsquo;s working.</small>
-            </span>
+          <p class="sublinks">Here to listen? <a href="/listen">Enter your room code</a></p>
+        </div>
+
+        <!-- The hero object is the product: the operator console, running a
+             short labelled demo. Captions are filled for readers without JS. -->
+        <div class="stage">
+          <figure class="frame" data-loop aria-label="The operator console showing a short demonstration">
+            <div class="app">
+              <div class="app-top">
+                <span class="mast">Every Tongue <b>CLT-1</b></span>
+                <span class="app-tabs" aria-hidden="true"><span class="on">Live</span><span>Setup</span><span>Settings</span></span>
+                <span class="right">
+                  <span class="demo-label">Demo</span>
+                  <button class="toggle" type="button" data-loop-toggle aria-label="Pause the demo"><span class="when-running" aria-hidden="true">Pause</span><span class="when-held" aria-hidden="true">Play</span></button>
+                </span>
+              </div>
+              <div class="band">
+                <span class="tally">On air</span>
+                <span class="clock" id="clock">47:12</span>
+                <div class="health">
+                  <p id="health">English and Русский are being spoken.</p>
+                  <small>Auto-detected, into <span id="targets">English + Русский</span></small>
+                </div>
+              </div>
+              <div class="app-body">
+                <div class="loom">
+                  <div class="cap source"><span class="tag">Eesti · the speaker</span><span class="text" id="cap-et" lang="et">Tere tulemast. Täna kuulete seda oma keeles.</span></div>
+                  <div class="cap"><span class="tag" id="tag-1">English · ch 1</span><span class="text" id="cap-1">Welcome. Today you will hear this in your own language.</span></div>
+                  <div class="cap"><span class="tag" id="tag-2">Русский · ch 2</span><span class="text" id="cap-2" lang="ru">Добро пожаловать. Сегодня вы услышите это на своём языке.</span></div>
+                </div>
+                <div class="rail" aria-hidden="true">
+                  <div>
+                    <span class="stamp">Input</span>
+                    <div class="meter" id="meter"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                    <div class="ruler"><span>-60</span><span>-40</span><span>-20</span><span>-12</span><span>-6</span><span>0</span></div>
+                  </div>
+                  <div>
+                    <span class="stamp">Translation</span>
+                    <div class="feed"><span id="feed-1">English</span><span class="st">On air</span><span class="trace" data-trace></span></div>
+                    <div class="feed"><span id="feed-2">Русский</span><span class="st">On air</span><span class="trace" data-trace></span></div>
+                  </div>
+                  <div>
+                    <span class="stamp">Listeners</span>
+                    <div class="listeners"><div><b>24</b><small>on their phones</small></div><span class="code">KX7P4M</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </figure>
+        </div>
+      </section>
+
+      <section class="langs" aria-labelledby="langs-title">
+        <div class="wrap langs-head">
+          <h2 id="langs-title">21 languages, one speaker.</h2>
+          <p>Every listener picks theirs, and the whole page answers in it.</p>
+        </div>
+        <div class="marquee-wrap" id="marquee">
+          <div class="marquee">
+            <ul class="marquee-group">
+              <li class="chip"><small>English</small><span>Welcome</span></li>
+              <li class="chip"><small>Eesti keel</small><span lang="et">Tere tulemast</span></li>
+              <li class="chip"><small>Русский</small><span lang="ru">Добро пожаловать</span></li>
+              <li class="chip"><small>Українська</small><span lang="uk">Ласкаво просимо</span></li>
+              <li class="chip"><small>Latviešu</small><span lang="lv">Laipni lūdzam</span></li>
+              <li class="chip"><small>Lietuvių</small><span lang="lt">Sveiki atvykę</span></li>
+              <li class="chip"><small>Suomi</small><span lang="fi">Tervetuloa</span></li>
+              <li class="chip"><small>Svenska</small><span lang="sv">Välkommen</span></li>
+              <li class="chip"><small>Norsk</small><span lang="no">Velkommen</span></li>
+              <li class="chip"><small>Dansk</small><span lang="da">Velkommen</span></li>
+              <li class="chip"><small>Deutsch</small><span lang="de">Willkommen</span></li>
+            </ul>
+            <ul class="marquee-group" aria-hidden="true">
+              <li class="chip"><small>English</small><span>Welcome</span></li>
+              <li class="chip"><small>Eesti keel</small><span>Tere tulemast</span></li>
+              <li class="chip"><small>Русский</small><span>Добро пожаловать</span></li>
+              <li class="chip"><small>Українська</small><span>Ласкаво просимо</span></li>
+              <li class="chip"><small>Latviešu</small><span>Laipni lūdzam</span></li>
+              <li class="chip"><small>Lietuvių</small><span>Sveiki atvykę</span></li>
+              <li class="chip"><small>Suomi</small><span>Tervetuloa</span></li>
+              <li class="chip"><small>Svenska</small><span>Välkommen</span></li>
+              <li class="chip"><small>Norsk</small><span>Velkommen</span></li>
+              <li class="chip"><small>Dansk</small><span>Velkommen</span></li>
+              <li class="chip"><small>Deutsch</small><span>Willkommen</span></li>
+            </ul>
           </div>
-          <div class="r">
-            <span class="k">Out · ch 1</span>
-            <span class="v">First language
-              <small>To headset transmitters, a stream mix, or the hall — any channel of your interface.</small>
-            </span>
+          <div class="marquee rev">
+            <ul class="marquee-group">
+              <li class="chip"><small>Español</small><span lang="es">Bienvenido</span></li>
+              <li class="chip"><small>Português</small><span lang="pt">Bem-vindo</span></li>
+              <li class="chip"><small>Français</small><span lang="fr">Bienvenue</span></li>
+              <li class="chip"><small>Italiano</small><span lang="it">Benvenuto</span></li>
+              <li class="chip"><small>中文</small><span lang="zh">欢迎</span></li>
+              <li class="chip"><small>日本語</small><span lang="ja">ようこそ</span></li>
+              <li class="chip"><small>한국어</small><span lang="ko">환영합니다</span></li>
+              <li class="chip"><small>हिन्दी</small><span lang="hi">स्वागत है</span></li>
+              <li class="chip"><small>Bahasa Indonesia</small><span lang="id">Selamat datang</span></li>
+              <li class="chip"><small>Tiếng Việt</small><span lang="vi">Chào mừng</span></li>
+            </ul>
+            <ul class="marquee-group" aria-hidden="true">
+              <li class="chip"><small>Español</small><span>Bienvenido</span></li>
+              <li class="chip"><small>Português</small><span>Bem-vindo</span></li>
+              <li class="chip"><small>Français</small><span>Bienvenue</span></li>
+              <li class="chip"><small>Italiano</small><span>Benvenuto</span></li>
+              <li class="chip"><small>中文</small><span>欢迎</span></li>
+              <li class="chip"><small>日本語</small><span>ようこそ</span></li>
+              <li class="chip"><small>한국어</small><span>환영합니다</span></li>
+              <li class="chip"><small>हिन्दी</small><span>स्वागत है</span></li>
+              <li class="chip"><small>Bahasa Indonesia</small><span>Selamat datang</span></li>
+              <li class="chip"><small>Tiếng Việt</small><span>Chào mừng</span></li>
+            </ul>
           </div>
-          <div class="r">
-            <span class="k">Out · phones</span>
-            <span class="v">Listeners&rsquo; own phones
-              <small>On the venue wifi, they scan a QR code and hear their language in their own
-              earbuds &mdash; no app, no account, no headsets to hand out.</small>
-            </span>
+          <div class="marquee-ctl"><button class="toggle" type="button" id="marquee-toggle" aria-label="Pause the language list"><span class="when-running" aria-hidden="true">Pause</span><span class="when-held" aria-hidden="true">Play</span></button></div>
+        </div>
+      </section>
+
+      <section class="section" id="how" aria-labelledby="how-title">
+        <div class="wrap">
+          <div class="head">
+            <h2 id="how-title">Built for the sound desk, not the stage.</h2>
+            <p>A laptop at the desk takes an aux send and gives back translated audio. No new stage gear, no app for anyone to download.</p>
           </div>
-          <div class="r">
-            <span class="k">Out · ch 2</span>
-            <span class="v">Second language, simultaneously
-              <small>Two feeds run at once, each on its own output channel. The voice follows the
-              speaker&rsquo;s own &mdash; there is nothing to choose.</small>
-            </span>
+          <div class="bento">
+            <article class="tile t-wide">
+              <div>
+                <h3>It says when a language goes silent.</h3>
+                <p>Each language runs on one clock beside the speaker. When one stops while the speaker keeps talking, the console says which, in a sentence.</p>
+              </div>
+              <div class="viz" aria-hidden="true">
+                <div class="sentence"><span class="pill">Silent</span>Русский is translating, but no audio is coming out.</div>
+                <div class="rows">
+                  <div class="row"><span class="who">Speaker</span><span class="bars" data-bars="speaker"></span><span class="age">now</span></div>
+                  <div class="row feedrow"><span class="who">English</span><span class="bars" data-bars="ok"></span><span class="age">now</span></div>
+                  <div class="row feedrow"><span class="who">Русский</span><span class="bars" data-bars="gap"></span><span class="age bad">31s ago</span></div>
+                </div>
+              </div>
+            </article>
+            <article class="tile t-tall">
+              <div>
+                <h3>Phones, with no app.</h3>
+                <p>Listeners scan a code and hear their language in their own earbuds.</p>
+              </div>
+              <div class="viz" aria-hidden="true">
+                <div class="qr-wrap">
+                  <div class="qr"><svg viewBox="0 0 31 31"><path fill="#08090b" d="M1 1h1v1h-1zM2 1h1v1h-1zM3 1h1v1h-1zM4 1h1v1h-1zM5 1h1v1h-1zM6 1h1v1h-1zM7 1h1v1h-1zM9 1h1v1h-1zM10 1h1v1h-1zM12 1h1v1h-1zM13 1h1v1h-1zM14 1h1v1h-1zM15 1h1v1h-1zM17 1h1v1h-1zM18 1h1v1h-1zM19 1h1v1h-1zM23 1h1v1h-1zM24 1h1v1h-1zM25 1h1v1h-1zM26 1h1v1h-1zM27 1h1v1h-1zM28 1h1v1h-1zM29 1h1v1h-1zM1 2h1v1h-1zM7 2h1v1h-1zM11 2h1v1h-1zM12 2h1v1h-1zM13 2h1v1h-1zM14 2h1v1h-1zM15 2h1v1h-1zM16 2h1v1h-1zM18 2h1v1h-1zM20 2h1v1h-1zM23 2h1v1h-1zM29 2h1v1h-1zM1 3h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM5 3h1v1h-1zM7 3h1v1h-1zM10 3h1v1h-1zM11 3h1v1h-1zM12 3h1v1h-1zM13 3h1v1h-1zM15 3h1v1h-1zM18 3h1v1h-1zM19 3h1v1h-1zM20 3h1v1h-1zM23 3h1v1h-1zM25 3h1v1h-1zM26 3h1v1h-1zM27 3h1v1h-1zM29 3h1v1h-1zM1 4h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM5 4h1v1h-1zM7 4h1v1h-1zM9 4h1v1h-1zM10 4h1v1h-1zM11 4h1v1h-1zM19 4h1v1h-1zM23 4h1v1h-1zM25 4h1v1h-1zM26 4h1v1h-1zM27 4h1v1h-1zM29 4h1v1h-1zM1 5h1v1h-1zM3 5h1v1h-1zM4 5h1v1h-1zM5 5h1v1h-1zM7 5h1v1h-1zM9 5h1v1h-1zM10 5h1v1h-1zM12 5h1v1h-1zM13 5h1v1h-1zM18 5h1v1h-1zM19 5h1v1h-1zM23 5h1v1h-1zM25 5h1v1h-1zM26 5h1v1h-1zM27 5h1v1h-1zM29 5h1v1h-1zM1 6h1v1h-1zM7 6h1v1h-1zM9 6h1v1h-1zM12 6h1v1h-1zM13 6h1v1h-1zM17 6h1v1h-1zM20 6h1v1h-1zM21 6h1v1h-1zM23 6h1v1h-1zM29 6h1v1h-1zM1 7h1v1h-1zM2 7h1v1h-1zM3 7h1v1h-1zM4 7h1v1h-1zM5 7h1v1h-1zM6 7h1v1h-1zM7 7h1v1h-1zM9 7h1v1h-1zM11 7h1v1h-1zM13 7h1v1h-1zM15 7h1v1h-1zM17 7h1v1h-1zM19 7h1v1h-1zM21 7h1v1h-1zM23 7h1v1h-1zM24 7h1v1h-1zM25 7h1v1h-1zM26 7h1v1h-1zM27 7h1v1h-1zM28 7h1v1h-1zM29 7h1v1h-1zM9 8h1v1h-1zM10 8h1v1h-1zM11 8h1v1h-1zM14 8h1v1h-1zM16 8h1v1h-1zM17 8h1v1h-1zM18 8h1v1h-1zM19 8h1v1h-1zM20 8h1v1h-1zM21 8h1v1h-1zM1 9h1v1h-1zM5 9h1v1h-1zM7 9h1v1h-1zM8 9h1v1h-1zM9 9h1v1h-1zM10 9h1v1h-1zM11 9h1v1h-1zM14 9h1v1h-1zM18 9h1v1h-1zM19 9h1v1h-1zM21 9h1v1h-1zM22 9h1v1h-1zM23 9h1v1h-1zM24 9h1v1h-1zM25 9h1v1h-1zM26 9h1v1h-1zM29 9h1v1h-1zM4 10h1v1h-1zM10 10h1v1h-1zM12 10h1v1h-1zM13 10h1v1h-1zM14 10h1v1h-1zM15 10h1v1h-1zM17 10h1v1h-1zM18 10h1v1h-1zM19 10h1v1h-1zM21 10h1v1h-1zM22 10h1v1h-1zM23 10h1v1h-1zM24 10h1v1h-1zM25 10h1v1h-1zM26 10h1v1h-1zM27 10h1v1h-1zM28 10h1v1h-1zM29 10h1v1h-1zM2 11h1v1h-1zM3 11h1v1h-1zM4 11h1v1h-1zM5 11h1v1h-1zM6 11h1v1h-1zM7 11h1v1h-1zM13 11h1v1h-1zM17 11h1v1h-1zM19 11h1v1h-1zM21 11h1v1h-1zM22 11h1v1h-1zM24 11h1v1h-1zM25 11h1v1h-1zM29 11h1v1h-1zM1 12h1v1h-1zM2 12h1v1h-1zM3 12h1v1h-1zM4 12h1v1h-1zM6 12h1v1h-1zM12 12h1v1h-1zM15 12h1v1h-1zM18 12h1v1h-1zM19 12h1v1h-1zM21 12h1v1h-1zM23 12h1v1h-1zM24 12h1v1h-1zM26 12h1v1h-1zM28 12h1v1h-1zM29 12h1v1h-1zM1 13h1v1h-1zM2 13h1v1h-1zM4 13h1v1h-1zM7 13h1v1h-1zM8 13h1v1h-1zM9 13h1v1h-1zM11 13h1v1h-1zM14 13h1v1h-1zM15 13h1v1h-1zM16 13h1v1h-1zM17 13h1v1h-1zM18 13h1v1h-1zM20 13h1v1h-1zM21 13h1v1h-1zM24 13h1v1h-1zM28 13h1v1h-1zM1 14h1v1h-1zM2 14h1v1h-1zM4 14h1v1h-1zM5 14h1v1h-1zM10 14h1v1h-1zM13 14h1v1h-1zM18 14h1v1h-1zM19 14h1v1h-1zM23 14h1v1h-1zM24 14h1v1h-1zM25 14h1v1h-1zM26 14h1v1h-1zM27 14h1v1h-1zM28 14h1v1h-1zM29 14h1v1h-1zM3 15h1v1h-1zM4 15h1v1h-1zM5 15h1v1h-1zM7 15h1v1h-1zM10 15h1v1h-1zM14 15h1v1h-1zM15 15h1v1h-1zM16 15h1v1h-1zM18 15h1v1h-1zM19 15h1v1h-1zM21 15h1v1h-1zM26 15h1v1h-1zM27 15h1v1h-1zM29 15h1v1h-1zM2 16h1v1h-1zM4 16h1v1h-1zM10 16h1v1h-1zM11 16h1v1h-1zM12 16h1v1h-1zM13 16h1v1h-1zM14 16h1v1h-1zM16 16h1v1h-1zM17 16h1v1h-1zM18 16h1v1h-1zM21 16h1v1h-1zM23 16h1v1h-1zM28 16h1v1h-1zM29 16h1v1h-1zM2 17h1v1h-1zM4 17h1v1h-1zM6 17h1v1h-1zM7 17h1v1h-1zM8 17h1v1h-1zM11 17h1v1h-1zM14 17h1v1h-1zM18 17h1v1h-1zM20 17h1v1h-1zM22 17h1v1h-1zM28 17h1v1h-1zM1 18h1v1h-1zM3 18h1v1h-1zM5 18h1v1h-1zM8 18h1v1h-1zM9 18h1v1h-1zM10 18h1v1h-1zM14 18h1v1h-1zM15 18h1v1h-1zM17 18h1v1h-1zM18 18h1v1h-1zM19 18h1v1h-1zM22 18h1v1h-1zM23 18h1v1h-1zM24 18h1v1h-1zM25 18h1v1h-1zM26 18h1v1h-1zM28 18h1v1h-1zM29 18h1v1h-1zM3 19h1v1h-1zM5 19h1v1h-1zM7 19h1v1h-1zM9 19h1v1h-1zM10 19h1v1h-1zM11 19h1v1h-1zM12 19h1v1h-1zM13 19h1v1h-1zM17 19h1v1h-1zM18 19h1v1h-1zM21 19h1v1h-1zM23 19h1v1h-1zM24 19h1v1h-1zM25 19h1v1h-1zM27 19h1v1h-1zM29 19h1v1h-1zM4 20h1v1h-1zM5 20h1v1h-1zM6 20h1v1h-1zM8 20h1v1h-1zM9 20h1v1h-1zM12 20h1v1h-1zM15 20h1v1h-1zM18 20h1v1h-1zM19 20h1v1h-1zM20 20h1v1h-1zM21 20h1v1h-1zM22 20h1v1h-1zM23 20h1v1h-1zM28 20h1v1h-1zM29 20h1v1h-1zM1 21h1v1h-1zM2 21h1v1h-1zM3 21h1v1h-1zM7 21h1v1h-1zM9 21h1v1h-1zM11 21h1v1h-1zM13 21h1v1h-1zM14 21h1v1h-1zM15 21h1v1h-1zM16 21h1v1h-1zM18 21h1v1h-1zM20 21h1v1h-1zM21 21h1v1h-1zM22 21h1v1h-1zM23 21h1v1h-1zM24 21h1v1h-1zM25 21h1v1h-1zM26 21h1v1h-1zM29 21h1v1h-1zM9 22h1v1h-1zM10 22h1v1h-1zM13 22h1v1h-1zM20 22h1v1h-1zM21 22h1v1h-1zM25 22h1v1h-1zM29 22h1v1h-1zM1 23h1v1h-1zM2 23h1v1h-1zM3 23h1v1h-1zM4 23h1v1h-1zM5 23h1v1h-1zM6 23h1v1h-1zM7 23h1v1h-1zM9 23h1v1h-1zM10 23h1v1h-1zM14 23h1v1h-1zM15 23h1v1h-1zM16 23h1v1h-1zM17 23h1v1h-1zM20 23h1v1h-1zM21 23h1v1h-1zM23 23h1v1h-1zM25 23h1v1h-1zM26 23h1v1h-1zM27 23h1v1h-1zM29 23h1v1h-1zM1 24h1v1h-1zM7 24h1v1h-1zM11 24h1v1h-1zM13 24h1v1h-1zM14 24h1v1h-1zM18 24h1v1h-1zM19 24h1v1h-1zM20 24h1v1h-1zM21 24h1v1h-1zM25 24h1v1h-1zM1 25h1v1h-1zM3 25h1v1h-1zM4 25h1v1h-1zM5 25h1v1h-1zM7 25h1v1h-1zM9 25h1v1h-1zM10 25h1v1h-1zM11 25h1v1h-1zM12 25h1v1h-1zM14 25h1v1h-1zM16 25h1v1h-1zM18 25h1v1h-1zM20 25h1v1h-1zM21 25h1v1h-1zM22 25h1v1h-1zM23 25h1v1h-1zM24 25h1v1h-1zM25 25h1v1h-1zM26 25h1v1h-1zM28 25h1v1h-1zM29 25h1v1h-1zM1 26h1v1h-1zM3 26h1v1h-1zM4 26h1v1h-1zM5 26h1v1h-1zM7 26h1v1h-1zM13 26h1v1h-1zM14 26h1v1h-1zM15 26h1v1h-1zM16 26h1v1h-1zM17 26h1v1h-1zM20 26h1v1h-1zM22 26h1v1h-1zM24 26h1v1h-1zM28 26h1v1h-1zM1 27h1v1h-1zM3 27h1v1h-1zM4 27h1v1h-1zM5 27h1v1h-1zM7 27h1v1h-1zM11 27h1v1h-1zM13 27h1v1h-1zM14 27h1v1h-1zM15 27h1v1h-1zM16 27h1v1h-1zM18 27h1v1h-1zM19 27h1v1h-1zM20 27h1v1h-1zM21 27h1v1h-1zM22 27h1v1h-1zM26 27h1v1h-1zM27 27h1v1h-1zM28 27h1v1h-1zM29 27h1v1h-1zM1 28h1v1h-1zM7 28h1v1h-1zM15 28h1v1h-1zM16 28h1v1h-1zM18 28h1v1h-1zM21 28h1v1h-1zM26 28h1v1h-1zM28 28h1v1h-1zM29 28h1v1h-1zM1 29h1v1h-1zM2 29h1v1h-1zM3 29h1v1h-1zM4 29h1v1h-1zM5 29h1v1h-1zM6 29h1v1h-1zM7 29h1v1h-1zM9 29h1v1h-1zM10 29h1v1h-1zM11 29h1v1h-1zM14 29h1v1h-1zM18 29h1v1h-1zM21 29h1v1h-1zM22 29h1v1h-1zM23 29h1v1h-1zM24 29h1v1h-1zM25 29h1v1h-1zM26 29h1v1h-1zM28 29h1v1h-1z" /></svg></div>
+                  <ol class="steps-mini">
+                    <li><b>1</b>Scan</li>
+                    <li><b>2</b>Pick a language</li>
+                    <li><b>3</b>Start listening</li>
+                  </ol>
+                </div>
+              </div>
+            </article>
+            <article class="tile t-third">
+              <div>
+                <h3>Two languages, two channels.</h3>
+                <p>Each feed goes to its own output: headset transmitters, a stream mix, or the hall.</p>
+              </div>
+              <ul class="viz route" aria-hidden="true">
+                <li><span>English</span><svg><use href="#arrow" /></svg><span>Output ch 1</span></li>
+                <li><span>Русский</span><svg><use href="#arrow" /></svg><span>Output ch 2</span></li>
+                <li><span>Phones</span><svg><use href="#arrow" /></svg><span>Their pick</span></li>
+              </ul>
+            </article>
+            <article class="tile t-third">
+              <div>
+                <h3>Your words, kept right.</h3>
+                <p>Drop in a glossary of names, terms and scripture rules, sent to the translator every session.</p>
+              </div>
+              <div class="viz file" aria-hidden="true">
+                <span class="fn">glossary-church.md</span>
+                <b>grace</b> → arm · благодать<br />
+                <b>gospel</b> → evangeelium · Евангелие<br />
+                <b>prayer</b> → palve · молитва
+              </div>
+            </article>
+            <article class="tile t-third">
+              <div>
+                <h3>Run it from an iPad.</h3>
+                <p>Pair a phone or tablet as a remote, for the booth where the laptop is also running the slides.</p>
+              </div>
+              <div class="viz remote" aria-hidden="true">
+                <span class="tally">On air</span>
+                <span class="mini-clock">47:12</span>
+                <span class="rbtn">Hold</span>
+                <span class="rbtn end">End</span>
+              </div>
+            </article>
           </div>
         </div>
       </section>
 
-      <section>
-        <span class="microlabel">02 · Tested in real rooms</span>
-        <h2>Built for how live rooms actually sound.</h2>
-        <div class="evidence">
-          <div class="tile">
-            <!-- Truth rule: the console does not "handle" a second voice on its
-                 input — it notices, and says so. The fix is at the desk (an aux
-                 send carrying only the speaker's mic), and pretending otherwise
-                 would send an organizer into their first event expecting a thing the
-                 software does not do. See src/lib/interpreterBleed.ts. -->
-            <span class="state ok"><span class="dot"></span>Noticed</span>
-            <h3>Two voices on one send</h3>
-            <p>
-              Plenty of events already interpret in the room, speaker and interpreter taking
-              turns. If the interpreter&rsquo;s microphone ends up in the feed the console is given,
-              it translates both &mdash; so the console listens to what is arriving and says so on
-              the Live screen once the speech keeps switching alphabets. The fix is one aux send
-              at the desk, and now you find out within the first minutes, not from the audience.
-            </p>
+      <section class="section" aria-labelledby="yours-title">
+        <div class="wrap">
+          <div class="head center">
+            <h2 id="yours-title">Your key. Your desk. Your server.</h2>
+            <p>Every Tongue doesn't resell translation. You bring a Google AI key, and it bills to your own account.</p>
           </div>
-          <div class="tile">
-            <span class="state ok"><span class="dot"></span>Watched</span>
-            <h3>Silence gets noticed</h3>
-            <p>
-              The console&rsquo;s job is to make an unnoticed failure impossible: output telemetry,
-              per-feed state, and an event log answer &ldquo;is it still working?&rdquo; at a
-              glance, before anyone in the room wonders.
-            </p>
-          </div>
-          <div class="tile">
-            <span class="state ok"><span class="dot"></span>Yours</span>
-            <h3>Your room, your routing</h3>
-            <p>
-              Every feed goes to the channel you choose on your own interface. The operator sets an
-              input gate against a live meter, runs a test tone, and confirms routing before the
-              first word.
-            </p>
+          <div class="three">
+            <div class="card">
+              <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="M10.8 12.2 20 3M16 7l3 3M18 5l2 2" /></svg></div>
+              <h3>Your Google AI key</h3>
+              <p>Translation runs on Gemini Live and bills to your account. The key stays in your browser.</p>
+            </div>
+            <div class="card">
+              <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M4 12h16M4 17h7" /><circle cx="17" cy="7" r="2" /><circle cx="14" cy="17" r="2" /></svg></div>
+              <h3>Your sound desk</h3>
+              <p>Runs in Chrome or Edge beside your existing AV, on any interface. Audio is never recorded or stored.</p>
+            </div>
+            <div class="card">
+              <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1.5" /><rect x="3" y="13" width="18" height="7" rx="1.5" /><path d="M7 7.5h.01M7 16.5h.01" /></svg></div>
+              <h3>Your own server, if you like</h3>
+              <p>It's open source. Run it at home with one command, no hosting account needed.</p>
+              <div class="viz term" style="margin-top: 16px" aria-hidden="true"><span class="p">$ </span>npm run selfhost<br /><span class="c"># or</span><br /><span class="p">$ </span>docker compose up -d</div>
+            </div>
           </div>
         </div>
       </section>
 
-      <section>
-        <span class="microlabel">03 · Languages</span>
-        <h2>Whatever your audience speaks.</h2>
-        <div class="langs">
-          <div class="tile">
-            <span class="microlabel">The speaker speaks</span>
-            <p class="list">Eesti · Русский · Українська · English · Latviešu · Lietuvių</p>
-            <!-- There is no source-language setting anywhere in the console: the
-                 engine identifies the speaker as they talk. "Or let it detect"
-                 implied a choice that does not exist. -->
-            <p class="note">Detected as the speaker talks &mdash; there is no source language to set.</p>
-          </div>
-          <div class="tile">
-            <span class="microlabel">Listeners hear</span>
-            <p class="list">English · Русский · Українська · Eesti · Deutsch · Suomi · Svenska · Español · Français · and more</p>
-            <p class="note">Two simultaneous languages, each on its own output channel.</p>
+      <section class="cta" aria-labelledby="cta-title">
+        <div class="wrap">
+          <h2 id="cta-title">Ready at the desk before the first word.</h2>
+          <p>Set up in a few minutes, check it with a test tone, and go live.</p>
+          <div class="actions">
+            <a class="btn btn-primary" href="/console">Set up your event</a>
+            <a class="btn btn-ghost" href="mailto:__CONTACT_EMAIL__?subject=Every%20Tongue">Write to us</a>
           </div>
         </div>
       </section>
+    </main>
 
-      <footer class="close">
-        <span class="microlabel">Ready when you are</span>
-        <h2>Bring every listener into the same room.</h2>
-        <a class="button primary" href="/console">Set up your event</a>
-        <p class="fine">
-          Runs in Chrome or Edge alongside your existing AV setup · audio is never recorded or
-          stored. Questions first?
-          <a href="mailto:__CONTACT_EMAIL__?subject=Every%20Tongue">Write to us</a>.
-        </p>
-      </footer>
-    </div>
+    <footer>
+      <div class="wrap">
+        <a class="brand" href="/"><svg aria-hidden="true"><use href="#mark" /></svg>Every Tongue</a>
+        <nav aria-label="Footer">
+          <a href="/listen">Join a room</a>
+          <a href="/console">Open the console</a>
+          <a href="https://github.com/kkodinsky/Every-Tongue" rel="noopener">GitHub</a>
+        </nav>
+      </div>
+    </footer>
 
     <script>
       // The one orchestrated moment: the console types a short demonstration,
-      // not a recording. Clock ticks, the Estonian source types in, and the
-      // two output feeds rotate through the language roster each pass — tags,
-      // routing line, and renderings swap together, as if the operator
-      // reconfigured the feeds.
+      // not a recording. The Estonian source types in and the two feeds rotate
+      // through the roster each pass.
       const LINES = [
         {
           et: "Tere tulemast. Täna kuulete seda oma keeles.",
@@ -854,6 +604,8 @@ captions from a short demonstration, labeled Demo.
           sv: "Välkommen. Idag hör du det här på ditt eget språk.",
           es: "Bienvenido. Hoy lo oirás en tu propio idioma.",
           fr: "Bienvenue. Aujourd'hui, vous l'entendrez dans votre langue.",
+          ko: "환영합니다. 오늘은 여러분의 언어로 들으실 수 있습니다.",
+          ja: "ようこそ。今日はご自身の言語でお聞きいただけます。",
         },
         {
           et: "Igal keelel on oma kanal.",
@@ -865,6 +617,8 @@ captions from a short demonstration, labeled Demo.
           sv: "Varje språk har sin egen kanal.",
           es: "Cada idioma tiene su propio canal.",
           fr: "Chaque langue a son propre canal.",
+          ko: "언어마다 각자의 채널이 있습니다.",
+          ja: "言語ごとに専用のチャンネルがあります。",
         },
         {
           et: "Heli ei salvestata ega säilitata.",
@@ -876,38 +630,16 @@ captions from a short demonstration, labeled Demo.
           sv: "Ljudet spelas inte in och sparas inte.",
           es: "El audio no se graba ni se guarda.",
           fr: "Le son n'est ni enregistré ni conservé.",
+          ko: "음성은 녹음되거나 저장되지 않습니다.",
+          ja: "音声は録音も保存もされません。",
         },
       ];
+      const LANGS = { en: "English", ru: "Русский", uk: "Українська", de: "Deutsch", fi: "Suomi", sv: "Svenska", es: "Español", fr: "Français", ko: "한국어", ja: "日本語" };
+      const ROSTER = [["en", "ru"], ["ko", "ja"], ["de", "uk"], ["es", "fr"]];
 
-      // Native names, like a listener would pick them.
-      const LANGS = {
-        en: "English",
-        ru: "Русский",
-        uk: "Українська",
-        de: "Deutsch",
-        fi: "Suomi",
-        sv: "Svenska",
-        es: "Español",
-        fr: "Français",
-      };
-      // The roster the feeds cycle through, in the order an operator might
-      // have configured them.
-      const ROSTER = [
-        ["en", "ru"],
-        ["de", "fi"],
-        ["uk", "sv"],
-        ["es", "fr"],
-      ];
-
-      // Whatever language the visitor arrives in leads the rotation: a German
-      // organizer should find Deutsch in the first frame, not seven seconds and
-      // one pass later, having already concluded this does English and
-      // Russian. `?lang=de` is the deterministic form, for a link sent to a
-      // particular organizer; the browser's own preference is the fallback, and
-      // it is a preference rather than a location — plenty of German speakers
-      // browse in English. So this only ever *reorders* the roster. Every
-      // language still comes round, and a wrong guess costs the visitor one
-      // pass instead of hiding their language behind three.
+      // Whatever language the visitor arrives in leads the rotation. `?lang=de`
+      // is the deterministic form; the browser's own preference is the
+      // fallback. This only ever reorders the roster.
       const baseLanguage = (code) => code.toLowerCase().split(/[-_]/)[0];
       const leadLanguage = () => {
         const asked = new URLSearchParams(location.search).get("lang");
@@ -915,80 +647,209 @@ captions from a short demonstration, labeled Demo.
         for (const code of wanted) {
           if (!code) continue;
           const base = baseLanguage(code);
-          // English already leads the default roster; anything we can't speak
-          // falls through to the next preference the browser offered.
           if (base === "en") return null;
-          // Own properties only: `in` walks the prototype, so `?lang=constructor`
-          // resolved to Object's constructor and the demo threw on first paint.
-          // The long form rather than Object.hasOwn, which is ES2022 and throws
-          // on Safari before 15.4 — a visitor's older iPhone opening the
-          // landing page would lose the whole demo to the fix for a hostile URL.
+          // Own properties only: `in` walks the prototype (`?lang=constructor`
+          // threw on first paint). The long form rather than Object.hasOwn,
+          // which throws on Safari before 15.4.
           if (Object.prototype.hasOwnProperty.call(LANGS, base)) return base;
         }
         return null;
       };
-
       const lead = leadLanguage();
       const PAIRS = lead ? [[lead, "en"], ...ROSTER] : ROSTER;
+      const $ = (id) => document.getElementById(id);
+      const et = $("cap-et");
+      const out1 = $("cap-1");
+      const out2 = $("cap-2");
 
-      const et = document.getElementById("cap-et");
-      const out1 = document.getElementById("cap-1");
-      const out2 = document.getElementById("cap-2");
-      const tag1 = document.getElementById("tag-1");
-      const tag2 = document.getElementById("tag-2");
-      const targets = document.getElementById("targets");
-      const clock = document.getElementById("clock");
-      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      // Static drawings in the bento: bar heights from a fixed pattern, so the
+      // page looks the same on every load.
+      const pattern = (i, seed) => 30 + ((Math.sin(i * 1.7 + seed) + Math.sin(i * 0.53 + seed * 2)) * 0.25 + 0.5) * 70;
+      document.querySelectorAll("[data-bars]").forEach((row, r) => {
+        const kind = row.dataset.bars;
+        for (let i = 0; i < 48; i++) {
+          const bar = document.createElement("i");
+          const pause = i >= 14 && i <= 16;
+          if (kind === "gap" && i >= 30) bar.className = "gap";
+          bar.style.height = pause ? "6%" : `${pattern(i, r + 1)}%`;
+          row.appendChild(bar);
+        }
+      });
+      document.querySelectorAll("[data-trace]").forEach((row, r) => {
+        for (let i = 0; i < 36; i++) {
+          const bar = document.createElement("i");
+          bar.style.height = `${pattern(i, r + 4) * 0.9}%`;
+          row.appendChild(bar);
+        }
+      });
 
-      const setPair = ([a, b]) => {
-        tag1.textContent = `${LANGS[a]} · ch 1`;
-        tag2.textContent = `${LANGS[b]} · ch 2`;
-        targets.textContent = `${LANGS[a]} + ${LANGS[b]}`;
+      // The card never changes height while it types: each caption row and the
+      // health lines reserve the height of their longest text at this width.
+      const reserve = () => {
+        const fit = (node, texts) => {
+          const keep = node.textContent;
+          node.style.minHeight = "";
+          let tallest = 0;
+          for (const t of texts) {
+            node.textContent = t;
+            tallest = Math.max(tallest, node.getBoundingClientRect().height);
+          }
+          node.textContent = keep;
+          node.style.minHeight = `${Math.ceil(tallest)}px`;
+        };
+        const codes = Object.keys(LANGS);
+        fit(et, LINES.map((l) => l.et));
+        const outs = LINES.flatMap((l) => codes.map((c) => l[c]));
+        fit(out1, outs);
+        fit(out2, outs);
+        fit($("health"), PAIRS.map(([a, b]) => `${LANGS[a]} and ${LANGS[b]} are being spoken.`));
+        const targets = $("targets");
+        const via = targets.parentElement;
+        const keepTargets = targets.textContent;
+        via.style.minHeight = "";
+        let tallest = 0;
+        for (const [x, y] of PAIRS) {
+          targets.textContent = `${LANGS[x]} + ${LANGS[y]}`;
+          tallest = Math.max(tallest, via.getBoundingClientRect().height);
+        }
+        targets.textContent = keepTargets;
+        via.style.minHeight = `${Math.ceil(tallest)}px`;
       };
 
+      const setPair = ([a, b]) => {
+        $("tag-1").textContent = `${LANGS[a]} · ch 1`;
+        $("tag-2").textContent = `${LANGS[b]} · ch 2`;
+        $("targets").textContent = `${LANGS[a]} + ${LANGS[b]}`;
+        $("feed-1").textContent = LANGS[a];
+        $("feed-2").textContent = LANGS[b];
+        $("health").textContent = `${LANGS[a]} and ${LANGS[b]} are being spoken.`;
+        out1.lang = a;
+        out2.lang = b;
+      };
+
+      const nav = $("nav");
+      const onScroll = () => nav.classList.toggle("scrolled", scrollY > 8);
+      addEventListener("scroll", onScroll, { passive: true });
+      onScroll();
+
+      reserve();
+      // Only a change of width can rewrap a line; a phone's address bar
+      // showing and hiding changes the height alone.
+      let resizeFrame = 0;
+      let lastWidth = innerWidth;
+      addEventListener("resize", () => {
+        if (innerWidth === lastWidth) return;
+        lastWidth = innerWidth;
+        cancelAnimationFrame(resizeFrame);
+        resizeFrame = requestAnimationFrame(reserve);
+      });
+      document.fonts?.ready.then(reserve);
+
+      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+      // The language marquee pauses on hover and focus (CSS) and with its button.
+      const marquee = $("marquee");
+      const marqueeToggle = $("marquee-toggle");
+      marqueeToggle.addEventListener("click", () => {
+        const held = marquee.classList.toggle("paused");
+        marqueeToggle.classList.toggle("is-held", held);
+        marqueeToggle.setAttribute("aria-label", held ? "Play the language list" : "Pause the language list");
+      });
+
+      // The demo runs only while it is on screen, and holds while it is
+      // hovered or focused (a reader is reading it) or paused with its button.
+      // Pressing Play overrides the hover and focus hold until the pointer and
+      // focus have left the demo. Under reduced motion it holds one frame.
+      const demo = document.querySelector("[data-loop]");
+      const toggle = demo.querySelector("[data-loop-toggle]");
+      const state = { seen: false, hover: false, focus: false, played: false, held: reduced };
+      const running = () => state.seen && !state.held && (state.played || (!state.hover && !state.focus));
+
       if (reduced) {
-        // Reads the lead pair like everyone else: a visitor who asked for less
-        // motion still gets their own language, not the roster's first entry.
         const [a, b] = PAIRS[0];
         setPair(PAIRS[0]);
         et.textContent = LINES[0].et;
         out1.textContent = LINES[0][a];
         out2.textContent = LINES[0][b];
+        [...$("meter").children].slice(0, 8).forEach((el) => el.classList.add("lit"));
       } else {
-        // Elapsed clock, like the console's: tabular digits, no jitter.
         let seconds = 47 * 60 + 12;
-        setInterval(() => {
-          seconds += 1;
-          const m = String(Math.floor(seconds / 60)).padStart(2, "0");
-          const s = String(seconds % 60).padStart(2, "0");
-          clock.textContent = `${m}:${s}`;
-        }, 1000);
-
         let i = 0;
-        const type = (node, text, done) => {
-          let n = 0;
-          node.textContent = "";
-          const tick = () => {
-            n += 2;
-            node.textContent = text.slice(0, n);
-            if (n < text.length) setTimeout(tick, 34);
-            else done && done();
-          };
-          tick();
+        let queue = [];
+        let timer = null;
+        let speaking = false;
+
+        const step = () => {
+          timer = null;
+          if (!running()) return;
+          if (!queue.length) queue = plan();
+          const [delay, fn] = queue.shift();
+          fn();
+          timer = setTimeout(step, delay);
         };
-        const cycle = () => {
+        const typeSteps = (node, text) => {
+          const steps = [[0, () => { node.textContent = ""; node.classList.add("open"); }]];
+          for (let n = 2; n < text.length + 2; n += 2) steps.push([34, () => { node.textContent = text.slice(0, n); }]);
+          steps.push([0, () => node.classList.remove("open")]);
+          return steps;
+        };
+        const plan = () => {
           const line = LINES[i % LINES.length];
           const pair = PAIRS[i % PAIRS.length];
           i += 1;
-          setPair(pair);
-          out1.textContent = "";
-          out2.textContent = "";
-          type(et, line.et, () => {
-            setTimeout(() => type(out1, line[pair[0]]), 420);
-            setTimeout(() => type(out2, line[pair[1]], () => setTimeout(cycle, 4200)), 980);
-          });
+          return [
+            [0, () => { setPair(pair); out1.textContent = ""; out2.textContent = ""; speaking = true; }],
+            ...typeSteps(et, line.et),
+            [420, () => { speaking = false; }],
+            ...typeSteps(out1, line[pair[0]]),
+            [300, () => {}],
+            ...typeSteps(out2, line[pair[1]]),
+            [4200, () => {}],
+          ];
         };
-        cycle();
+        setInterval(() => {
+          if (!running()) return;
+          seconds += 1;
+          const m = String(Math.floor(seconds / 60)).padStart(2, "0");
+          const s = String(seconds % 60).padStart(2, "0");
+          $("clock").textContent = `${m}:${s}`;
+        }, 1000);
+
+        // The meter reports the demo speaker: lit while source words type,
+        // falling to nothing in the pause between lines.
+        const bars = [...$("meter").children];
+        setInterval(() => {
+          if (!running()) return;
+          const n = speaking ? 7 + Math.floor(Math.random() * 4) : 0;
+          bars.forEach((el, k) => {
+            el.classList.toggle("lit", k < n);
+            el.classList.toggle("hot", k >= 10 && k < n);
+          });
+        }, 110);
+
+        const sync = () => {
+          // The button names what pressing it does now, so a demo held by
+          // hover or focus offers Play.
+          const on = running();
+          toggle.classList.toggle("is-held", !on);
+          toggle.setAttribute("aria-label", on ? "Pause the demo" : "Play the demo");
+          if (on && timer === null) step();
+        };
+        toggle.addEventListener("click", () => {
+          const on = running();
+          state.held = on;
+          state.played = !on;
+          sync();
+        });
+        [["pointerenter", "hover", true], ["pointerleave", "hover", false], ["focusin", "focus", true], ["focusout", "focus", false]].forEach(([t, k, v]) =>
+          demo.addEventListener(t, (e) => {
+            if (k === "focus" && !v && demo.contains(e.relatedTarget)) return;
+            state[k] = v;
+            if (!state.hover && !state.focus) state.played = false;
+            sync();
+          }),
+        );
+        new IntersectionObserver(([e]) => { state.seen = e.isIntersecting; sync(); }).observe(demo);
       }
     </script>
   </body>
