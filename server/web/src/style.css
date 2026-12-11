@@ -95,12 +95,13 @@ body {
    stamp names the section, one line of prose explains it, and the controls
    carry the rest.
 
-   Five sections stacked in the order an operator comes to do things
-   (Languages, Sound, Phones & QR code, Account & key, Remote control), with a
-   sticky index of their names down the left edge (2026-12-11). Inside a
-   section, two columns carry the density — the old 2×2 grid left one
-   quadrant nearly empty beside a long one. Inputs stay capped at 420px, so
-   nothing stretches to the viewport. */
+   Five sections stacked (Account & key, Languages, Sound, Phones & QR code,
+   Remote control), with a sticky index of their names down the left edge
+   that marks the section in view (2026-12-11). Inside a section, two columns
+   carry the density, and every control in a column runs to the column's
+   edge, so the right edges line up down the page instead of stopping at a
+   different width per control type. Spacing is on a 4px grid: 8 inside a
+   field, 20 between fields, 24 around a section. */
 .settings-layout {
   display: grid;
   grid-template-columns: 188px minmax(0, 1fr);
@@ -118,21 +119,34 @@ body {
   list-style: none;
   margin: 0;
   padding: 0;
+  display: grid;
+  gap: 2px;
 }
 
+/* Where you are is a flame bar on the hairline — the caret's mark, the one
+   place the index spends colour. Hover is a surface step, not a colour. */
 .settings-index a {
   display: block;
-  padding: 7px 16px 7px 18px;
+  padding: 8px 16px 8px 22px;
+  margin-left: -1px;
   border-left: 2px solid transparent;
-  font: 500 13px/1.35 var(--font-sans);
+  font: 500 13px/1.4 var(--font-sans);
   color: var(--muted);
   text-decoration: none;
-  transition: color var(--t-state) var(--ease-out);
+  transition:
+    color var(--t-state) var(--ease-out),
+    background-color var(--t-state) var(--ease-out),
+    border-color var(--t-state) var(--ease-out);
 }
 
 .settings-index a:hover {
   color: var(--text);
-  border-left-color: var(--hairline-strong);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.settings-index a[aria-current] {
+  color: var(--text);
+  border-left-color: var(--accent);
 }
 
 .settings-index a:focus-visible {
@@ -141,7 +155,7 @@ body {
 }
 
 .settings-section {
-  padding: 18px 22px 20px;
+  padding: 20px 24px 24px;
   /* The index scrolls a section to the top; the masthead is sticky over it. */
   scroll-margin-top: 76px;
 }
@@ -149,48 +163,165 @@ body {
 .settings-cols {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 36px;
+  gap: 0 40px;
   align-items: start;
 }
 
+/* A section with one job keeps it to the width of one column. */
+.settings-single {
+  max-width: calc(50% - 20px);
+}
+
+/* The feeds share the columns' grid, so feed 2 lines up with the controls
+   under it, and an unticked feed holds its full height as a slot that is
+   switched off rather than shrinking to a stub. */
 .settings-section .feed-grid {
-  align-items: start;
-  margin-bottom: 18px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 40px;
+  margin-bottom: 24px;
+}
+
+.settings-section .feed.tile {
+  margin-top: 0;
+  padding: 16px;
+  border-radius: var(--radius-card);
+}
+
+.settings-section .feed-title,
+.settings-section .feed-toggle {
+  font-weight: 500;
+  margin: 0 0 16px;
+}
+
+.settings-section .feed .field:last-child {
+  margin-bottom: 0;
+}
+
+/* An unticked feed is an empty slot on the panel: the tile keeps its place
+   and size, but drops its surface to a dashed hairline. */
+.settings-section .feed.tile:has(.feed-off:not([style*="none"])) {
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--hairline-strong);
+}
+
+.feed-off {
+  margin: 0;
+  font: 400 13px/1.5 var(--font-sans);
+  color: var(--dim-text);
 }
 
 /* Settings' own reading sizes. The stamps are what an operator scans for, so
    they take the readable muted ink here rather than --dim; hints are read,
-   so they clear 4.5:1 at a size that can be read from the desk. */
+   so they clear 4.5:1 at a size that can be read from the desk. Three sizes
+   carry the prose: 14 for a section's line, 13 for labels and hints, 12 for
+   the More switch and captions. */
 .settings-section > .silkscreen {
   font-size: 11px;
   color: var(--muted);
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .settings-section .section-hint {
-  margin: 0 0 16px;
-  font-size: 13px;
+  margin: 0 0 20px;
+  font-size: 14px;
+}
+
+.settings-section .field {
+  margin-bottom: 20px;
+}
+
+.settings-section .field label {
+  margin-bottom: 8px;
 }
 
 .settings-section .hint {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--muted);
+  margin-top: 8px;
+}
+
+.settings-section .field select,
+.settings-section .field input[type="password"],
+.settings-section .field input[type="text"],
+.settings-section .field input[type="email"],
+.settings-section input[type="range"],
+.settings-section .glossary-drop,
+.settings-section .switch-row {
+  max-width: none;
+}
+
+.settings-section input[type="number"] {
+  max-width: 96px;
+}
+
+.settings-section .switch-row {
+  margin: 0;
+  padding: 16px;
+  gap: 16px;
+}
+
+.settings-section .switch-title {
+  font-weight: 500;
 }
 
 .settings-section .switch-hint {
   font-size: 13px;
 }
 
-.settings-section .switch-row {
-  margin-bottom: 0;
-}
-
 .switch-block {
-  margin-bottom: 16px;
+  margin-bottom: 20px;
 }
 
-.switch-block > .more {
-  margin-left: 16px;
+/* Settings' small actions are real buttons, a step quieter than the
+   primary: the raised control surface with a hairline, at a compact height.
+   As bare text they floated off the label column and read as captions. */
+.settings-section button.subtle {
+  padding: 7px 14px;
+  background: var(--panel-2);
+  border-color: var(--hairline-strong);
+  color: var(--text);
+  box-shadow: inset 0 1px 0 var(--edge-light);
+}
+
+.settings-section button.subtle:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+
+/* Only a row with a button showing takes space: the glossary's
+   Download/Clear row is empty until a glossary is loaded. */
+.settings-section .row:has(> button:not([style*="none"])) {
+  margin-top: 12px;
+  margin-bottom: 20px;
+}
+
+.settings-section .field + .row {
+  margin-top: -8px;
+}
+
+.settings-section .glossary-drop {
+  padding: 20px 16px;
+}
+
+/* The two wifi strings sit side by side, each named by a small caption —
+   the field's own label belongs to the network name (linkFieldLabels), and
+   the password names itself to assistive tech. */
+.wifi-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.field-caption {
+  display: block;
+  font: 400 12px/1.4 var(--font-sans);
+  color: var(--dim-text);
+  margin-bottom: 4px;
+}
+
+/* The relay fact qualifies the switch above it, so it hangs from the row. */
+.relay-note {
+  margin-top: 8px;
 }
 
 /* Links in the console's own ink, underlined in the flame — never browser blue. */
@@ -207,14 +338,14 @@ body {
 
 /* A section-wide "More" sits between the section's line and its controls. */
 .settings-section > .more {
-  margin: -10px 0 14px;
+  margin: -12px 0 20px;
 }
 
 /* The rest of a hint, folded. Quiet until asked: a small "More" in the
    readable dim, the detail in the same hint type once open. */
 .more {
   margin-top: 4px;
-  font: 400 12.5px/1.5 var(--font-sans);
+  font: 400 13px/1.5 var(--font-sans);
   color: var(--muted);
   max-width: 560px;
 }
@@ -225,7 +356,7 @@ body {
   cursor: pointer;
   color: var(--dim-text);
   font-size: 12px;
-  padding: 1px 0;
+  padding: 2px 0;
 }
 
 .more > summary::-webkit-details-marker {
@@ -252,9 +383,17 @@ body {
 }
 
 .more-body {
-  padding: 2px 0 2px 12px;
+  padding: 0 0 0 12px;
   border-left: 1px solid var(--hairline-strong);
-  margin: 4px 0 2px 4px;
+  margin: 4px 0 4px 4px;
+}
+
+.more-body p {
+  margin: 0;
+}
+
+.more-body p + p {
+  margin-top: 8px;
 }
 
 /* "Pair a device" is a deliberate act behind a closed disclosure (it reveals
@@ -263,7 +402,7 @@ body {
   list-style: none;
   cursor: pointer;
   display: inline-block;
-  margin-top: 6px;
+  margin-top: 8px;
   font: 500 13px/1.4 var(--font-sans);
   color: var(--text);
 }
@@ -311,11 +450,20 @@ body {
 }
 
 @media (max-width: 1180px) {
-  .settings-cols {
+  .settings-cols,
+  .settings-section .feed-grid {
     grid-template-columns: 1fr;
   }
   .settings-col + .settings-col {
-    margin-top: 14px;
+    margin-top: 0;
+  }
+  .settings-single {
+    max-width: none;
+  }
+  .settings-cols,
+  .settings-section .feed-grid,
+  .settings-single {
+    max-width: 640px;
   }
 }
 
@@ -326,20 +474,25 @@ body {
   .settings-index {
     border-right: none;
     border-bottom: 1px solid var(--hairline);
-    padding: 8px 10px;
+    padding: 8px 12px;
   }
   .settings-index ul {
     position: static;
     display: flex;
     flex-wrap: wrap;
-    gap: 2px 4px;
+    gap: 4px;
   }
   .settings-index a {
+    margin-left: 0;
     border-left: none;
-    padding: 6px 8px;
+    border-bottom: 2px solid transparent;
+    padding: 8px;
   }
-  .settings-index a:hover {
-    border-left-color: transparent;
+  .settings-index a[aria-current] {
+    border-bottom-color: var(--accent);
+  }
+  .settings-section {
+    padding: 20px 16px 24px;
   }
 }
 
