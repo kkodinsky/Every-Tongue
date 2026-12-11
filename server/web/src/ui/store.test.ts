@@ -5,13 +5,16 @@ import { hasStringsFor } from "../lib/listenerStrings";
 import { ON_DEMAND_GRACE_MS } from "../lib/onDemand";
 import type { ChannelHandle } from "./store";
 import { AppStore } from "./store";
-import { fakeStorage, offlineSignal, silentRouter } from "./testing/fakes";
+import { fakeStorage, offlineSignal, silentRouter, stopStoresAfterEach } from "./testing/fakes";
 import { LOG_TAIL } from "../lib/remoteProtocol";
 import { SignalClient } from "../lib/signaling";
 import { encodeOutputSpec, formatOutputSpec, type OutputSpec } from "../lib/outputChannels";
 import { TEST_TONE_SECONDS } from "../lib/testTone";
 import { Account } from "../lib/account";
 import { storedEvents, type HeldEvent } from "../lib/eventOutbox";
+
+// No session or control room outlives the test that opened it.
+stopStoresAfterEach();
 
 // A hand-drivable channel: the store only reads these fields and calls these
 // methods, so this stands in for TranslationChannel without a peer connection.

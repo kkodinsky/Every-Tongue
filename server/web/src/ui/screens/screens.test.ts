@@ -4,9 +4,12 @@ import { Settings } from "../../lib/settings";
 import { CONTACT_EMAIL } from "../../lib/site";
 import { AppStore, type ChannelHandle } from "../store";
 import { SignalClient } from "../../lib/signaling";
-import { fakeStorage, offlineSignal, silentRouter } from "../testing/fakes";
+import { fakeStorage, offlineSignal, silentRouter, stopStoresAfterEach } from "../testing/fakes";
 import { LiveScreen, RESTART_CONFIRM_MIN_MS, RESTART_CONFIRM_MS } from "./liveScreen";
 import { PAIRING_SHOWN_MS, SettingsScreen } from "./settingsScreen";
+
+// No session or control room outlives the test that opened it.
+stopStoresAfterEach();
 
 class FakeChannel implements ChannelHandle {
   state: ChannelHandle["state"] = { kind: "live" };
