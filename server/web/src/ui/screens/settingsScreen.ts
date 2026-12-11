@@ -70,6 +70,7 @@ const SECTIONS = [
 /// How long the page must be still before an index click's scroll counts as
 /// settled, where the browser has no `scrollend` event to say so.
 const SCROLL_SETTLE_MS = 150;
+const RELEASE_EVENTS = ["wheel", "touchstart", "pointerdown"] as const;
 
 export class SettingsScreen implements Screen {
   private readonly meter = new VuMeter();
@@ -149,6 +150,10 @@ export class SettingsScreen implements Screen {
     this.pinnedSection = null;
     this.markCurrentSection();
   };
+  /// A hand on the page — a wheel, a touch, a press (which is also how a
+  /// scrollbar drag begins) — ends a click's hold at once, without waiting
+  /// for the click's scroll to settle.
+  private readonly release = (): void => this.settle();
   private readonly onScroll = (): void => {
     // Still moving: push the settle back. `scrollend`, where the browser has
     // it, settles sooner and exactly.
@@ -1052,6 +1057,9 @@ export class SettingsScreen implements Screen {
     window.addEventListener("scroll", this.onScroll, { passive: true });
     window.addEventListener("resize", this.onScroll, { passive: true });
     window.addEventListener("scrollend", this.settle);
+    for (const type of RELEASE_EVENTS) {
+      window.addEventListener(type, this.release, { passive: true });
+    }
     this.markCurrentSection();
     this.update();
   }
@@ -1549,6 +1557,7 @@ export class SettingsScreen implements Screen {
     window.removeEventListener("scroll", this.onScroll);
     window.removeEventListener("resize", this.onScroll);
     window.removeEventListener("scrollend", this.settle);
+    for (const type of RELEASE_EVENTS) window.removeEventListener(type, this.release);
     if (this.settleTimer !== null) clearTimeout(this.settleTimer);
     this.settleTimer = null;
     this.pinnedSection = null;
