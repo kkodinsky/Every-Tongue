@@ -141,7 +141,14 @@ const setupFeeds = need("setupFeeds");
 const setupAddLang = need<HTMLSelectElement>("setupAddLang");
 const setupAdd = need<HTMLButtonElement>("setupAdd");
 /// One row per feed the console lists, rebuilt when the count changes.
-let setupFeedRows: { lang: HTMLSelectElement; out: HTMLSelectElement; remove: HTMLButtonElement }[] = [];
+let setupFeedRows: {
+  lang: HTMLSelectElement;
+  out: HTMLSelectElement;
+  remove: HTMLButtonElement;
+  /// The language the row was last drawn with: Remove names it, so the
+  /// console refuses a second tap that would land on the next feed.
+  language: string;
+}[] = [];
 /// How many feeds the console listed in the last snapshot: an added feed is
 /// named by the index one past the end.
 let setupFeedCount = 0;
@@ -880,8 +887,11 @@ function renderSetup(snapshot: RemoteSnapshot): void {
       remove.textContent = "Remove";
       pick(lang, () => ({ do: "feed", slot, lang: lang.value }));
       pick(out, () => ({ do: "feed", slot, output: out.value }));
-      remove.addEventListener("click", () => send({ do: "feed", slot, enabled: false }));
-      return { lang, out, remove };
+      const row = { lang, out, remove, language: "" };
+      remove.addEventListener("click", () =>
+        send({ do: "feed", slot, enabled: false, lang: row.language }),
+      );
+      return row;
     });
     setupFeeds.replaceChildren(
       ...setupFeedRows.map((row, slot) => {
@@ -897,6 +907,7 @@ function renderSetup(snapshot: RemoteSnapshot): void {
   }
   feeds.forEach((slot, i) => {
     const row = setupFeedRows[i]!;
+    row.language = slot.language;
     const taken = new Set(feeds.filter((_, j) => j !== i).map((f) => f.language));
     const languages = GEMINI_TARGETS.filter((t) => !taken.has(t.code)).map((t) => ({
       value: t.code,

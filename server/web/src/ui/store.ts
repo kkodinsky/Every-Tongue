@@ -2622,19 +2622,24 @@ export class AppStore {
         const adding = cmd.slot === feeds.length;
         const feed = feeds[cmd.slot];
         if (!feed && !adding) return "no such feed";
+        // A removal names the language it means as well as the place, and is
+        // refused if the place now holds another: positions shift on every
+        // removal, so a double tap on Remove would otherwise take two feeds.
+        if (cmd.enabled === false) {
+          if (!feed) return "no such feed";
+          if (cmd.lang === undefined) return "say which language to remove";
+          if (feed.targetLanguage !== cmd.lang) return "that feed has changed — look again and retry";
+          feeds.splice(cmd.slot, 1);
+          this.settings.feeds = feeds;
+          this.emit();
+          return null;
+        }
         if (cmd.lang !== undefined && !isGeminiTarget(cmd.lang)) {
           return "this build does not speak that language";
         }
         if (cmd.output !== undefined) {
           const offered = outputChannelOptions(this.outputChannelCount).map((o) => o.value);
           if (!offered.includes(cmd.output)) return "the output device has no such channel";
-        }
-        if (cmd.enabled === false) {
-          if (!feed) return "no such feed";
-          feeds.splice(cmd.slot, 1);
-          this.settings.feeds = feeds;
-          this.emit();
-          return null;
         }
         const language =
           cmd.lang ??

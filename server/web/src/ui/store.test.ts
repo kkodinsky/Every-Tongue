@@ -1327,8 +1327,15 @@ describe("AppStore — the paired remote", () => {
       expect(store.applyRemoteCommand({ do: "feed", slot: 3, enabled: true, lang: "en" })).toBe(
         "that language is already a feed",
       );
-      // Off removes.
-      expect(store.applyRemoteCommand({ do: "feed", slot: 1, enabled: false })).toBeNull();
+      // Off removes — the feed it names, and only while it still speaks it, so
+      // a double tap on Remove cannot take the next feed too.
+      expect(store.applyRemoteCommand({ do: "feed", slot: 1, enabled: false })).toBe(
+        "say which language to remove",
+      );
+      expect(store.applyRemoteCommand({ do: "feed", slot: 1, enabled: false, lang: "ko" })).toBeNull();
+      expect(store.applyRemoteCommand({ do: "feed", slot: 1, enabled: false, lang: "ko" })).toBe(
+        "that feed has changed — look again and retry",
+      );
       expect(settings.feeds.map((f) => f.targetLanguage)).toEqual(["en", "ja"]);
       expect(store.applyRemoteCommand({ do: "feed", slot: 5, lang: "ru" })).toBe("no such feed");
     });

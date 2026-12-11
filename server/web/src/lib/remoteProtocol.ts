@@ -36,7 +36,8 @@ import type { FeedView, OutputTelemetry } from "./consoleView";
 ///
 /// 2 (2026-12-11): `setup.slots` is the desk's list of languages, every entry
 /// enabled, and a `feed` command's `slot` indexes that list — `enabled: false`
-/// removes a feed and the index one past the end adds one. A version-1 page
+/// with `lang` removes that feed if it still speaks `lang`, and the index one
+/// past the end adds one. A version-1 page
 /// would read a list of three as two slots and toggle the wrong thing.
 export const REMOTE_PROTOCOL_VERSION = 2;
 
