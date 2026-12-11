@@ -218,7 +218,9 @@ class App {
     if (this.notesAutoShown || this.notesOverlay) return;
     if (this.gate.blocks) return;
     if (!this.store.canOperate) return;
-    if (this.store.channel?.isActive) return;
+    // A session that is open, not only a first feed that is up: with that
+    // feed failed and retrying, the service is still running.
+    if (this.store.sessionOpen) return;
     if (!hasUnreadNotes(this.store.settings.notesSeenDate)) return;
     this.notesAutoShown = true;
     this.showNotes();
