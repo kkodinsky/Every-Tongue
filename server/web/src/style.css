@@ -160,6 +160,13 @@ body {
   outline: none;
 }
 
+/* Arrived at from the keyboard: a thin flame rule inside the section's edge,
+   so the jump is visible. A mouse click shows nothing beyond the index. */
+.settings-section:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
 .settings-section {
   padding: 20px 24px 24px;
   /* The index scrolls a section to the top; the masthead is sticky over it. */
@@ -294,7 +301,10 @@ body {
   border-color: var(--muted);
 }
 
-/* Refused while live, and looking it: no raised edge, no hover. */
+/* Any disabled button in Settings — held while a session is live, mid-tone,
+   or otherwise unavailable — looks unavailable: no raised edge, no hover.
+   It also covers the glossary drop well (a button), which already dims the
+   same way and keeps its dashed edge. */
 .settings-section button:disabled {
   opacity: 0.45;
   cursor: not-allowed;

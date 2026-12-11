@@ -67,16 +67,9 @@ const SECTIONS = [
   { id: "settings-remote", label: "Remote control" },
 ] as const;
 
-/// Keys that scroll the page, so pressing one ends an index click's hold.
-const SCROLL_KEYS = new Set([
-  "ArrowUp",
-  "ArrowDown",
-  "PageUp",
-  "PageDown",
-  "Home",
-  "End",
-  " ",
-]);
+/// How long the page must be still before an index click's scroll counts as
+/// settled, where the browser has no `scrollend` event to say so.
+const SCROLL_SETTLE_MS = 150;
 
 export class SettingsScreen implements Screen {
   private readonly meter = new VuMeter();
@@ -138,24 +131,38 @@ export class SettingsScreen implements Screen {
   private indexLinks: HTMLAnchorElement[] = [];
   private sectionEls: HTMLElement[] = [];
   private spyFrame = 0;
-  /// The section an index click asked for, held until the operator scrolls
-  /// by hand. Without it the smooth scroll's own events re-ran the spy, and a
-  /// section the page could not lift to the top (Phones, above a short last
-  /// section) lit the wrong entry.
+  /// The section an index click asked for, held only while the click's own
+  /// smooth scroll is running: its scroll events would otherwise re-run the
+  /// spy mid-flight and light each section it passes. Released when that
+  /// scroll settles, whatever moves the page next (a drag, Tab, find, the
+  /// walkthrough) is the spy's to report.
   private pinnedSection: number | null = null;
-  private readonly onManualScroll = (e: Event): void => {
-    if (e instanceof KeyboardEvent && !SCROLL_KEYS.has(e.key)) return;
+  private settleTimer: ReturnType<typeof setTimeout> | null = null;
+  /// The last section an index click asked for. A section the page cannot
+  /// lift to the top (Phones, above a short last section) still wins at the
+  /// page's bottom while it is on screen, rather than the last section.
+  private clickedSection: number | null = null;
+  private readonly settle = (): void => {
+    if (this.settleTimer !== null) clearTimeout(this.settleTimer);
+    this.settleTimer = null;
     if (this.pinnedSection === null) return;
     this.pinnedSection = null;
-    this.onScroll();
+    this.markCurrentSection();
   };
   private readonly onScroll = (): void => {
+    // Still moving: push the settle back. `scrollend`, where the browser has
+    // it, settles sooner and exactly.
+    if (this.pinnedSection !== null) this.armSettle();
     if (this.spyFrame) return;
     this.spyFrame = requestAnimationFrame(() => {
       this.spyFrame = 0;
       this.markCurrentSection();
     });
   };
+  private armSettle(): void {
+    if (this.settleTimer !== null) clearTimeout(this.settleTimer);
+    this.settleTimer = setTimeout(this.settle, SCROLL_SETTLE_MS);
+  }
   private wifiPasswordInput!: HTMLInputElement;
   private lineCountInput!: HTMLInputElement;
   /// The key store as the backup last heard about it — list and selection,
@@ -1021,6 +1028,10 @@ export class SettingsScreen implements Screen {
                     target?.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
                     target?.focus({ preventScroll: true });
                     this.pinnedSection = i;
+                    this.clickedSection = i;
+                    // Armed now too, so a click that scrolls nowhere (the
+                    // section is already there) still releases.
+                    this.armSettle();
                     this.setCurrentSection(i);
                   },
                 },
@@ -1040,17 +1051,16 @@ export class SettingsScreen implements Screen {
     );
     window.addEventListener("scroll", this.onScroll, { passive: true });
     window.addEventListener("resize", this.onScroll, { passive: true });
-    for (const type of ["wheel", "touchmove", "keydown"] as const) {
-      window.addEventListener(type, this.onManualScroll, { passive: true });
-    }
+    window.addEventListener("scrollend", this.settle);
     this.markCurrentSection();
     this.update();
   }
 
   /// The index says which section is under the masthead: the last one whose
-  /// top has scrolled up past it, or the last section once the page bottoms
-  /// out with that section's top on screen (a short final section can never
-  /// reach the top). An index click's choice holds until a manual scroll.
+  /// top has scrolled up past it. At the page's bottom the sections below
+  /// the line can never reach it, so there the answer is the section last
+  /// picked in the index if it is still on screen, and otherwise the last
+  /// section. An index click's choice holds while its own scroll runs.
   private markCurrentSection(): void {
     if (this.sectionEls.length === 0) return;
     if (this.pinnedSection !== null) {
@@ -1062,14 +1072,22 @@ export class SettingsScreen implements Screen {
     this.sectionEls.forEach((section, i) => {
       if (section.getBoundingClientRect().top <= line) current = i;
     });
+    const onScreen = (i: number): boolean => {
+      const r = this.sectionEls[i]!.getBoundingClientRect();
+      return r.top < window.innerHeight && r.bottom > 0;
+    };
+    // Forgotten once it has left the screen, so coming back to the bottom
+    // later by hand reports the bottom.
+    if (this.clickedSection !== null && !onScreen(this.clickedSection)) this.clickedSection = null;
     const doc = document.documentElement;
-    const last = this.sectionEls[this.sectionEls.length - 1]!;
     if (
       doc.scrollHeight > window.innerHeight &&
-      window.scrollY + window.innerHeight >= doc.scrollHeight - 2 &&
-      last.getBoundingClientRect().top < window.innerHeight
+      window.scrollY + window.innerHeight >= doc.scrollHeight - 2
     ) {
-      current = this.sectionEls.length - 1;
+      current =
+        this.clickedSection !== null && this.clickedSection >= current
+          ? this.clickedSection
+          : this.sectionEls.length - 1;
     }
     this.setCurrentSection(current);
   }
@@ -1530,10 +1548,11 @@ export class SettingsScreen implements Screen {
   unmount(): void {
     window.removeEventListener("scroll", this.onScroll);
     window.removeEventListener("resize", this.onScroll);
-    for (const type of ["wheel", "touchmove", "keydown"] as const) {
-      window.removeEventListener(type, this.onManualScroll);
-    }
+    window.removeEventListener("scrollend", this.settle);
+    if (this.settleTimer !== null) clearTimeout(this.settleTimer);
+    this.settleTimer = null;
     this.pinnedSection = null;
+    this.clickedSection = null;
     if (this.spyFrame) cancelAnimationFrame(this.spyFrame);
     this.spyFrame = 0;
     this.meter.onLevel = null;

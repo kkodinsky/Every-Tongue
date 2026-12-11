@@ -1911,6 +1911,85 @@ describe("SettingsScreen layout", () => {
     expect(links[3]!.hasAttribute("aria-current")).toBe(true);
   });
 
+  describe("index with real geometry", () => {
+    // jsdom lays nothing out, so each section's top is set by hand and the
+    // page is made scrollable.
+    const tops = new Map<string, number>();
+    let atBottom = false;
+    const place = (root: HTMLElement): void => {
+      for (const s of root.querySelectorAll<HTMLElement>(".settings-section")) {
+        s.getBoundingClientRect = () => {
+          const top = tops.get(s.id) ?? 0;
+          return { top, bottom: top + 400 } as DOMRect;
+        };
+      }
+    };
+    beforeEach(() => {
+      Object.defineProperty(document.documentElement, "scrollHeight", {
+        configurable: true,
+        get: () => 4000,
+      });
+      Object.defineProperty(window, "scrollY", {
+        configurable: true,
+        get: () => (atBottom ? 4000 - window.innerHeight : 1000),
+      });
+    });
+    afterEach(() => {
+      delete (document.documentElement as unknown as Record<string, unknown>).scrollHeight;
+      delete (window as unknown as Record<string, unknown>).scrollY;
+    });
+    const current = (root: HTMLElement) =>
+      root.querySelector(".settings-index a[aria-current]")?.textContent;
+    // Phones cannot reach the top: the page bottoms out with it mid-screen.
+    const bottomedOut = (): void => {
+      atBottom = true;
+      tops.set("settings-account", -2400);
+      tops.set("settings-languages", -1800);
+      tops.set("settings-sound", -300);
+      tops.set("settings-phones", 300);
+      tops.set("settings-remote", 600);
+    };
+    const settle = () => new Promise((r) => setTimeout(r, 200));
+
+    it("keeps a clicked section that cannot reach the top marked at the page's bottom", async () => {
+      const root = mount();
+      place(root);
+      [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")][3]!.click();
+      bottomedOut();
+      window.dispatchEvent(new Event("scrollend"));
+      expect(current(root)).toBe("Phones & QR code");
+      // Another scroll event at the bottom (a wheel tick that cannot move it).
+      window.dispatchEvent(new Event("scroll"));
+      await settle();
+      expect(current(root)).toBe("Phones & QR code");
+    });
+
+    it("marks the last section at the bottom when nothing was clicked", async () => {
+      const root = mount();
+      place(root);
+      bottomedOut();
+      window.dispatchEvent(new Event("scroll"));
+      await settle();
+      expect(current(root)).toBe("Remote control");
+    });
+
+    it("lets go of a click once its scroll settles, with no wheel or key", async () => {
+      const root = mount();
+      place(root);
+      [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")][3]!.click();
+      // Something else moves the page (a scrollbar drag, Tab, the walkthrough).
+      atBottom = false;
+      tops.set("settings-account", -900);
+      tops.set("settings-languages", 40);
+      tops.set("settings-sound", 900);
+      tops.set("settings-phones", 1600);
+      tops.set("settings-remote", 2200);
+      window.dispatchEvent(new Event("scroll"));
+      await settle();
+      expect(current(root)).toBe("Languages");
+    });
+  });
+
   it("puts languages started on request with the phones that spend them", () => {
     const root = mount();
     const phones = root.querySelector("#settings-phones")!;
