@@ -885,9 +885,9 @@ function renderSetup(snapshot: RemoteSnapshot): void {
       const remove = document.createElement("button");
       remove.className = "subtle";
       remove.textContent = "Remove";
-      pick(lang, () => ({ do: "feed", slot, lang: lang.value }));
-      pick(out, () => ({ do: "feed", slot, output: out.value }));
       const row = { lang, out, remove, language: "" };
+      pick(lang, () => ({ do: "feed", slot, lang: lang.value, cur: row.language }));
+      pick(out, () => ({ do: "feed", slot, output: out.value, cur: row.language }));
       remove.addEventListener("click", () =>
         send({ do: "feed", slot, enabled: false, lang: row.language }),
       );

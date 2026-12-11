@@ -2645,6 +2645,13 @@ export class AppStore {
           this.emit();
           return null;
         }
+        // An edit names the language it expects in that place, for the same
+        // reason: a list that shifted under the remote must not have the
+        // wrong feed changed.
+        if (feed) {
+          if (cmd.cur === undefined) return "say which feed to change";
+          if (feed.targetLanguage !== cmd.cur) return "that feed has changed — look again and retry";
+        }
         if (cmd.lang !== undefined && !isGeminiTarget(cmd.lang)) {
           return "this build does not speak that language";
         }

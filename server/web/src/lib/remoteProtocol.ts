@@ -36,8 +36,9 @@ import type { FeedView, OutputTelemetry } from "./consoleView";
 ///
 /// 2 (2026-12-11): `setup.slots` is the desk's list of languages, every entry
 /// enabled, and a `feed` command's `slot` indexes that list — `enabled: false`
-/// with `lang` removes that feed if it still speaks `lang`, and the index one
-/// past the end adds one. A version-1 page
+/// with `lang` removes that feed if it still speaks `lang`, an edit carries
+/// `cur` (the language it expects there) and is refused on a mismatch, and
+/// the index one past the end adds one. A version-1 page
 /// would read a list of three as two slots and toggle the wrong thing.
 export const REMOTE_PROTOCOL_VERSION = 2;
 
@@ -281,7 +282,10 @@ export type RemoteCommand =
   | { do: "inputDevice"; id: string | null }
   | { do: "inputChannel"; ch: number | null }
   | { do: "outputDevice"; id: string | null }
-  | { do: "feed"; slot: number; enabled?: boolean; lang?: string; output?: string }
+  /// `cur` is the language the remote last saw in that place: an edit is
+  /// refused if the place now holds another (positions shift on every
+  /// removal). Required for an edit of an existing feed, absent on an add.
+  | { do: "feed"; slot: number; enabled?: boolean; lang?: string; output?: string; cur?: string }
   | { do: "refreshDevices" };
 
 export interface CommandMessage {
@@ -420,7 +424,11 @@ export function parseCommand(raw: unknown): RemoteCommand | null {
       const slot = bounded(body["slot"], 0, SLOT_MAX);
       if (slot === null || !Number.isInteger(slot)) return null;
       const cmd: Extract<RemoteCommand, { do: "feed" }> = { do: "feed", slot };
-      const { enabled, lang, output } = body;
+      const { enabled, lang, output, cur } = body;
+      if (cur !== undefined) {
+        if (typeof cur !== "string" || !LANG_PATTERN.test(cur)) return null;
+        cmd.cur = cur;
+      }
       if (enabled !== undefined) {
         if (typeof enabled !== "boolean") return null;
         cmd.enabled = enabled;

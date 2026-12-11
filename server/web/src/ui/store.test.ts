@@ -1331,12 +1331,12 @@ describe("AppStore — the paired remote", () => {
       // One past the end adds.
       expect(store.applyRemoteCommand({ do: "feed", slot: 1, enabled: true, lang: "ko" })).toBeNull();
       expect(store.applyRemoteCommand({ do: "feed", slot: 2, enabled: true, lang: "ja" })).toBeNull();
-      expect(store.applyRemoteCommand({ do: "feed", slot: 0, output: "m3" })).toBeNull();
+      expect(store.applyRemoteCommand({ do: "feed", slot: 0, output: "m3", cur: "en" })).toBeNull();
       expect(settings.feeds.map((f) => f.targetLanguage)).toEqual(["en", "ko", "ja"]);
       expect(settings.feeds[0]!.output).toBe("m3");
       expect(store.remoteSnapshot().setup?.slots[2]).toMatchObject({ enabled: true, language: "ja" });
       // Never the same language twice.
-      expect(store.applyRemoteCommand({ do: "feed", slot: 2, lang: "ko" })).toBe(
+      expect(store.applyRemoteCommand({ do: "feed", slot: 2, lang: "ko", cur: "ja" })).toBe(
         "that language is already a feed",
       );
       expect(store.applyRemoteCommand({ do: "feed", slot: 3, enabled: true, lang: "en" })).toBe(
@@ -1353,14 +1353,22 @@ describe("AppStore — the paired remote", () => {
       );
       expect(settings.feeds.map((f) => f.targetLanguage)).toEqual(["en", "ja"]);
       expect(store.applyRemoteCommand({ do: "feed", slot: 5, lang: "ru" })).toBe("no such feed");
+      // An edit names the language it expects there, like a removal.
+      expect(store.applyRemoteCommand({ do: "feed", slot: 1, output: "m2" })).toBe(
+        "say which feed to change",
+      );
+      expect(store.applyRemoteCommand({ do: "feed", slot: 1, output: "m2", cur: "ko" })).toBe(
+        "that feed has changed — look again and retry",
+      );
+      expect(store.applyRemoteCommand({ do: "feed", slot: 1, output: "m2", cur: "ja" })).toBeNull();
     });
 
     it("refuses setup it cannot honour, in the operator's words", () => {
       store.outputChannelCount = 2;
-      expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "xx" })).toBe(
+      expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "xx", cur: "en" })).toBe(
         "this build does not speak that language",
       );
-      expect(store.applyRemoteCommand({ do: "feed", slot: 0, output: "m5" })).toBe(
+      expect(store.applyRemoteCommand({ do: "feed", slot: 0, output: "m5", cur: "en" })).toBe(
         "the output device has no such channel",
       );
       expect(store.applyRemoteCommand({ do: "inputDevice", id: "gone" })).toBe(
@@ -1373,7 +1381,7 @@ describe("AppStore — the paired remote", () => {
 
     it("refuses setup while live, as the console's own Settings does", () => {
       store.goLive();
-      expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru" })).toBe(
+      expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru", cur: "en" })).toBe(
         "end the session first — setup applies at the next Go Live",
       );
       expect(settings.feeds[0]!.targetLanguage).toBe("en");
@@ -1386,11 +1394,11 @@ describe("AppStore — the paired remote", () => {
     it("holds further setup until a device change has finished re-counting channels", async () => {
       expect(store.applyRemoteCommand({ do: "refreshDevices" })).toBeNull();
       // Checked against the previous device's channels otherwise.
-      expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru" })).toBe(
+      expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru", cur: "en" })).toBe(
         "the console is still checking the last change — try again in a moment",
       );
       await vi.waitFor(() =>
-        expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru" })).toBeNull(),
+        expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru", cur: "en" })).toBeNull(),
       );
       expect(settings.feeds[0]!.targetLanguage).toBe("ru");
     });
@@ -1407,7 +1415,7 @@ describe("AppStore — the paired remote", () => {
           "the console is still checking its audio devices — try again in a moment",
         );
         vi.advanceTimersByTime(10_001);
-        expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru" })).toBeNull();
+        expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru", cur: "en" })).toBeNull();
       } finally {
         vi.useRealTimers();
       }
