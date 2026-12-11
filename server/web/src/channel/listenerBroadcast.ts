@@ -147,8 +147,7 @@ export interface ListenerBroadcastDeps {
   onChange: () => void;
   onError: (message: string) => void;
   /// The server will not open a room for this organization (no plan, or
-  /// signed out), or the deployment opens none (no signalling store, or new
-  /// rooms switched off). Optional: without it the refusal goes to onError
+  /// signed out), or the deployment has switched new rooms off. Optional: without it the refusal goes to onError
   /// like any other fault. The console's phones are always on, so for it this is an
   /// expected state, said quietly (store.startListeners).
   onRefused?: (message: string) => void;
@@ -546,7 +545,7 @@ export class ListenerBroadcast {
         for (const offer of offers) this.acceptOffer(offer);
       } catch (e) {
         if (e instanceof SignalError && e.code === "not_configured") {
-          (this.deps.onRefused ?? this.deps.onError)("listener streaming needs the signalling store — stopping");
+          this.deps.onError("listener streaming needs the signalling store — stopping");
           this.stop();
           return;
         }

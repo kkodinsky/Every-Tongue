@@ -828,8 +828,11 @@ export class SettingsScreen implements Screen {
             more([
               el("p", {}, [
                 "On: a visitor whose language the desk is not running can pick it on their phone, " +
-                  "and this console opens a translation for it. Each one is another session billed " +
-                  "to your organization's key, appears on the Live screen while it runs, and is " +
+                  "and this console opens a translation for it. Each one is another session " +
+                  (billingEnabled()
+                    ? "billed to your organization's key, or spending its included time, "
+                    : "billed to your organization's key, ") +
+                  "appears on the Live screen while it runs, and is " +
                   "dropped again once nobody is listening. Off: phones are offered only the " +
                   "languages the desk is running.",
               ]),
@@ -1196,14 +1199,32 @@ export class SettingsScreen implements Screen {
     this.remoteStatus.textContent =
       this.store.remoteRoom === null
         ? refused
-          ? `Remote control is not available: ${refused}.`
-          : "Opening the control room…"
+          ? refused
+          : this.remoteWaitingFor() ?? "Opening the control room…"
         : count === 0
           ? "No device connected."
           : count === 1
             ? "1 device connected."
             : `${count} devices connected.`;
     this.renderPairingQr();
+  }
+
+  /// Why the control room cannot open yet, when it is the account: the room
+  /// waits for a sign-in (store.startRemote), so "Opening…" would be untrue.
+  private remoteWaitingFor(): string | null {
+    switch (this.store.account.state.kind) {
+      case "signed-in":
+      case "unconfigured":
+        return null;
+      case "loading":
+        return "Waiting for the sign-in before remote control can start.";
+      case "no-church":
+        return "Name your organization under Setup to use remote control.";
+      case "error":
+        return "Sign in again to use remote control.";
+      default:
+        return "Sign in to use remote control.";
+    }
   }
 
   /// Un-blur the pairing code, and blur it again after a few seconds.
@@ -1225,6 +1246,9 @@ export class SettingsScreen implements Screen {
     this.remoteCode.classList.add("is-blurred");
     this.remoteCode.setAttribute("aria-hidden", "true");
     this.remoteRevealButton.style.display = "";
+    // Back to the never-paired pace. A device that scanned in the last
+    // seconds is still answered: that poll (15 s) sits inside its 20 s wait.
+    this.store.setRemotePairingShown(false);
   }
 
   /// Drawn only when the URL changed. Encoding is not free on a laptop that

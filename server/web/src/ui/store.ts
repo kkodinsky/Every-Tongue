@@ -2352,8 +2352,16 @@ export class AppStore {
       onChange: () => this.emit(),
       // Always on (2026-12-11), so a console whose organization cannot open
       // the room says so once, as a state line, not as an error at every boot.
-      onRefused: (message) => {
-        this.remoteRefused = message.replace(/^remote control(: | )/, "");
+      onRefused: (message, why) => {
+        // In Settings, one plain sentence; the log keeps the line as said.
+        this.remoteRefused =
+          why === "no_plan"
+            ? billingEnabled()
+              ? "Remote control needs an active plan. Choose one under Account."
+              : "This sign-in cannot open remote control right now. Check the organization under Account."
+            : why === "not_signed_in"
+              ? "Signed out. Sign in again to use remote control."
+              : "Remote control needs this deployment's signalling store, which is not set up.";
         if (!this.roomRefusalsLogged.has(message)) {
           this.roomRefusalsLogged.add(message);
           this.errorLog.record(this.now(), "state", message);

@@ -196,9 +196,10 @@ export interface RemoteControlDeps {
   /// start a no-op, and Settings would wait on a room that is never opening.
   onStopped?: (why: "room_taken" | "not_configured" | "no_plan") => void;
   /// The server will not open the room for this organization (no plan, or
-  /// signed out). Optional: without it the refusal goes to onError. With
-  /// remote control always on this is an expected state, said quietly.
-  onRefused?: (message: string) => void;
+  /// signed out), or the deployment has no signalling store (a developer's
+  /// own machine). Optional: without it the refusal goes to onError. With
+  /// remote control always on these are expected states, said quietly.
+  onRefused?: (message: string, why: "no_plan" | "not_signed_in" | "not_configured") => void;
   /// Whether a device has ever paired with this console, and the moment one
   /// does — for the slow idle poll (pollDelayFor). Optional: absent reads as
   /// paired, the faster cadence.
@@ -461,7 +462,9 @@ export class RemoteControl {
       } catch (e) {
         if (this.roomCode !== current) return; // stopped mid-request; see above
         if (e instanceof SignalError && e.code === "not_configured") {
-          this.deps.onError("remote control needs the signalling store — stopping");
+          const message = "remote control needs the signalling store — stopping";
+          if (this.deps.onRefused) this.deps.onRefused(message, "not_configured");
+          else this.deps.onError(message);
           this.stop();
           this.deps.onStopped?.("not_configured");
           return;
@@ -513,13 +516,14 @@ export class RemoteControl {
   /// signed out). Retrying or minting a new code would be refused the same way,
   /// so the owner is told to stop rather than to reopen.
   private refused(code: "no_plan" | "not_signed_in"): void {
-    (this.deps.onRefused ?? this.deps.onError)(
+    const message =
       code === "no_plan"
         ? billingEnabled()
           ? "remote control needs an active plan — choose one under Account"
           : "remote control: this sign-in cannot open a room right now — check the organization under Account"
-        : "remote control: signed out — sign in again to pair devices",
-    );
+        : "remote control: signed out — sign in again to pair devices";
+    if (this.deps.onRefused) this.deps.onRefused(message, code);
+    else this.deps.onError(message);
     this.stop();
     this.deps.onStopped?.("no_plan");
   }
