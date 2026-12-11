@@ -23,15 +23,15 @@ list is as honest on the fiftieth Sunday as on the first — a row that goes bac
 to `NEEDED` is telling you something changed.
 
 1. **Account** — how translation gets paid for: your church's own provider key,
-   in Settings → API key → *Add a key*. Usage bills to your church's account,
+   in Settings → Account & key → *Add a key*. Usage bills to your church's account,
    and the key never leaves this browser — it goes straight to Google and never
    to us. There is no other option; the shared passphrase that used to
    run on somebody else's account was removed on 2026-08-19.
 
    One consequence worth knowing: signing in on a *new* laptop brings back every
    other setting, but not the key. Somebody has to paste it once per machine.
-2. **Languages** — Settings → Translation. Which languages it speaks (and the translation model, if you want to change from the default).
-3. **Sound in** — pick the desk's send in Settings → Audio, then talk into the
+2. **Languages** — Settings → Languages. Which languages it speaks. (The translation model, if you want to change it from the default, is under Settings → Account & key.)
+3. **Sound in** — pick the desk's send in Settings → Sound, then talk into the
    speaker's mic. This row only completes when the meter actually moves: a
    correctly chosen device carrying nothing is the failure nobody notices.
 4. **Sound out** — pick the output, then **Test audio output** and listen. The
@@ -56,7 +56,7 @@ building.
 **Off by default, and the setting lives in that browser** — ticking it on one
 laptop does not tick it on another.
 
-1. Settings → Preferences → **Listeners on their phones**.
+1. Settings → Phones & QR code → **Listeners on their phones**.
 2. **Go Live.** The room only opens then.
 3. The **Listeners** card shows the code, a QR, and a live count. **Show big**
    fills the screen for projecting.
@@ -79,7 +79,7 @@ their phone. The console opens a translation for it there and then — audio to
 that phone only, never onto a headset channel — and drops it again once nobody
 is listening.
 
-Settings → Preferences → **Languages started on request** is the ceiling: how
+Settings → Phones & QR code → **Languages started on request** is the ceiling: how
 many of these may run *at the same time*, on top of your configured feeds.
 **Two by default.** Each one is another session billed to your own API key, so
 this is a real number, not a formality; set it to **0** to offer phones only the
@@ -99,7 +99,7 @@ the foyer and coming back does not pay for another start.
 
 ### A printed QR (permanent room code)
 
-Settings → Preferences → **Permanent room code**. Set one (or hit **Suggest**)
+Settings → Phones & QR code → **Permanent room code**. Set one (or hit **Suggest**)
 and the room opens on that code every week, so the QR never changes and can go
 on the bulletin, a sign by the door, or a card in the pew. The Live screen
 shows the code and its QR even before you go live, so **Show big** is where you
@@ -144,7 +144,7 @@ room, and start a language on request.
 
 **Off by default, and it pairs to one console.**
 
-1. Console: Settings → Preferences → **Remote control from another device**.
+1. Console: Settings → Remote control → **Remote control from another device**.
 2. Open **Pair a device** underneath and point the phone or tablet's camera at
    the code. It opens the remote page already paired, and stays paired — the
    device reconnects on its own after it sleeps, and after the console restarts.
@@ -231,7 +231,7 @@ interpreter's mic again. Still moving means their signal is in the send.
   used as the send.** That is what happened on 2026-08-30 — the overall mix
   went to the laptop, so the app heard everything the house heard, interpreter
   included. Fixable: send an aux/matrix carrying **only the speaker's mic**,
-  and pick that channel in Settings → input channel. A fader pulled down works
+  and pick that channel in Settings → Sound → Input channel. A fader pulled down works
   for the rest of the service; the aux send works every week without anyone
   remembering.
 - **Acoustic** — their amplified voice reaches the speaker's own capsule
@@ -258,7 +258,7 @@ change to notice. Nothing about it touches the audio: it never moves the gate,
 never changes the level, never stops the session. The fix is still the aux send,
 and it is still yours to make.
 
-### Settings → Translation → *A human interpreter is speaking in the room*
+### Settings → Languages → *Someone also interprets out loud in the room*
 
 Tick it if your services always run with one. It asks the translator not to
 re-translate speech that has already been said in the target language, and not
@@ -274,7 +274,7 @@ reaching the input, the desk is the thing that fixes it.
 No Dante needed. Any stereo output (USB dongle, laptop jack) is two mono
 channels:
 
-1. Settings → enable both feeds (e.g. English + Russian).
+1. Settings → Languages → enable both feeds (e.g. English + Russian).
 2. Feed 1 output → **ch 1 mono** (left); feed 2 → **ch 2 mono** (right).
 3. Pick the stereo device as the output device.
 
@@ -287,7 +287,7 @@ For **remote** listeners — those in the room should use their phones (above).
 Route the console's output into a loopback device and use it as the meeting mic:
 
 1. Install **BlackHole** (macOS) or **VB-CABLE** (Windows), both free.
-2. Console: Settings → output device → the loopback device (e.g. "BlackHole
+2. Console: Settings → Sound → Output → the loopback device (e.g. "BlackHole
    2ch"), whole device or one channel.
 3. Zoom/Teams on the same machine: microphone → that same device.
 

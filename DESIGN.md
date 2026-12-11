@@ -158,7 +158,7 @@ The first hour, for someone who has never seen this. It dims the console, cuts
 a lamp-gold ring around **one real control** — or around the one section, when
 the lesson is the section itself: the languages step rings the whole two-feed
 grid because the thing being taught is that there are two, and the key step
-rings the whole API-key quadrant because the key and its backup belong
+rings the whole Account & key section because the key and its backup belong
 together — and puts a card beside it: Skip / Back / Next, and a step count. Steps run in signal order: key,
 languages, sound in, the meter, sound out, the tone, phones.
 
@@ -371,14 +371,41 @@ row says *sent*, never *heard*. It is where an uncredentialed console lands,
 and stays reachable afterwards as the pre-service check. Live is the only
 gated screen; Settings never is, because that is where the key is entered.
 
-**Settings** is the same machine face, not a separate document: one chassis
-in a 2×2 grid (Translation | Audio over Preferences | API key),
-sections divided by hairlines and named by the silkscreen stamp alone —
-no display headings, no datasheet numbering (that register belongs to the
-landing page). Each section gets one dim line of prose under its stamp;
-the input meter sits in the same well-with-printed-ruler as the Live rail;
-feeds configure in the same tiles the Live screen shows them running in.
-Collapses to one column ≤880px.
+**Settings** is the same machine face, not a separate document: one chassis,
+sections divided by hairlines and named by the silkscreen stamp alone — no
+display headings, no datasheet numbering (that register belongs to the landing
+page). Five sections, stacked: **Account & key** first (key picker and
+backup, translation model) — the one section a new console cannot run
+without, and where the walkthrough and Setup send a first-timer before
+anything else; it is short, so a weekly visitor scrolls past little — then in
+the order an operator comes to do things: **Languages** (the two feed tiles,
+the interpreter switch, glossary, caption lines — everything here applies at
+the next Go Live, which the section line says once), **Sound** (input,
+channel, output, meter, output volume, test tone), **Phones & QR code** (the
+listener switch with the relay note hanging under it and sharing its one
+More, languages started on request — spent only by phones, and read live —
+permanent room code, venue wifi as network and
+password side by side), **Remote control** (one column: the pairing block
+sits under its switch, still behind its closed disclosure). A sticky index of
+the section names runs down the left edge and marks the section in view with
+a 2px flame bar (`aria-current`); inside a section two columns carry the
+density, and every control in a column runs to the column's edge so right
+edges line up down the page. Feed 2, unticked, keeps its tile's place as an
+empty slot — dashed hairline, no surface, one line saying it is off. Small
+actions (Refresh devices, Send test tone, Add a key, Suggest) are compact
+raised buttons, not bare text. Spacing is on a 4px grid: 8 inside a field,
+20 between fields, 24 around a section. Each section opens on a real heading (an `h2` in Golos 22px/600, ink, sentence case; Kyler asked for headings that read as headings, 2026-12-11), then one line of prose under it, and
+each control one short line (≤ ~14 words) in plain words; the rest of the
+explanation folds behind a small **More** disclosure under the field, so
+nothing true is lost. Facts a church may have promised someone stay in the
+short line: audio may go off-site via the Cloudflare relay, translation bills
+to the organization's Google account, the key stays in the browser (at most an encrypted backup leaves), each
+on-request language is billed. In Settings the section line is 14px, labels and hints 13px (labels and
+switch titles at 500, not 600), hints in `--muted`, and links are ink underlined in
+flame — never browser blue. The input meter sits in the same
+well-with-printed-ruler as the Live rail; feeds configure in the same tiles
+the Live screen shows them running in. Section columns stack ≤1180px; the
+index becomes a row of links over one column ≤880px.
 
 The VU meter draws the ember scale: lamp gold → amber (≥ −12dB) → warm red
 (≥ −6dB); unlit segments are near-neutral. The QR overlay stays solid black
@@ -604,3 +631,4 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-11-22 | The event log is kept, and past sessions are read in its own well | After a service where one language stalled, the log that would have explained it was 50 lines in a browser that had since been reloaded. Lines now go to the organization's account. Reading them back is a button in the log's head, not a screen: the console rejects information-heavy UI, and a history page would be a second place to look for the same telemetry. Not built: search, export, and the lines written outside a session (sound check, device warnings), which are stored but only reachable by query |
 | 2026-11-29 | Restore classic language dropdown + Start listening button | The auto-joining language rows (2026-11-13) were confusing in practice: tapping a language joined immediately instead of letting the congregant preview/choose their language and confirm with an explicit Start listening button. Restored the `<select>` + flame-filled **Start listening** flow for all states (room-aware options, live languages first, on-demand note underneath) |
 | 2026-12-05 | The gate's dim line follows the billing switch | Every Tongue went free and open source first. With billing off (the default) there is no trial and no plan to name, so the line under the sign-in card says it is free and runs on the organization's own key. Same position, same dim style; only the words change. Shipped with the self-host release |
+| 2026-12-11 | Settings regrouped by job, with an index and folded prose (pending Kyler's OK) | The 2×2 grid filed things by where they fitted: a "Preferences" grab bag held phones, remote pairing, on-request languages, room code, wifi, volume and caption lines, the model picker sat under "API key", and Audio was a near-empty quadrant. Nearly every control carried a 4–5 line paragraph in 11px dim text, and links were browser blue. Now five sections in operator order with a sticky index, one short line per control and the rest behind "More", legible stamps and hints, links in palette. No setting's behaviour changed; walkthrough targets unchanged. Same day, an unslop polish pass: Account & key moved first (matches the walkthrough and Setup), the index marks the section in view, one More per control (the relay note joined the listener switch), controls run to the column edge, an unticked feed 2 reads as an empty slot, small actions became real buttons, spacing on a 4px grid, label weight 500. Then, at Kyler's request, the section stamps became real headings (22px Golos, ink, sentence case), reversing the 2026-08-12 call against big headings for this one screen |

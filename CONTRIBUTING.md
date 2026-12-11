@@ -18,7 +18,7 @@ npm run dev
 ```
 
 Serves `/` (landing), `/console`, `/listen`, and `/remote` on
-`http://localhost:5173`. Add a Google AI Studio key in Settings → API key to
+`http://localhost:5173`. Add a Google AI Studio key in Settings → Account & key to
 translate to local outputs. `/api/*` is not served by `npm run dev` unless
 `VITE_DEV_API_TARGET` in `server/.env.local` points at a local `vercel dev`.
 

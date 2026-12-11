@@ -54,7 +54,7 @@ print ahead of time only works for that one session, and a paired remote has
 to be paired again each time. For a printed sign, use a server with your own
 domain.
 
-**A paired remote** (Settings → Preferences → Remote control) needs an https
+**A paired remote** (Settings → Remote control) needs an https
 address: the tunnel, or your own domain. On the laptop's network address alone
 it cannot pair.
 

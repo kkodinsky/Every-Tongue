@@ -335,7 +335,7 @@ export class ListenerBroadcast {
   private roomTaken(room: string): void {
     this.deps.onError(
       `room ${room} is held by another console — pick a different permanent room code ` +
-        `(Settings → Preferences), or wait a few minutes for the other console's claim to lapse`,
+        `(Settings → Phones & QR code), or wait a few minutes for the other console's claim to lapse`,
     );
     this.stop();
   }
@@ -348,7 +348,7 @@ export class ListenerBroadcast {
       this.permanent
         ? `room code ${room} belongs to another organization, so the phone room cannot open — ` +
             "if it is your organization's own code (already on your signs, or set up under a different account), " +
-            `write to ${CONTACT_EMAIL}; otherwise choose a different permanent room code (Settings → Preferences)`
+            `write to ${CONTACT_EMAIL}; otherwise choose a different permanent room code (Settings → Phones & QR code)`
         : `room code ${room} belongs to another organization — switch phones off and on again for a new code`,
     );
     this.stop();
@@ -557,7 +557,7 @@ export class ListenerBroadcast {
             this.deps.onError(
               `room code ${room} belongs to another organization — phones already listening stay connected, ` +
                 `but new phones cannot join. After the session, write to ${CONTACT_EMAIL} if the code is your own, ` +
-                "or choose a different permanent room code (Settings → Preferences)",
+                "or choose a different permanent room code (Settings → Phones & QR code)",
             );
           }
           await new Promise((r) => setTimeout(r, REFUSED_POLL_MS));
