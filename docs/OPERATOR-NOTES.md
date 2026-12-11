@@ -37,7 +37,7 @@ to `NEEDED` is telling you something changed.
 4. **Sound out** — pick the output, then **Test audio output** and listen. The
    console can only tell you it sent the beep; whether it reached the room is
    your ears' job.
-5. **Phones** — optional, see below.
+5. **Phones** — always on, see below.
 
 **Live is the only screen that locks.** Until the console has an API key (or
 included translation time on a signed-in account) it cannot reach a translator,
@@ -53,13 +53,19 @@ Congregants hear the translation on their own phone and earbuds instead of a
 receiver headset. Audio goes direct over the church wifi; nothing leaves the
 building.
 
-**Off by default, and the setting lives in that browser** — ticking it on one
-laptop does not tick it on another.
+**Always on** (since 2026-12-11 — there is no switch). Every Go Live opens
+the phone room.
 
-1. Settings → Phones & QR code → **Listeners on their phones**.
-2. **Go Live.** The room only opens then.
-3. The **Listeners** card shows the code, a QR, and a live count. **Show big**
+1. **Go Live.** The room only opens then.
+2. The **Listeners** card shows the code, a QR, and a live count. **Show big**
    fills the screen for projecting.
+3. To stop phones for one service, press **Close room** on the card (with
+   phones listening it asks a second time). It opens again at the next Go
+   Live, and nothing is saved. **Reopen the room** brings it back mid-service.
+
+If the organization's account cannot open a phone room (no plan, or signed
+out), the card says so and the event log notes it once; translation to the
+desk outputs runs as normal.
 
 Congregants scan the QR, or open the listener page (`/listen`) and type the code.
 By default the code is new every time you go live, so no printed sign can carry

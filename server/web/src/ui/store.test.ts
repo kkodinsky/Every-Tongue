@@ -96,6 +96,7 @@ describe("AppStore", () => {
     settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
     channel = new FakeChannel();
     store = new AppStore({
+      signal: offlineSignal(),
       settings,
       audioElement: document.createElement("audio"),
       now: () => (ticks += 1000),
@@ -373,6 +374,7 @@ describe("on-demand feeds", () => {
     const slot = new FakeChannel();
     slot.feed = { id: "slot" } as unknown as MediaStream;
     store = new AppStore({
+      signal: offlineSignal(),
       settings,
       audioElement: document.createElement("audio"),
       now: () => clock,
@@ -391,6 +393,9 @@ describe("on-demand feeds", () => {
       },
     });
     store.goLive();
+    // Go Live opens the phone room (always on since 2026-12-11), and its poll
+    // sweeps on a real timer. These tests drive the sweep by hand.
+    store.stopListeners();
   };
 
   beforeEach(() => build());
@@ -778,6 +783,7 @@ describe("AppStore with two feeds", () => {
       { enabled: true, targetLanguage: "ru", output: "m1" },
     ];
     store = new AppStore({
+      signal: offlineSignal(),
       settings,
       audioElement: document.createElement("audio"),
       createRouter: silentRouter,
@@ -907,6 +913,7 @@ describe("the test tone", () => {
       { enabled: true, targetLanguage: "ru", output: "m2" },
     ];
     store = new AppStore({
+      signal: offlineSignal(),
       settings,
       audioElement: document.createElement("audio"),
       createRouter: () => {
@@ -1154,19 +1161,31 @@ describe("AppStore — the paired remote", () => {
       expect(settings.inputFloorDb).toBeNull();
     });
 
-    it("opens and closes the listener room, and remembers which", () => {
+    it("closes and reopens the listener room for this session only", () => {
+      // Phones are always on (2026-12-11): Go Live opens the room, and a
+      // close from the remote is not saved anywhere.
       store.goLive();
-      expect(store.applyRemoteCommand({ do: "listeners", on: true })).toBeNull();
-      expect(settings.listenersEnabled).toBe(true);
       expect(store.listenerRoom).not.toBeNull();
       expect(store.applyRemoteCommand({ do: "listeners", on: true })).toBe(
         "the room is already open",
       );
       expect(store.applyRemoteCommand({ do: "listeners", on: false })).toBeNull();
-      expect(settings.listenersEnabled).toBe(false);
+      expect(store.listenerRoom).toBeNull();
+      expect(store.remoteSnapshot().listeners.enabled).toBe(false);
       expect(store.applyRemoteCommand({ do: "listeners", on: false })).toBe(
         "the room is not open",
       );
+      expect(store.applyRemoteCommand({ do: "listeners", on: true })).toBeNull();
+      expect(store.listenerRoom).not.toBeNull();
+      expect(store.applyRemoteCommand({ do: "listeners", on: false })).toBeNull();
+
+      // The next session opens it again.
+      store.stopLive();
+      store.goLive();
+      expect(store.listenerRoom).not.toBeNull();
+      expect(store.remoteSnapshot().listeners.enabled).toBe(true);
+      expect(settings.storage.getItem("listenersEnabled")).toBeNull();
+      store.stopLive();
     });
 
     it("refuses a language this build cannot speak", () => {
@@ -1198,10 +1217,11 @@ describe("AppStore — the paired remote", () => {
 
     // An extra feed plays to phones only, and only the room's own tick ever
     // reaps one. Started with the room closed it billed until End Session.
-    it("refuses an extra language while phones are off", () => {
+    it("refuses an extra language while the phone room is closed", () => {
       store.goLive();
+      store.closeRoom();
       expect(store.applyRemoteCommand({ do: "startFeed", lang: "ko" })).toBe(
-        "phones are off — turn listeners on first",
+        "the phone room is closed — open it first",
       );
       expect(store.remoteSnapshot().startable).toEqual([]);
     });
@@ -1594,6 +1614,7 @@ describe("AppStore — the stored event log", () => {
     const channel = new FakeChannel();
     let ticks = 1000;
     const store = new AppStore({
+      signal: offlineSignal(),
       settings,
       account,
       audioElement: document.createElement("audio"),
@@ -1762,7 +1783,12 @@ describe("AppStore — the stored event log", () => {
       sent.push(...batch);
       return "stored";
     };
-    const reloaded = new AppStore({ settings, account, audioElement: document.createElement("audio") });
+    const reloaded = new AppStore({
+      signal: offlineSignal(),
+      settings,
+      account,
+      audioElement: document.createElement("audio"),
+    });
     account.state = { kind: "signed-in", church: { id: "c1", name: "Example Church" }, email: "operator@example.org" };
     account.onChange?.();
     await settled();

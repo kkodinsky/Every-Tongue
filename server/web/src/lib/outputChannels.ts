@@ -67,20 +67,28 @@ export function describeOutputSpec(spec: OutputSpec): string {
 export function planOutputRouting(opts: {
   /// `output` of each ENABLED slot, in order.
   slotOutputs: string[];
-  listenersEnabled: boolean;
+  /// The church had switched phones on before they became always-on
+  /// (settings.phonesWereSwitchedOn). Such a church has played a single
+  /// whole-device feed through the router ever since, and keeps doing so.
+  phonesWereSwitchedOn: boolean;
 }): { usesRouter: boolean; specs: OutputSpec[] } {
-  const { slotOutputs, listenersEnabled } = opts;
+  const { slotOutputs, phonesWereSwitchedOn } = opts;
   // A `multiFeed` flag used to gate all of this, because the OpenAI engine ran
   // one feed and tapped its remote WebRTC stream instead of ever reaching the
   // router. That engine was removed on 2026-08-20 and the flag went with it —
   // every feed is a router feed now, which is why the flag is not merely
   // defaulted to true: there is no longer a caller who could pass false.
+  //
+  // Phones no longer force the router (2026-12-11). They are always on now,
+  // and forcing it would have moved every single whole-device church off the
+  // path its room has always heard. A whole-device feed's own playback graph
+  // carries a listener tap (GeminiChannel.listenerStream), the same one an
+  // on-request feed uses, so phones hear it without the router. A church that
+  // had phones switched on was already on the router, and stays there.
   const usesRouter =
     slotOutputs.length > 1 ||
     slotOutputs.some((o) => o !== WHOLE_DEVICE) ||
-    // A phone feed is a tap off the router's graph, so listeners force the
-    // router even for a single whole-device feed.
-    listenersEnabled;
+    phonesWereSwitchedOn;
   const specs =
     slotOutputs.length > 0
       ? slotOutputs.map(parseOutputSpec)

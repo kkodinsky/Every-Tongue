@@ -110,8 +110,8 @@ export const TOUR_STEPS: readonly TourStep[] = [
     id: "listeners",
     screen: "settings",
     target: "listeners",
-    title: "Phones, if you want them",
-    body: "Optional. Listeners can use their own phones instead of a headset, over the venue wifi. You can turn this on later.",
+    title: "Phones are always on",
+    body: "Listeners can use their own phones instead of a headset: every Go Live opens a room, and they scan its code from the Live screen. Set a permanent code here if you want to print it.",
     // Optional, and a church on headsets is fully set up — but it is shown
     // once, because nobody discovers a feature they were never told about.
     satisfied: () => false,

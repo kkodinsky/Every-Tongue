@@ -78,6 +78,10 @@ export class LiveScreen implements Screen {
   private listenerCount!: HTMLElement;
   private listenerHint!: HTMLElement;
   private listenerReopen!: HTMLButtonElement;
+  private listenerClose!: HTMLButtonElement;
+  /// When Close room was pressed with phones listening and is waiting for the
+  /// second press; 0 when it is not asking.
+  private closeArmedAtMs = 0;
   private listenerExtra!: HTMLElement;
   private listenerCantHear!: HTMLElement;
   private listenerQr!: HTMLElement;
@@ -277,10 +281,10 @@ export class LiveScreen implements Screen {
     // people set up can't quietly run on the wrong one.
     this.keyLine = el("div", { class: "key-line" }, [""]);
 
-    // Listener streaming. Reporting, not configuration — enabling it lives in
-    // Settings, because a control that can cut phones off mid-service does not
-    // belong on the operating surface. The code has to carry across a room, so
-    // it gets the largest type on the screen after the status band.
+    // Listener streaming. Phones are always on (2026-12-11): every Go Live
+    // opens the room, and the one control here closes it for this session.
+    // The code has to carry across a room, so it gets the largest type on the
+    // screen after the status band.
     this.listenerCode = el("div", { class: "listener-code" }, ["------"]);
     this.listenerCount = el("div", { class: "listener-count" }, ["—"]);
     this.listenerHint = el("div", { class: "hint" }, [""]);
@@ -294,6 +298,15 @@ export class LiveScreen implements Screen {
       "button",
       { class: "subtle", onclick: () => this.store.startListeners() },
       ["Reopen the room"],
+    );
+    // Closes the phone room for this session only; the next Go Live opens it
+    // again, and nothing is saved. With phones listening it asks first, in the
+    // word on the button (the same grammar as a feed's Restart): every one of
+    // them goes silent, and a stray click must not do that mid-sermon.
+    this.listenerClose = el(
+      "button",
+      { class: "subtle", onclick: () => this.pressCloseRoom() },
+      ["Close room"],
     );
     // Languages a congregant asked this console to start, which nobody in the
     // booth chose and which each cost another billed session. The feed tiles in
@@ -320,6 +333,7 @@ export class LiveScreen implements Screen {
           this.listenerHint,
           this.listenerCantHear,
           this.listenerReopen,
+          this.listenerClose,
           this.listenerExtra,
           this.listenerEnlarge,
         ]),
@@ -528,16 +542,26 @@ export class LiveScreen implements Screen {
     this.update();
   }
 
-  /// Honest gaps, per the console's own rule: when listener streaming is off,
-  /// or on but not yet live, say which — never show a dash that could be read
-  /// as "nobody is listening" when the room was never opened.
-  private updateListeners(enabled: boolean, active: boolean): void {
-    this.listenerCard.style.display = enabled ? "" : "none";
-    if (!enabled) {
-      this.bandListeners.textContent = "";
+  /// Close room: at once with nobody listening, otherwise on a second press
+  /// within six seconds of the first.
+  private pressCloseRoom(): void {
+    const now = Date.now();
+    const listening = this.store.listenerCount;
+    if (listening > 0 && !(this.closeArmedAtMs > 0 && now - this.closeArmedAtMs <= 6000)) {
+      this.closeArmedAtMs = now;
+      this.listenerClose.textContent = `Close? ${listening} listening`;
       return;
     }
+    this.closeArmedAtMs = 0;
+    this.listenerClose.textContent = "Close room";
+    this.store.closeRoom();
+  }
 
+  /// Honest gaps, per the console's own rule: before Go Live, while the room
+  /// is open, after the operator closed it, or when it could not open — say
+  /// which, and never show a dash that could be read as "nobody is listening"
+  /// when the room was never opened.
+  private updateListeners(active: boolean): void {
     const room = this.store.listenerRoom;
     const count = this.store.listenerCount;
     // A church with a permanent code can be shown its code and QR before it
@@ -556,17 +580,33 @@ export class LiveScreen implements Screen {
     // Signal colour means something or isn't used: green here would read as
     // "live" while the room is still closed.
     this.listenerCount.className = `listener-count${room ? "" : " listener-count-idle"}`;
+    const open = this.store.sessionOpen;
+    const refused = this.store.phoneRoomRefused;
     this.listenerHint.textContent = room
       ? `${joinHost()}${LISTEN_PATH} — or scan, then enter ${room}`
-      : active
-        ? // Live with no room: it closed itself (the signalling store went
-          // away). "opening…" sat here for the rest of the service.
-          "The room closed, so phones cannot join. The session is still running."
-        : fixed
-          ? `Permanent code — the QR keeps working. The room opens when you go live.`
-          : "The room opens when you go live.";
+      : open && this.store.roomClosedThisSession
+        ? "Closed for this session. It opens again at the next Go Live."
+        : open && refused
+          ? `The phone room could not open: ${refused}.`
+          : active
+            ? // Live with no room: it closed itself (the signalling store went
+              // away). "opening…" sat here for the rest of the service.
+              "The room closed, so phones cannot join. The session is still running."
+            : fixed
+              ? `Permanent code — the QR keeps working. The room opens when you go live.`
+              : "The room opens when you go live.";
 
-    this.listenerReopen.style.display = !room && active ? "" : "none";
+    this.listenerReopen.style.display = !room && open ? "" : "none";
+    this.listenerClose.style.display = room && open ? "" : "none";
+    // The question goes back to the plain word on the next redraw past its
+    // window, or once there is nobody left to ask about.
+    if (
+      this.closeArmedAtMs > 0 &&
+      (Date.now() - this.closeArmedAtMs > 6000 || !room || this.store.listenerCount === 0)
+    ) {
+      this.closeArmedAtMs = 0;
+      this.listenerClose.textContent = "Close room";
+    }
 
     // Named, counted, and against the ceiling — the three things somebody
     // paying for these needs. Absent entirely when nobody has asked for one,
@@ -700,7 +740,7 @@ export class LiveScreen implements Screen {
     // it resumed.
     this.holdButton.textContent = this.store.isHolding ? "Resume" : "Hold";
 
-    this.updateListeners(settings.listenersEnabled, active);
+    this.updateListeners(active);
 
     // Absent entirely when nothing is connected: a church that never pairs a
     // device never sees a line about the feature, and an empty "REMOTE —"

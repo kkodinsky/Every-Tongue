@@ -645,7 +645,6 @@ export class AppStore {
                 ? "pass"
                 : null,
       untestedOutputs: untested.length < this.plannedOutputs().length ? untested.map(formatOutputSpec) : [],
-      listenersEnabled: this.settings.listenersEnabled,
       fixedRoomCode: this.settings.fixedRoomCode,
     };
   }
@@ -741,7 +740,7 @@ export class AppStore {
   private planRouting(): { usesRouter: boolean; specs: OutputSpec[] } {
     return planOutputRouting({
       slotOutputs: this.settings.channelSlots.filter((s) => s.enabled).map((s) => s.output),
-      listenersEnabled: this.settings.listenersEnabled,
+      phonesWereSwitchedOn: this.settings.phonesWereSwitchedOn,
     });
   }
 
@@ -1125,10 +1124,10 @@ export class AppStore {
       `session started: ${[...new Set(slots.map((s) => geminiTargetName(s.targetLanguage)))].join(", ")} — ` +
         `${this.credential === "included" ? "included time" : "own key"}, console ${appVersion() ?? "?"}`,
     );
-    // The router is the playback path whenever a feed names a channel, and also
-    // whenever listener streaming is on — the phone feeds are taps off its
-    // graph, and a whole-device <audio> path has nothing to tap (the reason
-    // phones connected and heard silence at church, 2026-08-09).
+    // The router is the playback path whenever a feed names a channel, or
+    // there is more than one, or the church had switched phones on before they
+    // became always-on (see planOutputRouting). A lone whole-device feed
+    // otherwise plays through its own graph, which phones tap directly.
     const { usesRouter: needsRouter, specs } = this.planRouting();
     if (needsRouter) {
       const router = this.createRouter();
@@ -1165,8 +1164,33 @@ export class AppStore {
     this.liveSinceMs = this.now();
     this.resetActivity();
     for (const channel of this.channels) channel.start();
-    if (this.settings.listenersEnabled) this.startListeners();
+    // Phones are always on (2026-12-11): every session opens the room. A
+    // "Close room" from the last session does not carry over.
+    this.roomClosedThisSession = false;
+    this.startListeners();
     this.emit();
+  }
+
+  /// The operator closed the phone room for this session, from the Live screen
+  /// or a paired remote. Nothing is saved: the next Go Live opens it again.
+  roomClosedThisSession = false;
+  /// Refusals already written to the log on this page, so a console with no
+  /// plan (or signed out) says so once rather than as an error at every Go
+  /// Live.
+  private readonly roomRefusalsLogged = new Set<string>();
+  /// Why the server last refused to open the phone room, for the Live card;
+  /// null once a room opens.
+  phoneRoomRefused: string | null = null;
+
+  /// "Close room": every phone off now, for the rest of this session only.
+  closeRoom(): void {
+    if (this.channels.length === 0) return;
+    this.roomClosedThisSession = true;
+    if (!this.broadcast) {
+      this.emit();
+      return;
+    }
+    this.stopListeners();
   }
 
   /// Room code phones join with, or null when listener streaming is off.
@@ -1515,14 +1539,12 @@ export class AppStore {
   startListeners(): void {
     if (this.broadcast) return;
     if (this.channels.length === 0) {
-      this.errorLog.record(
-        this.now(),
-        "error",
-        "listeners: not live — go live with listener streaming enabled",
-      );
+      this.errorLog.record(this.now(), "error", "listeners: not live — go live first");
       this.emit();
       return;
     }
+    this.roomClosedThisSession = false;
+    this.phoneRoomRefused = null;
     this.broadcast = new ListenerBroadcast({
       signal: this.signal,
       feeds: () => this.listenerFeeds(),
@@ -1588,6 +1610,17 @@ export class AppStore {
       },
       onError: (message) => {
         this.errorLog.record(this.now(), "error", `listeners: ${message}`);
+        this.emit();
+      },
+      // No plan, or signed out. Phones are on for every session now, so this
+      // is an expected state for a church that does not pay for phones, not a
+      // fault: said once on this page, as a state line.
+      onRefused: (message) => {
+        this.phoneRoomRefused = message.replace(/^phones: /, "");
+        if (!this.roomRefusalsLogged.has(message)) {
+          this.roomRefusalsLogged.add(message);
+          this.errorLog.record(this.now(), "state", `listeners: ${message}`);
+        }
         this.emit();
       },
     });
@@ -1734,6 +1767,7 @@ export class AppStore {
     // Before the router and tap close: the listener feeds hang off their graphs.
     this.broadcast?.stop();
     this.broadcast = null;
+    this.phoneRoomRefused = null;
     // End Session ends every session, including the ones the operator did not
     // start. Nothing here may survive the transport going idle — a socket left
     // open after the service is a bill with no service attached to it.
@@ -2420,7 +2454,9 @@ export class AppStore {
       },
       feeds,
       listeners: {
-        enabled: this.settings.listenersEnabled,
+        // Whether the room is open, or will open at the next Go Live: phones
+        // are always on, and only a "Close room" for this session says no.
+        enabled: !this.roomClosedThisSession,
         room: this.listenerRoom ?? this.settings.fixedRoomCode,
         count: this.listenerCount,
         extra:
@@ -2567,19 +2603,17 @@ export class AppStore {
         this.setInputFloorDb(cmd.db);
         return null;
       case "listeners":
+        // For this session only, like the Live screen's Close room: phones
+        // are always on, so nothing is saved and the next Go Live opens the
+        // room again.
         if (cmd.on) {
           if (this.channels.length === 0) return "not live";
           if (this.listenerRoom !== null) return "the room is already open";
-          // Persisted, like the Settings toggle: a room opened from the iPad
-          // must still be open after the console restarts mid-service, and an
-          // operator who turned phones on does not expect to do it twice.
-          this.settings.listenersEnabled = true;
           this.startListeners();
           return null;
         }
         if (this.listenerRoom === null) return "the room is not open";
-        this.settings.listenersEnabled = false;
-        this.stopListeners();
+        this.closeRoom();
         return null;
       case "startFeed": {
         if (this.channels.length === 0) return "not live";
@@ -2587,7 +2621,7 @@ export class AppStore {
         // bill until End Session with nobody able to hear it, and nothing
         // would ever reap it: the sweep runs on the room's own tick.
         if (!this.broadcast || this.broadcast.room === null) {
-          return "phones are off — turn listeners on first";
+          return "the phone room is closed — open it first";
         }
         if (!isGeminiTarget(cmd.lang)) return "this build does not speak that language";
         if (this.onDemand.has(cmd.lang)) return "already running";

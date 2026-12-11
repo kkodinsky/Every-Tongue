@@ -294,16 +294,28 @@ export class Settings {
     for (const key of RETIRED_KEYS) storage.removeItem(key);
   }
 
-  /// Whether going live also opens a listener room for phones. Off by default
-  /// and switched on deliberately: listener streaming is additive, but a church
-  /// that has not set it up should never have a room quietly open during a
-  /// service.
+  /// Whether going live also opens a listener room for phones. Always, since
+  /// 2026-12-11 (Kyler's decision): the switch is gone, and the Live screen's
+  /// "Close room" closes it for one session without saving anything. The
+  /// setter is a no-op, kept so callers written against the old switch still
+  /// compile; the stored key stays synced for consoles on older builds.
   get listenersEnabled(): boolean {
-    return this.storage.getItem(KEYS.listenersEnabled) === "true";
+    return true;
   }
-  set listenersEnabled(value: boolean) {
-    if (value) this.storage.setItem(KEYS.listenersEnabled, "true");
-    else this.storage.removeItem(KEYS.listenersEnabled);
+  set listenersEnabled(_value: boolean) {
+    // Nothing to save: phones are always on.
+  }
+
+  /// Whether this church had switched phones ON before phones became always
+  /// on — read from the old switch's stored value, which this build never
+  /// writes. It decides one thing only: whether a single whole-device feed
+  /// plays through the output router (as it has since phones were switched
+  /// on) or through the feed's own playback graph (as it always has for a
+  /// church that never switched them on). Making phones always-on must not
+  /// change what the ROOM hears in either kind of church; see
+  /// planOutputRouting.
+  get phonesWereSwitchedOn(): boolean {
+    return this.storage.getItem(KEYS.listenersEnabled) === "true";
   }
 
   /// A room code the church keeps, instead of a fresh random one each service.

@@ -48,6 +48,7 @@ const makeStore = () => {
   settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
   const channel = new FakeChannel();
   const store = new AppStore({
+    signal: offlineSignal(),
     settings,
     audioElement: document.createElement("audio"),
     createChannel: (_slot, onChange) => {
@@ -692,6 +693,7 @@ describe("Live band health and the rail's shared clock", () => {
     ];
     const feeds: FakeChannel[] = [];
     const store = new AppStore({
+      signal: offlineSignal(),
       settings,
       audioElement: document.createElement("audio"),
       createRouter: silentRouter,
@@ -748,6 +750,7 @@ describe("Live rail per-feed restart", () => {
     ];
     const feeds: FakeChannel[] = [];
     const store = new AppStore({
+      signal: offlineSignal(),
       settings,
       audioElement: document.createElement("audio"),
       createRouter: silentRouter,
@@ -1072,7 +1075,6 @@ describe("Live rail on-demand feeds", () => {
   const liveWithExtras = () => {
     const settings = new Settings(fakeStorage());
     settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
-    settings.listenersEnabled = true;
     const slot = new FakeChannel();
     store = new AppStore({
       settings,
@@ -1141,6 +1143,7 @@ describe("Live rail on-demand feeds", () => {
 describe("SettingsScreen key backup", () => {
   const mount = (): { root: HTMLElement; store: AppStore; screen: SettingsScreen } => {
     const store = new AppStore({
+      signal: offlineSignal(),
       settings: new Settings(fakeStorage()),
       audioElement: document.createElement("audio"),
     });
@@ -1805,6 +1808,7 @@ describe("Live rail — past sessions in the event log's well", () => {
 describe("SettingsScreen translation model", () => {
   const mount = (): { root: HTMLElement; store: AppStore; screen: SettingsScreen } => {
     const store = new AppStore({
+      signal: offlineSignal(),
       settings: new Settings(fakeStorage()),
       audioElement: document.createElement("audio"),
     });
@@ -1866,6 +1870,7 @@ describe("SettingsScreen layout", () => {
   let mounted: SettingsScreen[] = [];
   const mount = (): HTMLElement => {
     const store = new AppStore({
+      signal: offlineSignal(),
       settings: new Settings(fakeStorage()),
       audioElement: document.createElement("audio"),
     });

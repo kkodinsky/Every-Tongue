@@ -113,7 +113,6 @@ export class SettingsScreen implements Screen {
   private volumeInput!: HTMLInputElement;
   private volumeReadout!: HTMLElement;
   private volumeHeld: () => boolean = () => false;
-  private listenersInput!: HTMLInputElement;
   private onDemandInput!: HTMLInputElement;
   private roomCodeInput!: HTMLInputElement;
   private roomCodeError!: HTMLElement;
@@ -586,22 +585,6 @@ export class SettingsScreen implements Screen {
         this.store.emit();
       },
     });
-    // Setup, not an operating control: switching listener streaming off mid
-    // service would cut every phone at once, so it lives here rather than on
-    // the Live screen, and switching it OFF takes effect at the next Go Live.
-    // Switching it ON opens the room straight away: an operator who notices
-    // mid-service that phones were never enabled should not have to end the
-    // session to fix it, and until 2026-11-11 the Live screen answered that
-    // click with "opening…" for the rest of the service.
-    this.listenersInput = el("input", {
-      type: "checkbox",
-      ...(s.listenersEnabled ? { checked: true } : {}),
-      onchange: (e) => {
-        s.listenersEnabled = (e.target as HTMLInputElement).checked;
-        if (s.listenersEnabled && this.store.sessionOpen) this.store.startListeners();
-        this.store.emit();
-      },
-    });
     // The ceiling on feeds a congregant can cause. It sits under the listener
     // switch, in Phones & QR code, because it is only ever spent by phones —
     // and unlike the Languages section it is read live, so a change applies
@@ -790,27 +773,21 @@ export class SettingsScreen implements Screen {
       ),
     ]);
 
-    const phones = section(3, "Let listeners hear on their own phones, and print the code.", [
+    // The walkthrough's phones step rings the section: with no switch left,
+    // the lesson is that phones are there, and where their code lives.
+    const phones = section(3, "Listeners hear on their own phones, and the code can be printed.", [
       cols(
         [
-          // The headline preference gets a real switch on a raised row — the
-          // whole row is the control, and ON is lit in the lamp's gold.
-          el("div", { class: "switch-block" }, [
-            el("label", { class: "switch-row", "data-tour": "listeners" }, [
-              this.listenersInput,
-              el("span", { class: "switch", "aria-hidden": "true" }),
-              el("span", { class: "switch-copy" }, [
-                el("span", { class: "switch-title" }, ["Listeners on their phones"]),
-                el("span", { class: "switch-hint" }, [
-                  "Opens a room at Go Live, or straight away if a session is running.",
-                ]),
-              ]),
+          // No switch since 2026-12-11 (Kyler's decision): phones are always
+          // on, and the Live screen's Close room shuts the room for one
+          // session. What stays is where the audio goes, which a church may
+          // have promised its congregation, so it is in the short line.
+          el("div", { class: "field" }, [
+            el("label", {}, ["Listeners on their phones"]),
+            el("div", { class: "hint" }, [
+              "Always on: every Go Live opens a room. Close it for one session on the Live screen.",
             ]),
-            // Said in the short line, not only behind More: where the audio
-            // goes is a fact a church may have promised its congregation. It
-            // sits under the switch it qualifies, sharing that switch's one
-            // More, rather than as a second floating note with its own.
-            el("span", { class: "hint relay-note" }, [
+            el("div", { class: "hint relay-note" }, [
               "Phones that can't reach this laptop may get audio off-site, via Cloudflare.",
             ]),
             more([
@@ -868,7 +845,7 @@ export class SettingsScreen implements Screen {
           ]),
         ],
       ),
-    ]);
+    ], { "data-tour": "listeners" });
 
     // Exact on screen, not only behind More: the key itself stays here, but
     // the backup below can send an encrypted copy, and with billing on an
