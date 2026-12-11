@@ -130,10 +130,40 @@ export function confirmedConfig(config: unknown): ConsoleConfig {
 /// last volunteer left behind.
 export function applyConfig(storage: KeyValueStorage, config: unknown): void {
   const record = typeof config === "object" && config !== null ? (config as Record<string, unknown>) : {};
+  const keepFeeds = typeof record["feeds"] !== "string" && rowAgreesWithLocalFeeds(storage, record["channelSlots"]);
   for (const key of SYNCED_KEYS) {
     const value = record[key];
     if (typeof value === "string") storage.setItem(key, value);
+    else if (key === "feeds" && keepFeeds) continue;
     else storage.removeItem(key);
+  }
+}
+
+/// A row with no `feeds` was written by an older build, which knows only the
+/// two slots. When those slots still say what this browser's list says in its
+/// first two places, the older build changed nothing about the languages, and
+/// the list's third language onwards must not vanish because it could not
+/// carry them. When they differ, the older build's edit stands (Settings.feeds
+/// then reads the slots).
+function rowAgreesWithLocalFeeds(storage: KeyValueStorage, rowSlots: unknown): boolean {
+  const local = storage.getItem("feeds");
+  if (local === null || typeof rowSlots !== "string") return false;
+  try {
+    const feeds = JSON.parse(local) as unknown;
+    const slots = JSON.parse(rowSlots) as unknown;
+    if (!Array.isArray(feeds) || !Array.isArray(slots)) return false;
+    const pair = (language: unknown, output: unknown) =>
+      `${String(language)}|${typeof output === "string" && output ? output : "device"}`;
+    const want = feeds
+      .slice(0, 2)
+      .map((f) => pair((f as { language?: unknown }).language, (f as { output?: unknown }).output));
+    const have = slots
+      .slice(0, 2)
+      .filter((s, i) => i === 0 || (s as { enabled?: unknown }).enabled === true)
+      .map((s) => pair((s as { targetLanguage?: unknown }).targetLanguage, (s as { output?: unknown }).output));
+    return want.length === have.length && want.every((w, i) => w === have[i]);
+  } catch {
+    return false;
   }
 }
 

@@ -188,3 +188,31 @@ describe("the languages pair", () => {
     expect(changedKeys({}, { channelSlots: "[]" }).sort()).toEqual(["channelSlots", "feeds"]);
   });
 });
+
+describe("a row from an older build, which has no list", () => {
+  const three = JSON.stringify([
+    { language: "en", output: "m0" },
+    { language: "ru", output: "m1" },
+    { language: "ko", output: "m2" },
+  ]);
+  const slots = (second: string) =>
+    JSON.stringify([
+      { enabled: true, targetLanguage: "en", output: "m0" },
+      { enabled: true, targetLanguage: second, output: "m1" },
+    ]);
+
+  // An older tab synced something else; its slots still match the list's first
+  // two, so the third language must survive.
+  it("keeps this browser's list when the row's slots agree with it", () => {
+    const desk = fakeStorage({ feeds: three });
+    applyConfig(desk, { channelSlots: slots("ru"), captionLineCount: "8" });
+    expect(desk.map.get("feeds")).toBe(three);
+  });
+
+  it("lets an older build's different slots stand", () => {
+    const desk = fakeStorage({ feeds: three });
+    applyConfig(desk, { channelSlots: slots("et") });
+    expect(desk.map.has("feeds")).toBe(false);
+    expect(desk.map.get("channelSlots")).toBe(slots("et"));
+  });
+});
