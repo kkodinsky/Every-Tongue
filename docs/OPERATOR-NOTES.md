@@ -90,14 +90,18 @@ is listening.
 Settings → Phones & QR code → **Let phones choose any language** turns this on
 or off. **Off on a new console**, so phones are offered only the languages your
 desk is running until you turn it on. Each language a phone starts is another
-session billed to your own API key. A console that had phones switched on
+session, billed to your organization's own API key — or, on a deployment with
+billing switched on and no key selected, spending its included time. A console
+that had phones switched on
 before this setting changed (and had not set the old on-request number to 0)
 starts with it on.
 
 How many may run *at the same time* is not a number you set: the console allows
 what this laptop should carry (the suggestion under Settings → Languages) less
 the languages your desk is running, so phones cannot overload it mid-service.
-If you had set a number for this before, it is never exceeded.
+A console updated from an older version keeps its old **Languages started on
+request** number as an upper limit (2, if phones were on and you never changed
+it). It stays the limit if you switch the setting off and on again.
 
 While one is running, the Live screen shows it — a feed tile in ENGINE reading
 *on request · phones*, with the same state word and utterance count as your own

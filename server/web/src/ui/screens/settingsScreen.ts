@@ -839,8 +839,9 @@ export class SettingsScreen implements Screen {
               el("p", {}, [
                 "So phones cannot overload this laptop in the middle of a service, they can start " +
                   "at most the number of sessions suggested for this computer under Languages, less " +
-                  "the languages the desk is running, and never more than a number you set for this " +
-                  "on an older version. A phone asking past that is told the language is not " +
+                  "the languages the desk is running, and never more than the number of languages " +
+                  "started on request this console had before the update (2, if phones were on and " +
+                  "it was never changed). A phone asking past that is told the language is not " +
                   "available. A change applies from the next request, even mid-service.",
               ]),
             ]),
