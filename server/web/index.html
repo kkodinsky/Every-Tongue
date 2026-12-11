@@ -141,7 +141,12 @@
       .feeds .code { color: var(--color-signal); font-family: var(--font-outlier); font-weight: 600; letter-spacing: 0.04em; }
       .demo-foot { margin-left: auto; display: flex; align-items: center; gap: var(--space-sm); }
       .demo-foot span { color: var(--color-muted); font-size: var(--text-sm); }
-      .demo-foot .btn { min-height: 32px; padding: 0 var(--space-sm); font-size: var(--text-sm); font-weight: 500; }
+      .demo-foot .btn { display: inline-grid; min-height: 32px; padding: 0 var(--space-sm); font-size: var(--text-sm); font-weight: 500; }
+      /* Both labels share one cell, so the button keeps its width when it
+         changes and nothing beside it rewraps. */
+      .demo-foot .btn > span { grid-area: 1 / 1; text-align: center; }
+      .demo-foot .btn .when-held, .demo-foot .btn.is-held .when-running { visibility: hidden; }
+      .demo-foot .btn.is-held .when-held { visibility: visible; }
       html:not(.js) [data-loop-toggle] { display: none; }
 
       /* Sections */
@@ -282,7 +287,7 @@
               </div>
               <div class="demo-foot">
                 <span>Demo</span>
-                <button class="btn btn--quiet" type="button" data-loop-toggle>Pause</button>
+                <button class="btn btn--quiet" type="button" data-loop-toggle aria-label="Pause the demo"><span class="when-running" aria-hidden="true">Pause</span><span class="when-held" aria-hidden="true">Play</span></button>
               </div>
             </div>
             <div class="captions">
@@ -500,15 +505,16 @@
         fit(out1, outs);
         fit(out2, outs);
         fit($("health"), PAIRS.map(([a, b]) => `${LANGS[a]} and ${LANGS[b]} are being spoken.`));
-        const via = $("targets").parentElement;
-        const keepVia = via.innerHTML;
+        const targets = $("targets");
+        const via = targets.parentElement;
+        const keepTargets = targets.textContent;
         via.style.minHeight = "";
         let tallest = 0;
         for (const [x, y] of PAIRS) {
-          $("targets").textContent = `${LANGS[x]} + ${LANGS[y]}`;
+          targets.textContent = `${LANGS[x]} + ${LANGS[y]}`;
           tallest = Math.max(tallest, via.getBoundingClientRect().height);
         }
-        via.innerHTML = keepVia;
+        targets.textContent = keepTargets;
         via.style.minHeight = `${Math.ceil(tallest)}px`;
       };
 
@@ -536,8 +542,13 @@
       const running = () => state.seen && !state.held && (state.played || (!state.hover && !state.focus));
 
       reserve();
+      // Only a change of width can rewrap a line; a phone's address bar
+      // showing and hiding changes the height alone.
       let resizeFrame = 0;
+      let lastWidth = innerWidth;
       addEventListener("resize", () => {
+        if (innerWidth === lastWidth) return;
+        lastWidth = innerWidth;
         cancelAnimationFrame(resizeFrame);
         resizeFrame = requestAnimationFrame(reserve);
       });
@@ -592,12 +603,17 @@
         }, 1000);
 
         const sync = () => {
-          toggle.textContent = state.held ? "Play" : "Pause";
+          // The button names what pressing it does now, so a demo held by
+          // hover or focus offers Play.
+          const on = running();
+          toggle.classList.toggle("is-held", !on);
+          toggle.setAttribute("aria-label", on ? "Pause the demo" : "Play the demo");
           if (running() && timer === null) step();
         };
         toggle.addEventListener("click", () => {
-          state.held = !state.held;
-          state.played = !state.held;
+          const on = running();
+          state.held = on;
+          state.played = !on;
           sync();
         });
         [["pointerenter", "hover", true], ["pointerleave", "hover", false], ["focusin", "focus", true], ["focusout", "focus", false]].forEach(([t, k, v]) =>
