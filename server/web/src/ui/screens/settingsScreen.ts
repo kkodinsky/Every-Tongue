@@ -70,6 +70,10 @@ const SECTIONS = [
 /// How long the page must be still before an index click's scroll counts as
 /// settled, where the browser has no `scrollend` event to say so.
 const SCROLL_SETTLE_MS = 150;
+/// How long the pairing code stays readable after a click before it blurs
+/// itself again: long enough to lift a device and scan, short enough that a
+/// code shown and forgotten does not sit on a shared screen.
+export const PAIRING_SHOWN_MS = 5000;
 const RELEASE_EVENTS = ["wheel", "touchstart", "pointerdown"] as const;
 
 export class SettingsScreen implements Screen {
@@ -116,13 +120,16 @@ export class SettingsScreen implements Screen {
   private onDemandInput!: HTMLInputElement;
   private roomCodeInput!: HTMLInputElement;
   private roomCodeError!: HTMLElement;
-  private remoteInput!: HTMLInputElement;
   private remoteBlock!: HTMLElement;
   private remoteStatus!: HTMLElement;
-  private remotePairing!: HTMLDetailsElement;
+  private remotePairing!: HTMLElement;
+  private remoteCode!: HTMLElement;
+  private remoteRevealButton!: HTMLButtonElement;
+  /// Re-blurs the pairing code; null while it is blurred.
+  private remoteHideTimer: ReturnType<typeof setTimeout> | null = null;
   private remoteQr!: HTMLElement;
   private remoteManual!: HTMLElement;
-  /// The pairing URL currently drawn, so reopening the disclosure does not
+  /// The pairing URL currently drawn, so a redraw of the screen does not
   /// re-encode a QR that has not changed. Rotating the key changes the URL,
   /// which is exactly when a redraw is wanted.
   private renderedPairingUrl: string | null = null;
@@ -630,67 +637,54 @@ export class SettingsScreen implements Screen {
     // one surface that answers "is the translation still working?" spends the
     // sermon behind ProPresenter.
     //
-    // Off by default, and pairing is a deliberate act behind a closed
-    // disclosure: revealing the code puts a key that can end the service on
-    // screen, and a console is a thing people screen-share and project.
-    this.remoteInput = el("input", {
-      type: "checkbox",
-      ...(s.remoteEnabled ? { checked: true } : {}),
-      onchange: (e) => {
-        s.remoteEnabled = (e.target as HTMLInputElement).checked;
-        // Applied at once rather than at the next Go Live, unlike the listener
-        // switch: a remote is how an operator STARTS a service, so making them
-        // start one at the desk first to enable the thing that starts services
-        // would be a circle.
-        if (s.remoteEnabled) this.store.startRemote();
-        else this.store.stopRemote();
-        this.store.emit();
-      },
-    });
+    // Always on since 2026-12-11 (Kyler's decision): no switch, and the code
+    // is shown here rather than behind a closed disclosure — but BLURRED until
+    // the operator clicks it, and blurred again a few seconds later. It is a
+    // key that can end the service, and a console is a thing people
+    // screen-share and project; a code that only shows while somebody is
+    // holding a device up to it is the honest amount of exposure.
     this.remoteStatus = el("div", { class: "hint" }, [""]);
     this.remoteQr = el("div", { class: "qr-plate" });
     this.remoteManual = el("div", { class: "mono-line" }, [""]);
-    this.remotePairing = el("details", {
-      class: "pairing-details",
-      // Drawn when the disclosure OPENS, not only when the store next changes.
-      // Opening a <details> is not a state change the console hears about, so
-      // without this an operator opened the panel and read an empty plate
-      // until something unrelated re-rendered the screen.
-      ontoggle: () => {
-        if (this.remotePairing.open) this.renderPairingQr();
-      },
-    }, [
-      el("summary", { class: "subtle-summary" }, ["Pair a device"]),
-      el("div", { class: "pairing-body" }, [
-        el("label", { class: "hint" }, [
-          "Scan with the device's camera. Anyone who sees this code can end a session.",
-        ]),
-        more([
-          "It opens a page that mirrors this console and can control it, so show the code " +
-            "only at the desk — not on a projector or a shared screen.",
-        ]),
-        this.remoteQr,
-        this.remoteManual,
-        el(
-          "button",
-          {
-            class: "subtle",
-            onclick: () => {
-              // The drawn code is now stale in the one way that matters — it
-              // encodes a key nothing accepts — so it is redrawn before the
-              // operator can scan it.
-              this.renderedPairingUrl = null;
-              this.store.unpairRemotes();
-            },
+    this.remoteRevealButton = el(
+      "button",
+      { class: "subtle pairing-reveal-button", onclick: () => this.revealPairing() },
+      ["Click to show the pairing code"],
+    );
+    this.remoteCode = el("div", { class: "pairing-code is-blurred", "aria-hidden": "true" }, [
+      this.remoteQr,
+      this.remoteManual,
+    ]);
+    this.remotePairing = el("div", { class: "pairing-body" }, [
+      el("label", { class: "hint" }, [
+        "Scan with the device's camera. Anyone who sees this code can control the session.",
+      ]),
+      more([
+        "It opens a page that mirrors this console and can control it — hold, resume, start and " +
+          "end the session. The code hides itself again a few seconds after you show it; show it " +
+          "only at the desk, not on a projector or a shared screen.",
+      ]),
+      el("div", { class: "pairing-reveal" }, [this.remoteCode, this.remoteRevealButton]),
+      el(
+        "button",
+        {
+          class: "subtle",
+          onclick: () => {
+            // The drawn code is now stale in the one way that matters — it
+            // encodes a key nothing accepts — so it is redrawn before the
+            // operator can scan it, and hidden again first.
+            this.renderedPairingUrl = null;
+            this.hidePairing();
+            this.store.unpairRemotes();
           },
-          ["Unpair all devices"],
-        ),
-        el("label", { class: "hint" }, [
-          "Unpairing makes a new code. Every paired device has to scan again.",
-        ]),
-        more([
-          "There is one code for all paired devices, which is the whole of what unpairing means here.",
-        ]),
+        },
+        ["Unpair all devices"],
+      ),
+      el("label", { class: "hint" }, [
+        "Unpairing makes a new code. Every paired device has to scan again.",
+      ]),
+      more([
+        "There is one code for all paired devices, which is the whole of what unpairing means here.",
       ]),
     ]);
     this.remoteBlock = el("div", { class: "field" }, [this.remoteStatus, this.remotePairing]);
@@ -859,20 +853,14 @@ export class SettingsScreen implements Screen {
       { "data-tour": "key" },
     );
 
-    // One column: the pairing block belongs under the switch that reveals
-    // it, and with the feature off there is nothing to put beside it.
+    // One column: the pairing code, then what to do about devices already
+    // paired. There is no switch beside it to balance.
     const remote = section(4, "Watch and run this console from a phone or tablet.", [
       el("div", { class: "settings-single" }, [
-        el("div", { class: "switch-block" }, [
-          el("label", { class: "switch-row" }, [
-            this.remoteInput,
-            el("span", { class: "switch", "aria-hidden": "true" }),
-            el("span", { class: "switch-copy" }, [
-              el("span", { class: "switch-title" }, ["Remote control from another device"]),
-              el("span", { class: "switch-hint" }, [
-                "Mirrors this console and can hold, resume, start and end the session.",
-              ]),
-            ]),
+        el("div", { class: "field" }, [
+          el("label", {}, ["Pair a device"]),
+          el("div", { class: "hint" }, [
+            "Mirrors this console and can hold, resume, start and end the session.",
           ]),
           more([
             "Shows the meter, feeds, captions and event log. For a booth where this laptop is " +
@@ -1171,40 +1159,49 @@ export class SettingsScreen implements Screen {
     }[status];
   }
 
-  /// The remote-control block: how many devices are on, and the pairing code
-  /// when the operator has opened the disclosure.
-  ///
-  /// The whole block disappears when the feature is off, rather than sitting
-  /// there disabled. A church that does not use this should not be reading past
-  /// a pairing control every time it opens Settings — and the switch above it
-  /// already says what turning it on would give them.
+  /// The remote-control block: how many devices are on, and the pairing code.
   private updateRemote(): void {
-    const enabled = this.store.settings.remoteEnabled;
-    this.remoteBlock.style.display = enabled ? "" : "none";
-    if (!enabled) {
-      // Closed on the way out, so re-enabling the feature does not reveal a
-      // key the operator opened the panel for weeks ago.
-      this.remotePairing.open = false;
-      this.renderedPairingUrl = null;
-      return;
-    }
     const count = this.store.remoteCount;
+    const refused = this.store.remoteRefused;
     // An honest gap rather than a dash: "no devices" and "the room has not
     // opened" are different states, and only one of them is a problem.
     this.remoteStatus.textContent =
       this.store.remoteRoom === null
-        ? "Opening the control room…"
+        ? refused
+          ? `Remote control is not available: ${refused}.`
+          : "Opening the control room…"
         : count === 0
-          ? "No device connected. Pair one below."
+          ? "No device connected."
           : count === 1
             ? "1 device connected."
             : `${count} devices connected.`;
-    if (this.remotePairing.open) this.renderPairingQr();
+    this.renderPairingQr();
   }
 
-  /// Drawn only while the disclosure is open, and only when the URL changed.
-  /// Encoding is not free on a laptop that may be running two translation
-  /// sockets, and this panel is re-read on every store update.
+  /// Un-blur the pairing code, and blur it again after a few seconds.
+  private revealPairing(): void {
+    this.renderPairingQr();
+    this.remoteCode.classList.remove("is-blurred");
+    this.remoteCode.removeAttribute("aria-hidden");
+    this.remoteRevealButton.style.display = "none";
+    // A device about to scan should not wait out the slow poll of a console
+    // nothing has paired with yet.
+    this.store.setRemotePairingShown(true);
+    if (this.remoteHideTimer !== null) clearTimeout(this.remoteHideTimer);
+    this.remoteHideTimer = setTimeout(() => this.hidePairing(), PAIRING_SHOWN_MS);
+  }
+
+  private hidePairing(): void {
+    if (this.remoteHideTimer !== null) clearTimeout(this.remoteHideTimer);
+    this.remoteHideTimer = null;
+    this.remoteCode.classList.add("is-blurred");
+    this.remoteCode.setAttribute("aria-hidden", "true");
+    this.remoteRevealButton.style.display = "";
+  }
+
+  /// Drawn only when the URL changed. Encoding is not free on a laptop that
+  /// may be running two translation sockets, and this panel is re-read on
+  /// every store update.
   private renderPairingQr(): void {
     const s = this.store.settings;
     const url = pairingUrl(pairingBase(), { room: s.remoteRoom, key: s.remoteKey });
@@ -1436,6 +1433,10 @@ export class SettingsScreen implements Screen {
     this.spyFrame = 0;
     this.meter.onLevel = null;
     this.meter.detach();
+    if (this.remoteHideTimer !== null) clearTimeout(this.remoteHideTimer);
+    this.remoteHideTimer = null;
+    this.renderedPairingUrl = null;
+    this.store.setRemotePairingShown(false);
     this.root.replaceChildren();
   }
 }

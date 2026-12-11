@@ -148,14 +148,22 @@ the same feeds, the same words, the same event log, and it can go live, hold,
 resume, end the session, move the gate and volume, open or close the listener
 room, and start a language on request.
 
-**Off by default, and it pairs to one console.**
+**Always on (since 2026-12-11), and it pairs to one console.** There is no
+switch. What keeps a stranger out is the pairing code, which only appears in
+Settings, blurred.
 
-1. Console: Settings → Remote control → **Remote control from another device**.
-2. Open **Pair a device** underneath and point the phone or tablet's camera at
-   the code. It opens the remote page already paired, and stays paired — the
-   device reconnects on its own after it sleeps, and after the console restarts.
+1. Console: Settings → Remote control. Click the blurred code to show it; it
+   blurs itself again after about five seconds.
+2. Point the phone or tablet's camera at the code. It opens the remote page
+   already paired, and stays paired — the device reconnects on its own after it
+   sleeps, and after the console restarts.
 3. If the camera will not read it, the line under the code is the same link;
    paste it into **Or paste the pairing link** on the device.
+
+Anyone who sees the code can control the session, so show it only at the
+desk. **Unpair all devices** makes a new code and disconnects every device.
+A remote's **Phones** switch closes or reopens the listener room for that
+session only, like **Close room** on the Live screen.
 
 Everything after pairing goes device-to-laptop over the church's own network,
 like listener audio. Nothing about the service passes through our servers.

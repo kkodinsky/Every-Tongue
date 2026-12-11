@@ -1463,17 +1463,26 @@ describe("AppStore — the paired remote", () => {
   });
 
   describe("remote control lifecycle", () => {
-    it("stays off until the church turns it on", () => {
+    it("is always on, with nothing to turn on first", () => {
+      // The switch went 2026-12-11: the pairing key is what keeps a device out.
+      settings.remoteEnabled = false;
+      expect(settings.remoteEnabled).toBe(true);
       store.startRemote();
-      expect(store.remoteRoom).toBeNull();
+      expect(store.remoteRoom).toBe(settings.remoteRoom);
       expect(store.remoteCount).toBe(0);
+      store.stopRemote();
+    });
+
+    it("forgets that a device paired when the devices are unpaired", () => {
+      settings.remotePaired = true;
+      store.unpairRemotes();
+      expect(settings.remotePaired).toBe(false);
     });
 
     it("opens a control room of its own, not the listener room", () => {
       // The decision the whole design follows from: the first thing a remote
       // has to be able to do is go live, and the listener room does not exist
       // until the console already is.
-      settings.remoteEnabled = true;
       store.startRemote();
       expect(store.remoteRoom).toBe(settings.remoteRoom);
       expect(store.listenerRoom).toBeNull();
@@ -1503,7 +1512,6 @@ describe("AppStore — the paired remote", () => {
         } as unknown as Response;
       });
       const remoteSettings = new Settings(fakeStorage());
-      remoteSettings.remoteEnabled = true;
       const firstRoom = remoteSettings.remoteRoom;
       const firstKey = remoteSettings.remoteKey;
       const remoteStore = new AppStore({
@@ -1524,7 +1532,6 @@ describe("AppStore — the paired remote", () => {
     });
 
     it("unpairing rotates the key and writes it in the log", () => {
-      settings.remoteEnabled = true;
       store.startRemote();
       const before = settings.remoteKey;
       store.unpairRemotes();
@@ -1545,7 +1552,6 @@ describe("AppStore — the paired remote", () => {
       });
       const storage = fakeStorage();
       const remoteSettings = new Settings(storage);
-      remoteSettings.remoteEnabled = true;
       const account = new Account({ storage, client: null });
       account.state = { kind: "loading" };
       const remoteStore = new AppStore({
@@ -1592,7 +1598,6 @@ describe("AppStore — the paired remote", () => {
       });
       const storage = fakeStorage();
       const remoteSettings = new Settings(storage);
-      remoteSettings.remoteEnabled = true;
       const account = new Account({ storage, client: null });
       account.state = { kind: "signed-in", church: { id: "c1", name: "Grace" }, email: "a@b.c" };
       const remoteStore = new AppStore({
@@ -1617,7 +1622,6 @@ describe("AppStore — the paired remote", () => {
     });
 
     it("is safe to start twice and stop twice", () => {
-      settings.remoteEnabled = true;
       store.startRemote();
       store.startRemote();
       store.stopRemote();

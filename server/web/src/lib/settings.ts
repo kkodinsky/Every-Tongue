@@ -54,6 +54,9 @@ const KEYS = {
   remoteEnabled: "remoteEnabled",
   remoteRoom: "remoteRoom",
   remoteKey: "remoteKey",
+  /// Set the first time a device pairs, cleared by Unpair. Local for the same
+  /// reason as the trio above. Only the remote's poll cadence reads it.
+  remotePaired: "remotePaired",
 } as const;
 
 /// One operator-supplied API key, remembered under a name the booth chooses.
@@ -529,18 +532,25 @@ export class Settings {
     }
   }
 
-  /// Whether this console accepts a paired remote at all.
-  ///
-  /// OFF by default, and that is not timidity: a console that quietly listened
-  /// for a control surface would be a console whose transport can be reached
-  /// from a device the church never set up. A church that wants one turns it on
-  /// and pairs a device, which is two deliberate acts.
+  /// Whether this console accepts a paired remote. Always, since 2026-12-11
+  /// (Kyler's decision): the switch is gone, and what keeps a stranger out is
+  /// the pairing key, shown only in Settings and blurred until clicked. The
+  /// setter is a no-op; the stored key from the old switch is left alone.
   get remoteEnabled(): boolean {
-    return this.storage.getItem(KEYS.remoteEnabled) === "1";
+    return true;
   }
-  set remoteEnabled(value: boolean) {
-    if (value) this.storage.setItem(KEYS.remoteEnabled, "1");
-    else this.storage.removeItem(KEYS.remoteEnabled);
+  set remoteEnabled(_value: boolean) {
+    // Nothing to save: remote control is always on.
+  }
+
+  /// Whether a device has ever paired with this console (since its last
+  /// Unpair). Until one has, the control room polls slowly.
+  get remotePaired(): boolean {
+    return this.storage.getItem(KEYS.remotePaired) === "1";
+  }
+  set remotePaired(value: boolean) {
+    if (value) this.storage.setItem(KEYS.remotePaired, "1");
+    else this.storage.removeItem(KEYS.remotePaired);
   }
 
   /// The rendezvous code the remote surface finds this console on.

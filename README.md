@@ -235,7 +235,8 @@ plans; this repo does not record those rates.
   shows a meter, a gate, spoken-utterance counts, and an event log. Setup
   refuses to call an input working until the meter has seen signal.
 - **A booth that also runs slides on this laptop should pair a remote**
-  (Settings → Remote control), so the console is not hidden
+  (Settings → Remote control, always on; click the blurred code to show it),
+  so the console is not hidden
   behind the presentation for the whole session.
 
 ## Contributing

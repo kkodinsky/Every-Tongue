@@ -17,7 +17,7 @@
 /// service solves nothing: the desk is exactly where nobody is standing.
 ///
 /// So: a permanent room code of its own, a claim of its own, and a poll of its
-/// own that runs whenever remote control is enabled. The listener path is not
+/// own that runs whenever the console is open (always, since 2026-12-11). The listener path is not
 /// modified at all by this file's existence, which is the property that matters
 /// most about it.
 ///
@@ -29,6 +29,13 @@
 /// unwatched for a few minutes. Worst case is a few thousand requests a day
 /// against a limit of 2400 a MINUTE (api/signal.ts, RATE_LIMIT_MAX), and the
 /// steady state of a console in a cupboard is one request every twenty seconds.
+///
+/// Remote control has no off switch since 2026-12-11, so every open console
+/// runs this room — including the many that will never pair anything. Until a
+/// device has paired with this console it polls once every thirty seconds,
+/// and quickens only while the pairing code is on screen in Settings (the one
+/// place a device can be paired from). That keeps an unused remote under three
+/// thousand requests a day per console, and the ones that matter fast.
 import { billingEnabled } from "../lib/site";
 import {
   AUTH_TIMEOUT_MS,
@@ -99,6 +106,10 @@ const POLL_CONNECTED_MS = 8000;
 const POLL_LIVE_MS = 2000;
 const POLL_IDLE_MS = 5000;
 const POLL_IDLE_SLOW_MS = 20_000;
+/// No device has ever paired with this console, and the pairing code is not on
+/// screen: nobody can be trying to join. Inside the room's claim (180 s), so
+/// the room stays this console's.
+export const POLL_UNPAIRED_MS = 30_000;
 /// How long an idle console with nobody watching polls at the quicker rate
 /// before it backs off. Five minutes covers the pre-service window where
 /// somebody is actually picking the iPad up.
@@ -121,10 +132,17 @@ export function pollDelayFor(state: {
   connected: number;
   live: boolean;
   idleForMs: number;
+  /// A device has paired with this console at some point. Absent counts as
+  /// yes, the cadence this file had before remote control was always on.
+  everPaired?: boolean;
+  /// The pairing code is on screen in Settings right now.
+  pairingShown?: boolean;
 }): number {
   // Something is connected, so this rate is set by what a SECOND device needs
   // in order to pair on its first attempt — see POLL_CONNECTED_MS.
   if (state.connected > 0) return POLL_CONNECTED_MS;
+  // Nobody has ever paired and nobody can be pairing now: the slow idle poll.
+  if (state.everPaired === false && !state.pairingShown) return POLL_UNPAIRED_MS;
   // Mid-service with nothing connected: somebody is about to pick the device
   // up, and a join should land within a breath.
   if (state.live) return POLL_LIVE_MS;
@@ -172,6 +190,17 @@ export interface RemoteControlDeps {
   /// hear about it: a stopped instance it still holds would make every later
   /// start a no-op, and Settings would wait on a room that is never opening.
   onStopped?: (why: "room_taken" | "not_configured" | "no_plan") => void;
+  /// The server will not open the room for this organization (no plan, or
+  /// signed out). Optional: without it the refusal goes to onError. With
+  /// remote control always on this is an expected state, said quietly.
+  onRefused?: (message: string) => void;
+  /// Whether a device has ever paired with this console, and the moment one
+  /// does — for the slow idle poll (pollDelayFor). Optional: absent reads as
+  /// paired, the faster cadence.
+  everPaired?: () => boolean;
+  onPaired?: () => void;
+  /// Whether the pairing code is on screen right now.
+  pairingShown?: () => boolean;
   createPeer?: () => RTCPeerConnection;
   now?: () => number;
   storage?: KeyValueStorage | null;
@@ -226,6 +255,8 @@ export class RemoteControl {
   /// its whole answer window for nothing. Retried on the next poll, and
   /// dropped once older than that window, when the device has given up on it.
   private deferred: DeferredOffer[] = [];
+  /// Ends the poll loop's current wait early (see nudge).
+  private wake: (() => void) | null = null;
 
   constructor(deps: RemoteControlDeps) {
     this.deps = deps;
@@ -264,6 +295,7 @@ export class RemoteControl {
     const room = this.roomCode;
     const secret = this.hostSecret;
     this.polling = false;
+    this.wake?.();
     this.roomCode = null;
     this.hostSecret = null;
     if (this.snapshotTimer !== null) clearInterval(this.snapshotTimer);
@@ -361,6 +393,29 @@ export class RemoteControl {
       connected: this.connectedCount,
       live: this.deps.isLive(),
       idleForMs: (this.deps.now?.() ?? Date.now()) - this.lastSeenMs,
+      everPaired: this.deps.everPaired?.() ?? true,
+      pairingShown: this.deps.pairingShown?.() ?? false,
+    });
+  }
+
+  /// Poll now rather than at the end of the current wait: the pairing code
+  /// has just come on screen, and a device about to scan it should not sit
+  /// out a thirty-second wait the console chose while nobody could pair.
+  nudge(): void {
+    this.wake?.();
+  }
+
+  private sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(done, ms);
+      function done(): void {
+        clearTimeout(timer);
+        resolve();
+      }
+      this.wake = () => {
+        this.wake = null;
+        done();
+      };
     });
   }
 
@@ -433,7 +488,7 @@ export class RemoteControl {
         // quietly beats a line in the log every two seconds.
         console.warn(`[remote] control signalling failed: ${String(e)}`);
       }
-      await new Promise((r) => setTimeout(r, this.pollDelay()));
+      await this.sleep(this.pollDelay());
     }
   }
 
@@ -453,7 +508,7 @@ export class RemoteControl {
   /// signed out). Retrying or minting a new code would be refused the same way,
   /// so the owner is told to stop rather than to reopen.
   private refused(code: "no_plan" | "not_signed_in"): void {
-    this.deps.onError(
+    (this.deps.onRefused ?? this.deps.onError)(
       code === "no_plan"
         ? billingEnabled()
           ? "remote control needs an active plan — choose one under Account"
@@ -621,6 +676,7 @@ export class RemoteControl {
     entry.negotiateTimer = null;
     entry.authenticated = true;
     this.lastSeenMs = this.deps.now?.() ?? Date.now();
+    this.deps.onPaired?.();
     this.send(entry, { t: "welcome", proof: mine, console: this.deps.name() });
     this.deps.onEvent(`remote: a device connected (${this.connectedCount} now)`);
     // Straight away, rather than on the next tick: the surface is blank until

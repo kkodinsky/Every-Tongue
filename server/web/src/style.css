@@ -409,39 +409,38 @@ body {
   margin-top: 8px;
 }
 
-/* "Pair a device" is a deliberate act behind a closed disclosure (it reveals
-   a key that can end a service), labelled like a field, not browser chrome. */
-.pairing-details > summary {
-  list-style: none;
-  cursor: pointer;
-  display: inline-block;
-  margin-top: 8px;
-  font: 500 13px/1.4 var(--font-sans);
-  color: var(--text);
+/* The pairing code is on the page but blurred until clicked, and blurs itself
+   again a few seconds later: it is a key that can end a service, and this is
+   a screen people project and share. The click target sits over the blur. */
+.pairing-reveal {
+  display: grid;
+  width: max-content;
+  max-width: 100%;
+  margin: 8px 0 4px;
 }
 
-.pairing-details > summary::-webkit-details-marker {
-  display: none;
+.pairing-reveal > * {
+  grid-area: 1 / 1;
 }
 
-.pairing-details > summary::before {
-  content: "▸ ";
-  color: var(--dim);
+.pairing-code {
+  transition: filter var(--t-state) var(--ease-out);
 }
 
-.pairing-details[open] > summary::before {
-  content: "▾ ";
-}
-
-.pairing-details > summary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 2px;
+.pairing-code.is-blurred {
+  filter: blur(14px);
+  user-select: none;
+  pointer-events: none;
 }
 
 .pairing-body .qr-plate {
   width: max-content;
-  margin: 8px 0 4px;
+  margin: 0 0 4px;
+}
+
+.pairing-reveal-button {
+  place-self: center;
+  white-space: nowrap;
 }
 
 @supports (interpolate-size: allow-keywords) {

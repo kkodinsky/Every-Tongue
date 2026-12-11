@@ -481,11 +481,15 @@ means the link rather than a quiet console; past the allowance the page says
 which, and dims every reading but the band — every number on it is now of
 unknown age, and saying so once, everywhere, is the honest treatment.
 
-**Pairing and unpairing live in the console's Settings**, behind a closed
-disclosure, on the rule that keeps the listener switch there: a control that can
-cut a device off mid-service does not belong on the operating surface — and
-revealing the code puts a key that can end a service on a screen people project
-and screen-share. The console's own band gains one word, `remote`, whenever a
+**Pairing and unpairing live in the console's Settings**, and nowhere else: a
+control that can cut a device off mid-service does not belong on the operating
+surface. Since 2026-12-11 remote control is always on (no switch) and the code
+sits on the page rather than behind a closed disclosure, **blurred** (14px,
+`.pairing-code.is-blurred`) under a "Click to show the pairing code" button. A
+click un-blurs it and it blurs itself again after five seconds, because it is a
+key that can end a service on a screen people project and screen-share. Until a
+device has ever paired, the console's control room polls every 30 seconds, and
+at its usual pace only while the code has been shown. The console's own band gains one word, `remote`, whenever a
 device is connected, and every command a device lands is written into the
 operator's event log in the operator's words. The booth must never have to
 wonder why the session ended.
@@ -632,3 +636,4 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-12-11 | Settings regrouped by job, with an index and folded prose (pending Kyler's OK) | The 2×2 grid filed things by where they fitted: a "Preferences" grab bag held phones, remote pairing, on-request languages, room code, wifi, volume and caption lines, the model picker sat under "API key", and Audio was a near-empty quadrant. Nearly every control carried a 4–5 line paragraph in 11px dim text, and links were browser blue. Now five sections in operator order with a sticky index, one short line per control and the rest behind "More", legible stamps and hints, links in palette. No setting's behaviour changed; walkthrough targets unchanged. Same day, an unslop polish pass: Account & key moved first (matches the walkthrough and Setup), the index marks the section in view, one More per control (the relay note joined the listener switch), controls run to the column edge, an unticked feed 2 reads as an empty slot, small actions became real buttons, spacing on a 4px grid, label weight 500. Then, at Kyler's request, the section stamps became real headings (22px Golos, ink, sentence case), reversing the 2026-08-12 call against big headings for this one screen |
 | 2026-12-11 | The interpreter switch is gone (Kyler's decision) | "Someone also interprets out loud in the room" added a sentence to every session's setup asking the model to skip what an interpreter had said. Nothing could tell whether it was obeyed, and `echoTargetLanguage: false` already asks for the same thing. The stored value is deleted on load and no longer synced; the interpreter-bleed warning stays. Proper echo protection is planned and not built |
 | 2026-12-11 | The venue wifi leaves the printed sheet (Kyler's decision) | The sheet's second code, for the guest wifi, kept the network password in plain text in every browser and in the organization's synced row. The sheet is back to one room code at the single-plate size; the stored keys are deleted from each browser on load, no longer synced, and a migration (`20261211120000_strip_console_wifi.sql`) strips them from stored rows. Supersedes the 2026-08-30 wifi row |
+| 2026-12-11 | Remote control is always on; the pairing code is blurred until clicked (Kyler's decision) | A switch in front of a feature nobody can use without pairing anyway was one more thing to find. The pairing key is the protection, so it is shown only in Settings, blurred, revealed by a click for five seconds and then hidden again. Always-on costs a poll per open console, so a console nothing has paired with polls every 30 s (under 3,000 requests a day) and quickens only while the code is shown. The remote opens its room once the sign-in has settled (it used to ask while it was loading, was refused, and never reopened) |

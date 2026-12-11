@@ -5,6 +5,7 @@ import {
   MAX_REMOTES,
   NEGOTIATE_TIMEOUT_MS,
   pollDelayFor,
+  POLL_UNPAIRED_MS,
   RemoteControl,
 } from "./remoteControl";
 import type { RemoteControlDeps } from "./remoteControl";
@@ -238,6 +239,22 @@ describe("pollDelayFor", () => {
     // request every twenty seconds, not one every two.
     expect(pollDelayFor({ connected: 0, live: false, idleForMs: 0 })).toBe(5000);
     expect(pollDelayFor({ connected: 0, live: false, idleForMs: 6 * 60_000 })).toBe(20_000);
+  });
+
+  // Remote control is always on (2026-12-11), so a console nothing has ever
+  // paired with must not cost the deployment a request every few seconds.
+  it("polls slowly until a device has ever paired, unless the code is on screen", () => {
+    const unpaired = { connected: 0, idleForMs: 0, everPaired: false };
+    expect(pollDelayFor({ ...unpaired, live: false })).toBe(POLL_UNPAIRED_MS);
+    expect(pollDelayFor({ ...unpaired, live: true })).toBe(POLL_UNPAIRED_MS);
+    expect(POLL_UNPAIRED_MS).toBeGreaterThanOrEqual(20_000);
+    // A day of it, per open console.
+    expect((24 * 3600_000) / POLL_UNPAIRED_MS).toBeLessThanOrEqual(3000);
+    // Shown in Settings: somebody may be about to scan it.
+    expect(pollDelayFor({ ...unpaired, live: false, pairingShown: true })).toBe(5000);
+    expect(pollDelayFor({ ...unpaired, live: true, pairingShown: true })).toBe(2000);
+    // Paired before: the old cadence.
+    expect(pollDelayFor({ connected: 0, idleForMs: 0, live: false, everPaired: true })).toBe(5000);
   });
 });
 

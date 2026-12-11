@@ -2284,6 +2284,7 @@ export class AppStore {
     const account = this.remoteAccountKey();
     if (account === null) return;
     this.remoteAccount = account;
+    this.remoteRefused = null;
     const remote: RemoteControl = new RemoteControl({
       signal: this.signal,
       pairing: () => ({ room: this.settings.remoteRoom, key: this.settings.remoteKey }),
@@ -2307,6 +2308,21 @@ export class AppStore {
         this.emit();
       },
       onChange: () => this.emit(),
+      // Always on (2026-12-11), so a console whose organization cannot open
+      // the room says so once, as a state line, not as an error at every boot.
+      onRefused: (message) => {
+        this.remoteRefused = message.replace(/^remote control(: | )/, "");
+        if (!this.roomRefusalsLogged.has(message)) {
+          this.roomRefusalsLogged.add(message);
+          this.errorLog.record(this.now(), "state", message);
+        }
+        this.emit();
+      },
+      everPaired: () => this.settings.remotePaired,
+      onPaired: () => {
+        this.settings.remotePaired = true;
+      },
+      pairingShown: () => this.remotePairingShown,
       onStopped: (why) => {
         // Only the CURRENT instance may clear itself. One the operator already
         // replaced (switched off and on again) can still hear back from a
@@ -2335,6 +2351,19 @@ export class AppStore {
     });
     this.remote = remote;
     remote.start();
+  }
+
+  /// Why the server last refused the control room, for Settings; null when
+  /// it was not refused.
+  remoteRefused: string | null = null;
+
+  /// Whether Settings has the pairing code on screen. While it does, the
+  /// control room polls at its normal pace even if nothing has ever paired.
+  private remotePairingShown = false;
+  setRemotePairingShown(shown: boolean): void {
+    if (shown === this.remotePairingShown) return;
+    this.remotePairingShown = shown;
+    if (shown) this.remote?.nudge();
   }
 
   /// Something asked for the control room (the app shell, on boot). Until
@@ -2374,6 +2403,7 @@ export class AppStore {
   /// — after the operator unpaired precisely to take that away.
   unpairRemotes(): void {
     this.settings.rotateRemoteKey();
+    this.settings.remotePaired = false;
     this.remote?.unpairAll();
     this.errorLog.record(
       this.now(),

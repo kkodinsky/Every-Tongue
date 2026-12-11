@@ -6,7 +6,7 @@ import { AppStore, type ChannelHandle } from "../store";
 import { SignalClient } from "../../lib/signaling";
 import { fakeStorage, offlineSignal, silentRouter } from "../testing/fakes";
 import { LiveScreen, RESTART_CONFIRM_MIN_MS, RESTART_CONFIRM_MS } from "./liveScreen";
-import { SettingsScreen } from "./settingsScreen";
+import { PAIRING_SHOWN_MS, SettingsScreen } from "./settingsScreen";
 
 class FakeChannel implements ChannelHandle {
   state: ChannelHandle["state"] = { kind: "live" };
@@ -1218,6 +1218,11 @@ describe("SettingsScreen key backup", () => {
 // on a screen people project and screen-share, so it sits behind a closed
 // disclosure.
 describe("SettingsScreen remote control", () => {
+  const mounted: SettingsScreen[] = [];
+  afterEach(() => {
+    for (const screen of mounted.splice(0)) screen.unmount();
+    vi.useRealTimers();
+  });
   const mount = (): { root: HTMLElement; store: AppStore; screen: SettingsScreen } => {
     const store = new AppStore({
       settings: new Settings(fakeStorage()),
@@ -1229,47 +1234,56 @@ describe("SettingsScreen remote control", () => {
     document.body.append(root);
     screen.mount(root);
     screen.update();
+    mounted.push(screen);
     return { root, store, screen };
   };
 
-  const block = (root: HTMLElement) =>
-    root.querySelector<HTMLElement>(".pairing-details")!.parentElement!;
+  const code = (root: HTMLElement) => root.querySelector<HTMLElement>(".pairing-code")!;
+  const reveal = (root: HTMLElement) =>
+    root.querySelector<HTMLButtonElement>(".pairing-reveal-button")!;
 
-  it("hides the pairing block entirely until the church turns the feature on", () => {
-    const { root } = mount();
-    expect(block(root).style.display).toBe("none");
-  });
-
-  it("does not draw the code until the operator opens the disclosure", () => {
-    const { root, store, screen } = mount();
-    store.settings.remoteEnabled = true;
-    screen.update();
-
-    expect(block(root).style.display).not.toBe("none");
-    const plate = root.querySelector(".pairing-details .qr-plate")!;
-    expect(plate.childElementCount).toBe(0);
-
-    const details = root.querySelector<HTMLDetailsElement>(".pairing-details")!;
-    details.open = true;
-    screen.update();
-    expect(plate.childElementCount).toBeGreaterThan(0);
+  // Always on since 2026-12-11: no switch, and the code is on the page —
+  // blurred until somebody clicks it.
+  it("shows the pairing code blurred, with no switch to turn it on", () => {
+    const { root, store } = mount();
+    expect(root.querySelector("#settings-remote input[type=checkbox]")).toBeNull();
+    expect(code(root).classList.contains("is-blurred")).toBe(true);
+    expect(code(root).getAttribute("aria-hidden")).toBe("true");
+    expect(reveal(root).style.display).toBe("");
     // The manual fallback carries the same link, with the key in the fragment
     // so it never reaches the server.
-    const manual = root.querySelector(".pairing-details .mono-line")!.textContent ?? "";
+    const manual = root.querySelector(".pairing-code .mono-line")!.textContent ?? "";
     expect(manual).toContain("/remote#r=");
     expect(manual).toContain(store.settings.remoteKey);
   });
 
+  it("un-blurs on a click and blurs itself again a few seconds later", () => {
+    vi.useFakeTimers();
+    const { root } = mount();
+    reveal(root).click();
+    expect(code(root).classList.contains("is-blurred")).toBe(false);
+    expect(code(root).hasAttribute("aria-hidden")).toBe(false);
+    expect(reveal(root).style.display).toBe("none");
+    vi.advanceTimersByTime(PAIRING_SHOWN_MS - 1);
+    expect(code(root).classList.contains("is-blurred")).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(code(root).classList.contains("is-blurred")).toBe(true);
+    expect(reveal(root).style.display).toBe("");
+  });
+
   it("says whether a device is connected, and tells apart a room that never opened", () => {
     const { root, store, screen } = mount();
-    store.settings.remoteEnabled = true;
+    const status = root
+      .querySelector("#settings-remote .pairing-body")!
+      .parentElement!.querySelector(".hint")!;
+    let room: string | null = null;
+    Object.defineProperty(store, "remoteRoom", { get: () => room });
     screen.update();
-    const status = root.querySelector(".pairing-details")!.parentElement!.querySelector(".hint")!;
     // An honest gap: "no device has connected" and "the room never opened" are
     // not the same news.
     expect(status.textContent).toContain("Opening the control room");
 
-    Object.defineProperty(store, "remoteRoom", { get: () => "ABC345" });
+    room = "ABC345";
     screen.update();
     expect(status.textContent).toContain("No device connected");
 
@@ -1278,18 +1292,14 @@ describe("SettingsScreen remote control", () => {
     expect(status.textContent).toBe("1 device connected.");
   });
 
-  it("mints a new code when devices are unpaired, and redraws it", () => {
+  it("mints a new code when devices are unpaired, redraws it, and hides it", () => {
     const { root, store, screen } = mount();
-    store.settings.remoteEnabled = true;
-    screen.update();
-    const details = root.querySelector<HTMLDetailsElement>(".pairing-details")!;
-    details.open = true;
-    screen.update();
-    const before = root.querySelector(".pairing-details .mono-line")!.textContent;
+    reveal(root).click();
+    const before = root.querySelector(".pairing-code .mono-line")!.textContent;
     const key = store.settings.remoteKey;
 
-    const unpair = [...root.querySelectorAll<HTMLButtonElement>(".pairing-details button")].find(
-      (b) => b.textContent?.includes("Unpair"),
+    const unpair = [...root.querySelectorAll<HTMLButtonElement>(".pairing-body button")].find((b) =>
+      b.textContent?.includes("Unpair"),
     )!;
     unpair.click();
     screen.update();
@@ -1297,23 +1307,9 @@ describe("SettingsScreen remote control", () => {
     expect(store.settings.remoteKey).not.toBe(key);
     // The drawn code is stale in the one way that matters — it encodes a key
     // nothing accepts — so it must not still be on screen.
-    expect(root.querySelector(".pairing-details .mono-line")!.textContent).not.toBe(before);
+    expect(root.querySelector(".pairing-code .mono-line")!.textContent).not.toBe(before);
+    expect(code(root).classList.contains("is-blurred")).toBe(true);
     expect(store.errorLog.entries.some((e) => e.message.includes("unpaired"))).toBe(true);
-  });
-
-  it("closes the disclosure when the feature is switched off", () => {
-    // Re-enabling must not reveal a key the operator opened this panel for
-    // weeks ago.
-    const { root, store, screen } = mount();
-    store.settings.remoteEnabled = true;
-    screen.update();
-    const details = root.querySelector<HTMLDetailsElement>(".pairing-details")!;
-    details.open = true;
-    screen.update();
-
-    store.settings.remoteEnabled = false;
-    screen.update();
-    expect(details.open).toBe(false);
   });
 });
 
