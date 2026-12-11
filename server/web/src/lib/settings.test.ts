@@ -207,6 +207,19 @@ describe("Settings", () => {
     ]);
   });
 
+  // An older build let both slots name one language; the list never does.
+  it("reads two old slots in the same language as one feed", () => {
+    const storage = fakeStorage();
+    storage.setItem(
+      "channelSlots",
+      JSON.stringify([
+        { enabled: true, targetLanguage: "ru", output: "m0" },
+        { enabled: true, targetLanguage: "ru", output: "m1" },
+      ]),
+    );
+    expect(new Settings(storage).feeds).toEqual([{ targetLanguage: "ru", output: "m0" }]);
+  });
+
   // An older console in the same church still reads the two slots, so they
   // are written too, as the list's first two.
   it("keeps writing the first two feeds in the old slot shape", () => {

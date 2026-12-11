@@ -649,7 +649,7 @@ export class Settings {
         // Corrupt JSON: as if nothing were stored.
       }
     }
-    if (stored === null) return legacy ?? defaultFeeds();
+    if (stored === null) return legacy === null ? defaultFeeds() : dedupe(legacy);
     // Not for an empty list, which leaves the old slots as they were (see the
     // setter): there is nothing of this build's for them to disagree with.
     if (legacy !== null && stored.length > 0 && !sameFeeds(legacy, stored.slice(0, LEGACY_SLOTS))) {
