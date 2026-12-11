@@ -28,7 +28,7 @@ until you switch it on, and the setting is remembered per computer, so it has to
 be ticked on whichever laptop you use.
 
 1. Open the console (`/console` on your deployment)
-2. **Settings** → Preferences → tick **Listeners on their phones**
+2. **Settings** → Phones & QR code → tick **Listeners on their phones**
 3. Still in Settings, check the input device and the target language. For a test
    the laptop's own microphone is fine — you can just talk into it.
 4. Back to **Live** → **Go Live**
@@ -37,7 +37,7 @@ The **Listeners** card now shows a six-character code and a QR. **Show big**
 fills the screen with the QR, which is handy when several people are joining.
 
 The code is new every time you go live, so don't write it down for next time —
-unless the console has a **Permanent room code** set in Settings → Preferences,
+unless the console has a **Permanent room code** set in Settings → Phones & QR code,
 in which case it is the same every week and the QR can be printed.
 
 ## Joining
