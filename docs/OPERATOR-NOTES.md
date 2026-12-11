@@ -258,7 +258,7 @@ change to notice. Nothing about it touches the audio: it never moves the gate,
 never changes the level, never stops the session. The fix is still the aux send,
 and it is still yours to make.
 
-### Settings → Languages → *A human interpreter is speaking in the room*
+### Settings → Languages → *Someone also interprets out loud in the room*
 
 Tick it if your services always run with one. It asks the translator not to
 re-translate speech that has already been said in the target language, and not
@@ -274,7 +274,7 @@ reaching the input, the desk is the thing that fixes it.
 No Dante needed. Any stereo output (USB dongle, laptop jack) is two mono
 channels:
 
-1. Settings → enable both feeds (e.g. English + Russian).
+1. Settings → Languages → enable both feeds (e.g. English + Russian).
 2. Feed 1 output → **ch 1 mono** (left); feed 2 → **ch 2 mono** (right).
 3. Pick the stereo device as the output device.
 
@@ -287,7 +287,7 @@ For **remote** listeners — those in the room should use their phones (above).
 Route the console's output into a loopback device and use it as the meeting mic:
 
 1. Install **BlackHole** (macOS) or **VB-CABLE** (Windows), both free.
-2. Console: Settings → output device → the loopback device (e.g. "BlackHole
+2. Console: Settings → Sound → Output → the loopback device (e.g. "BlackHole
    2ch"), whole device or one channel.
 3. Zoom/Teams on the same machine: microphone → that same device.
 
