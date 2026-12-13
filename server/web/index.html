@@ -134,12 +134,26 @@
         transition: background-color 200ms var(--ease), border-color 200ms var(--ease);
         border-bottom: 1px solid transparent;
       }
+      .nav-progress {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: -1px;
+        height: 1.5px;
+        transform-origin: 0 50%;
+        transform: scaleX(0);
+        opacity: 0;
+        background: linear-gradient(90deg, rgba(228, 87, 46, 0.55), rgba(255, 200, 117, 0.9));
+        pointer-events: none;
+        transition: opacity 200ms var(--ease);
+      }
       .nav.scrolled {
         background: rgba(10, 11, 13, 0.82);
         border-bottom-color: var(--line);
         backdrop-filter: blur(14px) saturate(140%);
         -webkit-backdrop-filter: blur(14px) saturate(140%);
       }
+      .nav.scrolled .nav-progress { opacity: 1; }
       .nav-inner { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 64px; }
       .brand {
         display: inline-flex;
@@ -181,32 +195,63 @@
       }
       .nav-links .nav-console:hover { background: rgba(255, 255, 255, 0.09); border-color: var(--line-3); }
 
-      /* Hero — calibrated so interactive ET-1 console + phone appear above the fold at 1280x800 */
-      .hero { position: relative; padding: 34px 0 0; text-align: center; isolation: isolate; }
+      /* Hero — spacious studio framing with the glowing stage peeking into the fold */
+      .hero { position: relative; padding: 100px 0 0; text-align: center; isolation: isolate; }
       .hero-grid {
         position: absolute;
         inset: -64px 0 auto;
-        height: 820px;
+        height: 920px;
         z-index: -2;
         pointer-events: none;
         background-image:
-          linear-gradient(90deg, rgba(255, 255, 255, 0.032) 1px, transparent 1px),
-          linear-gradient(rgba(255, 255, 255, 0.032) 1px, transparent 1px);
+          linear-gradient(90deg, rgba(255, 255, 255, 0.034) 1px, transparent 1px),
+          linear-gradient(rgba(255, 255, 255, 0.034) 1px, transparent 1px);
         background-size: 48px 48px;
         mask-image: radial-gradient(85% 65% at 50% 30%, #000 30%, transparent 100%);
         -webkit-mask-image: radial-gradient(85% 65% at 50% 30%, #000 30%, transparent 100%);
       }
+      .hero-wave {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 120px;
+        height: 260px;
+        z-index: -1;
+        pointer-events: none;
+        overflow: hidden;
+        mask-image: radial-gradient(76% 62% at 50% 50%, #000 35%, transparent 100%);
+        -webkit-mask-image: radial-gradient(76% 62% at 50% 50%, #000 35%, transparent 100%);
+      }
+      .hero-wave svg {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 200%;
+        height: 100%;
+        will-change: transform;
+      }
+      .hero-wave .w1 { animation: wave-drift 22s linear infinite; }
+      .hero-wave .w2 { animation: wave-drift 16s linear infinite reverse; }
+      .hero-wave .w3 { animation: wave-drift 26s linear infinite; }
+      @keyframes wave-drift {
+        from { transform: translate3d(0, 0, 0); }
+        to { transform: translate3d(-50%, 0, 0); }
+      }
       .hero-glow {
         position: absolute;
         left: 50%;
-        top: 290px;
+        top: 460px;
         width: min(1240px, 120vw);
-        height: 620px;
+        height: 680px;
         transform: translateX(-50%);
         z-index: -1;
         pointer-events: none;
-        background: radial-gradient(52% 48% at 50% 50%, rgba(228, 87, 46, 0.14), rgba(228, 87, 46, 0.04) 48%, transparent 72%);
+        background: radial-gradient(52% 48% at 50% 50%, rgba(228, 87, 46, 0.16), rgba(228, 87, 46, 0.045) 48%, transparent 72%);
       }
+
+      /* Hero entrance choreography */
+      html.js .hero-in { animation: hero-rise 560ms var(--ease) var(--hd, 0ms) both; }
+      @keyframes hero-rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
 
       /* Neutral open-source eyebrow pill (never lamp gold) */
       .badge {
@@ -238,32 +283,34 @@
       }
 
       h1 {
-        margin: 14px auto 10px;
-        max-width: 22ch;
-        font-size: clamp(31px, 4.35vw, 56px);
-        line-height: 1.03;
-        letter-spacing: -0.04em;
+        margin: 22px auto 16px;
+        max-width: 13.5ch;
+        font-size: clamp(40px, 6.1vw, 82px);
+        line-height: 0.99;
+        letter-spacing: -0.044em;
       }
       .lede {
-        max-width: 590px;
+        max-width: 580px;
         margin: 0 auto;
-        font-size: clamp(16px, 1.4vw, 18px);
-        line-height: 1.5;
+        font-size: clamp(16.5px, 1.55vw, 19px);
+        line-height: 1.55;
         color: var(--muted);
       }
-      .actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
-      .sublinks { margin-top: 12px; font-size: 14px; color: var(--dim-text); }
+      .actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+      .sublinks { margin-top: 16px; font-size: 14px; color: var(--dim-text); }
       .sublinks a { color: var(--ink-2); text-underline-offset: 3px; text-decoration-color: var(--line-3); }
       .sublinks a:hover { text-decoration-color: var(--flame); }
 
       /* Hero Interactive Stage: ET-1 Console + Synced Listener Phone */
-      .stage { position: relative; margin: 24px auto 0; width: min(1180px, calc(100% - 32px)); }
+      .stage { position: relative; margin: 76px auto 0; width: min(1180px, calc(100% - 32px)); perspective: 1800px; }
       .stage-grid {
         display: grid;
         grid-template-columns: minmax(0, 1fr) 272px;
         gap: 16px;
         align-items: stretch;
         text-align: left;
+        transform-origin: 50% 0%;
+        will-change: transform;
       }
       .frame, .app, .phone-frame, .phone-screen, .tile, .card, .node, .viz, .glos-list, .kv-row { min-width: 0; }
       .glos-list div, .term, .kv-row b { overflow-wrap: anywhere; }
@@ -275,11 +322,9 @@
         border-radius: 17px;
         background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.04) 38%, rgba(255, 255, 255, 0.02));
         box-shadow: 0 40px 100px -30px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.04);
-        animation: stage-in 0.85s var(--ease) 0.12s both;
         display: flex;
         flex-direction: column;
       }
-      @keyframes stage-in { from { opacity: 0; transform: translateY(16px); } }
 
       .app {
         background: var(--bg-2);
@@ -548,7 +593,6 @@
         border-radius: 26px;
         background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.04) 45%, rgba(255, 255, 255, 0.02));
         box-shadow: 0 40px 90px -28px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.04);
-        animation: stage-in 0.85s var(--ease) 0.2s both;
         display: flex;
         flex-direction: column;
       }
@@ -676,6 +720,35 @@
       .head.center { margin-left: auto; margin-right: auto; text-align: center; }
       .head.center p { margin-left: auto; margin-right: auto; }
 
+      /* Single-shot scroll reveal + brushed-metal desktop card sheen */
+      html.js [data-reveal] {
+        opacity: 0;
+        transform: translateY(18px);
+        transition: opacity 520ms var(--ease) var(--stagger, 0ms), transform 580ms var(--ease) var(--stagger, 0ms);
+      }
+      html.js [data-reveal].is-in {
+        opacity: 1;
+        transform: none;
+      }
+
+      .node, .tile, .card {
+        overflow: hidden;
+      }
+      .node > *, .tile > *, .card > * { position: relative; z-index: 1; }
+      .node::before, .tile::before, .card::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 240ms var(--ease);
+        background: radial-gradient(340px circle at var(--mx, 50%) var(--my, 0%), rgba(255, 255, 255, 0.055), rgba(228, 87, 46, 0.025) 40%, transparent 72%);
+      }
+      @media (hover: hover) and (pointer: fine) {
+        .node:hover::before, .tile:hover::before, .card:hover::before { opacity: 1; }
+      }
+
       /* Section 2: Technical Signal Path */
       .signal-flow {
         display: grid;
@@ -727,7 +800,13 @@
         padding: 0 6px;
         text-align: center;
       }
-      .bus svg { width: 100%; height: 14px; color: var(--dim-rule); }
+      .bus svg { width: 100%; height: 14px; overflow: visible; }
+      .bus-pulse {
+        filter: drop-shadow(0 0 4px rgba(255, 200, 117, 0.65));
+        animation: bus-flow 2.2s linear infinite;
+      }
+      .bus-2 .bus-pulse { animation-delay: 0.65s; }
+      @keyframes bus-flow { from { stroke-dashoffset: 88; } to { stroke-dashoffset: 0; } }
       .bus span { font: 500 10px/1.25 var(--mono); color: var(--dim-text); letter-spacing: 0.04em; }
 
       .spec-strip {
@@ -981,6 +1060,7 @@
       /* Section 5: Run it your way (3 balanced cards) */
       .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
       .card {
+        position: relative;
         display: flex;
         flex-direction: column;
         gap: 14px;
@@ -1079,7 +1159,8 @@
       }
       @media (max-width: 900px) {
         .nav-links a.sec-link { display: none; }
-        .hero { padding-top: 26px; }
+        .hero { padding-top: 64px; }
+        .stage { margin-top: 52px; }
         .app-body { grid-template-columns: minmax(0, 1fr); }
         .rail { border-left: 0; border-top: 1px solid var(--line); grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .rail > :last-child { grid-column: 1 / -1; }
@@ -1103,7 +1184,8 @@
       }
       @media (max-width: 640px) {
         .wrap { padding: 0 16px; }
-        .stage { width: calc(100% - 24px); }
+        .hero { padding-top: 42px; }
+        .stage { margin-top: 40px; width: calc(100% - 24px); }
         .nav-links a.gh, .nav-links a.nav-console { display: none; }
         .nav-links a.nav-join {
           display: inline-flex;
@@ -1139,6 +1221,8 @@
       @media (prefers-reduced-motion: reduce) {
         html { scroll-behavior: auto; }
         *, *::before, *::after { animation: none !important; transition-duration: 0.01ms !important; }
+        html.js [data-reveal] { opacity: 1 !important; transform: none !important; }
+        .bus-pulse { display: none; }
         .toggle { display: none; }
       }
     </style>
@@ -1164,22 +1248,28 @@
           <a class="nav-console" href="/console">Open the console</a>
         </nav>
       </div>
+      <div class="nav-progress" id="nav-progress" aria-hidden="true"></div>
     </header>
 
     <main id="main">
       <section class="hero">
         <div class="hero-grid" aria-hidden="true"></div>
+        <div class="hero-wave" aria-hidden="true">
+          <svg class="w1" viewBox="0 0 2880 220" preserveAspectRatio="none"><path fill="none" stroke="rgba(255, 255, 255, 0.055)" stroke-width="1.2" d="M 0 110 Q 180 48, 360 110 T 720 110 T 1080 110 T 1440 110 T 1800 110 T 2160 110 T 2520 110 T 2880 110" /></svg>
+          <svg class="w2" viewBox="0 0 2880 220" preserveAspectRatio="none"><path fill="none" stroke="rgba(228, 87, 46, 0.14)" stroke-width="1.35" d="M 0 110 Q 120 162, 240 110 T 480 110 T 720 110 T 960 110 T 1200 110 T 1440 110 T 1680 110 T 1920 110 T 2160 110 T 2400 110 T 2640 110 T 2880 110" /></svg>
+          <svg class="w3" viewBox="0 0 2880 220" preserveAspectRatio="none"><path fill="none" stroke="rgba(255, 200, 117, 0.09)" stroke-width="1.1" d="M 0 110 Q 90 74, 180 110 T 360 110 T 540 110 T 720 110 T 900 110 T 1080 110 T 1260 110 T 1440 110 T 1620 110 T 1800 110 T 1980 110 T 2160 110 T 2340 110 T 2520 110 T 2700 110 T 2880 110" /></svg>
+        </div>
         <div class="hero-glow" aria-hidden="true"></div>
 
         <div class="wrap">
-          <a class="badge" href="https://github.com/kkodinsky/Every-Tongue" rel="noopener"><span class="tag-pill">AGPL-3.0</span><span>Open source<span class="long"> · Bring your own key or self-host</span></span></a>
-          <h1>One speaker.<br />Every language in the room.</h1>
-          <p class="lede">Real-time speech translation from your sound desk to house channels and every listener's phone. Built for churches, conferences, and live events.</p>
-          <div class="actions">
+          <a class="badge hero-in" style="--hd: 0ms" href="https://github.com/kkodinsky/Every-Tongue" rel="noopener"><span class="tag-pill">AGPL-3.0</span><span>Open source<span class="long"> · Bring your own key or self-host</span></span></a>
+          <h1 class="hero-in" style="--hd: 60ms">One speaker. Every language in the room.</h1>
+          <p class="lede hero-in" style="--hd: 120ms">Real-time speech translation from your sound desk to house channels and every listener's phone. Built for churches, conferences, and live events.</p>
+          <div class="actions hero-in" style="--hd: 170ms">
             <a class="btn btn-primary" href="/console">Set up your event</a>
             <a class="btn btn-ghost" href="#how">See the signal path</a>
           </div>
-          <p class="sublinks">Here to listen? <a href="/listen">Enter your room code</a></p>
+          <p class="sublinks hero-in" style="--hd: 210ms">Here to listen? <a href="/listen">Enter your room code</a></p>
         </div>
 
         <div class="stage">
@@ -1276,14 +1366,14 @@
 
       <section class="section" id="how" aria-labelledby="how-title">
         <div class="wrap">
-          <div class="head">
+          <div class="head" data-reveal>
             <span class="eyebrow">Signal path · Browser-native AV</span>
             <h2 id="how-title">From your mixing desk to every ear in the room.</h2>
             <p>One laptop at the sound desk takes a clean aux send and delivers live translated speech back to house channels and listeners' phones.</p>
           </div>
 
           <div class="signal-flow">
-            <article class="node">
+            <article class="node" data-reveal style="--stagger: 0ms">
               <span class="node-step">01 · Mixing desk</span>
               <h3>Aux send in</h3>
               <p>Connect any USB interface, Dante Virtual Soundcard, or line input right beside your existing AV desk.</p>
@@ -1293,12 +1383,16 @@
               </div>
             </article>
 
-            <div class="bus" aria-hidden="true">
-              <svg viewBox="0 0 80 14"><line x1="2" y1="7" x2="72" y2="7" stroke="currentColor" stroke-width="1.4" stroke-dasharray="3 3" /><path d="M68 2.5 76 7l-8 4.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            <div class="bus bus-1" data-reveal style="--stagger: 50ms" aria-hidden="true">
+              <svg viewBox="0 0 88 14">
+                <line x1="2" y1="7" x2="80" y2="7" stroke="rgba(255, 255, 255, 0.16)" stroke-width="1.4" stroke-dasharray="3 4" />
+                <line class="bus-pulse" x1="2" y1="7" x2="80" y2="7" stroke="var(--lamp)" stroke-width="2" stroke-linecap="round" stroke-dasharray="14 74" />
+                <path d="M76 2.5 84 7l-8 4.5" fill="none" stroke="rgba(255, 255, 255, 0.32)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
               <span>Web Audio · Gate</span>
             </div>
 
-            <article class="node">
+            <article class="node" data-reveal style="--stagger: 90ms">
               <span class="node-step">02 · Every Tongue</span>
               <h3>Parallel live engine</h3>
               <p>Chrome or Edge runs each target language in parallel on Gemini Live, watched by one shared silence monitor.</p>
@@ -1308,12 +1402,16 @@
               </div>
             </article>
 
-            <div class="bus" aria-hidden="true">
-              <svg viewBox="0 0 80 14"><line x1="2" y1="7" x2="72" y2="7" stroke="currentColor" stroke-width="1.4" stroke-dasharray="3 3" /><path d="M68 2.5 76 7l-8 4.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            <div class="bus bus-2" data-reveal style="--stagger: 130ms" aria-hidden="true">
+              <svg viewBox="0 0 88 14">
+                <line x1="2" y1="7" x2="80" y2="7" stroke="rgba(255, 255, 255, 0.16)" stroke-width="1.4" stroke-dasharray="3 4" />
+                <line class="bus-pulse" x1="2" y1="7" x2="80" y2="7" stroke="var(--lamp)" stroke-width="2" stroke-linecap="round" stroke-dasharray="14 74" />
+                <path d="M76 2.5 84 7l-8 4.5" fill="none" stroke="rgba(255, 255, 255, 0.32)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
               <span>Outputs + WebRTC</span>
             </div>
 
-            <article class="node">
+            <article class="node" data-reveal style="--stagger: 170ms">
               <span class="node-step">03 · Room &amp; phones</span>
               <h3>Desk channels + QR</h3>
               <p>Route feeds to headset transmitters or a broadcast mix while attendees scan a QR code in Safari or Chrome.</p>
@@ -1324,7 +1422,7 @@
             </article>
           </div>
 
-          <div class="spec-strip">
+          <div class="spec-strip" data-reveal style="--stagger: 60ms">
             <div class="spec-cell">
               <strong>Chrome &amp; Edge</strong>
               <span>Desk console runs directly in the browser with no desktop installer.</span>
@@ -1347,13 +1445,13 @@
 
       <section class="section" id="languages" aria-labelledby="langs-title">
         <div class="wrap">
-          <div class="head">
+          <div class="head" data-reveal>
             <span class="eyebrow">Localized listener UI · 21 languages</span>
             <h2 id="langs-title">21 languages. Every listener's own script.</h2>
             <p>Broadcast the feeds your desk runs — or optionally let attendees pick any supported language on their phone. Selecting a language re-typesets the entire listener page.</p>
           </div>
 
-          <div class="lang-preview" aria-live="polite">
+          <div class="lang-preview" data-reveal aria-live="polite">
             <div class="lp-left">
               <div class="lp-meta"><b id="lp-code">et</b><span id="lp-name">Eesti keel</span></div>
               <div class="lp-greeting" id="lp-greeting" lang="et">Tere tulemast</div>
@@ -1364,7 +1462,7 @@
             </div>
           </div>
 
-          <div class="lang-grid" id="lang-grid">
+          <div class="lang-grid" id="lang-grid" data-reveal style="--stagger: 60ms">
             <button class="lang-btn" type="button" data-code="en" aria-pressed="false"><small>English</small><span>Welcome</span></button>
             <button class="lang-btn" type="button" data-code="et" aria-pressed="true"><small>Eesti keel</small><span lang="et">Tere tulemast</span></button>
             <button class="lang-btn" type="button" data-code="ru" aria-pressed="false"><small>Русский</small><span lang="ru">Добро пожаловать</span></button>
@@ -1392,13 +1490,13 @@
 
       <section class="section" aria-labelledby="bento-title">
         <div class="wrap">
-          <div class="head">
+          <div class="head" data-reveal>
             <span class="eyebrow">Built for live rooms</span>
             <h2 id="bento-title">Built for the sound desk, not the stage.</h2>
             <p>Engineered around real room failure modes — silent feeds, single-laptop booths, specialized names, and zero-install phone onboarding.</p>
           </div>
           <div class="bento">
-            <article class="tile t-wide">
+            <article class="tile t-wide" data-reveal style="--stagger: 0ms">
               <div>
                 <h3>It says when a language goes silent.</h3>
                 <p>Each language runs on one clock beside the speaker. When a feed goes silent while the speaker keeps talking, the console names it in a plain sentence.</p>
@@ -1413,7 +1511,7 @@
               </div>
             </article>
 
-            <article class="tile t-tall">
+            <article class="tile t-tall" data-reveal style="--stagger: 70ms">
               <div>
                 <h3>Phones, with zero app.</h3>
                 <p>Attendees scan the room code or type 6 characters to hear audio and read captions.</p>
@@ -1431,7 +1529,7 @@
               </div>
             </article>
 
-            <article class="tile t-third">
+            <article class="tile t-third" data-reveal style="--stagger: 0ms">
               <div>
                 <h3>As many languages as your room needs.</h3>
                 <p>Add feeds for each output channel on your interface — headsets, stream mixes, or extra languages.</p>
@@ -1444,7 +1542,7 @@
               </ul>
             </article>
 
-            <article class="tile t-third">
+            <article class="tile t-third" data-reveal style="--stagger: 70ms">
               <div>
                 <h3>Your terminology, kept exact.</h3>
                 <p>Load a glossary of company jargon, Estonian place names, or scripture wording for every session.</p>
@@ -1469,7 +1567,7 @@
               </div>
             </article>
 
-            <article class="tile t-third">
+            <article class="tile t-third" data-reveal style="--stagger: 140ms">
               <div>
                 <h3>Run the booth from an iPad.</h3>
                 <p>Pair a phone or tablet as a live remote when the booth laptop is behind presentation slides.</p>
@@ -1496,13 +1594,13 @@
 
       <section class="section" id="run" aria-labelledby="run-title">
         <div class="wrap">
-          <div class="head center">
+          <div class="head center" data-reveal>
             <span class="eyebrow">Transparent pricing &amp; hosting</span>
             <h2 id="run-title">Free open-source software. Or turnkey for your event.</h2>
             <p>Use the hosted console free with your own Google AI key, self-host the entire stack yourself, or ask us to provide a ready-to-run room with API included.</p>
           </div>
           <div class="three">
-            <article class="card">
+            <article class="card" data-reveal style="--stagger: 0ms">
               <div class="card-top">
                 <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="M10.8 12.2 20 3M16 7l3 3M18 5l2 2" /></svg></div>
                 <span class="plan-tag">Free software</span>
@@ -1518,7 +1616,7 @@
               </div>
             </article>
 
-            <article class="card">
+            <article class="card" data-reveal style="--stagger: 70ms">
               <div class="card-top">
                 <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1.5" /><rect x="3" y="13" width="18" height="7" rx="1.5" /><path d="M7 7.5h.01M7 16.5h.01" /></svg></div>
                 <span class="plan-tag">AGPL-3.0</span>
@@ -1530,7 +1628,7 @@
               <div class="viz term" aria-hidden="true"><span class="p">$ </span>npm run selfhost<br /><span class="c"># or</span><br /><span class="p">$ </span>docker compose up -d</div>
             </article>
 
-            <article class="card">
+            <article class="card" data-reveal style="--stagger: 140ms">
               <div class="card-top">
                 <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M4 12h16M4 17h7" /><circle cx="17" cy="7" r="2" /><circle cx="14" cy="17" r="2" /></svg></div>
                 <span class="plan-tag">Turnkey</span>
@@ -1546,12 +1644,12 @@
               </div>
             </article>
           </div>
-          <p class="privacy-note">Every Tongue never records, logs, or stores your audio or captions. Live audio streams to Google's Gemini Live API under the active key.</p>
+          <p class="privacy-note" data-reveal>Every Tongue never records, logs, or stores your audio or captions. Live audio streams to Google's Gemini Live API under the active key.</p>
         </div>
       </section>
 
       <section class="cta" aria-labelledby="cta-title">
-        <div class="wrap">
+        <div class="wrap" data-reveal>
           <h2 id="cta-title">Ready at the desk before the first word.</h2>
           <p>Set up in minutes, verify your send with a test tone, and go live.</p>
           <div class="actions">
@@ -1672,10 +1770,91 @@
       };
 
       const $ = (id) => document.getElementById(id);
+      const reducedMq = matchMedia("(prefers-reduced-motion: reduce)");
+      const isReduced = () => reducedMq.matches;
+      const reduced = isReduced();
+
+      // Scroll progress hairline + desktop 3D stage perspective settle
       const nav = $("nav");
-      const onScroll = () => nav.classList.toggle("scrolled", scrollY > 8);
-      addEventListener("scroll", onScroll, { passive: true });
-      onScroll();
+      const navProgress = $("nav-progress");
+      const stageEl = document.querySelector(".stage");
+      const stageGrid = document.querySelector(".stage-grid");
+      let scrollFrame = 0;
+
+      const updateScrollMotion = () => {
+        scrollFrame = 0;
+        const scrolled = scrollY > 8;
+        nav.classList.toggle("scrolled", scrolled);
+        if (navProgress) {
+          const maxScroll = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+          const prog = Math.min(1, Math.max(0, scrollY / maxScroll));
+          navProgress.style.transform = `scaleX(${prog.toFixed(4)})`;
+        }
+        if (stageEl && stageGrid) {
+          if (isReduced() || innerWidth < 900) {
+            stageGrid.style.transform = "";
+          } else {
+            const rect = stageEl.getBoundingClientRect();
+            const vh = innerHeight || 900;
+            const p = Math.min(1, Math.max(0, (vh * 0.92 - rect.top) / (vh * 0.64)));
+            const e = 1 - Math.pow(1 - p, 3);
+            stageGrid.style.transform =
+              e >= 0.999
+                ? "rotateX(0deg) translateY(0px) scale(1)"
+                : `rotateX(${((1 - e) * 9).toFixed(2)}deg) translateY(${((1 - e) * 22).toFixed(1)}px) scale(${(0.965 + e * 0.035).toFixed(4)})`;
+          }
+        }
+      };
+
+      const scheduleScrollMotion = () => {
+        if (!scrollFrame) scrollFrame = requestAnimationFrame(updateScrollMotion);
+      };
+      addEventListener("scroll", scheduleScrollMotion, { passive: true });
+      addEventListener("resize", scheduleScrollMotion, { passive: true });
+      updateScrollMotion();
+
+      // Single-shot critically-damped scroll reveals
+      const revealEls = [...document.querySelectorAll("[data-reveal]")];
+      if (isReduced() || !("IntersectionObserver" in window)) {
+        revealEls.forEach((el) => el.classList.add("is-in"));
+      } else {
+        const revealObserver = new IntersectionObserver(
+          (entries) => {
+            entries.forEach((entry) => {
+              if (entry.isIntersecting || entry.boundingClientRect.top < innerHeight) {
+                entry.target.classList.add("is-in");
+                revealObserver.unobserve(entry.target);
+              }
+            });
+          },
+          { threshold: 0.08, rootMargin: "0px 0px -36px 0px" }
+        );
+        revealEls.forEach((el) => {
+          if (el.getBoundingClientRect().top < innerHeight * 0.95) {
+            el.classList.add("is-in");
+          } else {
+            revealObserver.observe(el);
+          }
+        });
+      }
+
+      reducedMq.addEventListener?.("change", () => {
+        if (isReduced()) {
+          revealEls.forEach((el) => el.classList.add("is-in"));
+        }
+        updateScrollMotion();
+      });
+
+      // Brushed-metal cursor sheen on desktop cards
+      if (matchMedia("(hover: hover) and (pointer: fine)").matches && !isReduced()) {
+        document.querySelectorAll(".node, .tile, .card").forEach((card) => {
+          card.addEventListener("pointermove", (e) => {
+            const r = card.getBoundingClientRect();
+            card.style.setProperty("--mx", `${(e.clientX - r.left).toFixed(1)}px`);
+            card.style.setProperty("--my", `${(e.clientY - r.top).toFixed(1)}px`);
+          });
+        });
+      }
 
       // Build pair list & keep pair tabs aligned
       const lead = leadLanguage();
@@ -1852,9 +2031,11 @@
         cancelAnimationFrame(resizeFrame);
         resizeFrame = requestAnimationFrame(reserve);
       });
-      document.fonts?.ready.then(reserve);
+      document.fonts?.ready.then(() => {
+        reserve();
+        updateScrollMotion();
+      });
 
-      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
       const demo = document.querySelector("[data-loop]");
       const toggle = demo.querySelector("[data-loop-toggle]");
       const state = { seen: false, hover: false, focus: false, played: false, held: reduced };

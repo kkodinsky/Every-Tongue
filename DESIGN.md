@@ -113,6 +113,13 @@ carries it. `prefers-reduced-motion` collapses every duration to instant
 (state still lands through color, words, light); `prefers-reduced-transparency`
 solidifies the console masthead.
 
+*(The public landing page at `/` is the single intentional exception to
+strictly zero ambient motion: it uses a whisper-quiet hero wave, a scroll-linked
+3D stage settle, travelling signal-path packets, single-shot scroll reveals,
+and a subtle desktop card sheen — all grounded in the same curve and frozen or
+disabled under `prefers-reduced-motion`. The operating surfaces — console,
+remote, and listener — stay strictly zero-decoration-motion.)*
+
 ## The gate (`src/ui/screens/gateScreen.ts`, Enter)
 
 The door the console opens behind, once a deployment has accounts configured:
@@ -544,24 +551,30 @@ internal rigs). Mobile-first, controls ≥56px:
 **Dark studio instrument, in the console's world** (updated 2026-12-13,
 pending Kyler's OK). Keeps the neutral dark graphite aesthetic (`#0a0b0d`,
 `#121417` cards, faint 48px coordinate grid, specular top hairlines) and
-brings the interactive product **above the fold**: a side-by-side stage
-pairing the `ET-1` operator console (clickable language pairs, live-advancing
-trace bars, input meter + dBFS readout, transport cues, Pause/Play toggle)
-with a **synced live listener phone** in dark mode (`/listen`, localized
-`CONNECTED` tally, channel selector, Piazzolla greeting and synchronized
-captions with the breathing ember caret). Floating hero greeting cards and
-the looping welcome marquee are gone. Below the fold: a 3-node technical
-**signal path** schematic (`Aux send → Parallel Gemini Live engine → House
-channels + WebRTC QR`) with spec strip; an **interactive 21-language matrix**
-previewing exact localized `/listen` strings (`listenerStrings.ts`); a
-5-tile room bento (shared-clock `SILENT` fault, scannable `/listen` QR,
-expandable multi-channel feed routing, dual `event.md` / `church.md` glossary
-tabs, and an authentic iPad remote card); and three balanced hosting/pricing
-cards clarifying free BYO-key hosted use, AGPL-3.0 self-hosting, and turnkey
-per-event/monthly rooms. Mobile nav (`≤ 640px`) highlights `Join a room`
-(`/listen`). Lamp gold marks only live state; `--flame-strong` fills the
-primary action alone; Piazzolla carries spoken words only (upright weights
-only).
+pairs a spacious studio hero (`clamp(40px, 6.1vw, 82px)` Golos display
+headline over a faint drifting acoustic wave) with the interactive product
+stage peeking into the bottom of the first viewport and settling flat under
+scroll (`perspective: 1800px`). The stage pairs the `ET-1` operator console
+(clickable language pairs, live-advancing trace bars, input meter + dBFS
+readout, transport cues, Pause/Play toggle) with a **synced live listener
+phone** in dark mode (`/listen`, localized `CONNECTED` tally, channel
+selector, Piazzolla greeting and synchronized captions with the breathing
+ember caret). Floating hero greeting cards and the looping welcome marquee
+are gone. Below the fold: single-shot scroll reveals (`[data-reveal]`)
+and desktop hover edge-sheen introduce a 3-node technical **signal path**
+schematic with travelling lamp-gold signal packets (`Aux send → Parallel
+Gemini Live engine → House channels + WebRTC QR`) and spec strip; an
+**interactive 21-language matrix** previewing exact localized `/listen`
+strings (`listenerStrings.ts`); a 5-tile room bento (shared-clock `SILENT`
+fault, scannable `/listen` QR, expandable multi-channel feed routing, dual
+`event.md` / `church.md` glossary tabs, and an authentic iPad remote card);
+and three balanced hosting/pricing cards clarifying free BYO-key hosted
+use, AGPL-3.0 self-hosting, and turnkey per-event/monthly rooms. A
+hairline scroll-progress trace sits along the sticky nav's bottom edge,
+and mobile nav (`≤ 640px`) highlights `Join a room` (`/listen`). Lamp gold
+marks only live state; `--flame-strong` fills the primary action alone;
+Piazzolla carries spoken words only (upright weights only); all ambient and
+scroll motion collapses under `prefers-reduced-motion`.
 
 **The mark** is provisional until Kyler picks one: a flame parting into two
 tongues (Acts 2:3), flat flame. It is the favicon (`public/favicon.svg`) and
