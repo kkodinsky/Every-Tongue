@@ -844,10 +844,10 @@
       .lang-more { display: none; }
       @media (max-width: 640px) {
         /* About four rows on a phone; the rest behind one tap. Hidden chips are
-           display:none, so they are out of the tab order too, and the pressed
-           chip is pinned first so the preview's language is always in view. */
-        .lang-grid:not(.is-open) .lang-btn:nth-child(n+15) { display: none; }
-        .lang-grid:not(.is-open) .lang-btn[aria-pressed="true"] { display: inline-block; order: -1; }
+           display:none, so they are out of the tab order too. A pressed chip
+           past the cut stays visible at the end, in DOM order (no reordering,
+           so a tap never moves the row under the finger). */
+        .lang-grid:not(.is-open) .lang-btn:nth-child(n+15):not([aria-pressed="true"]) { display: none; }
         .lang-more {
           display: block;
           margin: 10px auto 0;
@@ -1649,7 +1649,7 @@
               </div>
             </article>
           </div>
-          <p class="privacy-note" data-reveal>Every Tongue never records or stores your audio or captions. Live audio goes only to the model you choose (today Google’s Gemini Live), under your key.</p>
+          <p class="privacy-note" data-reveal>Every Tongue never records or stores your audio or captions. Live audio goes only to the model you choose (today Google’s Gemini), under your key.</p>
         </div>
       </section>
 
