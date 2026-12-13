@@ -541,24 +541,27 @@ internal rigs). Mobile-first, controls ≥56px:
 
 ## Landing page (`server/web/index.html`, Persuade)
 
-**T3-style, in the console's world** (since 2026-12-11, pending Kyler's OK).
-Kyler asked for a page as modern as t3.codes and the high-tech studios, so it
-takes their structure and keeps the brand: near-black ground (`#08090b`), a
-faint 48px grid masked to the hero, one big centred Golos headline ("One
-speaker. Every language in the room."), an open-source badge, the flame CTA
-beside a ghost button, and six greeting cards floating round the headline
-(real greetings from the listener page, the way t3.codes floats its harness
-marks; hidden under 900px). Under it, huge and framed, the operator console
-runs the labelled demo (status band, captions in Piazzolla with the ember
-caret, input meter, two feeds with activity traces, listeners and room code);
-it pauses on hover/focus and has a Pause/Play button, and its card height is
-reserved so nothing moves. Then a two-row marquee of the 21 greetings
-(pausable, static under reduced motion); a bento of what it does (silence
-called out on the shared clock, phones with a real QR to `/listen`, two
-channels, the glossary, the iPad remote); "Your key. Your desk. Your server."
-(own Google key, any desk, self-host commands); a glowing close; a one-line
-footer. Lamp gold still marks only live state; the flame fills the primary
-CTA alone. This supersedes the Hallmark build earlier the same day.
+**Dark studio instrument, in the console's world** (updated 2026-12-13,
+pending Kyler's OK). Keeps the neutral dark graphite aesthetic (`#0a0b0d`,
+`#121417` cards, faint 48px coordinate grid, specular top hairlines) and
+brings the interactive product **above the fold**: a side-by-side stage
+pairing the `ET-1` operator console (clickable language pairs, live-advancing
+trace bars, input meter + dBFS readout, transport cues, Pause/Play toggle)
+with a **synced live listener phone** in dark mode (`/listen`, localized
+`CONNECTED` tally, channel selector, Piazzolla greeting and synchronized
+captions with the breathing ember caret). Floating hero greeting cards and
+the looping welcome marquee are gone. Below the fold: a 3-node technical
+**signal path** schematic (`Aux send → Parallel Gemini Live engine → House
+channels + WebRTC QR`) with spec strip; an **interactive 21-language matrix**
+previewing exact localized `/listen` strings (`listenerStrings.ts`); a
+5-tile room bento (shared-clock `SILENT` fault, scannable `/listen` QR,
+expandable multi-channel feed routing, dual `event.md` / `church.md` glossary
+tabs, and an authentic iPad remote card); and three balanced hosting/pricing
+cards clarifying free BYO-key hosted use, AGPL-3.0 self-hosting, and turnkey
+per-event/monthly rooms. Mobile nav (`≤ 640px`) highlights `Join a room`
+(`/listen`). Lamp gold marks only live state; `--flame-strong` fills the
+primary action alone; Piazzolla carries spoken words only (upright weights
+only).
 
 **The mark** is provisional until Kyler picks one: a flame parting into two
 tongues (Acts 2:3), flat flame. It is the favicon (`public/favicon.svg`) and
