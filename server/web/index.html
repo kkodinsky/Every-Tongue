@@ -1293,7 +1293,6 @@
                   <span class="phone-audio-left"><svg><use href="#speaker" /></svg>Sound on</span>
                   <span class="phone-waves" id="phone-waves"><i></i><i></i><i></i><i></i><i></i></span>
                 </div>
-                <div class="phone-foot">24 listening in this room</div>
               </div>
             </aside>
           </div>
@@ -1303,7 +1302,7 @@
       <section class="section" id="how" aria-labelledby="how-title">
         <div class="wrap">
           <div class="head" data-reveal>
-            <h2 id="how-title">From your mixing desk to every ear in the room.</h2>
+            <h2 id="how-title">One laptop at the desk does the translating.</h2>
             <p>A laptop at the desk takes an aux send. Each language comes back on its own channel and goes out to phones.</p>
           </div>
 
@@ -1438,7 +1437,7 @@
             <article class="tile t-wide" data-reveal style="--stagger: 0ms">
               <div>
                 <h3>It says when a language goes silent.</h3>
-                <p>Every feed runs on the speaker's clock. If one goes quiet while the speaker is still talking, the console says which.</p>
+                <p>Every feed runs on the speaker’s clock. If one goes quiet while the speaker is still talking, the console says which.</p>
               </div>
               <div class="viz" aria-hidden="true">
                 <div class="sentence"><span class="pill">Silent</span>Русский is translating, but no audio is coming out.</div>
@@ -1572,7 +1571,7 @@
             <article class="card" data-reveal style="--stagger: 140ms">
               <div>
                 <h3>We handle it</h3>
-                <p>Running a service or a corporate event and don't want to deal with Google billing? We set up the room and cover the API.</p>
+                <p>Running a service or a corporate event and don’t want to deal with Google billing? We set up the room and cover the API.</p>
               </div>
               <div class="viz kv">
                 <div class="kv-row"><span>API &amp; hosting</span><b>Included</b></div>
@@ -1581,7 +1580,7 @@
               </div>
             </article>
           </div>
-          <p class="privacy-note" data-reveal>Every Tongue never records or stores your audio or captions. Live audio goes to Google's Gemini Live API under the key in use.</p>
+          <p class="privacy-note" data-reveal>Every Tongue never records or stores your audio or captions. Live audio goes to Google’s Gemini Live API under the key in use.</p>
         </div>
       </section>
 
@@ -1647,7 +1646,7 @@
           uk: "Дякуємо, що прийшли сьогодні вранці. Почнімо.",
           de: "Danke, dass Sie heute Morgen hier sind. Fangen wir an.",
           fi: "Kiitos, että olette täällä tänä aamuna. Aloitetaan.",
-          sv: "Tack för att ni har kommit hit i morse. Nu börjar vi.",
+          sv: "Tack för att ni är här i dag. Nu börjar vi.",
           es: "Gracias por estar aquí esta mañana. Comencemos.",
           fr: "Merci d'être là ce matin. Commençons.",
           ko: "오늘 아침 함께해 주셔서 감사합니다. 시작하겠습니다.",
@@ -1871,7 +1870,9 @@
       const previewLang = (() => {
         const asked = new URLSearchParams(location.search).get("lang");
         for (const code of [asked, ...(navigator.languages ?? [navigator.language])]) {
-          if (code && LISTENER_LOCALE[baseLanguage(code)]) return baseLanguage(code);
+          if (!code) continue;
+          const base = baseLanguage(code) === "nb" ? "no" : baseLanguage(code);
+          if (Object.prototype.hasOwnProperty.call(LISTENER_LOCALE, base)) return base;
         }
         return "en";
       })();
