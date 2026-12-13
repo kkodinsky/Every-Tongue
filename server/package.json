@@ -27,7 +27,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p web/tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p web/tsconfig.json && tsc --noEmit -p bench/tsconfig.json",
+    "bench": "esbuild bench/cli.ts --bundle --packages=external --platform=node --format=esm --target=node22 --log-level=warning --define:import.meta.env={} --outfile=bench/dist/cli.mjs && node bench/dist/cli.mjs",
     "build:selfhost": "vite build && esbuild selfhost/serve.ts --bundle --platform=node --format=esm --target=node22 --outfile=selfhost/dist/serve.mjs",
     "selfhost": "npm run build:selfhost && node selfhost/dist/serve.mjs"
   },
@@ -36,11 +37,13 @@
     "@supabase/supabase-js": "^2.112.3"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "@types/node": "^22.0.0",
     "esbuild": "^0.25.12",
     "happy-dom": "^20.11.0",
     "typescript": "^5.5.0",
     "vite": "^6.0.0",
-    "vitest": "^3.0.0"
+    "vitest": "^3.0.0",
+    "zod": "^4.6.7"
   }
 }
