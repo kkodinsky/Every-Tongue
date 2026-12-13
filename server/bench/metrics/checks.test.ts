@@ -83,7 +83,8 @@ describe("runChecks", () => {
     expect(runChecks({ ...base, output: base.reference }).numbers).toBeNull();
   });
 
-  it("leaves a silent translation out of the checks that describe speech", () => {
+  it("leaves a silent translation out of every check but the one it failed", () => {
+    expect(failures(runChecks({ ...base, output: "", terms: ["shepherd"], forbidden: ["x"], reference: "in 1517 the shepherd" }))).toEqual(["spoke"]);
     const results = runChecks({ ...base, output: "" });
     expect([results.language, results.notEcho, results.noLoop, results.complete]).toEqual([null, null, null, null]);
     expect(failures(results)).toEqual(["spoke"]);
@@ -108,12 +109,25 @@ describe("runChecks", () => {
     expect(runChecks({ target: "ru", sourceLang: "en", transcript: "x", reference: "Это телефон и ноутбук от компании", output: "This is a phone and a laptop from the company" }).language).toBe(false);
   });
 
-  it("catches an inflected forbidden term, and one in a language without spaces", () => {
+  it("forbids a whole word, or a stem when it is written with a star", () => {
     const ru = { target: "ru", sourceLang: "et", transcript: "me palvetame eile ja täna koos", reference: "мы молились вчера и сегодня вместе" };
-    expect(runChecks({ ...ru, output: "мы были в Непале вчера и сегодня вместе", forbidden: ["Непал"] }).forbidden).toBe(false);
+    const nepal = "мы были в Непале вчера и сегодня вместе";
+    expect(runChecks({ ...ru, output: nepal, forbidden: ["Непал"] }).forbidden).toBe(true);
+    expect(runChecks({ ...ru, output: nepal, forbidden: ["Непал*"] }).forbidden).toBe(false);
+    const article = "the shepherd wrote an article about his flock by the quiet waters";
+    expect(runChecks({ ...base, output: article, forbidden: ["art"] }).forbidden).toBe(true);
+    expect(runChecks({ ...base, output: article, forbidden: ["art*"] }).forbidden).toBe(false);
+    expect(runChecks({ ...base, output: "James leads his flock in January beside the quiet waters", forbidden: ["ja"] }).forbidden).toBe(true);
+    expect(runChecks({ ...base, output: "the shepherd ja his flock beside the quiet waters", forbidden: ["karjane|ja"] }).forbidden).toBe(false);
+    expect(runChecks({ ...base, output: "the shepherd leads the quiet waters flock", forbidden: ["quiet waters"] }).forbidden).toBe(false);
+  });
+
+  it("finds a forbidden word after an apostrophe, and in a language without spaces", () => {
+    expect(runChecks({ ...base, target: "fr", output: "le berger aime l'art et mène son troupeau chaque matin", forbidden: ["art"] }).forbidden).toBe(false);
     expect(runChecks({ ...base, output: "Nepal's shepherd leads his flock beside the quiet waters", forbidden: ["Nepal"] }).forbidden).toBe(false);
-    expect(runChecks({ target: "ko", sourceLang: "en", transcript: "we went", reference: "우리는 갔습니다", output: "네팔에 갔습니다", forbidden: ["네팔"] }).forbidden).toBe(false);
+    expect(runChecks({ target: "ko", sourceLang: "en", transcript: "we went", reference: "우리는 갔습니다", output: "네팔에 갔습니다", forbidden: ["네팔*"] }).forbidden).toBe(false);
     expect(runChecks({ target: "km", sourceLang: "en", transcript: "we went", reference: "យើងបានទៅ", output: "យើងបានទៅនេប៉ាល់", forbidden: ["នេប៉ាល់"] }).forbidden).toBe(false);
+    expect(runChecks({ target: "zh", sourceLang: "en", transcript: "we went", reference: "我们去了教堂", output: "我们去了尼泊尔", forbidden: ["尼泊尔"] }).forbidden).toBe(false);
   });
 
   it("does not judge the script against a reference that is mostly foreign names, and catches a short wrong-language answer", () => {
@@ -123,7 +137,7 @@ describe("runChecks", () => {
     expect(runChecks({ ...base, output: "Yes." }).language).toBeNull();
   });
 
-  it("matches a forbidden term as a whole word and a required one as a stem", () => {
+  it("leaves heart alone, and matches a required term as a stem", () => {
     expect(runChecks({ ...base, output: "the shepherd has a good heart and leads his flock every morning", forbidden: ["art"] }).forbidden).toBe(true);
     expect(runChecks({ ...base, output: "the shepherd makes art beside the quiet waters every morning", forbidden: ["art"] }).forbidden).toBe(false);
     const ru = { target: "ru", sourceLang: "en", transcript: "the letters of the apostle Paul", reference: "послания апостола Павла" };

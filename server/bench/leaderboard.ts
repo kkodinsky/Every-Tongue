@@ -18,7 +18,7 @@
 ///    no overall table unless every system covers every pair.
 
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { readRecords } from "./run";
 import { comparisonsFor, readScores, summarize, type GroupSummary, type Metric, type PairwiseSummary, type Summary } from "./score";
 import { minRecordingsFor, type Interval } from "./stats";
@@ -140,7 +140,8 @@ export function loadRun(dir: string): LoadedRun {
 
 export function buildLeaderboard(given: readonly LoadedRun[]): Leaderboard {
   // The same directory named twice is one run.
-  const runs = given.filter((run, i) => given.findIndex((other) => other.dir === run.dir) === i);
+  const same = (dir: string) => resolve(dir);
+  const runs = given.filter((run, i) => given.findIndex((other) => same(other.dir) === same(run.dir)) === i);
   if (runs.length === 0) throw new Error("a leaderboard needs at least one scored run directory");
 
   for (const run of runs) {
@@ -319,7 +320,13 @@ export function renderLeaderboard(board: Leaderboard): string {
   for (const table of board.tables) {
     out.push(`## ${table.pair === "all" ? "All language pairs" : table.pair}`, "");
     if (table.disjoint.length > 0) {
-      out.push(`${table.disjoint.join(", ")} were each run on this pair, on different recordings. With none in common there is nothing to rank them on.`, "");
+      out.push(
+        `${table.disjoint.join(", ")} were each run on this pair, and there is no recording that all of them were run on, so there is nothing to rank them on. ` +
+          "Build the leaderboard without the one that was run on different recordings, or run it on the same ones.",
+        "",
+      );
+      if (table.notOffered.length > 0) out.push(`Not offered for this pair: ${table.notOffered.join(", ")}.`, "");
+      if (table.notRun.length > 0) out.push(`Not run on this pair: ${table.notRun.join(", ")}.`, "");
       continue;
     }
     const withJudge = board.judge !== null && table.rows.some((r) => r.adequacy);

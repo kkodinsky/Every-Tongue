@@ -56,10 +56,11 @@ npm run bench -- run --systems fake --corpus bench/corpus/fleurs-et --to en,ru
 `leaderboard.md` (and `leaderboard.json`) is one table per language pair, best
 first. It is written at the end of every run, and rebuilt for free from any
 scored run directories that used the same recordings, so a system can be added
-later without rerunning the others (`score` rewrites it too):
+later without rerunning the others. `run` and `score` rewrite the one in their
+own directory, so give a combined one its own name with `--out`:
 
 ```
-npm run bench -- leaderboard bench/results/gemini bench/results/openai-azure
+npm run bench -- leaderboard bench/results/gemini bench/results/openai-azure --out bench/results/board
 ```
 
 **Score** is chrF++ against the human reference, 0 to 100, counted as 0 for any
@@ -190,13 +191,13 @@ matters as a required term with both spellings (`"1945|nineteen forty-five"`).
 names the reference transliterated (*Microsoft Windows Server* where the
 reference has *Майкрософт Виндоус Сервер*) once they are over half its letters,
 and is skipped where the reference is itself mostly foreign names. A silent
-translation fails "said nothing" and is not counted under the other checks.
+translation fails "said nothing" and is counted under no other check.
 
 Required terms match anywhere in a word, which suits inflected languages when
 the stem is written (`Павл` finds *Павел* and *Павла*; `Павел` misses the
-second) and cannot check that a term is used correctly. Forbidden terms match
-from the start of a word, so `art` does not fail *heart* and `Непал` still
-catches *Непале*; it also catches *arts*, so write the whole word you mean.
+second) and cannot check that a term is used correctly. A forbidden term is a
+whole word, so `art` does not fail *heart* or *article*; write it with a star
+to forbid every ending (`Непал*` catches *Непале*, and would catch *Непалец*).
 `corpus check` warns when a reference fails the terms written for its own
 recording.
 
@@ -264,12 +265,13 @@ and none of its word tokens.
 
 ## Choosing a judge
 
-`--judge provider:model`. Without it, the only quality number is chrF++, and
-the report says so.
+`--judge provider:model`. A judge is optional and never decides a rank: it adds
+its own columns to the report and one to the leaderboard. Without it the
+quality numbers are the score, the checks and chrF++.
 
 - `anthropic:claude-opus-5-5` (needs `ANTHROPIC_API_KEY`, or `ant auth login`).
-  Recommended for any number a decision rests on: every model under test is
-  Google's, and a Google judge may share their blind spots.
+  Recommended: none of the systems under test is Anthropic's, and a judge from
+  the same vendor as a system may share its blind spots.
 - `gemini:<model>` uses `GEMINI_API_KEY`. Give it a current Gemini text model
   id; the benchmark does not guess one.
 
@@ -331,7 +333,7 @@ bench/corpus/tallinn-2026-12/
   (`Единородн`) to accept any ending.
 - **forbidden**: words that must not appear, per target: a known mistranslation
   (`"Nepal"` for *me palvetame*), or a source-language word left untranslated.
-  Matched from the start of a word, so an inflected form is caught too. A
+  A whole word; end it with `*` to forbid every ending (`"Непал*"`). A
   translation containing one scores 0.
 - **tags**: free labels.
 

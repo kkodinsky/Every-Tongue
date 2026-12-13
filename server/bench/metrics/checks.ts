@@ -133,6 +133,17 @@ export function numbersIn(text: string): string[] {
     .filter((n) => n.replace(/\D/g, "").length >= 2);
 }
 
+/// Lowercased, with every mark of punctuation a space: unlike `normalize`,
+/// which joins "l'art" into one word.
+function separated(text: string): string {
+  return text.normalize("NFKC").toLowerCase().replace(/[\p{P}\p{S}]/gu, " ").replace(/\s+/g, " ").trim();
+}
+
+function forbiddenForm(term: string): { text: string; stem: boolean } {
+  const stem = term.trim().endsWith("*");
+  return { text: separated(term), stem };
+}
+
 function alternatives(term: string): string[] {
   return term.split("|").map(normalize).filter(Boolean);
 }
@@ -176,20 +187,26 @@ export function runChecks(input: CheckInput): CheckResults {
   };
 
   const wanted = (input.terms ?? []).map(alternatives).filter((t) => t.length > 0);
-  if (wanted.length > 0) results.terms = spoke && wanted.every((options) => options.some((option) => output.includes(option)));
-  // A forbidden term has to start a word: "art" must not fail "heart", and
-  // "Непал" must still catch "Непале". Where a language puts no spaces between
-  // words there is nothing to anchor on, and it is matched anywhere.
-  const banned = (input.forbidden ?? []).flatMap(alternatives);
-  if (banned.length > 0) {
-    const padded = ` ${output}`;
+  // Silence fails `spoke`, which is enough; it is not also a missed term.
+  if (spoke && wanted.length > 0) results.terms = wanted.every((options) => options.some((option) => output.includes(option)));
+  // A forbidden term is a whole word, or run of words: "art" must not fail
+  // "heart" or "article". Written with a trailing star it is a stem, and any
+  // ending counts: "Непал*" catches "Непале". Matched on text where
+  // apostrophes and hyphens separate words, so "l'art" holds the word "art".
+  // Where a language puts no spaces between words there is nothing to anchor
+  // on, and a term is matched anywhere.
+  const banned = (input.forbidden ?? []).flatMap((term) => term.split("|")).map(forbiddenForm).filter((f) => f.text !== "");
+  if (spoke && banned.length > 0) {
+    const words = ` ${separated(input.output)} `;
     const anywhere = isUnsegmented(input.target) || UNSPACED.has(base(input.target));
-    results.forbidden = !banned.some((term) => (anywhere ? output.includes(term) : padded.includes(` ${term}`)));
+    results.forbidden = !banned.some(({ text, stem }) =>
+      anywhere ? words.replace(/ /g, "").includes(text.replace(/ /g, "")) : words.includes(stem ? ` ${text}` : ` ${text} `),
+    );
   }
 
   const reference = input.reference;
   const expected = reference === null ? [] : [...new Set(numbersIn(reference))];
-  if (expected.length > 0) {
+  if (spoke && expected.length > 0) {
     const said = new Set(numbersIn(input.output));
     results.numbers = expected.every((n) => said.has(n));
   }
