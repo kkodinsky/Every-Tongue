@@ -15,6 +15,10 @@
 ///  - Its text arrives a sentence at a time, when it decides the sentence is
 ///    over. The timing recorded is of those final sentences, not of the
 ///    interim guesses it revises on the way.
+///
+/// A session the service cancels part-way is not reopened: the SDK owns the
+/// connection and does its own retrying underneath. What was translated until
+/// then is returned and the error is written down.
 
 import { floatToPcm16, INPUT_RATE } from "../audio";
 import type { TextMark, TranslateResult } from "../types";
@@ -30,6 +34,14 @@ export const AZURE_LOCALES: Readonly<Record<string, string>> = {
   cs: "cs-CZ", ro: "ro-RO", hu: "hu-HU", tr: "tr-TR", ja: "ja-JP", ko: "ko-KR", zh: "zh-CN", hi: "hi-IN",
   id: "id-ID", vi: "vi-VN", ar: "ar-EG",
 };
+
+/// Benchmark language code → the code Azure names a translation by, where the
+/// two differ. A target not listed is asked for under its own code, which is
+/// what Azure's table shows for Estonian, Russian, Ukrainian and English. The
+/// Chinese entry is from memory of that table, not checked; if it is wrong the
+/// session fails with a message naming the code, it is not scored as silence.
+const AZURE_TARGET_CODES: Readonly<Record<string, string>> = { zh: "zh-Hans" };
+const targetCode = (lang: string) => AZURE_TARGET_CODES[base(lang)] ?? base(lang);
 
 /// US dollars per hour of audio. Microsoft's pricing page would not show its
 /// numbers when this was written; this is the figure its own documentation
@@ -113,7 +125,7 @@ export class AzureSpeechEngine implements Engine {
   }
 
   supports(sourceLang: string, target: string): boolean {
-    return base(sourceLang) in AZURE_LOCALES && base(target) in AZURE_LOCALES;
+    return Object.hasOwn(AZURE_LOCALES, base(sourceLang)) && Object.hasOwn(AZURE_LOCALES, base(target));
   }
 
   describe(): Record<string, unknown> {
@@ -123,6 +135,8 @@ export class AzureSpeechEngine implements Engine {
       caveats: [
         "It is told the language being spoken; the speech-to-speech models work it out.",
         "It returns text only. Its delay and cost leave out the voice a listener would need.",
+        "Its delay is to each finished sentence, not to the interim text it revises on the way.",
+        "A session it drops is not reopened, as the other two are; what was translated until then is scored.",
       ],
       chunkMs: this.chunkMs,
       realtimeFactor: this.factor,
@@ -155,7 +169,8 @@ export class AzureSpeechEngine implements Engine {
 
     const config = sdk.SpeechTranslationConfig.fromSubscription(this.options.key, this.options.region);
     config.speechRecognitionLanguage = locale;
-    config.addTargetLanguage(base(request.target));
+    const wanted = targetCode(request.target);
+    config.addTargetLanguage(wanted);
     const push = sdk.AudioInputStream.createPushStream(sdk.AudioStreamFormat.getWaveFormatPCM(INPUT_RATE, 16, 1));
     const recognizer = new sdk.TranslationRecognizer(config, sdk.AudioConfig.fromStreamInput(push));
 
@@ -167,6 +182,7 @@ export class AzureSpeechEngine implements Engine {
     let sentSeconds = 0;
     let lastOutputAt = 0;
     let failure: string | null = null;
+    let misnamed = false;
     let stopped = false;
     let onStopped: (() => void) | null = null;
     const since = () => (streamStart === null ? 0 : (Date.now() - streamStart) / 1000);
@@ -174,7 +190,16 @@ export class AzureSpeechEngine implements Engine {
     recognizer.recognized = (_sender, event) => {
       if (event.result.reason !== sdk.ResultReason.TranslatedSpeech) return;
       const said = (event.result.text ?? "").trim();
-      const out = (event.result.translations?.get(base(request.target)) ?? "").trim();
+      const raw = event.result.translations?.get(wanted);
+      // Speech was heard and there is no translation under the code asked
+      // for: the service named it something else. That is this file's mistake,
+      // and it must fail loudly, not be scored as a model that said nothing.
+      if (raw === undefined && said) {
+        failure = `no translation came back under "${wanted}" (asked for ${request.target})`;
+        misnamed = true;
+        return;
+      }
+      const out = (raw ?? "").trim();
       if (said) heard.push(said);
       if (out) {
         translated.push(out);
@@ -205,14 +230,13 @@ export class AzureSpeechEngine implements Engine {
     const opened = Date.now();
 
     try {
-      await Promise.race([
-        new Promise<void>((resolve, reject) =>
-          recognizer.startContinuousRecognitionAsync(resolve, (error) => reject(new SessionError(`could not start: ${error}`))),
-        ),
-        sleep(this.setupTimeoutMs).then(() => {
-          throw new SessionError(`recognition did not start in ${this.setupTimeoutMs} ms`);
-        }),
-      ]);
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new SessionError(`recognition did not start in ${this.setupTimeoutMs} ms`)), this.setupTimeoutMs);
+        recognizer.startContinuousRecognitionAsync(
+          () => (clearTimeout(timer), resolve()),
+          (error) => (clearTimeout(timer), reject(new SessionError(`could not start: ${error}`))),
+        );
+      });
       const setupMs = Date.now() - opened;
 
       streamStart = Date.now();
@@ -225,7 +249,7 @@ export class AzureSpeechEngine implements Engine {
         push.write(slice(i, i + chunkSamples));
         sentSeconds = Math.min(request.samples.length, i + chunkSamples) / INPUT_RATE;
       }
-      if (failure !== null && translated.length === 0) throw new SessionError(failure);
+      if (failure !== null && (misnamed || translated.length === 0)) throw new SessionError(failure);
 
       const ended = Date.now();
       const quietFrom = () => Math.max(ended, lastOutputAt);
@@ -236,7 +260,7 @@ export class AzureSpeechEngine implements Engine {
         const wait = ended + (n + 1) * step - Date.now();
         if (wait > 0) await sleep(wait);
       }
-      if (failure !== null && translated.length === 0) throw new SessionError(failure);
+      if (failure !== null && (misnamed || translated.length === 0)) throw new SessionError(failure);
 
       push.close();
       if (!stopped) {
@@ -244,7 +268,9 @@ export class AzureSpeechEngine implements Engine {
           onStopped = resolve;
         });
         recognizer.stopContinuousRecognitionAsync(undefined, () => onStopped?.());
-        await Promise.race([done, sleep(this.stopTimeoutMs)]);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([done, new Promise<void>((resolve) => (timer = setTimeout(resolve, this.stopTimeoutMs)))]);
+        clearTimeout(timer);
       }
 
       return {

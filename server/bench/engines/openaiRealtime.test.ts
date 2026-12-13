@@ -119,6 +119,24 @@ describe("OpenAiRealtimeEngine", () => {
     expect(result.outputText).toBe("after");
   });
 
+  it("stops waiting when the session never says it has closed", async () => {
+    const { open } = server((socket, message) => {
+      if (message.type === "session.update") socket.reply({ type: "session.updated" });
+      else if (socket.appended.length === 2) socket.reply({ type: "session.output_transcript.delta", delta: "said" });
+    });
+    const engine = new OpenAiRealtimeEngine({ ...fast, closeTimeoutMs: 3000, socket: open });
+    const started = Date.now();
+    const result = await engine.translate({ samples: second, sourceLang: "et", target: "en" });
+    expect(result.outputText).toBe("said");
+    // 3000 ms at 100× is 30 ms; well under a second either way.
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it("sends the recording as it is, with no noise reduction", () => {
+    expect((buildOpenAiSessionUpdate("ru", true).session as any).audio.input).toEqual({ transcription: { model: "gpt-realtime-whisper" }, noise_reduction: null });
+    expect((buildOpenAiSessionUpdate("ru", false).session as any).audio.input).toEqual({ noise_reduction: null });
+  });
+
   it("writes down an error that left the session open", async () => {
     const { open } = server((socket, message) => {
       if (message.type === "session.update") socket.reply({ type: "session.updated" });

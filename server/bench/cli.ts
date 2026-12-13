@@ -13,6 +13,7 @@ import { GeminiLiveEngine } from "./engines/geminiLive";
 import { OpenAiRealtimeEngine } from "./engines/openaiRealtime";
 import { buildLeaderboard, loadRun, renderLeaderboard } from "./leaderboard";
 import { buildFleursCorpus } from "./fleurs";
+import { runChecks } from "./metrics/checks";
 import { judgeFromSpec } from "./judge/providers";
 import { renderReport } from "./report";
 import { readRecords, run } from "./run";
@@ -243,10 +244,12 @@ function enginesFor(args: Args, corpora: readonly LoadedCorpus[]): Engine[] {
 
 function writeLeaderboard(runDirs: readonly string[], outFile?: string): void {
   const board = buildLeaderboard(runDirs.map(loadRun));
-  const path = resolve(outFile ?? join(runDirs[0]!, "leaderboard.md"));
+  // --out names the pair of files, with or without either extension.
+  const stem = resolve(outFile ?? join(runDirs[0]!, "leaderboard")).replace(/\.(md|json)$/i, "");
+  const path = `${stem}.md`;
   const rendered = renderLeaderboard(board);
   writeFileSync(path, rendered);
-  writeFileSync(path.replace(/\.md$/i, "") + ".json", JSON.stringify(board, null, 2));
+  writeFileSync(`${stem}.json`, JSON.stringify(board, null, 2));
   console.log(`\n${rendered}\n\nLeaderboard: ${path}`);
 }
 
@@ -325,6 +328,17 @@ async function commandCorpus(args: Args): Promise<void> {
           `\n  References: ${[...pairs].map(([pair, n]) => `${pair} ${n}`).join(", ") || "none"}` +
           (noReference > 0 ? `\n  ${noReference} recording(s) have no reference: they are judged against the transcript only.` : ""),
       );
+      // A reference is a correct translation, so it has to pass the checks
+      // written for its own recording. One that does not means the term is
+      // spelled in a form the matching cannot find, and every model would be
+      // failed for it.
+      for (const c of corpus.manifest.cases) {
+        for (const [code, reference] of Object.entries(c.references)) {
+          const own = runChecks({ output: reference, target: code, transcript: c.transcript, sourceLang: c.sourceLang, reference, terms: c.terms?.[code], forbidden: c.forbidden?.[code] });
+          if (own.terms === false) console.log(`  WARNING ${c.id}: the ${code} reference does not contain every required term. Write the stem it shares with the inflected form.`);
+          if (own.forbidden === false) console.log(`  WARNING ${c.id}: the ${code} reference contains a forbidden term.`);
+        }
+      }
     }
     return;
   }
@@ -371,7 +385,11 @@ async function main(): Promise<void> {
     const runDir = args.positional[1];
     if (!runDir) throw new Error(`${command} needs a run directory`);
     const corpora = corporaFor(resolve(runDir), args);
-    if (command === "score") return void (await scoreAndReport(resolve(runDir), corpora, args));
+    if (command === "score") {
+      await scoreAndReport(resolve(runDir), corpora, args);
+      // A leaderboard beside old scores would be quietly out of date.
+      return writeLeaderboard([resolve(runDir)]);
+    }
     const summaryPath = join(resolve(runDir), "summary.json");
     if (!existsSync(summaryPath)) throw new Error(`${runDir} has not been scored yet: npm run bench -- score ${runDir}`);
     return writeReport(resolve(runDir), corpora, JSON.parse(readFileSync(summaryPath, "utf8")) as Summary);

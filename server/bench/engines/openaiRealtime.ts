@@ -67,7 +67,8 @@ export function buildOpenAiSessionUpdate(target: string, transcribe: boolean): R
     type: "session.update",
     session: {
       audio: {
-        input: transcribe ? { transcription: { model: TRANSCRIBE_MODEL } } : {},
+        // No noise reduction: every engine is sent the recording as it is.
+        input: transcribe ? { transcription: { model: TRANSCRIBE_MODEL }, noise_reduction: null } : { noise_reduction: null },
         output: { language: target },
       },
     },
@@ -303,7 +304,9 @@ export class OpenAiRealtimeEngine implements Engine {
           closedByServer = resolve;
         });
         socket!.send(JSON.stringify({ type: "session.close" }));
-        await Promise.race([done, sleep(this.closeTimeoutMs / this.factor)]);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([done, new Promise<void>((resolve) => (timer = setTimeout(resolve, this.closeTimeoutMs / this.factor)))]);
+        clearTimeout(timer);
       }
     } finally {
       closing = true;

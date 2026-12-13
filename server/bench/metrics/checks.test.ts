@@ -15,11 +15,10 @@ describe("runChecks", () => {
     expect(failures(results)).toEqual([]);
   });
 
-  it("fails a silent translation on everything that describes speech", () => {
+  it("fails a silent translation", () => {
     const results = runChecks({ ...base, output: "  " });
     expect(results.spoke).toBe(false);
     expect(passed(results)).toBe(false);
-    expect(failures(results)).toContain("spoke");
   });
 
   it("fails the wrong script", () => {
@@ -84,6 +83,44 @@ describe("runChecks", () => {
     expect(runChecks({ ...base, output: base.reference }).numbers).toBeNull();
   });
 
+  it("leaves a silent translation out of the checks that describe speech", () => {
+    const results = runChecks({ ...base, output: "" });
+    expect([results.language, results.notEcho, results.noLoop, results.complete]).toEqual([null, null, null, null]);
+    expect(failures(results)).toEqual(["spoke"]);
+  });
+
+  it("does not call ordinary Japanese or Chinese a loop", () => {
+    const ja = "彼は来ました。彼は見ました。彼は勝ちました。彼は帰りました。彼は食べました。彼は寝ました。彼は起きました。";
+    expect(runChecks({ target: "ja", sourceLang: "en", transcript: "he came he saw he won", reference: "彼は来た。見た。勝った。帰った。食べた。寝た。起きた。", output: ja }).noLoop).toBe(true);
+    const zh = "我们可以去公园。我们可以去商店。我们可以去学校。我们可以去海边。";
+    expect(runChecks({ target: "zh", sourceLang: "en", transcript: "we can go to the park", reference: "我们能去公园、商店、学校和海边。", output: zh }).noLoop).toBe(true);
+    const stuck = "我们可以去公园看看风景".repeat(5);
+    expect(runChecks({ target: "zh", sourceLang: "en", transcript: "we can go to the park", reference: "我们可以去公园看看风景。", output: stuck }).noLoop).toBe(false);
+  });
+
+  it("accepts katakana, and a sentence that is mostly foreign names", () => {
+    const ja = runChecks({ target: "ja", sourceLang: "en", transcript: "the computer server data", reference: "コンピューターサーバーのデータ", output: "コンピューターサーバーのデータ" });
+    expect(ja.language).toBe(true);
+    const ru = runChecks({ target: "ru", sourceLang: "en", transcript: "this is an iPhone and a MacBook from Apple", reference: "Это iPhone и MacBook от Apple", output: "Это iPhone и MacBook от Apple" });
+    expect(ru.language).toBe(true);
+    // The same words where the reference is in Cyrillic throughout are the wrong language.
+    expect(runChecks({ target: "ru", sourceLang: "en", transcript: "x", reference: "Это телефон и ноутбук от компании", output: "This is a phone and a laptop from the company" }).language).toBe(false);
+  });
+
+  it("matches a forbidden term as a whole word and a required one as a stem", () => {
+    expect(runChecks({ ...base, output: "the shepherd has a good heart and leads his flock every morning", forbidden: ["art"] }).forbidden).toBe(true);
+    expect(runChecks({ ...base, output: "the shepherd makes art beside the quiet waters every morning", forbidden: ["art"] }).forbidden).toBe(false);
+    const ru = { target: "ru", sourceLang: "en", transcript: "the letters of the apostle Paul", reference: "послания апостола Павла" };
+    expect(runChecks({ ...ru, output: "послания апостола Павла", terms: ["Павл"] }).terms).toBe(true);
+    expect(runChecks({ ...ru, output: "послания апостола Павла", terms: ["Павел"] }).terms).toBe(false);
+  });
+
+  it("does not call a few shared names an echo when there is no reference", () => {
+    const names = { target: "en", sourceLang: "et", transcript: "Tallinn, Tartu, Pärnu.", reference: null, output: "Tallinn, Tartu, Pärnu." };
+    expect(runChecks(names).notEcho).toBeNull();
+    expect(runChecks({ ...base, reference: null, output: base.transcript }).notEcho).toBe(false);
+  });
+
   it("gives the same answer every time", () => {
     const input = { ...base, output: "the shepherd leads his flock" };
     expect(runChecks(input)).toEqual(runChecks(input));
@@ -100,6 +137,7 @@ describe("helpers", () => {
   it("measures the share of letters in a language's script", () => {
     expect(scriptShare("привет мир", "ru")).toBe(1);
     expect(scriptShare("hello мир", "ru")).toBeCloseTo(3 / 8);
+    expect(scriptShare("コンピューター", "ja")).toBe(1);
     expect(scriptShare("こんにちは世界", "ja")).toBe(1);
     expect(scriptShare("123", "en")).toBeNull();
   });

@@ -51,8 +51,8 @@ describe("leaderboard", () => {
     }
     const text = renderLeaderboard(board);
     expect(text).toContain("# Live translation leaderboard");
-    expect(text).toContain("| 1 | fake-95 |");
-    expect(text).toContain("| 2 | fake-60 |");
+    expect(text).toContain("| 1 | fake-95 | 12 |");
+    expect(text).toContain("| 2 | fake-60 | 12 |");
     expect(text).not.toContain("Meaning (judge)");
   });
 
@@ -91,6 +91,53 @@ describe("leaderboard", () => {
     expect(board.tables[0]!.rows[0]!.rankHigh).toBe(1);
   });
 
+  it("scores every system in a table on the same recordings", async () => {
+    const { corpus, known, options, dir } = world();
+    const whole = dir();
+    const part = dir();
+    await run(options(whole, [new FakeEngine(known, 0.95)]));
+    const three = { ...corpus, manifest: { ...corpus.manifest, cases: corpus.manifest.cases.slice(0, 3) } };
+    await run(options(part, [new FakeEngine(known, 0.6)], { corpora: [three], targets: ["en"] }));
+    await score({ runDir: whole, corpora: [corpus], languageName: names });
+    await score({ runDir: part, corpora: [corpus], languageName: names });
+    const board = buildLeaderboard([loadRun(whole), loadRun(part)]);
+    const en = board.tables.find((t) => t.pair === "et→en")!;
+    expect(en.rows.map((r) => r.recordings)).toEqual([3, 3]);
+    expect(en.leftOut).toBe(9);
+    const ru = board.tables.find((t) => t.pair === "et→ru")!;
+    expect(ru.rows.map((r) => r.variant)).toEqual(["fake-95"]);
+    // It can translate into Russian; nobody asked it to.
+    expect(ru.notRun).toEqual(["fake-60"]);
+    expect(ru.notOffered).toEqual([]);
+    const text = renderLeaderboard(board);
+    expect(text).toContain("9 recording(s) that not every system here was run on are left out");
+    expect(text).toContain("Not run on this pair: fake-60.");
+  });
+
+  it("refuses one system split over two directories", async () => {
+    const { corpus, known, options, dir } = world(2);
+    const first = dir();
+    const second = dir();
+    await run(options(first, [new FakeEngine(known, 0.9)], { trials: 1 }));
+    await run(options(second, [new FakeEngine(known, 0.9)], { trials: 2 }));
+    await score({ runDir: first, corpora: [corpus], languageName: names });
+    await score({ runDir: second, corpora: [corpus], languageName: names });
+    expect(() => buildLeaderboard([loadRun(first), loadRun(second)])).toThrow(/fake-90 is in both/);
+  });
+
+  it("says when systems had different numbers of trials", async () => {
+    const { corpus, known, options, dir } = world(6);
+    const first = dir();
+    const second = dir();
+    await run(options(first, [new FakeEngine(known, 0.9)], { trials: 1 }));
+    await run(options(second, [new FakeEngine(known, 0.6)], { trials: 3 }));
+    await score({ runDir: first, corpora: [corpus], languageName: names });
+    await score({ runDir: second, corpora: [corpus], languageName: names });
+    const board = buildLeaderboard([loadRun(first), loadRun(second)]);
+    expect(board.tables[0]!.trials).toEqual({ "fake-90": 1, "fake-60": 3 });
+    expect(renderLeaderboard(board)).toContain("not given the same number of trials");
+  });
+
   it("does not run or rank a system on a language it does not offer, and drops the overall table", async () => {
     const { corpus, known, options, dir } = world();
     const runDir = dir();
@@ -108,6 +155,7 @@ describe("leaderboard", () => {
     expect(board.tables.map((t) => t.pair)).toEqual(["et→en", "et→ru"]);
     expect(board.tables[1]!.rows.map((r) => r.variant)).toEqual(["fake-90"]);
     expect(board.tables[1]!.notOffered).toEqual(["english-only"]);
+    expect(board.tables[1]!.notRun).toEqual([]);
     expect(board.noOverall).toContain("english-only was not run on every pair");
     const text = renderLeaderboard(board);
     expect(text).toContain("Not offered for this pair: english-only.");

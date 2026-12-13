@@ -74,10 +74,12 @@ const SCRIPTS: Record<string, string> = {
 
 const SCRIPT_OF = new Map<string, RegExp[]>();
 for (const [script, codes] of Object.entries(SCRIPTS)) {
-  for (const code of codes.split(" ")) SCRIPT_OF.set(code, [new RegExp(`\\p{Script=${script}}`, "gu")]);
+  // Script_Extensions, not Script: marks shared between scripts (the Japanese
+  // long-vowel bar, Arabic and Devanagari punctuation-letters) belong to each.
+  for (const code of codes.split(" ")) SCRIPT_OF.set(code, [new RegExp(`\\p{scx=${script}}`, "gu")]);
 }
 // Japanese is written in three scripts at once.
-SCRIPT_OF.set("ja", [/\p{Script=Hiragana}/gu, /\p{Script=Katakana}/gu, /\p{Script=Han}/gu]);
+SCRIPT_OF.set("ja", [/[\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Han}]/gu]);
 
 const base = (lang: string) => lang.toLowerCase().split("-")[0]!;
 
@@ -86,10 +88,11 @@ const base = (lang: string) => lang.toLowerCase().split("-")[0]!;
 export function scriptShare(text: string, lang: string): number | null {
   const scripts = SCRIPT_OF.get(base(lang));
   if (!scripts) return null;
-  const letters = text.match(/\p{L}/gu)?.length ?? 0;
-  if (letters === 0) return null;
-  const own = scripts.reduce((sum, script) => sum + (text.match(script)?.length ?? 0), 0);
-  return own / letters;
+  const letters = text.match(/\p{L}/gu) ?? [];
+  if (letters.length === 0) return null;
+  const joined = letters.join("");
+  const own = scripts.reduce((sum, script) => sum + (joined.match(script)?.length ?? 0), 0);
+  return Math.min(1, own / letters.length);
 }
 
 function tokens(text: string, lang: string): string[] {
@@ -136,10 +139,21 @@ function alternatives(term: string): string[] {
 /// not for a concise sentence.
 const SHORTEST = 0.5;
 const LONGEST = 2;
-/// A run of four tokens said four times over is a loop, unless the reference
-/// repeats itself as much (a refrain, a list).
+/// A run of four words said four times over is a loop, unless the reference
+/// repeats itself nearly as much (a refrain, a list). Where a language is
+/// written without spaces the tokens are characters, and four of those is a
+/// verb ending, not a phrase: there the run is twelve.
 const LOOP_RUN = 4;
+const LOOP_RUN_UNSEGMENTED = 12;
 const LOOP_TIMES = 4;
+/// Share of letters that must be in the target's script: this much of what
+/// the reference itself has (a sentence full of foreign names is mostly not in
+/// its own script either), or this much outright when there is no reference.
+const SCRIPT_OF_REFERENCE = 0.6;
+const SCRIPT_ALONE = 0.5;
+/// Fewer letters or words than this say too little to judge by.
+const MIN_LETTERS = 12;
+const MIN_ECHO_TOKENS = 6;
 
 export function runChecks(input: CheckInput): CheckResults {
   const output = normalize(input.output);
@@ -157,8 +171,15 @@ export function runChecks(input: CheckInput): CheckResults {
 
   const wanted = (input.terms ?? []).map(alternatives).filter((t) => t.length > 0);
   if (wanted.length > 0) results.terms = spoke && wanted.every((options) => options.some((option) => output.includes(option)));
+  // A forbidden term is a whole word, or run of words: "art" must not fail
+  // "heart". (A required term is matched as a stem, so that an inflected form
+  // still counts; the two are deliberately different.) Where there are no
+  // spaces between words there is nothing to anchor on, and it is a substring.
   const banned = (input.forbidden ?? []).flatMap(alternatives);
-  if (banned.length > 0) results.forbidden = !banned.some((term) => output.includes(term));
+  if (banned.length > 0) {
+    const padded = ` ${output} `;
+    results.forbidden = !banned.some((term) => (isUnsegmented(input.target) ? output.includes(term) : padded.includes(` ${term} `)));
+  }
 
   const reference = input.reference;
   const expected = reference === null ? [] : [...new Set(numbersIn(reference))];
@@ -167,15 +188,15 @@ export function runChecks(input: CheckInput): CheckResults {
     results.numbers = expected.every((n) => said.has(n));
   }
 
-  // Everything below describes what was said; a silent translation fails
-  // `spoke` and has nothing further to describe.
-  if (!spoke) {
-    for (const name of ["language", "notEcho", "noLoop", "complete"] as const) results[name] = false;
-    return results;
-  }
+  // Everything below describes what was said. A silent translation fails
+  // `spoke`, which is enough to fail it; it is not also a wrong language.
+  if (!spoke) return results;
 
   const share = scriptShare(input.output, input.target);
-  if (share !== null) results.language = share >= 0.7;
+  if (share !== null && (input.output.match(/\p{L}/gu)?.length ?? 0) >= MIN_LETTERS) {
+    const ofReference = reference === null ? null : scriptShare(reference, input.target);
+    results.language = share >= (ofReference === null ? SCRIPT_ALONE : Math.min(SCRIPT_ALONE, ofReference * SCRIPT_OF_REFERENCE));
+  }
 
   // The source said back instead of translated: closer to the transcript than
   // to the reference, and close to the transcript outright. Related languages
@@ -185,13 +206,16 @@ export function runChecks(input: CheckInput): CheckResults {
   if (reference !== null) {
     const toReference = chrfpp(input.output, reference, input.target);
     results.notEcho = !(toSource >= 50 && toSource >= toReference + 15);
-  } else {
+  } else if (tokens(input.transcript, input.sourceLang).length >= MIN_ECHO_TOKENS) {
+    // Without a reference to weigh against, only a sentence of some length
+    // can be called an echo: three place names are the same in any language.
     results.notEcho = toSource < 70;
   }
 
   const said = tokens(input.output, input.target);
-  const allowed = reference === null ? 1 : Math.max(1, maxRepeat(tokens(reference, input.target), LOOP_RUN));
-  results.noLoop = maxRepeat(said, LOOP_RUN) < Math.max(LOOP_TIMES, allowed + 2);
+  const runLength = isUnsegmented(input.target) ? LOOP_RUN_UNSEGMENTED : LOOP_RUN;
+  const allowed = reference === null ? 1 : Math.max(1, maxRepeat(tokens(reference, input.target), runLength));
+  results.noLoop = maxRepeat(said, runLength) < Math.max(LOOP_TIMES, allowed + 2);
 
   if (reference !== null) {
     const length = normalize(reference).replace(/ /g, "").length;

@@ -67,6 +67,13 @@ export interface BoardTable {
   rows: BoardRow[];
   /// Systems that do not offer this pair.
   notOffered: string[];
+  /// Systems that offer it and were not run on it.
+  notRun: string[];
+  /// Recordings left out because not every system in the table was run on
+  /// them. A table only ever shows systems on the same recordings.
+  leftOut: number;
+  /// Set when the systems were not given the same number of trials.
+  trials: Record<string, number> | null;
   /// The head-to-head results the ranks were worked out from.
   comparisons: PairwiseSummary[];
 }
@@ -154,44 +161,74 @@ export function buildLeaderboard(runs: readonly LoadedRun[]): Leaderboard {
     }
   }
 
-  // Later directories win where two hold the same translation.
-  const scoreByKey = new Map<string, RecordScore>();
-  const recordByKey = new Map<string, RunRecord>();
+  // One system, one directory. Stitching a system's translations together
+  // from two runs would mix trials and settings that nothing here can check.
+  const home = new Map<string, string>();
   const meta = new Map<string, VariantMeta>();
   for (const run of runs) {
-    for (const score of run.scores) scoreByKey.set(score.key, score);
-    for (const record of run.records) recordByKey.set(record.key, record);
-    for (const variant of run.variants) meta.set(variant.variant, variant);
+    for (const variant of new Set(run.scores.map((s) => s.variant))) {
+      const other = home.get(variant);
+      if (other && other !== run.dir) {
+        throw new Error(`${variant} is in both ${other} and ${run.dir}. Give the leaderboard one run directory per system, or run them into the same one.`);
+      }
+      home.set(variant, run.dir);
+    }
+    for (const variant of run.variants) if (home.get(variant.variant) === run.dir) meta.set(variant.variant, variant);
   }
-  const scores = [...scoreByKey.values()];
-  const records = [...recordByKey.values()];
+  const scores = runs.flatMap((run) => run.scores);
+  const records = runs.flatMap((run) => run.records);
   if (scores.length === 0) throw new Error("the run directories hold no scores");
 
   const judges = new Set(runs.map((run) => run.summary.judge));
   const trusted = runs.every((run) => run.summary.calibration?.trusted === true);
   const judge = judges.size === 1 && trusted ? [...judges][0]! : null;
 
-  const merged = summarize(scores, { judge, calibration: null, judgeFailures: 0 }, records);
   const variants = [...new Set(scores.map((s) => s.variant))].sort();
-  const pairs = [...new Set(scores.map((s) => `${s.sourceLang}→${s.target}`))].sort();
-  const offered = (variant: string, pair: string) => merged.groups.some((g) => g.variant === variant && g.pair === pair);
+  const pairOf = (s: RecordScore) => `${s.sourceLang}→${s.target}`;
+  const pairs = [...new Set(scores.map(pairOf))].sort();
+  const ran = (variant: string, pair: string) => scores.some((s) => s.variant === variant && pairOf(s) === pair);
+  const item = (s: RecordScore) => `${s.corpus}/${s.caseId}|${s.target}`;
 
-  const table = (pair: string): BoardTable => {
-    const inPair = scores.filter((s) => pair === "all" || `${s.sourceLang}→${s.target}` === pair);
-    const groups = merged.groups.filter((g) => g.pair === pair);
-    const present = groups.map((g) => g.variant);
-    const comparisons = comparisonsFor(inPair, present, [RANKED_ON], pair);
-    const rows = groups.map((group) => row(group, present, comparisons, meta.get(group.variant)));
-    rows.sort((a, b) => a.rankLow - b.rankLow || (b.score?.mean ?? -1) - (a.score?.mean ?? -1) || a.variant.localeCompare(b.variant));
-    return { pair, rows, notOffered: variants.filter((v) => !present.includes(v)), comparisons };
+  /// The translations of one pair that every system in it was run on.
+  const shared = (pair: string): { kept: RecordScore[]; leftOut: number } => {
+    const inPair = scores.filter((s) => pairOf(s) === pair);
+    const present = [...new Set(inPair.map((s) => s.variant))];
+    const attempted = present.map((variant) => new Set(inPair.filter((s) => s.variant === variant).map(item)));
+    const everyone = new Set([...(attempted[0] ?? [])].filter((id) => attempted.every((set) => set.has(id))));
+    const all = new Set(inPair.map(item));
+    return { kept: inPair.filter((s) => everyone.has(item(s))), leftOut: all.size - everyone.size };
   };
 
-  const tables = pairs.map(table);
+  const table = (pair: string, kept: readonly RecordScore[], leftOut: number): BoardTable => {
+    const keys = new Set(kept.map((s) => s.key));
+    const summary = summarize(kept, { judge, calibration: null, judgeFailures: 0 }, records.filter((r) => keys.has(r.key)));
+    const groups = summary.groups.filter((g) => g.pair === pair);
+    const present = groups.map((g) => g.variant);
+    const comparisons = comparisonsFor(kept, present, [RANKED_ON], pair);
+    const rows = groups.map((group) => row(group, present, comparisons, meta.get(group.variant)));
+    rows.sort((a, b) => a.rankLow - b.rankLow || (b.score?.mean ?? -1) - (a.score?.mean ?? -1) || a.variant.localeCompare(b.variant));
+    const absent = variants.filter((v) => !present.includes(v));
+    const notOffered = absent.filter((v) => pair !== "all" && (meta.get(v)?.unsupported ?? []).includes(pair));
+    const trials = Object.fromEntries(present.map((v) => [v, Math.max(...kept.filter((s) => s.variant === v).map((s) => s.trial))]));
+    return {
+      pair,
+      rows,
+      notOffered,
+      notRun: absent.filter((v) => !notOffered.includes(v)),
+      comparisons,
+      leftOut,
+      trials: new Set(Object.values(trials)).size > 1 ? trials : null,
+    };
+  };
+
+  const perPair = pairs.map((pair) => ({ pair, ...shared(pair) }));
+  const tables = perPair.map(({ pair, kept, leftOut }) => table(pair, kept, leftOut));
   let noOverall: string | null = null;
   if (pairs.length > 1) {
-    const partial = variants.filter((v) => pairs.some((pair) => !offered(v, pair)));
-    if (partial.length === 0) tables.push(table("all"));
-    else {
+    const partial = variants.filter((v) => pairs.some((pair) => !ran(v, pair)));
+    if (partial.length === 0) {
+      tables.push(table("all", perPair.flatMap((p) => p.kept), 0));
+    } else {
       noOverall =
         `There is no table across all languages: ${partial.join(", ")} ${partial.length === 1 ? "was" : "were"} not run on every pair, ` +
         `and an average over different languages would compare different tests.`;
@@ -276,7 +313,7 @@ export function renderLeaderboard(board: Leaderboard): string {
     const withTerms = table.rows.some((r) => r.termRecall);
     const withNumbers = table.rows.some((r) => r.numbersKept);
     const headers = [
-      "Rank", "Model", "Score", "Checks passed", "chrF++",
+      "Rank", "Model", "Recordings", "Score", "Checks passed", "chrF++",
       ...(withTerms ? ["Terms kept"] : []),
       ...(withNumbers ? ["Numbers kept"] : []),
       "Misheard", "Delay (s)", "Lost", "$ / hour",
@@ -290,6 +327,7 @@ export function renderLeaderboard(board: Leaderboard): string {
         line([
           r.rankLow === r.rankHigh ? String(r.rankLow) : `${r.rankLow}–${r.rankHigh}`,
           r.variant,
+          String(r.recordings),
           range(r.score),
           plain(r.pass, 0, 1, "%"),
           plain(r.chrf),
@@ -311,7 +349,14 @@ export function renderLeaderboard(board: Leaderboard): string {
     } else if (table.rows.length > 1 && recordings < 30) {
       out.push(`${recordings} recordings is a small test. Expect wide ranges and shared ranks.`, "");
     }
+    if (table.leftOut > 0) {
+      out.push(`${table.leftOut} recording(s) that not every system here was run on are left out of this table, so that all of them are scored on the same ones.`, "");
+    }
+    if (table.trials) {
+      out.push(`The systems were not given the same number of trials (${Object.entries(table.trials).map(([v, n]) => `${v}: ${n}`).join(", ")}). Each recording's trials are averaged first, so the comparison holds; the ranges are tighter for the ones with more.`, "");
+    }
     if (table.notOffered.length > 0) out.push(`Not offered for this pair: ${table.notOffered.join(", ")}.`, "");
+    if (table.notRun.length > 0) out.push(`Not run on this pair: ${table.notRun.join(", ")}.`, "");
   }
   if (board.noOverall) out.push(board.noOverall, "");
 

@@ -120,9 +120,43 @@ describe("AzureSpeechEngine", () => {
   });
 
   it("does not treat the end of the stream as an error", async () => {
-    const { sdk } = fakeSdk({ onWrite: (state) => state.writes.length === 10 && state.cancel(1) });
-    const result = await new AzureSpeechEngine({ ...fast, sdk }).translate({ samples: second, sourceLang: "et", target: "en" });
+    let cancelled = 0;
+    const { sdk, states } = fakeSdk({ onWrite: (state) => state.writes.length === 2 && state.cancel(1) });
+    const engine = new AzureSpeechEngine({ ...fast, sdk });
+    const pending = engine.translate({ samples: second, sourceLang: "et", target: "en" });
+    await new Promise((r) => setTimeout(r, 5));
+    const delivered = states[0]!.recognizer.canceled!;
+    states[0]!.recognizer.canceled = (sender, event) => (cancelled++, delivered(sender, event));
+    states[0]!.cancel(1);
+    const result = await pending;
+    expect(cancelled).toBe(1);
     expect(result.timing.closes).toEqual([]);
+    // It went on sending the whole recording afterwards.
+    expect(states[0]!.writes.length).toBeGreaterThanOrEqual(10);
+  });
+
+  it("fails loudly when the translation comes back under another code", async () => {
+    const { sdk } = fakeSdk({
+      onWrite: (state) => {
+        if (state.writes.length !== 2) return;
+        const self = state.recognizer;
+        setTimeout(() => self.recognized?.(self, { result: { reason: 6, text: "Tere.", translations: { get: () => undefined } } }), 0);
+      },
+    });
+    await expect(new AzureSpeechEngine({ ...fast, sdk }).translate({ samples: second, sourceLang: "et", target: "en" })).rejects.toThrow(/no translation came back under "en"/);
+  });
+
+  it("asks for Chinese under the code Azure uses", async () => {
+    const { sdk, states } = fakeSdk({ onWrite: (state) => state.writes.length === 2 && state.say("Hello.", "你好。") });
+    const result = await new AzureSpeechEngine({ ...fast, sdk }).translate({ samples: second, sourceLang: "en", target: "zh" });
+    expect(states[0]!.config.targets).toEqual(["zh-Hans"]);
+    expect(result.outputText).toBe("你好。");
+  });
+
+  it("gives up on a recognizer that never starts", async () => {
+    const { sdk } = fakeSdk();
+    (sdk.TranslationRecognizer as any).prototype.startContinuousRecognitionAsync = () => {};
+    await expect(new AzureSpeechEngine({ ...fast, setupTimeoutMs: 30, sdk }).translate({ samples: second, sourceLang: "et", target: "en" })).rejects.toThrow(/did not start in 30 ms/);
   });
 
   it("offers the pairs it has a locale for", () => {
@@ -130,6 +164,7 @@ describe("AzureSpeechEngine", () => {
     expect(engine.supports("et", "uk")).toBe(true);
     expect(engine.supports("en", "et")).toBe(true);
     expect(engine.supports("xx", "en")).toBe(false);
-    expect(engine.describe().caveats).toHaveLength(2);
+    expect(engine.supports("constructor", "en")).toBe(false);
+    expect(engine.describe().caveats).toHaveLength(4);
   });
 });
