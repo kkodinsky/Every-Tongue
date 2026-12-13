@@ -1188,7 +1188,9 @@ export function baseLanguage(code: string): string {
 /// their own entries in the tables below so a caller that never canonicalizes
 /// still lands; this is for the caller that has to MATCH one against the other
 /// — the picker's auto-select — where a base-tag comparison alone would miss.
-const ALIASES: Record<string, string> = { nb: "no" };
+/// The older ISO tags some phones still report for Filipino, Hebrew, Javanese
+/// and Indonesian fold to the codes the menu uses.
+const ALIASES: Record<string, string> = { nb: "no", tl: "fil", iw: "he", jw: "jv", in: "id" };
 
 /// The base tag with aliases folded: what two codes must agree on to be the
 /// same language to the person holding the phone.

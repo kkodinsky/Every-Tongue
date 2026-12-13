@@ -1,5 +1,9 @@
+/// <reference types="vite/client" />
+// vite/client: the console menu test below imports web code that reads import.meta.env.
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { POST } from "./signal";
+import { GEMINI_TARGETS } from "../web/src/lib/geminiLive";
+import { listenerMenu } from "../web/src/lib/onDemand";
 
 const ROOM = "ABCDEF";
 const PEER = "0123456789abcdef";
@@ -450,6 +454,18 @@ describe("POST /api/signal", () => {
       expect(await res.json()).toEqual({ error: "bad_feeds" });
     }
     expect(fetcher.mock.calls).toHaveLength(0);
+  });
+
+  // The console publishes every language a phone may request. If that menu
+  // ever outgrew MAX_FEEDS the whole publish would be refused, and every phone
+  // would read "this event hasn't started yet" mid-service.
+  it("accepts the console's full on-request menu", async () => {
+    const { fetcher } = fakeRedis([HELD]);
+    vi.stubGlobal("fetch", fetcher);
+    const feeds = listenerMenu({ live: [{ code: "et", name: "Estonian" }], speakable: GEMINI_TARGETS, headroom: 1 });
+    expect(feeds.length).toBe(GEMINI_TARGETS.length);
+    const res = await POST(request({ action: "publish-feeds", room: ROOM, feeds, host: HOST }));
+    expect(res.status).toBe(200);
   });
 
   it("treats an error field in a 200 reply as a store failure", async () => {

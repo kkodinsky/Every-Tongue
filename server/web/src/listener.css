@@ -276,7 +276,11 @@ body {
   background: transparent;
   color: var(--ink);
   border: 0;
-  border-radius: calc(var(--radius) - 1.5px) 0 0 calc(var(--radius) - 1.5px);
+  /* Logical corners and edges, so the pill reads the right way round on a
+     right-to-left page too. */
+  border-radius: 0;
+  border-start-start-radius: calc(var(--radius) - 1.5px);
+  border-end-start-radius: calc(var(--radius) - 1.5px);
   padding: 0 16px;
   min-height: 56px;
 }
@@ -290,8 +294,10 @@ body {
   background: transparent;
   color: var(--muted);
   border: 0;
-  border-left: 1px solid var(--hairline);
-  border-radius: 0 calc(var(--radius) - 1.5px) calc(var(--radius) - 1.5px) 0;
+  border-inline-start: 1px solid var(--hairline);
+  border-radius: 0;
+  border-start-end-radius: calc(var(--radius) - 1.5px);
+  border-end-end-radius: calc(var(--radius) - 1.5px);
   padding: 0;
   min-width: 56px;
   min-height: 56px;
@@ -618,7 +624,7 @@ select:focus-visible {
   font: 400 19px/1.55 var(--serif);
   font-optical-sizing: auto;
   color: var(--ink);
-  text-align: left;
+  text-align: start;
   /* Momentum scrolling without the page rubber-banding behind it. */
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
@@ -679,7 +685,7 @@ select:focus-visible {
   display: inline-block;
   width: 0.44em;
   height: 1em;
-  margin-left: 0.12em;
+  margin-inline-start: 0.12em;
   vertical-align: -0.13em;
   background: var(--flame);
   opacity: 0.8;

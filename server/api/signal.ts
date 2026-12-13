@@ -157,11 +157,9 @@ const OFFER_MAX_AGE_MS = OFFER_MAX_AGE_S * 1000;
 /// room key as free storage: 96 entries of an 8-char code and a 48-char name is
 /// under 6 KB, expiring in three minutes.
 ///
-/// The bandwidth this costs is the menu read, not the write. A phone waiting on
-/// a printed QR polls `feeds` every 5s; fifty of them reading a ~4 KB menu is
-/// about 2.4 MB a minute before anyone joins, against the ~0.7 MB the 21-entry
-/// menu cost. Nothing here rate-limits by bytes, so this is a cost and not a
-/// failure.
+/// What it costs is the menu read. A phone's 5s room watch only runs until it
+/// finds a menu and then stops, so a waiting phone reads the ~4 KB menu about
+/// once per join, not every five seconds. Nothing here rate-limits by bytes.
 ///
 /// Raising this does NOT raise what a console will actually run. The number of
 /// simultaneous sessions is the operator's own ceiling in Settings, applied on

@@ -716,7 +716,7 @@ export const MORE_LANGUAGES: Record<string, { native: string; table: ListenerStr
       statusRoomFull: "ova je soba puna — obratite se organizatorima",
       langNoteEnterCode: "Upišite kôd iznad da biste vidjeli jezike ovog događaja.",
       langNoteOne: (name) => `Jezik događaja: ${name}.`,
-      langNoteMany: (count) => `Ovaj događaj ima ${count} jezika.`,
+      langNoteMany: (count) => `Broj jezika na ovom događaju: ${count}.`,
       langNoteUnreadable: "Ova se soba nije mogla pročitati — prikazujemo sve jezike.",
       langNoteNotOpen: "Ovaj događaj još nije počeo — jezici će se pojaviti kad počne.",
       langNoteOnDemand:
@@ -2178,7 +2178,7 @@ export const MORE_LANGUAGES: Record<string, { native: string; table: ListenerStr
       statusRoomFull: "ова соба је пуна — обратите се организаторима",
       langNoteEnterCode: "Унесите код изнад да бисте видели језике овог догађаја.",
       langNoteOne: (name) => `Језик догађаја: ${name}.`,
-      langNoteMany: (count) => `Овај догађај има ${count} језика.`,
+      langNoteMany: (count) => `Број језика на овом догађају: ${count}.`,
       langNoteUnreadable: "Ова соба није могла да се прочита — приказујемо све језике.",
       langNoteNotOpen: "Овај догађај још није почео — језици ће се појавити када почне.",
       langNoteOnDemand:

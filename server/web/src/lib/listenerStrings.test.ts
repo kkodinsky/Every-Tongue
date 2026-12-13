@@ -58,6 +58,10 @@ describe("listener strings", () => {
     expect(canonicalLanguage("no")).toBe("no");
     expect(canonicalLanguage("et-EE")).toBe("et");
     expect(canonicalLanguage("pt_BR")).toBe("pt");
+    expect(canonicalLanguage("tl-PH")).toBe("fil");
+    expect(canonicalLanguage("iw")).toBe("he");
+    expect(canonicalLanguage("jw")).toBe("jv");
+    expect(canonicalLanguage("in-ID")).toBe("id");
   });
 
   it("falls back to English rather than to a blank", () => {
