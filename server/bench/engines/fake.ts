@@ -43,7 +43,7 @@ export class FakeEngine implements Engine {
     for (const entry of cases) this.known.set(fingerprint(entry.samples), entry);
   }
 
-  supports(): boolean {
+  supports(_sourceLang: string, _target: string): boolean {
     return true;
   }
 
