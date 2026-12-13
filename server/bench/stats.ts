@@ -63,24 +63,79 @@ export interface Comparison {
   low: number;
   high: number;
   n: number;
-  /// The interval excludes zero.
+  /// Probability of a gap at least this large if the two were the same, from
+  /// a sign-flip test. Adjusted for the other comparisons made beside it once
+  /// `holm` has been applied.
+  p: number;
+  /// p < 0.05.
   significant: boolean;
 }
 
-/// Paired bootstrap of A against B: `a[i]` and `b[i]` are the same case. The
-/// pairing is what gives it power, because most of the spread in any quality
-/// score is between easy and hard recordings, and that cancels in the
-/// difference.
+export const ALPHA = 0.05;
+
+/// Two-sided sign-flip (paired permutation) test on the mean difference.
+///
+/// If two variants are the same, each recording's difference is as likely to
+/// have come out with the opposite sign. So flip signs at random and count how
+/// often the mean lands at least as far from zero as it really did. Unlike
+/// reading significance off a bootstrap interval, this holds its 5% error rate
+/// at any sample size: with three recordings a bootstrap calls every
+/// same-signed trio significant, which is one time in four on pure noise,
+/// while this cannot reach 0.05 below six recordings and says so.
+///
+/// Exact (every sign pattern) up to 14 recordings, sampled above that.
+export function signFlipP(diffs: readonly number[], seed = 1): number {
+  const n = diffs.length;
+  if (n === 0) return 1;
+  const observed = Math.abs(diffs.reduce((sum, d) => sum + d, 0));
+  // Sums that tie the observed one count as at least as extreme; the margin
+  // keeps floating-point noise from deciding which side a tie falls on.
+  const bar = observed - 1e-9 * Math.max(1, observed);
+  if (n <= 14) {
+    const patterns = 1 << n;
+    let extreme = 0;
+    for (let mask = 0; mask < patterns; mask++) {
+      let sum = 0;
+      for (let i = 0; i < n; i++) sum += mask & (1 << i) ? -diffs[i]! : diffs[i]!;
+      if (Math.abs(sum) >= bar) extreme += 1;
+    }
+    return extreme / patterns;
+  }
+  const random = rng(seed);
+  const draws = 10000;
+  let extreme = 0;
+  for (let k = 0; k < draws; k++) {
+    let sum = 0;
+    for (let i = 0; i < n; i++) sum += random() < 0.5 ? -diffs[i]! : diffs[i]!;
+    if (Math.abs(sum) >= bar) extreme += 1;
+  }
+  return (extreme + 1) / (draws + 1);
+}
+
+/// Holm's correction: p-values adjusted for having been tested together, in
+/// the order given. Testing three metrics for each pair of models and calling
+/// any hit a finding is three chances at a false one; this takes them back.
+export function holm(pValues: readonly number[]): number[] {
+  const order = pValues.map((p, i) => ({ p, i })).sort((a, b) => a.p - b.p);
+  const adjusted = new Array<number>(pValues.length).fill(1);
+  let running = 0;
+  order.forEach(({ p, i }, rank) => {
+    running = Math.max(running, Math.min(1, p * (pValues.length - rank)));
+    adjusted[i] = running;
+  });
+  return adjusted;
+}
+
+/// A against B, paired: `a[i]` and `b[i]` are the same case. The pairing is
+/// what gives it power, because most of the spread in any quality score is
+/// between easy and hard recordings, and that cancels in the difference. The
+/// interval is a bootstrap, for showing the size of the gap; whether the gap is
+/// real is decided by the sign-flip test, not by the interval.
 export function compare(a: readonly number[], b: readonly number[], seed = 1): Comparison | null {
   if (a.length !== b.length) throw new Error("paired comparison needs the same cases on both sides");
   const diffs = a.map((v, i) => v - b[i]!);
   const interval = bootstrap(diffs, seed);
   if (!interval) return null;
-  return {
-    delta: interval.mean,
-    low: interval.low,
-    high: interval.high,
-    n: interval.n,
-    significant: interval.n > 1 && (interval.low > 0 || interval.high < 0),
-  };
+  const p = signFlipP(diffs, seed);
+  return { delta: interval.mean, low: interval.low, high: interval.high, n: interval.n, p, significant: p < ALPHA };
 }

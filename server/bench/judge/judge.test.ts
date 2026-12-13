@@ -52,10 +52,10 @@ describe("judge", () => {
 
   it("asks once more after an unreadable reply, then gives up rather than invent a score", async () => {
     const recovers = provider(["not json", JSON.stringify(verdict(70))]);
-    expect((await judge(recovers, task)).adequacy).toBe(70);
+    expect((await judge(recovers, task, 0)).adequacy).toBe(70);
     expect(recovers.calls.length).toBe(2);
     const broken = provider([new Error("rate limited")]);
-    await expect(judge(broken, task)).rejects.toThrow(/judge failed: rate limited/);
+    await expect(judge(broken, task, 0)).rejects.toThrow(/judge failed: rate limited/);
     expect(broken.calls.length).toBe(2);
   });
 
@@ -70,9 +70,17 @@ describe("judge", () => {
   it("derives MQM from the error list per hundred source words", () => {
     const error = (severity: "minor" | "major" | "critical") => ({ category: "mistranslation" as const, severity, source: "", output: "", note: "" });
     const twentyWords = Array.from({ length: 20 }, () => "sõna").join(" ");
-    expect(mqmScore(verdict(90), twentyWords)).toBe(100);
-    expect(mqmScore(verdict(90, [error("minor"), error("major")]), twentyWords)).toBe(70);
-    expect(mqmScore(verdict(90, [error("critical")]), twentyWords)).toBe(0);
+    expect(mqmScore(verdict(90), twentyWords, "some words")).toBe(100);
+    expect(mqmScore(verdict(90, [error("minor"), error("major")]), twentyWords, "some words")).toBe(70);
+    expect(mqmScore(verdict(90, [error("critical")]), twentyWords, "some words")).toBe(0);
+  });
+
+  it("scores a session that said nothing as the worst MQM, not as error-free", async () => {
+    const silent = await judge(provider([]), { ...task, hypothesis: "" });
+    // One critical error over a long sermon would barely dent the score; silence is zero whatever the length.
+    const sermon = Array.from({ length: 2000 }, () => "sõna").join(" ");
+    expect(mqmScore(silent, sermon, "")).toBe(0);
+    expect(mqmScore(verdict(90), sermon, "  ")).toBe(0);
   });
 
   it("keys a verdict by its content and its judge", () => {
@@ -92,7 +100,9 @@ describe("judge controls", () => {
     const controls = buildControls(sources, 4);
     expect(controls.length).toBe(12);
     for (const control of controls) {
-      const reference = control.task.reference!;
+      // The judge is not shown the reference: with it, the controls would be a string comparison.
+      expect(control.task.reference).toBeNull();
+      const reference = sources.find((s) => s.caseKey === control.caseKey)!.task.reference!;
       if (control.kind === "reference") expect(control.task.hypothesis).toBe(reference);
       if (control.kind === "truncated") expect(reference.startsWith(control.task.hypothesis) && control.task.hypothesis.length < reference.length).toBe(true);
       if (control.kind === "unrelated") {

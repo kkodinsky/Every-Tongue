@@ -50,6 +50,10 @@ export class FakeEngine implements Engine {
     return 0;
   }
 
+  sessionSeconds(): number {
+    return 0;
+  }
+
   async translate(request: TranslateRequest): Promise<TranslateResult> {
     if (this.failFirst > 0) {
       this.failFirst -= 1;

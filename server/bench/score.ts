@@ -8,8 +8,8 @@ import { buildControls, calibrate, type Calibration, type ControlResult, type Co
 import { judge, judgeKey, mqmScore, type JudgeProvider, type JudgeTask } from "./judge/judge";
 import { chrfpp, errorRate, lengthRatio, termRecall } from "./metrics/text";
 import { scoreTiming } from "./metrics/timing";
-import { readRecords } from "./run";
-import { bootstrap, compare, mean, type Comparison, type Interval } from "./stats";
+import { readRecords, wasInterrupted } from "./run";
+import { ALPHA, bootstrap, compare, holm, mean, type Comparison, type Interval } from "./stats";
 import type { CorpusCase, Judgement, LoadedCorpus, RecordScore, RunRecord } from "./types";
 
 export const METRICS = [
@@ -58,6 +58,11 @@ export interface GroupSummary {
   failed: number;
   /// Sessions that ran and returned no translation.
   empty: number;
+  /// Sessions the server hung up on part-way. They are scored as they came
+  /// out, which is what a room would have heard, and counted here because a
+  /// vendor's bad hour and a model's weakness look the same in the quality
+  /// columns. `run --redo-interrupted` replaces them.
+  interrupted: number;
   metrics: Record<Metric, Interval | null>;
   /// Typical gap between the best and worst trial of one case, for the two
   /// headline metrics: how much a single run of this model can be trusted.
@@ -84,15 +89,24 @@ export interface Summary {
   errors: Record<string, Record<string, { minor: number; major: number; critical: number }>>;
 }
 
-/// Per case, the mean of its trials. The case is the unit everything after
-/// this is computed over; see stats.ts for why.
-function perCase(scores: readonly RecordScore[], metric: Metric): Map<string, number> {
+/// The unit a group is counted and resampled in. Within one language pair it
+/// is the recording into that target. Across pairs it is the RECORDING alone:
+/// the same sentence into English and into Russian is one draw from the corpus
+/// heard twice, and counting it as two would narrow every interval in the
+/// "all" row for no reason but arithmetic.
+function unit(score: RecordScore, pair: string): string {
+  return pair === "all" ? `${score.corpus}/${score.caseId}` : `${score.corpus}/${score.caseId}|${score.target}`;
+}
+
+/// Per unit, the mean of its trials (and, across pairs, of its targets). The
+/// unit is what everything after this is computed over; see stats.ts for why.
+function perCase(scores: readonly RecordScore[], metric: Metric, pair: string): Map<string, number> {
   const byCase = new Map<string, number[]>();
   for (const score of scores) {
     if (score.status !== "ok") continue;
     const value = metricValue(score, metric);
     if (value === null) continue;
-    const id = `${score.corpus}/${score.caseId}|${score.target}`;
+    const id = unit(score, pair);
     byCase.set(id, [...(byCase.get(id) ?? []), value]);
   }
   return new Map([...byCase].map(([id, values]) => [id, mean(values)]));
@@ -118,6 +132,7 @@ export function summarize(
   const variants = [...new Set(scores.map((s) => s.variant))].sort();
   const pairs = [...new Set(scores.map((s) => `${s.sourceLang}→${s.target}`))].sort();
   const emptyKeys = new Set(records.filter((r) => r.status === "ok" && r.outputText.trim() === "").map((r) => r.key));
+  const interruptedKeys = new Set(records.filter(wasInterrupted).map((r) => r.key));
 
   const groups: GroupSummary[] = [];
   const comparisons: PairwiseSummary[] = [];
@@ -128,31 +143,41 @@ export function summarize(
       const own = inPair.filter((s) => s.variant === variant);
       if (own.length === 0) continue;
       const metrics = {} as Record<Metric, Interval | null>;
-      for (const metric of METRICS) metrics[metric] = bootstrap([...perCase(own, metric).values()]);
+      for (const metric of METRICS) metrics[metric] = bootstrap([...perCase(own, metric, pair).values()]);
       groups.push({
         variant,
         pair,
-        cases: new Set(own.map((s) => `${s.corpus}/${s.caseId}|${s.target}`)).size,
+        cases: new Set(own.map((s) => unit(s, pair))).size,
         records: own.length,
         failed: own.filter((s) => s.status === "failed").length,
         empty: own.filter((s) => emptyKeys.has(s.key)).length,
+        interrupted: own.filter((s) => interruptedKeys.has(s.key)).length,
         metrics,
         trialSpread: { adequacy: spread(own, "adequacy"), chrf: spread(own, "chrf") },
       });
     }
+    const inThisPair: PairwiseSummary[] = [];
     for (let i = 0; i < variants.length; i++) {
       for (let j = i + 1; j < variants.length; j++) {
         for (const metric of COMPARED) {
-          const a = perCase(inPair.filter((s) => s.variant === variants[i]), metric);
-          const b = perCase(inPair.filter((s) => s.variant === variants[j]), metric);
+          const a = perCase(inPair.filter((s) => s.variant === variants[i]), metric, pair);
+          const b = perCase(inPair.filter((s) => s.variant === variants[j]), metric, pair);
           // Only the cases both translated: anything else compares one model's
           // easy recordings with the other's hard ones.
           const shared = [...a.keys()].filter((id) => b.has(id)).sort();
           const comparison = compare(shared.map((id) => a.get(id)!), shared.map((id) => b.get(id)!));
-          if (comparison) comparisons.push({ pair, metric, a: variants[i]!, b: variants[j]!, comparison });
+          if (comparison) inThisPair.push({ pair, metric, a: variants[i]!, b: variants[j]!, comparison });
         }
       }
     }
+    // Every comparison in a table is a chance at a false finding. Adjust them
+    // together, so "better" means better after allowing for how many were asked.
+    const adjusted = holm(inThisPair.map((c) => c.comparison.p));
+    inThisPair.forEach((c, i) => {
+      c.comparison.p = adjusted[i]!;
+      c.comparison.significant = adjusted[i]! < ALPHA;
+    });
+    comparisons.push(...inThisPair);
   }
 
   const errors: Summary["errors"] = {};
@@ -184,7 +209,7 @@ export function scoreRecord(record: RunRecord, testCase: CorpusCase): RecordScor
   const reference = testCase.references[record.target] ?? null;
   return {
     ...base,
-    chrf: reference === null ? null : chrfpp(record.outputText, reference),
+    chrf: reference === null ? null : chrfpp(record.outputText, reference, record.target),
     sourceErrorRate: errorRate(record.inputText, testCase.transcript, record.sourceLang),
     termRecall: termRecall(record.outputText, testCase.terms?.[record.target]),
     lengthRatio: reference === null ? null : lengthRatio(record.outputText, reference),
@@ -202,6 +227,8 @@ export interface ScoreOptions {
   /// says the judge was not checked.
   controls?: number;
   judgeConcurrency?: number;
+  /// Wait before the one retry of a judge request. Tests set 0.
+  judgeRetryDelayMs?: number;
   languageName: (code: string) => string;
   log?: (line: string) => void;
 }
@@ -230,11 +257,24 @@ export async function score(options: ScoreOptions): Promise<Summary> {
   if (records.length === 0) throw new Error(`${options.runDir} has no records yet`);
 
   const cases = new Map<string, CorpusCase>();
+  const audioHashes = new Map<string, string>();
   for (const corpus of options.corpora) {
-    for (const testCase of corpus.manifest.cases) cases.set(`${corpus.manifest.name}/${testCase.id}`, testCase);
+    for (const testCase of corpus.manifest.cases) {
+      cases.set(`${corpus.manifest.name}/${testCase.id}`, testCase);
+      audioHashes.set(`${corpus.manifest.name}/${testCase.id}`, corpus.audioHashes[testCase.id]!);
+    }
   }
   const scores: RecordScore[] = [];
   const tasks = new Map<string, JudgeTask>();
+  // A translation of a recording that has since been replaced would be scored
+  // against a transcript of something else. Refuse, and say how to fix it.
+  const stale = records.filter((r) => r.status === "ok" && audioHashes.has(`${r.corpus}/${r.caseId}`) && audioHashes.get(`${r.corpus}/${r.caseId}`) !== r.audioHash);
+  if (stale.length > 0) {
+    throw new Error(
+      `${stale.length} translation(s) were made from recordings that have since changed (first: ${stale[0]!.key}). ` +
+        `Run the same \`run\` command again with --out ${options.runDir} to redo them, then score.`,
+    );
+  }
   for (const record of records) {
     const testCase = cases.get(`${record.corpus}/${record.caseId}`);
     if (!testCase) throw new Error(`record ${record.key} is for a case that is not in the corpora given`);
@@ -278,7 +318,7 @@ export async function score(options: ScoreOptions): Promise<Summary> {
       if (cached) return Promise.resolve(cached);
       let request = pending.get(key);
       if (!request) {
-        request = judge(provider, task).then((judgement) => {
+        request = judge(provider, task, options.judgeRetryDelayMs).then((judgement) => {
           cache.set(key, judgement);
           appendFileSync(cachePath, `${JSON.stringify({ key, judge: provider.id, judgement } satisfies CachedVerdict)}\n`);
           return judgement;
@@ -295,7 +335,7 @@ export async function score(options: ScoreOptions): Promise<Summary> {
       if (!task) return;
       try {
         entry.judge = await verdict(task);
-        entry.mqm = mqmScore(entry.judge, task.transcript);
+        entry.mqm = mqmScore(entry.judge, task.transcript, task.hypothesis);
       } catch (e) {
         judgeFailures += 1;
         log(`judge failed on ${entry.key}: ${(e as Error).message}`);

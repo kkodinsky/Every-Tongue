@@ -6,6 +6,7 @@
 /// interrupted, or that hit a bad hour at the vendor, is continued by running
 /// the same command again, and only what is missing or failed is redone.
 
+import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { encodeWav } from "./audio";
@@ -30,6 +31,10 @@ export interface RunOptions {
   /// Refuse to start if the estimate for what is left exceeds this.
   budgetUsd: number;
   keepAudio: boolean;
+  /// Also redo translations whose session the server hung up on part-way. They
+  /// are kept by default, as a room would have had to live with them; this is
+  /// for when the hang-ups were the vendor's bad hour and not the model.
+  redoInterrupted?: boolean;
   /// Fixes the order translations are attempted in.
   seed: number;
   /// Details for run.json: git commit, command line.
@@ -69,9 +74,16 @@ export function readRecords(runDir: string): RunRecord[] {
   return [...byKey.values()];
 }
 
+/// The server closed the session, or it had to be reopened, while it ran.
+export function wasInterrupted(record: RunRecord): boolean {
+  return record.status === "ok" && !!record.timing && (record.timing.reconnects > 0 || record.timing.closes.length > 0);
+}
+
 export interface RunSummary {
   planned: number;
   alreadyDone: number;
+  /// Earlier translations redone because their recording has changed since.
+  stale: number;
   ok: number;
   failed: number;
   estimateUsd: number;
@@ -83,12 +95,9 @@ export async function run(options: RunOptions): Promise<RunSummary> {
   if (new Set(variants).size !== variants.length) throw new Error(`two engines share a variant name: ${variants.join(", ")}`);
   const names = options.corpora.map((c) => c.manifest.name);
   if (new Set(names).size !== names.length) throw new Error(`two corpora share a name: ${names.join(", ")}`);
-  if (options.trials < 1 || options.concurrency < 1 || options.attempts < 1) {
-    throw new Error("trials, concurrency and attempts must be at least 1");
+  for (const [name, value] of [["trials", options.trials], ["concurrency", options.concurrency], ["attempts", options.attempts]] as const) {
+    if (!Number.isInteger(value) || value < 1) throw new Error(`${name} must be a whole number of at least 1`);
   }
-
-  mkdirSync(options.runDir, { recursive: true });
-  const done = new Set(readRecords(options.runDir).filter((r) => r.status === "ok").map((r) => r.key));
 
   const tasks: Task[] = [];
   for (const corpus of options.corpora) {
@@ -105,7 +114,24 @@ export async function run(options: RunOptions): Promise<RunSummary> {
     }
   }
   if (tasks.length === 0) throw new Error("nothing to run: no case has a target language other than its own");
-  const todo = tasks.filter((t) => !done.has(t.key));
+
+  const earlier = new Map(readRecords(options.runDir).map((r) => [r.key, r]));
+  let stale = 0;
+  /// Done means: translated, from the recording the corpus holds now. A clip
+  /// that was re-cut or replaced under the same id is a different input, and
+  /// its old translation must not be scored as if it were of the new one.
+  /// (A corrected transcript or reference needs no new translation: scoring
+  /// always reads the corpus as it is now.)
+  const todo = tasks.filter((task) => {
+    const record = earlier.get(task.key);
+    if (!record || record.status !== "ok") return true;
+    if (record.audioHash !== task.corpus.audioHashes[task.testCase.id]) {
+      stale += 1;
+      return true;
+    }
+    return !!options.redoInterrupted && wasInterrupted(record);
+  });
+  if (stale > 0) log(`${stale} earlier translation(s) were of recordings that have since changed; redoing them.`);
 
   // Shuffled, so that whatever varies over the hour a run takes (the vendor's
   // load, the network) is spread across variants instead of landing on whichever
@@ -123,12 +149,22 @@ export async function run(options: RunOptions): Promise<RunSummary> {
 
   let estimateUsd = 0;
   let seconds = 0;
+  let sessionSeconds = 0;
   for (const task of order) {
     const length = caseSeconds(samplesFor(task));
     seconds += length;
+    sessionSeconds += task.engine.sessionSeconds(length);
     estimateUsd += task.engine.estimateUsd(length);
   }
+  // Before anything is written: a refused run leaves no trace in the directory.
+  if (estimateUsd > options.budgetUsd) {
+    throw new Error(
+      `estimated $${estimateUsd.toFixed(2)} for ${todo.length} translation(s) is over the $${options.budgetUsd.toFixed(2)} budget. ` +
+        `Raise --budget, or run less with --limit, --trials or --to.`,
+    );
+  }
 
+  mkdirSync(options.runDir, { recursive: true });
   const manifestPath = join(options.runDir, "run.json");
   const previous = existsSync(manifestPath) ? (JSON.parse(readFileSync(manifestPath, "utf8")) as { invocations?: unknown[] }) : null;
   const invocation = {
@@ -145,15 +181,9 @@ export async function run(options: RunOptions): Promise<RunSummary> {
 
   log(
     `${tasks.length} translations planned, ${tasks.length - todo.length} already done, ${todo.length} to run: ` +
-      `${(seconds / 60).toFixed(1)} min of audio, about $${estimateUsd.toFixed(2)}, ` +
-      `about ${Math.ceil(seconds / 60 / options.concurrency) + 1} min at ${options.concurrency} at a time.`,
+      `${(seconds / 60).toFixed(1)} min of audio, about $${estimateUsd.toFixed(2)} before any judge or retried session, ` +
+      `about ${Math.ceil(sessionSeconds / 60 / options.concurrency)} min at ${options.concurrency} at a time.`,
   );
-  if (estimateUsd > options.budgetUsd) {
-    throw new Error(
-      `estimated $${estimateUsd.toFixed(2)} is over the $${options.budgetUsd.toFixed(2)} budget. ` +
-        `Raise --budget, or run less with --limit, --trials or --to.`,
-    );
-  }
 
   let ok = 0;
   let failed = 0;
@@ -164,7 +194,6 @@ export async function run(options: RunOptions): Promise<RunSummary> {
       const task = order[next++];
       if (!task) return;
       const samples = samplesFor(task);
-      const startedAt = new Date().toISOString();
       const base = {
         key: task.key,
         variant: task.engine.variant,
@@ -173,7 +202,8 @@ export async function run(options: RunOptions): Promise<RunSummary> {
         sourceLang: task.testCase.sourceLang,
         target: task.target,
         trial: task.trial,
-        startedAt,
+        startedAt: new Date().toISOString(),
+        audioHash: task.corpus.audioHashes[task.testCase.id]!,
       };
       let record: RunRecord | null = null;
       let lastError = "";
@@ -182,7 +212,10 @@ export async function run(options: RunOptions): Promise<RunSummary> {
           const result = await task.engine.translate({ samples, sourceLang: task.testCase.sourceLang, target: task.target });
           let audioFile: string | undefined;
           if (options.keepAudio && result.outputPcm.length > 0) {
-            audioFile = join("audio", `${task.key.replace(/[^a-z0-9._-]+/gi, "_")}.wav`);
+            // The hash keeps two keys that read alike once made safe for a
+            // file name (or differ only by case, on macOS) in separate files.
+            const tag = createHash("sha1").update(task.key).digest("hex").slice(0, 6);
+            audioFile = join("audio", `${task.key.replace(/[^a-z0-9._-]+/gi, "_")}.${tag}.wav`);
             mkdirSync(join(options.runDir, "audio"), { recursive: true });
             writeFileSync(join(options.runDir, audioFile), encodeWav(result.outputPcm, result.outputRate));
           }
@@ -207,12 +240,17 @@ export async function run(options: RunOptions): Promise<RunSummary> {
       appendFileSync(recordsPath, `${JSON.stringify(record)}\n`);
       if (record.status === "ok") ok += 1;
       else failed += 1;
-      log(
-        `[${ok + failed}/${order.length}] ${record.status === "ok" ? "ok    " : "FAILED"} ${task.key}` +
-          (record.status === "failed" ? `: ${lastError}` : record.outputText === "" ? " (no translation came back)" : ""),
-      );
+      const note =
+        record.status === "failed"
+          ? `: ${lastError}`
+          : record.outputText === ""
+            ? " (no translation came back)"
+            : wasInterrupted(record)
+              ? " (the server hung up part-way)"
+              : "";
+      log(`[${ok + failed}/${order.length}] ${record.status === "ok" ? "ok    " : "FAILED"} ${task.key}${note}`);
     }
   };
   await Promise.all(Array.from({ length: Math.min(options.concurrency, order.length) }, worker));
-  return { planned: tasks.length, alreadyDone: tasks.length - todo.length, ok, failed, estimateUsd };
+  return { planned: tasks.length, alreadyDone: tasks.length - todo.length, stale, ok, failed, estimateUsd };
 }

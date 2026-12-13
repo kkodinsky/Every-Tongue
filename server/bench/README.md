@@ -24,8 +24,15 @@ npm run bench -- run --corpus bench/corpus/fleurs-et --to en,ru --judge anthropi
 
 Step 2 prints what it will cost and how long it will take before it starts, and
 stops if the estimate is over `--budget` (default $10). It runs in real time:
-50 ten-second recordings, two languages, two models, two trials is about 67
-minutes of audio, about $2.50, and about 25 minutes at three sessions at a time.
+50 ten-second recordings, two languages, two models, two trials is 400
+sessions, about $2.66, and about 38 minutes at three sessions at a time (each
+session is the recording plus the few seconds the model takes to finish). The
+estimate covers the translating only. The judge is billed separately by its
+own vendor, and a session that fails and is retried is paid for twice.
+
+With `--judge`, one small request is sent to the judge before any translating
+starts, so a missing key or a wrong model id stops the run before it costs
+anything.
 
 Try the whole pipeline with no key and no cost:
 
@@ -54,9 +61,16 @@ For every recording, target language, model and trial:
 | Failed / Silent | Sessions that could not run, and sessions that ran and said nothing | Counts |
 
 Every mean comes with a 95% bootstrap interval over recordings. Every pair of
-variants is compared on the recordings both translated, with a paired
-bootstrap, and the report says "no significant difference" when the interval
-on the gap includes zero.
+variants is compared on the recordings both translated. The size of the gap is
+shown with a bootstrap interval; whether it is real is decided by a paired
+sign-flip test, corrected (Holm) for the three measures compared side by side.
+The report prints the p-value and says "no significant difference" at 0.05 or
+above. Below six recordings no difference can be called significant, however
+one-sided it looks.
+
+In the row for all languages together, the unit is still the recording: its
+scores in each language are averaged first, so 50 recordings in two languages
+count as 50, not 100.
 
 ## Why it is built this way
 
@@ -65,10 +79,15 @@ parser are imported from `web/src/lib/geminiLive.ts`. "Every model" means the
 allowlist in `web/src/lib/geminiModels.ts`: add a model there and the next run
 includes it.
 
-**It plays recordings at the speed they were spoken**, in 100 ms pieces, and
-keeps sending silence afterwards as an open microphone would. A live model
-paces itself on the audio clock; feeding it a file at full speed measures
-something no congregation will hear.
+**It plays recordings at the speed they were spoken**, in the console's own
+quarter-second pieces, and keeps sending silence afterwards as an open
+microphone would. A live model paces itself on the audio clock; feeding it a
+file at full speed measures something no congregation will hear.
+
+Two things the console does are left out, on purpose: the noise gate (a
+recording is sent as it is) and the instruction it adds when an interpreter is
+in the room. A model that is better only with one of those on will not show it
+here.
 
 **Each recording is translated more than once** (`--trials`, default 2). A live
 model does not say the same thing twice. The report prints the run-to-run
@@ -79,19 +98,30 @@ is spread over all of them instead of landing on one.
 
 **Failures are not quality.** A session that could not run (refused key, dead
 network) is retried, then counted as failed and kept out of the quality
-numbers. A session that ran and said nothing is a result: it scores zero.
+numbers. A session that ran and said nothing is a result: it scores zero on
+every quality measure, MQM included. A session the server hung up on part-way
+is also a result, and is scored as it came out; the report counts those per
+variant, and `--redo-interrupted` replaces them if you judge the hang-ups to be
+the vendor's bad hour and not the model.
 
 **Running and scoring are separate.** `run` writes one line per translation to
 `records.jsonl` as it finishes, and can be resumed or extended by running it
 again with the same `--out`. `score` reads those records and costs nothing but
 the judge, whose verdicts are cached by content in `judgements.jsonl`.
 
+Each record carries a fingerprint of the recording it was made from. Replace a
+recording and the next `run` redoes its translations; `score` refuses to score
+an old translation against the new recording's transcript.
+
 **The judge is blind and is itself tested.** It never sees which model produced
 a translation. On every scoring run it is also given controls built from the
 references: a human reference (should score high), the reference of a
 different passage (should score low), and a reference cut in half (should
-score clearly lower than the whole). The report states how it did, and tells
-you not to use the judge columns if it failed.
+score clearly lower than the whole). The controls are shown without the
+reference, so the judge has to read the source to pass them. The report states
+how it did, and tells you not to use the judge columns if it failed. Passing
+shows the judge catches gross errors; it does not show it ranks two good
+translations correctly, which is why chrF++ is printed beside it.
 
 **chrF++, not BLEU.** Estonian has fourteen cases. A translation with the right
 word in a neighbouring case shares most of its characters with the reference
@@ -207,7 +237,10 @@ knows which vendor a record came from.
   evenly, since nothing aligns words to audio. It is fair between models on the
   same recordings and should not be quoted as an absolute.
 - **Cost.** The pre-run estimate uses prices read on 2026-12-03 and assumes
-  translated speech for the whole recording. The bill is the truth.
+  translated speech for the whole recording. It leaves out the judge and any
+  retried session. The bill is the truth.
+- **MQM on short clips.** One major error in a ten-word sentence costs 50
+  points. Read MQM across a corpus, not per recording.
 
 ## Files
 

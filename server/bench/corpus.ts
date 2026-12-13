@@ -79,6 +79,7 @@ export function loadCorpus(dir: string, isTarget: (code: string) => boolean): Lo
   const problems = validateManifest(raw, isTarget);
   const manifest = raw as CorpusManifest;
   const hash = createHash("sha256").update(text);
+  const audioHashes: Record<string, string> = {};
 
   if (problems.length === 0) {
     for (const testCase of manifest.cases) {
@@ -96,6 +97,7 @@ export function loadCorpus(dir: string, isTarget: (code: string) => boolean): Lo
         const pcm = decodeWav(bytes, testCase.audio);
         if (pcm.samples.length < pcm.rate / 2) problems.push(`case ${testCase.id}: ${testCase.audio} is under half a second`);
         hash.update(testCase.id).update(bytes);
+        audioHashes[testCase.id] = createHash("sha256").update(bytes).digest("hex").slice(0, 16);
       } catch (e) {
         problems.push(`case ${testCase.id}: ${(e as Error).message}`);
       }
@@ -104,7 +106,7 @@ export function loadCorpus(dir: string, isTarget: (code: string) => boolean): Lo
   if (problems.length > 0) {
     throw new Error(`${manifestPath} has ${problems.length} problem(s):\n  - ${problems.join("\n  - ")}`);
   }
-  return { dir: root, manifest, hash: hash.digest("hex").slice(0, 16) };
+  return { dir: root, manifest, audioHashes, hash: hash.digest("hex").slice(0, 16) };
 }
 
 export function caseSeconds(samples: Float32Array): number {

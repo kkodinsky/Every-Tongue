@@ -19,6 +19,9 @@ export interface Engine {
   /// Rough cost of translating `clipSeconds` of speech, in US dollars. Used
   /// only for the estimate a run prints before it spends anything.
   estimateUsd(clipSeconds: number): number;
+  /// Roughly how long a session for `clipSeconds` of speech stays open,
+  /// including whatever the engine waits before and after the recording.
+  sessionSeconds(clipSeconds: number): number;
   translate(request: TranslateRequest): Promise<TranslateResult>;
 }
 

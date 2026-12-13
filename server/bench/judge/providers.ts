@@ -10,7 +10,7 @@ import type { JudgeProvider } from "./judge";
 
 /// `gemini:<model id>`, through the REST API with the same key as the models
 /// under test. The model id is whatever Google currently serves for text; this
-/// file does not guess one. `npm run bench -- models` lists them.
+/// file does not guess one: take it from Google's model list.
 export function geminiJudge(model: string, apiKey: string, fetcher: typeof fetch = fetch): JudgeProvider {
   const name = model.replace(/^models\//, "");
   return {

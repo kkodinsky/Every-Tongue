@@ -71,14 +71,18 @@ export function renderReport(input: ReportInput): string {
       "No judge was used. The only quality number is chrF++, which measures overlap with one reference translation " +
         "and cannot see a wrong number or name. Score again with `--judge` before deciding anything on it.",
     );
-  } else if (!summary.calibration) {
-    notes.push(`Judge: \`${summary.judge}\`. It was NOT checked against controls on this run; its scores are unverified.`);
+  } else if (!summary.calibration || summary.calibration.controls === 0) {
+    notes.push(
+      `Judge: \`${summary.judge}\`. It was NOT checked on this run` +
+        (summary.calibration ? " (the corpus has no reference translations long enough to build controls from)" : "") +
+        "; its scores are unverified.",
+    );
   } else {
     const c = summary.calibration;
     const pct = (v: number | null) => (v === null ? "not tested" : `${Math.round(v * 100)}%`);
     const num = (v: number | null) => (v === null ? "n/a" : v.toFixed(0));
     notes.push(
-      `Judge: \`${c.judge}\`, checked on ${c.controls} controls built from the references. ` +
+      `Judge: \`${c.judge}\`, checked on ${c.controls} controls built from the references and shown to it without the reference. ` +
         `It gave a human reference ${num(c.reference)} on average (passed ${pct(c.passReference)}), ` +
         `an unrelated sentence ${num(c.unrelated)} (passed ${pct(c.passUnrelated)}), ` +
         `and a reference cut in half ${num(c.truncated)} (passed ${pct(c.passTruncated)}).`,
@@ -92,7 +96,18 @@ export function renderReport(input: ReportInput): string {
   if (summary.judgeFailures > 0) notes.push(`The judge gave no verdict on ${summary.judgeFailures} translation(s); they are missing from its columns.`);
   const minCases = Math.min(...summary.groups.filter((g) => g.pair !== "all").map((g) => g.cases));
   if (minCases < 30) {
-    notes.push(`The smallest language pair has ${minCases} recording(s). Under about 30, expect wide ranges and treat "no significant difference" as "not enough data".`);
+    notes.push(
+      `The smallest language pair has ${minCases} recording(s). Under about 30, expect wide ranges and read "no significant difference" as "not enough data"` +
+        (minCases < 6 ? "; under 6, no difference of any size can be called significant" : "") +
+        ".",
+    );
+  }
+  const interrupted = summary.groups.filter((g) => g.pair !== "all").reduce((sum, g) => sum + g.interrupted, 0);
+  if (interrupted > 0) {
+    notes.push(
+      `The server hung up part-way through ${interrupted} session(s). They are scored as they came out. ` +
+        "If that was the vendor's bad hour and not the model, replace them: run again with the same --out and `--redo-interrupted`.",
+    );
   }
   const trials = Math.max(...records.map((r) => r.trial));
   if (trials < 2) notes.push("One trial per recording. A live model does not repeat itself, and this run cannot show by how much.");
@@ -109,13 +124,23 @@ export function renderReport(input: ReportInput): string {
     const quality: Metric[] = judged ? ["adequacy", "mqm", "fluency", "chrf", "termRecall"] : ["chrf", "termRecall"];
     out.push(
       table(
-        ["Variant", "Recordings", ...quality.map((m) => HEADINGS[m]), "Failed", "Silent"],
-        groups.map((g) => [g.variant, String(g.cases), ...quality.map((m) => cell(g, m)), String(g.failed), String(g.empty)]),
+        ["Variant", "Recordings", ...quality.map((m) => HEADINGS[m]), "Failed", "Silent", "Interrupted"],
+        groups.map((g) => [
+          g.variant,
+          String(g.cases),
+          ...quality.map((m) => cell(g, m)),
+          String(g.failed),
+          String(g.empty),
+          String(g.interrupted),
+        ]),
       ),
       "",
     );
     const live: Metric[] = ["sourceErrorRate", "firstAudioS", "avgLagS", "finishLagS", "speechRatio"];
     out.push(table(["Variant", ...live.map((m) => HEADINGS[m])], groups.map((g) => [g.variant, ...live.map((m) => cell(g, m))])), "");
+    if (groups.some((g) => g.empty > 0)) {
+      out.push("First audio and the two lags are over sessions that produced speech; silent sessions have none to time and are not in them.", "");
+    }
     const spreads = groups.filter((g) => g.trialSpread.adequacy !== null || g.trialSpread.chrf !== null);
     if (spreads.length > 0) {
       out.push(
@@ -137,13 +162,16 @@ export function renderReport(input: ReportInput): string {
     if (comparisons.length > 0) {
       out.push(
         table(
-          ["Metric", "A", "B", "A minus B", "Recordings", "Verdict"],
+          ["Metric", "A", "B", "A minus B", "Recordings", "p", "Verdict"],
           comparisons.map((c) => {
-            const { delta, low, high, n, significant } = c.comparison;
+            const { delta, low, high, n, p, significant } = c.comparison;
             const verdict = !significant ? "no significant difference" : delta > 0 ? `**${c.a} better**` : `**${c.b} better**`;
-            return [HEADINGS[c.metric], c.a, c.b, `${delta.toFixed(1)} (${low.toFixed(1)} to ${high.toFixed(1)})`, String(n), verdict];
+            const shown = p < 0.001 ? "<0.001" : p.toFixed(3);
+            return [HEADINGS[c.metric], c.a, c.b, `${delta.toFixed(1)} (${low.toFixed(1)} to ${high.toFixed(1)})`, String(n), shown, verdict];
           }),
         ),
+        "",
+        "p is from a paired sign-flip test, adjusted (Holm) for the other comparisons in this table. A verdict needs p under 0.05.",
         "",
       );
     }

@@ -29,11 +29,13 @@ const HELP = `Translation benchmark. Run from server/.
   npm run bench -- run --corpus DIR[,DIR] --to en,ru [--out RUNDIR]
         [--models all|id,id] [--trials 2] [--glossary FILE] [--concurrency 3]
         [--budget 10] [--limit N] [--attempts 3] [--no-audio] [--engine fake]
-        [--judge provider:model]
+        [--judge provider:model] [--redo-interrupted]
       Translate every recording with every model, in real time, then score and
       report. Resumable: run it again with the same --out to finish or to add
       a model, a language or a glossary variant. Costs money; prints an
-      estimate and stops if it is over --budget (US dollars).
+      estimate and stops if it is over --budget (US dollars; the judge and
+      retried sessions are extra). --redo-interrupted also replaces
+      translations whose session the server hung up on.
 
   npm run bench -- score RUNDIR [--judge provider:model] [--controls 12] [--corpus DIR,...]
       Score again from the records on disk. Free without a judge.
@@ -53,7 +55,7 @@ interface Args {
   flags: Map<string, string | true>;
 }
 
-const BOOLEAN_FLAGS = new Set(["no-audio", "help"]);
+const BOOLEAN_FLAGS = new Set(["no-audio", "redo-interrupted", "help"]);
 
 function parseArgs(argv: readonly string[]): Args {
   const positional: string[] = [];
@@ -90,7 +92,15 @@ function whole(args: Args, name: string, fallback: number, min = 1): number {
   const raw = text(args, name);
   if (raw === undefined) return fallback;
   const value = Number(raw);
-  if (!Number.isFinite(value) || value < min) throw new Error(`--${name} must be a number of at least ${min}`);
+  if (!Number.isInteger(value) || value < min) throw new Error(`--${name} must be a whole number of at least ${min}`);
+  return value;
+}
+
+function amount(args: Args, name: string, fallback: number): number {
+  const raw = text(args, name);
+  if (raw === undefined) return fallback;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) throw new Error(`--${name} must be an amount in US dollars, for example --${name} 25`);
   return value;
 }
 
@@ -164,16 +174,30 @@ function writeReport(runDir: string, corpora: LoadedCorpus[], summary: Summary):
 }
 
 async function commandRun(args: Args): Promise<void> {
-  known(args, ["corpus", "to", "out", "models", "trials", "glossary", "concurrency", "budget", "limit", "attempts", "no-audio", "engine", "judge", "controls", "seed"]);
+  known(args, [
+    "corpus", "to", "out", "models", "trials", "glossary", "concurrency", "budget", "limit", "attempts",
+    "no-audio", "redo-interrupted", "engine", "judge", "controls", "seed",
+  ]);
   const dirs = list(args, "corpus");
   if (dirs.length === 0) throw new Error("--corpus is required: one or more corpus directories");
-  const corpora = dirs.map((dir) => loadCorpus(dir, isGeminiTarget));
-  const limit = text(args, "limit") ? whole(args, "limit", 0) : 0;
-  if (limit > 0) for (const corpus of corpora) corpus.manifest.cases = corpus.manifest.cases.slice(0, limit);
+  const limit = whole(args, "limit", 0);
+  // --limit narrows what is RUN. Scoring afterwards reads the whole corpus, so
+  // a directory that already holds more than the limit still scores.
+  const corpora = dirs
+    .map((dir) => loadCorpus(dir, isGeminiTarget))
+    .map((corpus) => (limit > 0 ? { ...corpus, manifest: { ...corpus.manifest, cases: corpus.manifest.cases.slice(0, limit) } } : corpus));
   const to = targets(args);
   const judgeSpec = text(args, "judge");
-  // Before any money is spent, not after an hour of translating.
-  if (judgeSpec) judgeFromSpec(judgeSpec);
+  // One small request to the judge before any money is spent on translating:
+  // a wrong model id or a missing key is found now, not an hour from now.
+  if (judgeSpec) {
+    const provider = judgeFromSpec(judgeSpec);
+    try {
+      await provider.complete('Reply with the JSON object {"ok": true} and nothing else.', "ping");
+    } catch (e) {
+      throw new Error(`the judge ${provider.id} is not usable: ${(e as Error).message}`);
+    }
+  }
 
   const engineName = text(args, "engine") ?? "gemini-live";
   let engines: Engine[];
@@ -211,14 +235,17 @@ async function commandRun(args: Args): Promise<void> {
     trials: whole(args, "trials", 2),
     concurrency: whole(args, "concurrency", 3),
     attempts: whole(args, "attempts", 3),
-    budgetUsd: whole(args, "budget", 10, 0),
+    budgetUsd: amount(args, "budget", 10),
     keepAudio: args.flags.get("no-audio") !== true,
+    redoInterrupted: args.flags.get("redo-interrupted") === true,
     seed: whole(args, "seed", 1, 0),
     meta: { commit: gitCommit(), argv: process.argv.slice(2).join(" ") },
     log: console.log,
   });
   console.log(`\n${result.ok} translated, ${result.failed} failed, ${result.alreadyDone} were already done.`);
-  await scoreAndReport(runDir, corpora, args);
+  // Every corpus this directory has ever been run with, whole: an earlier
+  // invocation may have covered more cases, or another corpus, than this one.
+  await scoreAndReport(runDir, corporaFor(runDir, { positional: [], flags: new Map() }), args);
   if (result.failed > 0) {
     console.log(`\n${result.failed} session(s) could not run. Run the same command with --out ${runDir} to retry only those.`);
     process.exitCode = 1;

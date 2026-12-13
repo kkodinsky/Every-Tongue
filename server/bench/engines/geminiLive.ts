@@ -47,7 +47,9 @@ export interface GeminiLiveOptions {
   /// 1 plays the recording at the speed it was spoken. Anything else is for
   /// testing this file; timing is not scored and quality should not be trusted.
   realtimeFactor?: number;
-  /// Input per socket message. 100 ms is Google's guidance for live translate.
+  /// Input per socket message. Defaults to the console's own batch, 250 ms
+  /// (SEND_BATCH_SAMPLES in web/src/channel/geminiChannel.ts, which is private
+  /// to a browser module and so is repeated here rather than imported).
   chunkMs?: number;
   /// After the recording ends the engine keeps sending silence, as an open
   /// microphone would, and waits for the translation to finish: until nothing
@@ -99,7 +101,7 @@ export class GeminiLiveEngine implements Engine {
   constructor(private readonly options: GeminiLiveOptions) {
     this.glossary = options.glossary?.trim() || null;
     this.factor = options.realtimeFactor ?? 1;
-    this.chunkMs = options.chunkMs ?? 100;
+    this.chunkMs = options.chunkMs ?? 250;
     this.drainQuietMs = options.drainQuietMs ?? 6_000;
     this.drainMaxMs = options.drainMaxMs ?? 30_000;
     this.setupTimeoutMs = options.setupTimeoutMs ?? 15_000;
@@ -126,9 +128,18 @@ export class GeminiLiveEngine implements Engine {
     };
   }
 
+  /// Input is the recording plus the silence sent while the model finishes,
+  /// taken at its minimum (a session that is still talking sends more). Output
+  /// assumes translated speech for the length of the recording. The judge and
+  /// any retried sessions are not in this figure.
   estimateUsd(clipSeconds: number): number {
-    // Output is bounded by assuming translated speech for the whole recording.
-    return (clipSeconds * TOKENS_PER_SECOND * (USD_PER_M_INPUT + USD_PER_M_OUTPUT)) / 1e6;
+    const inputSeconds = clipSeconds + this.drainQuietMs / 1000;
+    return (TOKENS_PER_SECOND * (inputSeconds * USD_PER_M_INPUT + clipSeconds * USD_PER_M_OUTPUT)) / 1e6;
+  }
+
+  sessionSeconds(clipSeconds: number): number {
+    // A second to connect and be acknowledged, then the recording, then the wait.
+    return 1 + (clipSeconds + this.drainQuietMs / 1000) / this.factor;
   }
 
   private url(): string {
@@ -338,6 +349,7 @@ export class GeminiLiveEngine implements Engine {
         text,
         reconnects,
         closes,
+        capLifted: !this.capRefused,
       },
     };
   }

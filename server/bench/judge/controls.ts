@@ -13,6 +13,11 @@
 ///  - `truncated`: the first half of the reference. A sound judge notices the
 ///    missing half and scores it clearly below the full reference.
 ///
+/// The reference is WITHHELD from the judge for every control. Shown the
+/// reference beside a copy of itself, a judge passes by matching strings; made
+/// to compare the control with the source, it passes only if it can actually
+/// read both languages, which is the thing being checked.
+///
 /// The judge is not told these are controls, and they go through the same
 /// prompt and cache as real translations.
 
@@ -53,7 +58,7 @@ export function buildControls(sources: readonly ControlSource[], count: number, 
   const controls: Control[] = [];
   chosen.forEach((source, i) => {
     const reference = source.task.reference!;
-    const with_ = (hypothesis: string): JudgeTask => ({ ...source.task, hypothesis });
+    const with_ = (hypothesis: string): JudgeTask => ({ ...source.task, reference: null, hypothesis });
     controls.push({ kind: "reference", caseKey: source.caseKey, task: with_(reference) });
     controls.push({ kind: "truncated", caseKey: source.caseKey, task: with_(firstHalf(reference)) });
     // Another passage into the same target language, so the only thing wrong
@@ -82,7 +87,8 @@ export interface Calibration {
   passUnrelated: number | null;
   passTruncated: number | null;
   controls: number;
-  /// Every kind that was tested passed at least nine times in ten.
+  /// All three kinds were tested and each passed at least nine times in ten.
+  /// False when there was nothing to test with: see `controls`.
   trusted: boolean;
 }
 

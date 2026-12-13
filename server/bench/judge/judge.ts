@@ -137,7 +137,7 @@ export function parseJudgement(reply: string): Judgement {
 
 /// One verdict. A reply that does not parse is asked for once more; a second
 /// failure is an error for the caller to record, never a made-up score.
-export async function judge(provider: JudgeProvider, task: JudgeTask): Promise<Judgement> {
+export async function judge(provider: JudgeProvider, task: JudgeTask, retryDelayMs = 3000): Promise<Judgement> {
   // Nothing to read: the verdict is known, and not worth a request.
   if (task.hypothesis.trim() === "") {
     return {
@@ -154,6 +154,8 @@ export async function judge(provider: JudgeProvider, task: JudgeTask): Promise<J
       return parseJudgement(await provider.complete(SYSTEM_PROMPT, user));
     } catch (e) {
       lastError = e;
+      // Most second chances are a rate limit; asking again at once wastes it.
+      if (attempt === 0 && retryDelayMs > 0) await new Promise((done) => setTimeout(done, retryDelayMs));
     }
   }
   throw new Error(`judge failed: ${(lastError as Error)?.message ?? lastError}`);
@@ -165,7 +167,15 @@ const PENALTY = { minor: 1, major: 5, critical: 25 } as const;
 /// source words, floored at 0. The weights (1, 5, 25) are the MQM convention.
 /// Independent of the judge's own adequacy number on purpose: when the two
 /// disagree badly on a case, that case is worth reading.
-export function mqmScore(judgement: Judgement, transcript: string): number {
+///
+/// One thing the arithmetic gets wrong, and is corrected for: a translation
+/// that says nothing is a single error, and one critical error is a small
+/// penalty per hundred words of a long passage. Silence is 0. For anything
+/// short of silence, a long passage with most of its content missing can still
+/// score well here on one logged omission; adequacy is the headline for that
+/// reason, and this is the cross-check.
+export function mqmScore(judgement: Judgement, transcript: string, hypothesis: string): number {
+  if (hypothesis.trim() === "") return 0;
   const words = Math.max(1, transcript.trim().split(/\s+/).length);
   const penalty = judgement.errors.reduce((sum, e) => sum + PENALTY[e.severity], 0);
   return Math.max(0, 100 - (penalty * 100) / words);

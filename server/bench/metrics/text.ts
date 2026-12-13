@@ -61,7 +61,10 @@ const BETA = 2;
 ///
 /// Sentence-level, on normalized text. Orders one side is too short to have
 /// are left out of the average, as sacreBLEU does.
-export function chrfpp(hypothesis: string, reference: string): number {
+///
+/// For a language written without spaces the word half is dropped (plain
+/// chrF): "words" there are whatever the transcriber happened to space apart.
+export function chrfpp(hypothesis: string, reference: string, lang = ""): number {
   const hyp = normalize(hypothesis);
   const ref = normalize(reference);
   if (ref === "") return hyp === "" ? 100 : 0;
@@ -83,7 +86,7 @@ export function chrfpp(hypothesis: string, reference: string): number {
     orders += 1;
   };
   for (let n = 1; n <= CHAR_ORDER; n++) add(hypChars, refChars, n);
-  for (let n = 1; n <= WORD_ORDER; n++) add(hypWords, refWords, n);
+  if (!isUnsegmented(lang)) for (let n = 1; n <= WORD_ORDER; n++) add(hypWords, refWords, n);
   if (orders === 0) return 0;
 
   const p = precision / orders;

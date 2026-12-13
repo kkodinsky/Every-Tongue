@@ -55,7 +55,8 @@ const pcm = (samples: number) => Buffer.alloc(samples * 2).toString("base64");
 const second = new Float32Array(16000).fill(0.1);
 const MODEL = "models/gemini-4-live-translate" as const;
 // 100× speed and short drains: a one-second recording takes about 10 ms.
-const fast = { apiKey: "test-key", model: MODEL, realtimeFactor: 100, drainQuietMs: 40, drainMaxMs: 200, setupTimeoutMs: 200 };
+// 100 ms pieces here so that a one-second recording is ten of them; the default is the console's 250.
+const fast = { apiKey: "test-key", model: MODEL, realtimeFactor: 100, chunkMs: 100, drainQuietMs: 40, drainMaxMs: 200, setupTimeoutMs: 200 };
 
 function translating(socket: FakeSocket, message: Record<string, any>): void {
   if (message.setup) return socket.reply({ setupComplete: {} });
@@ -95,6 +96,32 @@ describe("GeminiLiveEngine", () => {
     expect(result.timing.text.map((m) => m.chars)).toEqual([6, 5]);
     expect(result.timing.reconnects).toBe(0);
     expect(result.timing.closes).toEqual([]);
+    expect(result.timing.capLifted).toBe(true);
+  });
+
+  it("sends the console's quarter-second pieces unless told otherwise", async () => {
+    const server = new Server((socket, message) => {
+      if (message.setup) socket.reply({ setupComplete: {} });
+    });
+    const { chunkMs: _, ...consoleSized } = fast;
+    await new GeminiLiveEngine({ ...consoleSized, socket: server.open }).translate({ samples: second, sourceLang: "et", target: "en" });
+    const pieces = server.sockets[0]!.sent.filter((m) => m.realtimeInput);
+    expect(Buffer.from(pieces[0]!.realtimeInput.audio.data, "base64").length).toBe(4000 * 2);
+    expect(new GeminiLiveEngine({ apiKey: "k", model: MODEL }).describe().chunkMs).toBe(250);
+  });
+
+  it("sends the recording at the pace it was spoken, not all at once", async () => {
+    const stamps: number[] = [];
+    const server = new Server((socket, message) => {
+      if (message.setup) return socket.reply({ setupComplete: {} });
+      stamps.push(performance.now());
+    });
+    // Ten times real time: a one-second recording should take about 100 ms to send.
+    await new GeminiLiveEngine({ ...fast, realtimeFactor: 10, socket: server.open }).translate({ samples: second, sourceLang: "et", target: "en" });
+    const recording = stamps.slice(0, 10);
+    const took = recording.at(-1)! - recording[0]!;
+    expect(took).toBeGreaterThan(60);
+    expect(took).toBeLessThan(400);
   });
 
   it("keeps sending silence after the recording so the model can finish", async () => {
@@ -118,6 +145,7 @@ describe("GeminiLiveEngine", () => {
     expect(server.sockets[1]!.sent[0]).toEqual(buildGeminiSetup("ru", MODEL, null, { liftSessionCap: false }));
     // The refused attempt was never a session: it is not a reconnect.
     expect(result.timing.reconnects).toBe(0);
+    expect(result.timing.capLifted).toBe(false);
     await engine.translate({ samples: second, sourceLang: "et", target: "ru" });
     expect(server.sockets.length).toBe(3);
   });
@@ -167,6 +195,8 @@ describe("GeminiLiveEngine", () => {
     expect(plain.variant).toBe("gemini-4-live-translate");
     expect(withGlossary.variant).toMatch(/^gemini-4-live-translate\+glossary-[0-9a-f]{6}$/);
     expect(JSON.stringify(withGlossary.describe())).not.toContain("secret-key");
-    expect(plain.estimateUsd(60)).toBeCloseTo(0.03675);
+    // A minute of speech in and out, plus the six seconds of silence sent while the model finishes.
+    expect(plain.estimateUsd(60)).toBeCloseTo((25 * (66 * 3.5 + 60 * 21)) / 1e6);
+    expect(plain.sessionSeconds(60)).toBe(67);
   });
 });

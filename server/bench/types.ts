@@ -40,6 +40,8 @@ export interface CorpusManifest {
 export interface LoadedCorpus {
   dir: string;
   manifest: CorpusManifest;
+  /// Case id → sha256 of its recording's bytes.
+  audioHashes: Record<string, string>;
   /// sha256 over the manifest and every recording, so two runs can be shown to
   /// have heard the same thing.
   hash: string;
@@ -70,6 +72,9 @@ export interface SessionTiming {
   /// Times the server hung up mid-recording and the session was reopened.
   reconnects: number;
   closes: string[];
+  /// Whether the session ran with the session-cap lift the console asks for,
+  /// or had to drop it because the model refused. Absent for engines without one.
+  capLifted?: boolean;
 }
 
 export interface TranslateResult {
@@ -96,6 +101,9 @@ export interface RunRecord {
   target: string;
   trial: number;
   startedAt: string;
+  /// Fingerprint of the recording that was played. A record whose recording
+  /// has since been replaced is redone by `run` and refused by `score`.
+  audioHash: string;
   status: RecordStatus;
   /// Sessions it took. More than 1 means an earlier one failed on connect.
   attempts: number;

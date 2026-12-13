@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bootstrap, compare, mean, rng } from "./stats";
+import { bootstrap, compare, holm, mean, rng, signFlipP } from "./stats";
 
 describe("rng", () => {
   it("repeats for a seed and differs between seeds", () => {
@@ -50,10 +50,54 @@ describe("compare", () => {
     const b = a.map((v) => v + (random() - 0.5) * 10);
     expect(compare(a, b)!.significant).toBe(false);
   });
-  it("never calls one recording significant", () => {
+  it("never calls a handful of recordings significant, however one-sided", () => {
     expect(compare([90], [10])!.significant).toBe(false);
+    // Five recordings all in A's favour: 2 sign patterns in 32 are this extreme, p = 0.0625.
+    const five = compare([90, 80, 70, 85, 75], [10, 20, 30, 15, 25])!;
+    expect(five.p).toBeCloseTo(2 / 32);
+    expect(five.significant).toBe(false);
+    // Six is the fewest that can: 2 in 64.
+    const six = compare([90, 80, 70, 85, 75, 95], [10, 20, 30, 15, 25, 5])!;
+    expect(six.p).toBeCloseTo(2 / 64);
+    expect(six.significant).toBe(true);
+  });
+  it("holds its false-alarm rate on pure noise at a small sample", () => {
+    const random = rng(21);
+    let alarms = 0;
+    const rounds = 400;
+    for (let k = 0; k < rounds; k++) {
+      const a = Array.from({ length: 8 }, () => random() * 100);
+      const b = Array.from({ length: 8 }, () => random() * 100);
+      if (compare(a, b, k)!.significant) alarms += 1;
+    }
+    // 5% nominal. A bootstrap interval read as a test runs well above this at n = 8.
+    expect(alarms / rounds).toBeLessThan(0.08);
   });
   it("refuses unpaired input", () => {
     expect(() => compare([1, 2], [1])).toThrow();
+  });
+});
+
+describe("signFlipP", () => {
+  it("is 1 for no difference and for no data, and agrees with itself across the exact and sampled paths", () => {
+    expect(signFlipP([])).toBe(1);
+    expect(signFlipP([0, 0, 0])).toBe(1);
+    const random = rng(4);
+    const diffs = Array.from({ length: 14 }, () => random() * 10 - 3);
+    const exact = signFlipP(diffs);
+    // One more near-zero difference tips it onto the sampled path; the answer should barely move.
+    expect(Math.abs(signFlipP([...diffs, 0]) - exact)).toBeLessThan(0.02);
+  });
+});
+
+describe("holm", () => {
+  it("charges for every comparison made together, and never reorders them", () => {
+    const adjusted = holm([0.01, 0.04, 0.03]);
+    expect(adjusted[0]).toBeCloseTo(0.03);
+    expect(adjusted[2]).toBeCloseTo(0.06);
+    expect(adjusted[1]).toBeCloseTo(0.06);
+    expect(holm([0.5, 0.9])).toEqual([1, 1]);
+    expect(holm([0.02])).toEqual([0.02]);
+    expect(holm([])).toEqual([]);
   });
 });

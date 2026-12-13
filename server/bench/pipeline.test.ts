@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -10,7 +10,7 @@ import { chrfpp } from "./metrics/text";
 import { renderReport } from "./report";
 import { readRecords, run, type RunOptions } from "./run";
 import { readScores, score } from "./score";
-import { writeCorpus } from "./testing";
+import { toneWav, writeCorpus } from "./testing";
 import type { CorpusCase, LoadedCorpus } from "./types";
 
 const isTarget = (code: string) => ["en", "ru", "et"].includes(code);
@@ -36,15 +36,20 @@ function setup(cases = 12) {
   return { corpus, known, runDir, options };
 }
 
-/// A judge that scores by overlap with the reference in its prompt. Crude, and
-/// enough to behave like one: it ranks, and it passes the controls.
-function overlapJudge(): JudgeProvider & { calls: number } {
+/// A judge that knows the right answer for every transcript and scores by
+/// overlap with it, whether or not the prompt shows a reference (the controls
+/// do not). Crude, and enough to behave like one: it ranks, and it passes the
+/// controls.
+function overlapJudge(corpus: LoadedCorpus): JudgeProvider & { calls: number } {
+  const answers = new Map(corpus.manifest.cases.map((c) => [c.transcript, c.references]));
   const provider = {
     id: "test:overlap",
     calls: 0,
     async complete(_system: string, user: string) {
       provider.calls += 1;
-      const reference = /<reference_translation[^>]*>\n([\s\S]*?)\n<\/reference_translation>/.exec(user)![1]!;
+      const transcript = /<source_transcript[^>]*>\n([\s\S]*?)\n<\/source_transcript>/.exec(user)![1]!;
+      const target = /Target language: [^(]+\((\w+)\)/.exec(user)![1]!;
+      const reference = answers.get(transcript)![target]!;
       const hypothesis = /<machine_translation[^>]*>\n([\s\S]*?)\n<\/machine_translation>/.exec(user)![1]!;
       const adequacy = Math.round(chrfpp(hypothesis, reference));
       const errors = adequacy < 80 ? [{ category: "omission", severity: "major", source: "", output: "", note: "Words are missing." }] : [];
@@ -108,8 +113,50 @@ describe("run", () => {
     const { known, runDir, options } = setup(2);
     const costly = new FakeEngine(known, 0.9);
     costly.estimateUsd = () => 1;
-    await expect(run(options([costly], { budgetUsd: 3 }))).rejects.toThrow(/estimated \$8\.00 is over the \$3\.00 budget/);
+    await expect(run(options([costly], { budgetUsd: 3 }))).rejects.toThrow(/estimated \$8\.00 for 8 translation\(s\) is over the \$3\.00 budget/);
+    // A refused run leaves nothing behind, not even a note that it was tried.
     expect(existsSync(join(runDir, "records.jsonl"))).toBe(false);
+    expect(existsSync(join(runDir, "run.json"))).toBe(false);
+  });
+
+  it("redoes a translation whose recording has changed, and will not score the old one", async () => {
+    const { corpus, known, runDir, options } = setup(2);
+    await run(options([new FakeEngine(known, 0.9)], { trials: 1 }));
+    // Same case id, same transcript, a different recording.
+    writeFileSync(join(corpus.dir, "audio", "1.wav"), toneWav(40));
+    const changed = loadCorpus(corpus.dir, isTarget);
+    await expect(score({ runDir, corpora: [changed], languageName: names })).rejects.toThrow(/2 translation\(s\) were made from recordings that have since changed/);
+    const relearned = changed.manifest.cases.map((c) => ({ samples: loadCaseAudio(changed, c), transcript: c.transcript, references: c.references }));
+    const again = await run(options([new FakeEngine(relearned, 0.9)], { trials: 1, corpora: [changed] }));
+    expect(again).toMatchObject({ planned: 4, alreadyDone: 2, stale: 2, ok: 2 });
+    expect(readRecords(runDir).every((r) => r.audioHash === changed.audioHashes[r.caseId])).toBe(true);
+    await expect(score({ runDir, corpora: [changed], languageName: names })).resolves.toBeTruthy();
+  });
+
+  it("keeps a session the server hung up on, says so, and replaces it only when asked", async () => {
+    const { corpus, known, runDir, options } = setup(2);
+    const cut = new FakeEngine(known, 0.9);
+    const translate = cut.translate.bind(cut);
+    let hangUps = 2;
+    cut.translate = async (request) => {
+      const result = await translate(request);
+      if (hangUps-- > 0) return { ...result, timing: { ...result.timing, reconnects: 1, closes: ["1008 session duration expired at 0.4s"] } };
+      return result;
+    };
+    await run(options([cut], { trials: 1, concurrency: 1 }));
+    const summary = await score({ runDir, corpora: [corpus], languageName: names });
+    expect(summary.groups.find((g) => g.pair === "all")!.interrupted).toBe(2);
+    const report = renderReport({ summary, scores: readScores(runDir), records: readRecords(runDir), cases: casesOf(corpus), runDir });
+    expect(report).toContain("The server hung up part-way through 2 session(s)");
+
+    expect(await run(options([cut], { trials: 1 }))).toMatchObject({ alreadyDone: 4, ok: 0 });
+    expect(await run(options([cut], { trials: 1, redoInterrupted: true }))).toMatchObject({ alreadyDone: 2, ok: 2 });
+    expect(readRecords(runDir).every((r) => r.timing!.reconnects === 0)).toBe(true);
+  });
+
+  it("refuses a count that is not a whole number", async () => {
+    const { known, options } = setup(1);
+    await expect(run(options([new FakeEngine(known, 0.9)], { trials: 1.5 }))).rejects.toThrow();
   });
 
   it("skips a target that is the language being spoken, and refuses a run with nothing in it", async () => {
@@ -129,7 +176,8 @@ describe("score and report", () => {
     const group = (variant: string, pair: string) => summary.groups.find((g) => g.variant === variant && g.pair === pair)!;
     expect(group("fake-90", "et→en").metrics.chrf!.mean).toBeGreaterThan(group("fake-55", "et→en").metrics.chrf!.mean + 15);
     expect(group("fake-90", "et→en").cases).toBe(12);
-    expect(group("fake-90", "all").cases).toBe(24);
+    // Across both languages the unit is still the recording: 12, not 24.
+    expect(group("fake-90", "all").cases).toBe(12);
     expect(group("fake-90", "et→en").metrics.sourceErrorRate!.mean).toBe(0);
     expect(group("fake-90", "et→en").trialSpread.chrf).toBeGreaterThan(0);
     expect(group("fake-90", "et→en").metrics.adequacy).toBeNull();
@@ -137,7 +185,8 @@ describe("score and report", () => {
     expect([verdict.a, verdict.b]).toEqual(["fake-55", "fake-90"]);
     expect(verdict.comparison.delta).toBeLessThan(-15);
     expect(verdict.comparison.significant).toBe(true);
-    expect(verdict.comparison.n).toBe(24);
+    expect(verdict.comparison.n).toBe(12);
+    expect(verdict.comparison.p).toBeLessThan(0.05);
 
     const report = renderReport({ summary, scores: readScores(runDir), records: readRecords(runDir), cases: casesOf(corpus), runDir });
     expect(report).toContain("No judge was used");
@@ -158,7 +207,7 @@ describe("score and report", () => {
   it("judges every translation once, checks the judge, and caches its verdicts", async () => {
     const { corpus, known, runDir, options } = setup(12);
     await run(options([new FakeEngine(known, 0.95), new FakeEngine(known, 0.5)]));
-    const judge = overlapJudge();
+    const judge = overlapJudge(corpus);
     const summary = await score({ runDir, corpora: [corpus], judge, controls: 6, languageName: names });
     expect(summary.judge).toBe("test:overlap");
     expect(summary.judgeFailures).toBe(0);
@@ -183,13 +232,13 @@ describe("score and report", () => {
     const { corpus, known, runDir, options } = setup(8);
     await run(options([new FakeEngine(known, 0.9)], { trials: 1 }));
     const generous: JudgeProvider = { id: "test:generous", complete: async () => JSON.stringify({ adequacy: 96, fluency: 96, errors: [], summary: "fine" }) };
-    const summary = await score({ runDir, corpora: [corpus], judge: generous, controls: 4, languageName: names });
+    const summary = await score({ runDir, corpora: [corpus], judge: generous, controls: 4, judgeRetryDelayMs: 0, languageName: names });
     expect(summary.calibration!.trusted).toBe(false);
     const report = renderReport({ summary, scores: readScores(runDir), records: readRecords(runDir), cases: casesOf(corpus), runDir });
     expect(report).toContain("The judge FAILED its checks");
 
     const broken: JudgeProvider = { id: "test:broken", complete: async () => "not json" };
-    const none = await score({ runDir, corpora: [corpus], judge: broken, controls: 0, languageName: names });
+    const none = await score({ runDir, corpora: [corpus], judge: broken, controls: 0, judgeRetryDelayMs: 0, languageName: names });
     expect(none.judgeFailures).toBe(16);
     expect(none.groups[0]!.metrics.adequacy).toBeNull();
   });
@@ -205,8 +254,8 @@ describe("score and report", () => {
     const all = (variant: string) => summary.groups.find((g) => g.variant === variant && g.pair === "all")!;
     expect(all("silent")).toMatchObject({ records: 8, failed: 0, empty: 8 });
     expect(all("silent").metrics.chrf!.mean).toBe(0);
-    expect(all("fake-90")).toMatchObject({ records: 8, failed: 3, empty: 0, cases: 8 });
-    expect(all("fake-90").metrics.chrf!.n).toBe(5);
+    expect(all("fake-90")).toMatchObject({ records: 8, failed: 3, empty: 0, cases: 4 });
+    expect(summary.groups.filter((g) => g.variant === "fake-90" && g.pair !== "all").reduce((n, g) => n + g.metrics.chrf!.n, 0)).toBe(5);
     const report = renderReport({ summary, scores: readScores(runDir), records: readRecords(runDir), cases: casesOf(corpus), runDir });
     expect(report).toContain("## Sessions that could not run");
   });
