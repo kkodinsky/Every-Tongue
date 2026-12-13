@@ -196,7 +196,7 @@
       .nav-links .nav-console:hover { background: rgba(255, 255, 255, 0.09); border-color: var(--line-3); }
 
       /* Hero — spacious studio framing with the glowing stage peeking into the fold */
-      .hero { position: relative; padding: 100px 0 0; text-align: center; isolation: isolate; }
+      .hero { position: relative; padding: clamp(64px, 8.5vh, 96px) 0 0; text-align: center; isolation: isolate; }
       .hero-grid {
         position: absolute;
         inset: -64px 0 auto;
@@ -283,26 +283,26 @@
       }
 
       h1 {
-        margin: 22px auto 16px;
+        margin: 18px auto 14px;
         max-width: 13.5ch;
-        font-size: clamp(40px, 6.1vw, 82px);
+        font-size: clamp(38px, 5.6vw, 76px);
         line-height: 0.99;
         letter-spacing: -0.044em;
       }
       .lede {
         max-width: 580px;
         margin: 0 auto;
-        font-size: clamp(16.5px, 1.55vw, 19px);
-        line-height: 1.55;
+        font-size: clamp(16px, 1.45vw, 18.5px);
+        line-height: 1.52;
         color: var(--muted);
       }
-      .actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
-      .sublinks { margin-top: 16px; font-size: 14px; color: var(--dim-text); }
+      .actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+      .sublinks { margin-top: 14px; font-size: 14px; color: var(--dim-text); }
       .sublinks a { color: var(--ink-2); text-underline-offset: 3px; text-decoration-color: var(--line-3); }
       .sublinks a:hover { text-decoration-color: var(--flame); }
 
       /* Hero Interactive Stage: ET-1 Console + Synced Listener Phone */
-      .stage { position: relative; margin: 76px auto 0; width: min(1180px, calc(100% - 32px)); perspective: 1800px; }
+      .stage { position: relative; margin: clamp(44px, 6.2vh, 68px) auto 0; width: min(1180px, calc(100% - 32px)); perspective: 1800px; }
       .stage-grid {
         display: grid;
         grid-template-columns: minmax(0, 1fr) 272px;
@@ -704,19 +704,19 @@
       .phone-waves.active i { opacity: 1; }
       .phone-foot { font: 400 11px/1.3 var(--sans); color: var(--dim-text); text-align: center; }
 
-      /* Section heads */
-      .section { padding: 112px 0 0; }
-      .head { max-width: 720px; margin-bottom: 38px; }
+      /* Section heads — calibrated so each section sits cleanly inside a 14" viewport */
+      .section { padding: clamp(72px, 8.5vh, 96px) 0 0; }
+      .head { max-width: 780px; margin-bottom: 20px; }
       .eyebrow {
         display: inline-block;
-        margin-bottom: 12px;
+        margin-bottom: 8px;
         font: 600 11px/1 var(--mono);
         letter-spacing: 0.13em;
         text-transform: uppercase;
         color: var(--dim-text);
       }
-      .head h2 { font-size: clamp(30px, 4vw, 48px); letter-spacing: -0.038em; line-height: 1.04; }
-      .head p { margin-top: 14px; font-size: 17px; color: var(--muted); max-width: 58ch; }
+      .head h2 { font-size: clamp(28px, 3.2vw, 40px); letter-spacing: -0.036em; line-height: 1.05; }
+      .head p { margin-top: 8px; font-size: 15.5px; color: var(--muted); max-width: 68ch; }
       .head.center { margin-left: auto; margin-right: auto; text-align: center; }
       .head.center p { margin-left: auto; margin-right: auto; }
 
@@ -752,36 +752,36 @@
       /* Section 2: Technical Signal Path */
       .signal-flow {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) 96px minmax(0, 1fr) 96px minmax(0, 1fr);
+        grid-template-columns: minmax(0, 1fr) 118px minmax(0, 1fr) 118px minmax(0, 1fr);
         align-items: stretch;
       }
       .node {
         position: relative;
         display: flex;
         flex-direction: column;
-        gap: 14px;
-        padding: 22px;
+        gap: 12px;
+        padding: 20px;
         border: 1px solid var(--line);
         border-radius: var(--radius);
         background: linear-gradient(180deg, var(--card), var(--bg-2));
         box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
       }
       .node-step { font: 600 10.5px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim-text); }
-      .node h3 { font-size: 19px; letter-spacing: -0.02em; line-height: 1.2; }
-      .node p { font-size: 14.5px; color: var(--muted); line-height: 1.5; }
+      .node h3 { font-size: 18.5px; letter-spacing: -0.02em; line-height: 1.2; }
+      .node p { font-size: 14px; color: var(--muted); line-height: 1.5; }
       .node-viz {
         margin-top: auto;
-        padding: 12px;
+        padding: 11px 12px;
         border-radius: 9px;
         border: 1px solid var(--line);
         background: var(--well);
-        font: 500 11.5px/1.5 var(--mono);
+        font: 500 11.5px/1.45 var(--mono);
         color: var(--ink-2);
         display: grid;
-        gap: 6px;
+        gap: 5px;
       }
       .node-viz .sub-mono { color: var(--dim-text); font-size: 10.5px; font-weight: 400; }
-      .node-viz .split-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      .node-viz .split-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
       .node-viz .chip-tag {
         padding: 2px 7px;
         border-radius: 4px;
@@ -789,28 +789,65 @@
         border: 1px solid var(--line-2);
         font-size: 10.5px;
         color: var(--ink);
+        white-space: nowrap;
       }
 
+      /* Illuminated socket-to-socket patch bus */
       .bus {
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 7px;
-        padding: 0 6px;
+        gap: 6px;
+        padding: 0;
         text-align: center;
       }
-      .bus svg { width: 100%; height: 14px; overflow: visible; }
-      .bus-pulse {
-        filter: drop-shadow(0 0 4px rgba(255, 200, 117, 0.65));
-        animation: bus-flow 2.2s linear infinite;
+      .bus-rail {
+        width: calc(100% + 2px);
+        margin: 0 -1px;
+        display: flex;
+        align-items: center;
+        gap: 0;
       }
-      .bus-2 .bus-pulse { animation-delay: 0.65s; }
-      @keyframes bus-flow { from { stroke-dashoffset: 88; } to { stroke-dashoffset: 0; } }
-      .bus span { font: 500 10px/1.25 var(--mono); color: var(--dim-text); letter-spacing: 0.04em; }
+      .bus .port {
+        width: 7px;
+        height: 7px;
+        flex: none;
+        border-radius: 50%;
+        background: var(--card-2);
+        border: 1.5px solid var(--line-3);
+        box-shadow: 0 0 0 2px var(--bg);
+        position: relative;
+      }
+      .bus .port::after {
+        content: "";
+        position: absolute;
+        inset: 1.5px;
+        border-radius: 50%;
+        background: rgba(255, 200, 117, 0.72);
+      }
+      .bus svg { flex: 1; height: 20px; overflow: visible; min-width: 0; }
+      .bus-pulse {
+        filter: drop-shadow(0 0 5px rgba(255, 200, 117, 0.7));
+        animation: bus-flow 2.1s linear infinite;
+      }
+      .bus-2 .bus-pulse { animation-delay: 0.9s; }
+      @keyframes bus-flow { from { stroke-dashoffset: 112; } to { stroke-dashoffset: 0; } }
+      .bus-pill {
+        display: inline-block;
+        padding: 4px 9px;
+        border-radius: 999px;
+        background: #0c0e11;
+        border: 1px solid var(--line-2);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+        font: 500 9.5px/1 var(--mono);
+        color: var(--ink-2);
+        letter-spacing: 0.04em;
+        white-space: nowrap;
+      }
 
       .spec-strip {
-        margin-top: 14px;
+        margin-top: 12px;
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
         border: 1px solid var(--line);
@@ -819,12 +856,12 @@
         overflow: hidden;
       }
       .spec-cell {
-        padding: 16px 18px;
+        padding: 14px 16px;
         border-right: 1px solid var(--line);
       }
       .spec-cell:last-child { border-right: 0; }
-      .spec-cell strong { display: block; font: 600 13px/1.3 var(--mono); color: var(--ink); margin-bottom: 5px; }
-      .spec-cell span { display: block; font-size: 13.5px; color: var(--muted); line-height: 1.45; }
+      .spec-cell strong { display: block; font: 600 12.5px/1.3 var(--mono); color: var(--ink); margin-bottom: 4px; }
+      .spec-cell span { display: block; font-size: 13px; color: var(--muted); line-height: 1.42; }
 
       /* Section 3: Interactive 21-Language Matrix */
       .lang-preview {
@@ -832,9 +869,9 @@
         align-items: center;
         justify-content: space-between;
         flex-wrap: wrap;
-        gap: 18px 24px;
-        padding: 20px 24px;
-        margin-bottom: 14px;
+        gap: 16px 24px;
+        padding: 16px 22px;
+        margin-bottom: 12px;
         border: 1px solid var(--line-2);
         border-radius: var(--radius);
         background: linear-gradient(180deg, var(--card-2), var(--card));
@@ -873,13 +910,13 @@
       .lang-grid {
         display: grid;
         grid-template-columns: repeat(7, minmax(0, 1fr));
-        gap: 10px;
+        gap: 9px;
       }
       .lang-btn {
         display: grid;
-        gap: 6px;
+        gap: 5px;
         align-content: space-between;
-        padding: 13px 14px;
+        padding: 11px 13px;
         text-align: left;
         border: 1px solid var(--line);
         border-radius: 11px;
@@ -895,24 +932,24 @@
         box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
       }
       .lang-btn small { font: 500 11.5px/1.2 var(--sans); color: var(--dim-text); }
-      .lang-btn span { font: 500 18px/1.2 var(--serif); font-optical-sizing: auto; color: var(--ink); overflow-wrap: anywhere; }
+      .lang-btn span { font: 500 17.5px/1.2 var(--serif); font-optical-sizing: auto; color: var(--ink); overflow-wrap: anywhere; }
 
       /* Section 4: Bento */
-      .bento { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }
+      .bento { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
       .tile {
         position: relative;
         display: flex;
         flex-direction: column;
-        gap: 18px;
-        padding: 24px;
+        gap: 11px;
+        padding: 16px 18px;
         border: 1px solid var(--line);
         border-radius: var(--radius);
         background: linear-gradient(180deg, var(--card), var(--bg-2));
         box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
         overflow: hidden;
       }
-      .tile h3 { font-size: 20px; letter-spacing: -0.02em; line-height: 1.2; }
-      .tile p { margin-top: 8px; color: var(--muted); font-size: 14.5px; line-height: 1.55; }
+      .tile h3 { font-size: 18px; letter-spacing: -0.02em; line-height: 1.2; }
+      .tile p { margin-top: 5px; color: var(--muted); font-size: 13.5px; line-height: 1.48; }
       .t-wide { grid-column: span 4; }
       .t-tall { grid-column: span 2; }
       .t-third { grid-column: span 2; }
@@ -921,7 +958,7 @@
         border: 1px solid var(--line);
         border-radius: 10px;
         background: var(--well);
-        padding: 14px;
+        padding: 12px;
       }
 
       /* Silence viz */
@@ -929,12 +966,12 @@
         display: flex;
         align-items: center;
         gap: 10px;
-        padding: 9px 11px;
-        margin-bottom: 14px;
+        padding: 7px 10px;
+        margin-bottom: 8px;
         border: 1px solid rgba(224, 101, 78, 0.35);
         border-radius: 8px;
         background: rgba(224, 101, 78, 0.08);
-        font-size: 13.5px;
+        font-size: 12.5px;
         font-weight: 500;
       }
       .sentence .pill {
@@ -947,10 +984,10 @@
         background: var(--danger-fill);
         color: #fff;
       }
-      .rows { display: grid; gap: 9px; }
+      .rows { display: grid; gap: 6px; }
       .row { display: grid; grid-template-columns: 74px minmax(0, 1fr) 58px; gap: 10px; align-items: center; font-size: 12px; color: var(--muted); }
       .row .who { font-weight: 500; color: var(--ink-2); }
-      .row .bars { display: grid; grid-template-columns: repeat(48, minmax(0, 1fr)); gap: 2px; align-items: end; height: 22px; }
+      .row .bars { display: grid; grid-template-columns: repeat(48, minmax(0, 1fr)); gap: 2px; align-items: end; height: 16px; }
       .row .bars i { border-radius: 1px; background: rgba(240, 239, 233, 0.35); }
       .row.feedrow .bars i { background: rgba(255, 200, 117, 0.78); }
       .row .bars i.gap {
@@ -961,43 +998,43 @@
       .row .age.bad { color: var(--danger); }
 
       /* Phones QR */
-      .qr-wrap { display: flex; align-items: center; gap: 14px; }
-      .qr { width: 96px; height: 96px; flex: none; padding: 7px; border-radius: 9px; background: #fff; }
+      .qr-wrap { display: flex; align-items: center; gap: 12px; }
+      .qr { width: 80px; height: 80px; flex: none; padding: 6px; border-radius: 8px; background: #fff; }
       .qr svg { width: 100%; height: 100%; }
-      .steps-mini { display: grid; gap: 6px; font-size: 13px; color: var(--ink-2); }
+      .steps-mini { display: grid; gap: 5px; font-size: 12.5px; color: var(--ink-2); }
       .steps-mini li { display: flex; gap: 8px; align-items: baseline; }
       .steps-mini b { font: 600 11px/1 var(--mono); color: var(--dim-text); }
       .qr-note {
-        margin-top: 10px;
-        padding-top: 9px;
+        margin-top: 8px;
+        padding-top: 7px;
         border-top: 1px solid var(--line);
-        font: 400 11.5px/1.35 var(--mono);
+        font: 400 11px/1.35 var(--mono);
         color: var(--dim-text);
       }
 
       /* Multi-feed routing */
-      .route { display: grid; gap: 7px; }
+      .route { display: grid; gap: 5px; }
       .route li {
         display: grid;
         grid-template-columns: minmax(0, 1fr) 14px auto;
         gap: 8px;
         align-items: center;
-        padding: 8px 11px;
+        padding: 6px 10px;
         border: 1px solid var(--line);
-        border-radius: 8px;
+        border-radius: 7px;
         background: var(--card);
-        font-size: 13px;
+        font-size: 12.5px;
       }
       .route li span:first-child { font-weight: 500; color: var(--ink); }
-      .route li span:last-child { color: var(--muted); font: 500 11.5px/1.3 var(--mono); }
-      .route li svg { width: 14px; height: 14px; color: var(--dim-text); }
+      .route li span:last-child { color: var(--muted); font: 500 11px/1.3 var(--mono); white-space: nowrap; }
+      .route li svg { width: 13px; height: 13px; color: var(--dim-text); }
       .route li.add-row {
         border-style: dashed;
         border-color: var(--line-2);
         background: transparent;
-        grid-template-columns: 1fr auto;
+        grid-template-columns: minmax(0, 1fr) auto;
         color: var(--dim-text);
-        font: 500 11.5px/1.3 var(--mono);
+        font: 500 11px/1.3 var(--mono);
       }
 
       /* Glossary interactive tabs */
@@ -1006,8 +1043,8 @@
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        margin-bottom: 10px;
-        padding-bottom: 9px;
+        margin-bottom: 8px;
+        padding-bottom: 7px;
         border-bottom: 1px solid var(--line);
       }
       .glos-tabs { display: flex; gap: 4px; }
@@ -1025,28 +1062,41 @@
         border-color: var(--line-2);
         color: var(--ink);
       }
-      .glos-list { display: grid; gap: 6px; font: 400 12px/1.55 var(--mono); color: var(--muted); }
+      .glos-note { font: 400 10.5px/1 var(--mono); color: var(--dim-text); white-space: nowrap; }
+      .glos-list { display: grid; gap: 4.5px; font: 400 11.5px/1.45 var(--mono); color: var(--muted); }
       .glos-list[hidden] { display: none; }
       .glos-list b { color: var(--ink); font-weight: 500; }
 
       /* Remote iPad mini viz */
-      .remote-viz { display: grid; gap: 10px; }
+      .remote-viz { display: grid; gap: 8px; }
       .remote-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-      .remote-top .tally { padding: 6px 9px; font-size: 10px; }
-      .remote-top .mini-clock { font: 600 18px/1 var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; }
+      .remote-top .tally { padding: 5px 8px; font-size: 10px; }
+      .remote-top .mini-clock { font: 600 17px/1 var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; }
       .remote-link { font: 600 10px/1 var(--mono); color: var(--lamp); letter-spacing: 0.08em; }
+      .remote-level {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font: 500 10px/1 var(--mono);
+        color: var(--dim-text);
+      }
+      .remote-meter { flex: 1; display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 2.5px; height: 6px; }
+      .remote-meter i { border-radius: 1px; background: #1c1f23; }
+      .remote-meter i.lit { background: var(--lamp); }
       .remote-cap {
         padding: 8px 10px;
         border-radius: 7px;
         background: var(--card);
         border: 1px solid var(--line);
-        font: 400 13.5px/1.35 var(--serif);
-        color: var(--ink-2);
+        display: grid;
+        gap: 3px;
       }
+      .remote-cap small { font: 600 9px/1 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim-text); }
+      .remote-cap span { font: 400 13.5px/1.35 var(--serif); color: var(--ink-2); }
       .remote-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
       .remote-btns { display: flex; gap: 6px; }
       .rbtn {
-        padding: 6px 10px;
+        padding: 5px 10px;
         border-radius: 6px;
         border: 1px solid var(--line-2);
         background: var(--card);
@@ -1058,13 +1108,13 @@
       .remote-meta { font: 500 10.5px/1 var(--mono); color: var(--dim-text); }
 
       /* Section 5: Run it your way (3 balanced cards) */
-      .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
+      .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
       .card {
         position: relative;
         display: flex;
         flex-direction: column;
-        gap: 14px;
-        padding: 24px;
+        gap: 12px;
+        padding: 20px;
         border: 1px solid var(--line);
         border-radius: var(--radius);
         background: linear-gradient(180deg, var(--card), var(--bg-2));
@@ -1125,7 +1175,7 @@
       }
 
       /* Close CTA */
-      .cta { position: relative; text-align: center; padding: 130px 0 116px; isolation: isolate; }
+      .cta { position: relative; text-align: center; padding: clamp(88px, 11vh, 116px) 0 clamp(80px, 10vh, 104px); isolation: isolate; }
       .cta::before {
         content: "";
         position: absolute;
@@ -1164,14 +1214,16 @@
         .app-body { grid-template-columns: minmax(0, 1fr); }
         .rail { border-left: 0; border-top: 1px solid var(--line); grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .rail > :last-child { grid-column: 1 / -1; }
-        .signal-flow { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-        .bus { flex-direction: row; justify-content: center; padding: 6px 0; }
-        .bus svg { width: 22px; height: 14px; transform: rotate(90deg); flex: none; }
+        .signal-flow { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+        .bus { flex-direction: row; justify-content: center; gap: 10px; padding: 4px 0; }
+        .bus-rail { width: 34px; height: 28px; justify-content: center; }
+        .bus .port { display: none; }
+        .bus svg { width: 28px; height: 18px; transform: rotate(90deg); flex: none; }
         .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .t-wide { grid-column: 1 / -1; }
         .t-tall, .t-third { grid-column: span 1; }
         .three { grid-template-columns: minmax(0, 1fr); }
-        .section { padding-top: 84px; }
+        .section { padding-top: 72px; }
       }
       @media (max-width: 760px) {
         .pair-tabs {
@@ -1278,11 +1330,11 @@
               <div class="app">
                 <div class="app-top">
                   <span class="mast">Every Tongue <b>ET-1</b> <span class="spec-hz">48 kHz</span></span>
-                  <div class="pair-tabs" id="pair-tabs" role="group" aria-label="Demo language pair">
-                    <button class="pair-btn is-active" type="button" data-pair="en,ru">EN · RU</button>
-                    <button class="pair-btn" type="button" data-pair="es,fr">ES · FR</button>
-                    <button class="pair-btn" type="button" data-pair="de,uk">DE · UK</button>
-                    <button class="pair-btn" type="button" data-pair="ko,ja">KO · JA</button>
+                  <div class="pair-tabs" id="pair-tabs" role="group" aria-label="Demo language rotation">
+                    <button class="pair-btn is-active" type="button" data-idx="0">EN → ES · RU</button>
+                    <button class="pair-btn" type="button" data-idx="1">ET → EN · RU</button>
+                    <button class="pair-btn" type="button" data-idx="2">DE → EN · UK</button>
+                    <button class="pair-btn" type="button" data-idx="3">KO → EN · JA</button>
                   </div>
                   <span class="right">
                     <span class="demo-label">Demo</span>
@@ -1294,8 +1346,8 @@
                   <span class="tally">On air</span>
                   <span class="clock" id="clock">47:14</span>
                   <div class="health">
-                    <p id="health">English and Русский are being spoken.</p>
-                    <small>Auto-detected · <span id="targets">English + Русский</span> · WebRTC room</small>
+                    <p id="health">Español and Русский are being spoken.</p>
+                    <small>Auto-detected · <span id="targets">Español + Русский</span> · WebRTC room</small>
                   </div>
                   <div class="transport-deco" aria-hidden="true">
                     <span class="tbtn">Hold</span>
@@ -1305,8 +1357,8 @@
 
                 <div class="app-body">
                   <div class="loom">
-                    <div class="cap source"><span class="tag">Eesti · speaker</span><span class="text" id="cap-et" lang="et">Tere tulemast. Täna kuulete seda oma keeles.</span></div>
-                    <div class="cap"><span class="tag" id="tag-1">English · ch 1</span><span class="text" id="cap-1">Welcome. Today you will hear this in your own language.</span></div>
+                    <div class="cap source"><span class="tag" id="tag-src">English · speaker</span><span class="text" id="cap-src" lang="en">Welcome. Today you will hear this in your own language.</span></div>
+                    <div class="cap"><span class="tag" id="tag-1">Español · ch 1</span><span class="text" id="cap-1" lang="es">Bienvenido. Hoy lo oirás en tu propio idioma.</span></div>
                     <div class="cap"><span class="tag" id="tag-2">Русский · ch 2</span><span class="text" id="cap-2" lang="ru">Добро пожаловать. Сегодня вы услышите это на своём языке.</span></div>
                     <div class="loom-log" aria-hidden="true">
                       <span class="log-dot"></span>
@@ -1322,7 +1374,7 @@
                     </div>
                     <div>
                       <div class="stamp-row"><span class="stamp">Translation</span></div>
-                      <div class="feed"><span id="feed-1">English</span><span class="st">On air</span><span class="trace" data-trace></span></div>
+                      <div class="feed"><span id="feed-1">Español</span><span class="st">On air</span><span class="trace" data-trace></span></div>
                       <div class="feed"><span id="feed-2">Русский</span><span class="st">On air</span><span class="trace" data-trace></span></div>
                     </div>
                     <div>
@@ -1345,7 +1397,7 @@
                   <span class="phone-room">KX7P4M</span>
                 </div>
                 <div class="phone-switch" role="group" aria-label="Listener phone feed preview">
-                  <button class="phone-opt" type="button" id="phone-opt-1" data-slot="0">English</button>
+                  <button class="phone-opt" type="button" id="phone-opt-1" data-slot="0">Español</button>
                   <button class="phone-opt is-active" type="button" id="phone-opt-2" data-slot="1">Русский</button>
                 </div>
                 <div class="phone-title" id="phone-greeting" lang="ru">Добро пожаловать</div>
@@ -1384,12 +1436,25 @@
             </article>
 
             <div class="bus bus-1" data-reveal style="--stagger: 50ms" aria-hidden="true">
-              <svg viewBox="0 0 88 14">
-                <line x1="2" y1="7" x2="80" y2="7" stroke="rgba(255, 255, 255, 0.16)" stroke-width="1.4" stroke-dasharray="3 4" />
-                <line class="bus-pulse" x1="2" y1="7" x2="80" y2="7" stroke="var(--lamp)" stroke-width="2" stroke-linecap="round" stroke-dasharray="14 74" />
-                <path d="M76 2.5 84 7l-8 4.5" fill="none" stroke="rgba(255, 255, 255, 0.32)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-              <span>Web Audio · Gate</span>
+              <div class="bus-rail">
+                <span class="port"></span>
+                <svg viewBox="0 0 112 20">
+                  <defs>
+                    <linearGradient id="pulse-grad-1" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop offset="0%" stop-color="rgba(228, 87, 46, 0)" />
+                      <stop offset="45%" stop-color="rgba(228, 87, 46, 0.85)" />
+                      <stop offset="100%" stop-color="#ffc875" />
+                    </linearGradient>
+                  </defs>
+                  <line x1="2" y1="5" x2="100" y2="5" stroke="rgba(255, 255, 255, 0.05)" stroke-width="1" />
+                  <line x1="2" y1="15" x2="100" y2="15" stroke="rgba(255, 255, 255, 0.05)" stroke-width="1" />
+                  <line x1="2" y1="10" x2="102" y2="10" stroke="rgba(255, 255, 255, 0.16)" stroke-width="1.5" stroke-dasharray="2 3" />
+                  <line class="bus-pulse" x1="2" y1="10" x2="102" y2="10" stroke="url(#pulse-grad-1)" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="28 84" />
+                  <path d="M97 5.5 106 10l-9 4.5" fill="none" stroke="rgba(255, 200, 117, 0.72)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span class="port"></span>
+              </div>
+              <span class="bus-pill">Web Audio · Gate</span>
             </div>
 
             <article class="node" data-reveal style="--stagger: 90ms">
@@ -1397,18 +1462,31 @@
               <h3>Parallel live engine</h3>
               <p>Chrome or Edge runs each target language in parallel on Gemini Live, watched by one shared silence monitor.</p>
               <div class="node-viz" aria-hidden="true">
-                <div class="split-row"><span>1 input → N feeds</span><span class="chip-tag">Glossary + Alerts</span></div>
+                <div class="split-row"><span>1 in → N feeds</span><span class="chip-tag">Silence · Glossary</span></div>
                 <span class="sub-mono">Watches audio health &amp; glossary rules per feed</span>
               </div>
             </article>
 
             <div class="bus bus-2" data-reveal style="--stagger: 130ms" aria-hidden="true">
-              <svg viewBox="0 0 88 14">
-                <line x1="2" y1="7" x2="80" y2="7" stroke="rgba(255, 255, 255, 0.16)" stroke-width="1.4" stroke-dasharray="3 4" />
-                <line class="bus-pulse" x1="2" y1="7" x2="80" y2="7" stroke="var(--lamp)" stroke-width="2" stroke-linecap="round" stroke-dasharray="14 74" />
-                <path d="M76 2.5 84 7l-8 4.5" fill="none" stroke="rgba(255, 255, 255, 0.32)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
-              </svg>
-              <span>Outputs + WebRTC</span>
+              <div class="bus-rail">
+                <span class="port"></span>
+                <svg viewBox="0 0 112 20">
+                  <defs>
+                    <linearGradient id="pulse-grad-2" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop offset="0%" stop-color="rgba(228, 87, 46, 0)" />
+                      <stop offset="45%" stop-color="rgba(228, 87, 46, 0.85)" />
+                      <stop offset="100%" stop-color="#ffc875" />
+                    </linearGradient>
+                  </defs>
+                  <line x1="2" y1="5" x2="100" y2="5" stroke="rgba(255, 255, 255, 0.05)" stroke-width="1" />
+                  <line x1="2" y1="15" x2="100" y2="15" stroke="rgba(255, 255, 255, 0.05)" stroke-width="1" />
+                  <line x1="2" y1="10" x2="102" y2="10" stroke="rgba(255, 255, 255, 0.16)" stroke-width="1.5" stroke-dasharray="2 3" />
+                  <line class="bus-pulse" x1="2" y1="10" x2="102" y2="10" stroke="url(#pulse-grad-2)" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="28 84" />
+                  <path d="M97 5.5 106 10l-9 4.5" fill="none" stroke="rgba(255, 200, 117, 0.72)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span class="port"></span>
+              </div>
+              <span class="bus-pill">Outputs · WebRTC</span>
             </div>
 
             <article class="node" data-reveal style="--stagger: 170ms">
@@ -1493,7 +1571,7 @@
           <div class="head" data-reveal>
             <span class="eyebrow">Built for live rooms</span>
             <h2 id="bento-title">Built for the sound desk, not the stage.</h2>
-            <p>Engineered around real room failure modes — silent feeds, single-laptop booths, specialized names, and zero-install phone onboarding.</p>
+            <p>Built around real failure modes — silent feeds, busy booths, custom names, and zero-install phones.</p>
           </div>
           <div class="bento">
             <article class="tile t-wide" data-reveal style="--stagger: 0ms">
@@ -1531,21 +1609,21 @@
 
             <article class="tile t-third" data-reveal style="--stagger: 0ms">
               <div>
-                <h3>As many languages as your room needs.</h3>
-                <p>Add feeds for each output channel on your interface — headsets, stream mixes, or extra languages.</p>
+                <h3>As many languages as you need.</h3>
+                <p>Add feeds for every desk output channel — headsets, stream mixes, or extra rooms.</p>
               </div>
               <ul class="viz route" aria-hidden="true">
                 <li><span>English</span><svg><use href="#arrow" /></svg><span>Output ch 1</span></li>
                 <li><span>Русский</span><svg><use href="#arrow" /></svg><span>Output ch 2</span></li>
                 <li><span>Suomi</span><svg><use href="#arrow" /></svg><span>Output ch 3</span></li>
-                <li class="add-row"><span>+ Add another language</span><span>Phones · on request</span></li>
+                <li class="add-row"><span>+ Add language</span><span>Phones · optional</span></li>
               </ul>
             </article>
 
             <article class="tile t-third" data-reveal style="--stagger: 70ms">
               <div>
                 <h3>Your terminology, kept exact.</h3>
-                <p>Load a glossary of company jargon, Estonian place names, or scripture wording for every session.</p>
+                <p>Load a glossary of company jargon, Estonian place names, or scripture wording before Go Live.</p>
               </div>
               <div class="viz">
                 <div class="glos-head">
@@ -1553,16 +1631,19 @@
                     <button class="glos-tab" type="button" role="tab" aria-selected="true" aria-controls="glos-event" id="tab-event" data-glossary-tab="event">event.md</button>
                     <button class="glos-tab" type="button" role="tab" aria-selected="false" aria-controls="glos-church" id="tab-church" data-glossary-tab="church">church.md</button>
                   </div>
+                  <span class="glos-note">Loaded at Go Live</span>
                 </div>
                 <div class="glos-list" id="glos-event" role="tabpanel" aria-labelledby="tab-event" data-glossary-panel="event">
                   <div><b>keynote</b> → peaettekanne · доклад</div>
                   <div><b>founder</b> → asutaja · основатель</div>
+                  <div><b>panel</b> → vestlusring · панель</div>
                   <div><b>Q&amp;A</b> → küsimused · вопросы</div>
                 </div>
                 <div class="glos-list" id="glos-church" role="tabpanel" aria-labelledby="tab-church" data-glossary-panel="church" hidden>
                   <div><b>grace</b> → arm · благодать</div>
                   <div><b>gospel</b> → evangeelium · Евангелие</div>
                   <div><b>prayer</b> → palve · молитва</div>
+                  <div><b>covenant</b> → leping · завет</div>
                 </div>
               </div>
             </article>
@@ -1578,7 +1659,15 @@
                   <span class="mini-clock">47:12</span>
                   <span class="remote-link">LINK OK</span>
                 </div>
-                <div class="remote-cap">Добро пожаловать. Сегодня вы…</div>
+                <div class="remote-level">
+                  <span>INPUT</span>
+                  <span class="remote-meter"><i class="lit"></i><i class="lit"></i><i class="lit"></i><i class="lit"></i><i class="lit"></i><i class="lit"></i><i class="lit"></i><i></i><i></i><i></i></span>
+                  <span>-18 dBFS</span>
+                </div>
+                <div class="remote-cap">
+                  <small>Live caption</small>
+                  <span class="open">Добро пожаловать. Сегодня вы</span>
+                </div>
                 <div class="remote-actions">
                   <div class="remote-btns">
                     <span class="rbtn">Hold</span>
@@ -1673,8 +1762,9 @@
     </footer>
 
     <script>
-      // Interactive demonstration: types live Estonian source speech and two
-      // selectable target feeds in sync with the docked listener phone.
+      // Interactive demonstration: starts the speaker in the visitor's browser
+      // language (or ?lang=), translates into two output feeds + synced phone,
+      // and rotates cleanly across source/target scenarios.
       const LINES = [
         {
           et: "Tere tulemast. Täna kuulete seda oma keeles.",
@@ -1690,30 +1780,30 @@
           ja: "ようこそ。今日はご自身の言語でお聞きいただけます。",
         },
         {
-          et: "Igal keelel on oma kanal.",
-          en: "Each language has its own channel.",
-          ru: "У каждого языка свой канал.",
-          uk: "Кожна мова має свій канал.",
-          de: "Jede Sprache hat ihren eigenen Kanal.",
-          fi: "Jokaisella kielellä on oma kanava.",
-          sv: "Varje språk har sin egen kanal.",
-          es: "Cada idioma tiene su propio canal.",
-          fr: "Chaque langue a son propre canal.",
-          ko: "언어마다 각자의 채널이 있습니다.",
-          ja: "言語ごとに専用のチャンネルがあります。",
+          et: "Igal keelel on oma väljundkanal ja telefonikuulajate ruum.",
+          en: "Each language routes to its own output channel and phone room.",
+          ru: "Каждый язык идёт на свой выходной канал и в комнату телефонов.",
+          uk: "Кожна мова прямує на свій вихідний канал і в кімнату слухачів.",
+          de: "Jede Sprache erhält ihren eigenen Ausgangskanal und Hörerraum.",
+          fi: "Jokaisella kielellä on oma lähtökanava ja puhelinkuunteluhuone.",
+          sv: "Varje språk går till sin egen utgångskanal och telefonlyssning.",
+          es: "Cada idioma va a su propio canal de salida y sala para teléfonos.",
+          fr: "Chaque langue dispose de son canal de sortie et de sa salle mobile.",
+          ko: "각 언어는 전용 출력 채널과 모바일 청취 방으로 전달됩니다.",
+          ja: "各言語は専用の出力チャンネルとスマホ向けルームへ送られます。",
         },
         {
-          et: "Heli ei salvestata ega säilitata.",
-          en: "Audio is never stored by Every Tongue.",
-          ru: "Звук не сохраняется системой Every Tongue.",
-          uk: "Звук не зберігається системою Every Tongue.",
-          de: "Der Ton wird von Every Tongue nicht gespeichert.",
-          fi: "Every Tongue ei koskaan tallenna ääntä.",
-          sv: "Ljudet sparas aldrig av Every Tongue.",
-          es: "Every Tongue nunca almacena el audio.",
-          fr: "Le son n'est jamais stocké par Every Tongue.",
-          ko: "음성은 Every Tongue에 저장되지 않습니다.",
-          ja: "音声はEvery Tongueに一切保存されません。",
+          et: "Every Tongue ei salvesta ega talleta kunagi ruumi otseheli.",
+          en: "Every Tongue never records, logs, or stores your live room audio.",
+          ru: "Every Tongue никогда не записывает и не хранит живой звук зала.",
+          uk: "Every Tongue ніколи не записує та не зберігає живий звук залу.",
+          de: "Every Tongue zeichnet den Live-Ton im Raum weder auf noch speichert ihn.",
+          fi: "Every Tongue ei koskaan nauhoita eikä tallenna salin live-ääntä.",
+          sv: "Every Tongue spelar aldrig in och lagrar aldrig rummets liveljud.",
+          es: "Every Tongue nunca graba ni almacena el audio en directo de la sala.",
+          fr: "Every Tongue n'enregistre et ne stocke jamais l'audio en direct.",
+          ko: "Every Tongue는 현장의 실시간 음성을 녹음하거나 저장하지 않습니다.",
+          ja: "Every Tongueは会場のライブ音声を録音も保存も行いません。",
         },
       ];
 
@@ -1744,6 +1834,7 @@
 
       const DEMO_LANGS = {
         en: "English",
+        et: "Eesti keel",
         ru: "Русский",
         uk: "Українська",
         de: "Deutsch",
@@ -1754,19 +1845,32 @@
         ko: "한국어",
         ja: "日本語",
       };
-      const DEFAULT_PAIRS = [["en", "ru"], ["es", "fr"], ["de", "uk"], ["ko", "ja"]];
+      const BASE_SCENARIOS = [
+        ["en", "es", "ru"],
+        ["et", "en", "ru"],
+        ["de", "en", "uk"],
+        ["ko", "en", "ja"],
+      ];
+      const PARTNER_FOR = {
+        ru: "et",
+        uk: "de",
+        fi: "sv",
+        sv: "fi",
+        es: "fr",
+        fr: "es",
+        ja: "ko",
+      };
 
       const baseLanguage = (code) => code.toLowerCase().split(/[-_]/)[0];
-      const leadLanguage = () => {
+      const browserLanguage = () => {
         const asked = new URLSearchParams(location.search).get("lang");
         const wanted = [asked, ...(navigator.languages ?? [navigator.language])];
         for (const code of wanted) {
           if (!code) continue;
           const base = baseLanguage(code);
-          if (base === "en") return null;
           if (Object.prototype.hasOwnProperty.call(DEMO_LANGS, base)) return base;
         }
-        return null;
+        return "en";
       };
 
       const $ = (id) => document.getElementById(id);
@@ -1856,27 +1960,28 @@
         });
       }
 
-      // Build pair list & keep pair tabs aligned
-      const lead = leadLanguage();
+      // Build 4 clickable source+target scenarios starting in the visitor's browser language
+      const lead = browserLanguage();
+      const buildScenarios = (src) => {
+        const match = BASE_SCENARIOS.findIndex((s) => s[0] === src);
+        if (match === 0) return [...BASE_SCENARIOS];
+        if (match > 0) return [BASE_SCENARIOS[match], ...BASE_SCENARIOS.slice(0, match), ...BASE_SCENARIOS.slice(match + 1)];
+        const partner = PARTNER_FOR[src] || "ru";
+        return [[src, "en", partner], ...BASE_SCENARIOS.slice(0, 3)];
+      };
+      const SCENARIOS = buildScenarios(lead);
       const pairTabsWrap = $("pair-tabs");
-      let PAIRS = [...DEFAULT_PAIRS];
-      let activePairIdx = 0;
-
-      if (lead) {
-        const matchIdx = PAIRS.findIndex(([a, b]) => a === lead || b === lead);
-        if (matchIdx >= 0) {
-          activePairIdx = matchIdx;
-        } else {
-          PAIRS = [[lead, "en"], ...PAIRS];
-          const extraBtn = document.createElement("button");
-          extraBtn.className = "pair-btn";
-          extraBtn.type = "button";
-          extraBtn.dataset.pair = `${lead},en`;
-          extraBtn.textContent = `${lead.toUpperCase()} · EN`;
-          pairTabsWrap.prepend(extraBtn);
-        }
-      }
-      const pairButtons = [...pairTabsWrap.querySelectorAll("[data-pair]")];
+      pairTabsWrap.innerHTML = "";
+      const pairButtons = SCENARIOS.map(([s, a, b], idx) => {
+        const btn = document.createElement("button");
+        btn.className = idx === 0 ? "pair-btn is-active" : "pair-btn";
+        btn.type = "button";
+        btn.dataset.idx = String(idx);
+        btn.textContent = `${s.toUpperCase()} → ${a.toUpperCase()} · ${b.toUpperCase()}`;
+        pairTabsWrap.appendChild(btn);
+        return btn;
+      });
+      let activeIdx = 0;
 
       // Deterministic bento bar heights
       const pattern = (i, seed) => 30 + ((Math.sin(i * 1.7 + seed) + Math.sin(i * 0.53 + seed * 2)) * 0.25 + 0.5) * 70;
@@ -1926,7 +2031,7 @@
         langButtons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.code === code)));
       };
       langButtons.forEach((btn) => btn.addEventListener("click", () => setPreviewLang(btn.dataset.code)));
-      if (lead && LISTENER_LOCALE[lead]) setPreviewLang(lead);
+      if (lead && lead !== "en" && LISTENER_LOCALE[lead]) setPreviewLang(lead);
 
       // Interactive glossary tabs
       const glosTabs = [...document.querySelectorAll("[data-glossary-tab]")];
@@ -1940,21 +2045,22 @@
       });
 
       // Console + Phone sync state
-      const et = $("cap-et");
+      const capSrc = $("cap-src");
       const out1 = $("cap-1");
       const out2 = $("cap-2");
       const phoneCap = $("phone-cap");
       const phoneOpt1 = $("phone-opt-1");
       const phoneOpt2 = $("phone-opt-2");
-      let phoneSlot = 1; // 0 = ch 1, 1 = ch 2 (defaults to second language)
+      let phoneSlot = 1; // 0 = ch 1, 1 = ch 2 (defaults to second target language)
       let typingSlot = -1; // -1 none, 0 ch1, 1 ch2
 
       const syncPhoneMetadata = () => {
-        const pair = PAIRS[activePairIdx];
-        const code = pair[phoneSlot];
+        const [, a, b] = SCENARIOS[activeIdx];
+        const targets = [a, b];
+        const code = targets[phoneSlot];
         const loc = LISTENER_LOCALE[code] || LISTENER_LOCALE.en;
-        phoneOpt1.textContent = DEMO_LANGS[pair[0]];
-        phoneOpt2.textContent = DEMO_LANGS[pair[1]];
+        phoneOpt1.textContent = DEMO_LANGS[a];
+        phoneOpt2.textContent = DEMO_LANGS[b];
         phoneOpt1.classList.toggle("is-active", phoneSlot === 0);
         phoneOpt2.classList.toggle("is-active", phoneSlot === 1);
         $("phone-pill").textContent = loc.conn;
@@ -1971,10 +2077,12 @@
         phoneCap.classList.toggle("open", src.classList.contains("open"));
       };
 
-      const setPair = (idx) => {
-        activePairIdx = idx;
-        const [a, b] = PAIRS[idx];
+      const setScenario = (idx) => {
+        activeIdx = idx;
+        const [src, a, b] = SCENARIOS[idx];
         pairButtons.forEach((btn, k) => btn.classList.toggle("is-active", k === idx));
+        $("tag-src").textContent = `${DEMO_LANGS[src]} · speaker`;
+        capSrc.lang = src;
         $("tag-1").textContent = `${DEMO_LANGS[a]} · ch 1`;
         $("tag-2").textContent = `${DEMO_LANGS[b]} · ch 2`;
         $("targets").textContent = `${DEMO_LANGS[a]} + ${DEMO_LANGS[b]}`;
@@ -1986,7 +2094,7 @@
         syncPhoneMetadata();
       };
 
-      // Reserve tallest line heights so neither console nor phone shifts height
+      // Reserve tallest line heights across all 11 languages so neither console nor phone shifts height
       const reserve = () => {
         const fit = (node, texts) => {
           const keep = node.textContent;
@@ -2000,20 +2108,20 @@
           node.style.minHeight = `${Math.ceil(tallest)}px`;
         };
         const codes = Object.keys(DEMO_LANGS);
-        const outs = LINES.flatMap((l) => codes.map((c) => l[c]));
-        fit(et, LINES.map((l) => l.et));
-        fit(out1, outs);
-        fit(out2, outs);
-        fit(phoneCap, outs);
+        const allLines = LINES.flatMap((l) => codes.map((c) => l[c]));
+        fit(capSrc, allLines);
+        fit(out1, allLines);
+        fit(out2, allLines);
+        fit(phoneCap, allLines);
         fit($("phone-greeting"), codes.map((c) => LISTENER_LOCALE[c].greeting));
         fit($("lp-greeting"), Object.values(LISTENER_LOCALE).map((v) => v.greeting));
-        fit($("health"), PAIRS.map(([a, b]) => `${DEMO_LANGS[a]} and ${DEMO_LANGS[b]} are being spoken.`));
+        fit($("health"), SCENARIOS.map(([, a, b]) => `${DEMO_LANGS[a]} and ${DEMO_LANGS[b]} are being spoken.`));
         const targets = $("targets");
         const via = targets.parentElement;
         const keepTargets = targets.textContent;
         via.style.minHeight = "";
         let tallest = 0;
-        for (const [x, y] of PAIRS) {
+        for (const [, x, y] of SCENARIOS) {
           targets.textContent = `${DEMO_LANGS[x]} + ${DEMO_LANGS[y]}`;
           tallest = Math.max(tallest, via.getBoundingClientRect().height);
         }
@@ -2021,7 +2129,20 @@
         via.style.minHeight = `${Math.ceil(tallest)}px`;
       };
 
-      setPair(activePairIdx);
+      const renderStaticFrame = (lineIdx = 0) => {
+        const line = LINES[lineIdx % LINES.length];
+        const [src, a, b] = SCENARIOS[activeIdx];
+        capSrc.classList.remove("open");
+        out1.classList.remove("open");
+        out2.classList.remove("open");
+        capSrc.textContent = line[src];
+        out1.textContent = line[a];
+        out2.textContent = line[b];
+        syncPhoneCaptionFromConsole();
+      };
+
+      setScenario(0);
+      renderStaticFrame(0);
       reserve();
       let resizeFrame = 0;
       let lastWidth = innerWidth;
@@ -2045,26 +2166,21 @@
       const phoneWavesWrap = $("phone-waves");
       const phoneWaves = [...phoneWavesWrap.children];
 
-      const renderStaticFrame = (lineIdx = 0) => {
-        const line = LINES[lineIdx % LINES.length];
-        const [a, b] = PAIRS[activePairIdx];
-        et.classList.remove("open");
-        out1.classList.remove("open");
-        out2.classList.remove("open");
-        et.textContent = line.et;
-        out1.textContent = line[a];
-        out2.textContent = line[b];
-        syncPhoneCaptionFromConsole();
+      const setStaticMeter = () => {
         bars.forEach((el, k) => {
           el.classList.toggle("lit", k < 9);
-          el.classList.toggle("hot", k >= 10 && k < 9);
-          el.classList.remove("peak");
+          el.classList.remove("hot", "peak");
         });
       };
 
       if (reduced) {
-        renderStaticFrame(0);
-        pairButtons.forEach((btn, idx) => btn.addEventListener("click", () => { setPair(idx); renderStaticFrame(0); }));
+        setStaticMeter();
+        pairButtons.forEach((btn, idx) =>
+          btn.addEventListener("click", () => {
+            setScenario(idx);
+            renderStaticFrame(0);
+          })
+        );
         [phoneOpt1, phoneOpt2].forEach((btn) =>
           btn.addEventListener("click", () => {
             phoneSlot = Number(btn.dataset.slot);
@@ -2075,6 +2191,8 @@
       } else {
         let seconds = 47 * 60 + 14;
         let lineIdx = 0;
+        let lastScenarioIdx = 0;
+        let firstRun = true;
         let queue = [];
         let timer = null;
         let speaking = false;
@@ -2091,7 +2209,7 @@
             if (slotIdx === phoneSlot) syncPhoneCaptionFromConsole();
           }]];
           for (let n = 2; n < text.length + 2; n += 2) {
-            steps.push([32, () => {
+            steps.push([26, () => {
               node.textContent = text.slice(0, n);
               if (slotIdx === phoneSlot) syncPhoneCaptionFromConsole();
             }]);
@@ -2106,42 +2224,55 @@
 
         const plan = (advanceLine, immediateTranslate) => {
           const line = LINES[lineIdx % LINES.length];
-          const [a, b] = PAIRS[activePairIdx];
+          const [src, a, b] = SCENARIOS[activeIdx];
+          const switched = activeIdx !== lastScenarioIdx;
+          lastScenarioIdx = activeIdx;
           if (advanceLine) lineIdx += 1;
           if (immediateTranslate) {
             return [
               [0, () => {
-                setPair(activePairIdx);
-                et.classList.remove("open");
-                et.textContent = line.et;
+                setScenario(activeIdx);
+                capSrc.classList.remove("open");
+                capSrc.textContent = line[src];
                 out2.textContent = "";
                 out2.classList.remove("open");
                 speaking = false;
                 syncPhoneCaptionFromConsole();
               }],
               ...typeSteps(out1, line[a], 0),
-              [220, () => {}],
+              [180, () => {}],
               ...typeSteps(out2, line[b], 1),
-              [3400, () => {}],
+              [3000, () => {}],
             ];
           }
           return [
             [0, () => {
-              setPair(activePairIdx);
+              setScenario(activeIdx);
+              if (switched) {
+                out1.textContent = "";
+                out2.textContent = "";
+                out1.classList.remove("open");
+                out2.classList.remove("open");
+                syncPhoneCaptionFromConsole();
+              }
               speaking = true;
             }],
-            ...typeSteps(et, line.et, -1),
+            ...typeSteps(capSrc, line[src], -1),
             ...typeSteps(out1, line[a], 0),
-            [220, () => { speaking = false; }],
+            [180, () => { speaking = false; }],
             ...typeSteps(out2, line[b], 1),
-            [3200, () => {}],
+            [3000, () => {}],
           ];
         };
 
         const step = () => {
           timer = null;
           if (!running()) return;
-          if (!queue.length) queue = plan(true, false);
+          if (!queue.length) {
+            if (!firstRun) activeIdx = (activeIdx + 1) % SCENARIOS.length;
+            firstRun = false;
+            queue = plan(true, false);
+          }
           const [delay, fn] = queue.shift();
           fn();
           timer = setTimeout(step, delay);
@@ -2200,12 +2331,17 @@
 
         pairButtons.forEach((btn, idx) => {
           btn.addEventListener("click", () => {
-            setPair(idx);
+            activeIdx = idx;
+            firstRun = false;
+            setScenario(idx);
             clearTimer();
             queue = plan(false, true);
             if (!state.held && state.seen) state.played = true;
             sync();
-            if (!running()) renderStaticFrame(lineIdx);
+            if (!running()) {
+              renderStaticFrame(lineIdx);
+              setStaticMeter();
+            }
           });
         });
 

@@ -555,16 +555,17 @@ pairs a spacious studio hero (`clamp(40px, 6.1vw, 82px)` Golos display
 headline over a faint drifting acoustic wave) with the interactive product
 stage peeking into the bottom of the first viewport and settling flat under
 scroll (`perspective: 1800px`). The stage pairs the `ET-1` operator console
-(clickable language pairs, live-advancing trace bars, input meter + dBFS
-readout, transport cues, Pause/Play toggle) with a **synced live listener
-phone** in dark mode (`/listen`, localized `CONNECTED` tally, channel
-selector, Piazzolla greeting and synchronized captions with the breathing
-ember caret). Floating hero greeting cards and the looping welcome marquee
-are gone. Below the fold: single-shot scroll reveals (`[data-reveal]`)
+(starting its speaker language in the visitor's browser language and rotating
+across clickable source/target scenarios, live-advancing trace bars, input
+meter + dBFS readout, transport cues, Pause/Play toggle) with a **synced live
+listener phone** in dark mode (`/listen`, localized `CONNECTED` tally,
+channel selector, Piazzolla greeting and synchronized captions with the
+breathing ember caret). Floating hero greeting cards and the looping welcome
+marquee are gone. Below the fold: single-shot scroll reveals (`[data-reveal]`)
 and desktop hover edge-sheen introduce a 3-node technical **signal path**
-schematic with travelling lamp-gold signal packets (`Aux send → Parallel
-Gemini Live engine → House channels + WebRTC QR`) and spec strip; an
-**interactive 21-language matrix** previewing exact localized `/listen`
+schematic connected by illuminated socket-to-socket patch buses with inline
+protocol pills and gradient signal pulses (`Aux send → Parallel Gemini Live
+engine → House channels + WebRTC QR`) and spec strip; an **interactive 21-language matrix** previewing exact localized `/listen`
 strings (`listenerStrings.ts`); a 5-tile room bento (shared-clock `SILENT`
 fault, scannable `/listen` QR, expandable multi-channel feed routing, dual
 `event.md` / `church.md` glossary tabs, and an authentic iPad remote card);
