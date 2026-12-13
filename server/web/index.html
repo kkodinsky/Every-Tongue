@@ -197,19 +197,6 @@
 
       /* Hero — spacious studio framing with the glowing stage peeking into the fold */
       .hero { position: relative; padding: clamp(64px, 8.5vh, 96px) 0 0; text-align: center; isolation: isolate; }
-      .hero-grid {
-        position: absolute;
-        inset: -64px 0 auto;
-        height: 920px;
-        z-index: -2;
-        pointer-events: none;
-        background-image:
-          linear-gradient(90deg, rgba(255, 255, 255, 0.034) 1px, transparent 1px),
-          linear-gradient(rgba(255, 255, 255, 0.034) 1px, transparent 1px);
-        background-size: 48px 48px;
-        mask-image: radial-gradient(85% 65% at 50% 30%, #000 30%, transparent 100%);
-        -webkit-mask-image: radial-gradient(85% 65% at 50% 30%, #000 30%, transparent 100%);
-      }
       .hero-wave {
         position: absolute;
         left: 0;
@@ -252,35 +239,6 @@
       /* Hero entrance choreography */
       html.js .hero-in { animation: hero-rise 560ms var(--ease) var(--hd, 0ms) both; }
       @keyframes hero-rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
-
-      /* Neutral open-source eyebrow pill (never lamp gold) */
-      .badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 9px;
-        padding: 5px 13px 5px 6px;
-        border: 1px solid var(--line-2);
-        border-radius: 999px;
-        background: rgba(255, 255, 255, 0.03);
-        color: var(--ink-2);
-        font-size: 13px;
-        font-weight: 500;
-        text-decoration: none;
-        white-space: nowrap;
-        transition: border-color 160ms var(--ease), background-color 160ms var(--ease);
-      }
-      .badge:hover { border-color: var(--line-3); background: rgba(255, 255, 255, 0.05); }
-      .badge .tag-pill {
-        padding: 3px 8px;
-        border-radius: 999px;
-        background: rgba(255, 255, 255, 0.08);
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        color: var(--ink);
-        font: 600 11px/1 var(--mono);
-        letter-spacing: 0.05em;
-        white-space: nowrap;
-        flex: none;
-      }
 
       h1 {
         margin: 18px auto 14px;
@@ -707,20 +665,12 @@
       /* Section heads — calibrated so each section sits cleanly inside a 14" viewport */
       .section { padding: clamp(72px, 8.5vh, 96px) 0 0; }
       .head { max-width: 780px; margin-bottom: 20px; }
-      .eyebrow {
-        display: inline-block;
-        margin-bottom: 8px;
-        font: 600 11px/1 var(--mono);
-        letter-spacing: 0.13em;
-        text-transform: uppercase;
-        color: var(--dim-text);
-      }
       .head h2 { font-size: clamp(28px, 3.2vw, 40px); letter-spacing: -0.036em; line-height: 1.05; }
       .head p { margin-top: 8px; font-size: 15.5px; color: var(--muted); max-width: 68ch; }
       .head.center { margin-left: auto; margin-right: auto; text-align: center; }
       .head.center p { margin-left: auto; margin-right: auto; }
 
-      /* Single-shot scroll reveal + brushed-metal desktop card sheen */
+      /* Single-shot scroll reveal */
       html.js [data-reveal] {
         opacity: 0;
         transform: translateY(18px);
@@ -731,23 +681,6 @@
         transform: none;
       }
 
-      .node, .tile, .card {
-        overflow: hidden;
-      }
-      .node > *, .tile > *, .card > * { position: relative; z-index: 1; }
-      .node::before, .tile::before, .card::before {
-        content: "";
-        position: absolute;
-        inset: 0;
-        border-radius: inherit;
-        pointer-events: none;
-        opacity: 0;
-        transition: opacity 240ms var(--ease);
-        background: radial-gradient(340px circle at var(--mx, 50%) var(--my, 0%), rgba(255, 255, 255, 0.055), rgba(228, 87, 46, 0.025) 40%, transparent 72%);
-      }
-      @media (hover: hover) and (pointer: fine) {
-        .node:hover::before, .tile:hover::before, .card:hover::before { opacity: 1; }
-      }
 
       /* Section 2: Technical Signal Path */
       .signal-flow {
@@ -846,22 +779,6 @@
         white-space: nowrap;
       }
 
-      .spec-strip {
-        margin-top: 12px;
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        border: 1px solid var(--line);
-        border-radius: var(--radius);
-        background: var(--card);
-        overflow: hidden;
-      }
-      .spec-cell {
-        padding: 14px 16px;
-        border-right: 1px solid var(--line);
-      }
-      .spec-cell:last-child { border-right: 0; }
-      .spec-cell strong { display: block; font: 600 12.5px/1.3 var(--mono); color: var(--ink); margin-bottom: 4px; }
-      .spec-cell span { display: block; font-size: 13px; color: var(--muted); line-height: 1.42; }
 
       /* Section 3: Interactive 21-Language Matrix */
       .lang-preview {
@@ -1120,30 +1037,6 @@
         background: linear-gradient(180deg, var(--card), var(--bg-2));
         box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
       }
-      .card-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-      .card .ico {
-        width: 38px;
-        height: 38px;
-        display: grid;
-        place-items: center;
-        border-radius: 9px;
-        border: 1px solid var(--line-2);
-        background: var(--card-2);
-        color: var(--ink-2);
-        flex: none;
-      }
-      .card .ico svg { width: 18px; height: 18px; }
-      .card .plan-tag {
-        font: 600 10.5px/1 var(--mono);
-        letter-spacing: 0.09em;
-        text-transform: uppercase;
-        color: var(--dim-text);
-        padding: 5px 8px;
-        border-radius: 5px;
-        border: 1px solid var(--line);
-        background: var(--well);
-        white-space: nowrap;
-      }
       .card h3 { font-size: 19px; letter-spacing: -0.02em; }
       .card p { color: var(--muted); font-size: 14.5px; line-height: 1.55; }
       .kv { display: grid; gap: 8px; font: 400 12.5px/1.45 var(--mono); }
@@ -1203,9 +1096,6 @@
       @media (max-width: 1020px) {
         .stage-grid { grid-template-columns: minmax(0, 1fr); }
         .phone-frame { max-width: 360px; width: 100%; margin: 0 auto; }
-        .spec-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        .spec-cell:nth-child(2n) { border-right: 0; }
-        .spec-cell:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
       }
       @media (max-width: 900px) {
         .nav-links a.sec-link { display: none; }
@@ -1251,7 +1141,6 @@
           border: 1px solid var(--line-2);
           border-radius: 9px;
         }
-        .badge .long { display: none; }
         .actions .btn { flex: 1 1 100%; }
         .app-top .mast .spec-hz { display: none; }
         .band { padding: 14px 16px; gap: 12px 16px; }
@@ -1259,9 +1148,6 @@
         .rail { padding: 16px; grid-template-columns: minmax(0, 1fr); }
         .transport-deco { display: none; }
         .clock { font-size: 28px; }
-        .spec-strip { grid-template-columns: minmax(0, 1fr); }
-        .spec-cell { border-right: 0; border-bottom: 1px solid var(--line); }
-        .spec-cell:last-child { border-bottom: 0; }
         .lang-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .bento { grid-template-columns: minmax(0, 1fr); }
         .t-tall, .t-third { grid-column: 1 / -1; }
@@ -1305,7 +1191,6 @@
 
     <main id="main">
       <section class="hero">
-        <div class="hero-grid" aria-hidden="true"></div>
         <div class="hero-wave" aria-hidden="true">
           <svg class="w1" viewBox="0 0 2880 220" preserveAspectRatio="none"><path fill="none" stroke="rgba(255, 255, 255, 0.055)" stroke-width="1.2" d="M 0 110 Q 180 48, 360 110 T 720 110 T 1080 110 T 1440 110 T 1800 110 T 2160 110 T 2520 110 T 2880 110" /></svg>
           <svg class="w2" viewBox="0 0 2880 220" preserveAspectRatio="none"><path fill="none" stroke="rgba(228, 87, 46, 0.14)" stroke-width="1.35" d="M 0 110 Q 120 162, 240 110 T 480 110 T 720 110 T 960 110 T 1200 110 T 1440 110 T 1680 110 T 1920 110 T 2160 110 T 2400 110 T 2640 110 T 2880 110" /></svg>
@@ -1314,14 +1199,13 @@
         <div class="hero-glow" aria-hidden="true"></div>
 
         <div class="wrap">
-          <a class="badge hero-in" style="--hd: 0ms" href="https://github.com/kkodinsky/Every-Tongue" rel="noopener"><span class="tag-pill">AGPL-3.0</span><span>Open source<span class="long"> · Bring your own key or self-host</span></span></a>
-          <h1 class="hero-in" style="--hd: 60ms">One speaker. Every language in the room.</h1>
-          <p class="lede hero-in" style="--hd: 120ms">Real-time speech translation from your sound desk to house channels and every listener's phone. Built for churches, conferences, and live events.</p>
-          <div class="actions hero-in" style="--hd: 170ms">
+          <h1 class="hero-in" style="--hd: 0ms">One speaker. Every language in the room.</h1>
+          <p class="lede hero-in" style="--hd: 80ms">Live translation from your sound desk to every headset and phone in the room.</p>
+          <div class="actions hero-in" style="--hd: 140ms">
             <a class="btn btn-primary" href="/console">Set up your event</a>
             <a class="btn btn-ghost" href="#how">See the signal path</a>
           </div>
-          <p class="sublinks hero-in" style="--hd: 210ms">Here to listen? <a href="/listen">Enter your room code</a></p>
+          <p class="sublinks hero-in" style="--hd: 190ms">Here to listen? <a href="/listen">Enter your room code</a></p>
         </div>
 
         <div class="stage">
@@ -1409,7 +1293,7 @@
                   <span class="phone-audio-left"><svg><use href="#speaker" /></svg>Sound on</span>
                   <span class="phone-waves" id="phone-waves"><i></i><i></i><i></i><i></i><i></i></span>
                 </div>
-                <div class="phone-foot">No app · lock screen keeps playing</div>
+                <div class="phone-foot">No app to install</div>
               </div>
             </aside>
           </div>
@@ -1419,19 +1303,18 @@
       <section class="section" id="how" aria-labelledby="how-title">
         <div class="wrap">
           <div class="head" data-reveal>
-            <span class="eyebrow">Signal path · Browser-native AV</span>
             <h2 id="how-title">From your mixing desk to every ear in the room.</h2>
-            <p>One laptop at the sound desk takes a clean aux send and delivers live translated speech back to house channels and listeners' phones.</p>
+            <p>A laptop at the desk takes an aux send. Each language comes back on its own channel and goes out to phones.</p>
           </div>
 
           <div class="signal-flow">
             <article class="node" data-reveal style="--stagger: 0ms">
-              <span class="node-step">01 · Mixing desk</span>
+              <span class="node-step">01 Desk</span>
               <h3>Aux send in</h3>
-              <p>Connect any USB interface, Dante Virtual Soundcard, or line input right beside your existing AV desk.</p>
+              <p>Any USB interface, Dante Virtual Soundcard or line input.</p>
               <div class="node-viz" aria-hidden="true">
                 <div class="split-row"><span>Speaker bus</span><span class="chip-tag">48 kHz · Mono/Ch</span></div>
-                <span class="sub-mono">Voice gate filters room noise before translation</span>
+                <span class="sub-mono">A gate keeps room noise out</span>
               </div>
             </article>
 
@@ -1458,12 +1341,12 @@
             </div>
 
             <article class="node" data-reveal style="--stagger: 90ms">
-              <span class="node-step">02 · Every Tongue</span>
-              <h3>Parallel live engine</h3>
-              <p>Chrome or Edge runs each target language in parallel on Gemini Live, watched by one shared silence monitor.</p>
+              <span class="node-step">02 Every Tongue</span>
+              <h3>One stream per language</h3>
+              <p>Chrome or Edge opens a Gemini Live session for each language. One monitor watches them all for silence.</p>
               <div class="node-viz" aria-hidden="true">
                 <div class="split-row"><span>1 in → N feeds</span><span class="chip-tag">Silence · Glossary</span></div>
-                <span class="sub-mono">Watches audio health &amp; glossary rules per feed</span>
+                <span class="sub-mono">Your glossary applies to every feed</span>
               </div>
             </article>
 
@@ -1490,33 +1373,14 @@
             </div>
 
             <article class="node" data-reveal style="--stagger: 170ms">
-              <span class="node-step">03 · Room &amp; phones</span>
-              <h3>Desk channels + QR</h3>
-              <p>Route feeds to headset transmitters or a broadcast mix while attendees scan a QR code in Safari or Chrome.</p>
+              <span class="node-step">03 Room</span>
+              <h3>Back to the desk, out to phones</h3>
+              <p>Feeds return to the desk for headset transmitters or a stream mix. Listeners scan a QR code.</p>
               <div class="node-viz" aria-hidden="true">
                 <div class="split-row"><span>House ch 1…N</span><span class="chip-tag">P2P + TURN relay</span></div>
-                <span class="sub-mono">Zero app download · plays with screen locked</span>
+                <span class="sub-mono">Works on venue Wi-Fi or cellular</span>
               </div>
             </article>
-          </div>
-
-          <div class="spec-strip" data-reveal style="--stagger: 60ms">
-            <div class="spec-cell">
-              <strong>Chrome &amp; Edge</strong>
-              <span>Desk console runs directly in the browser with no desktop installer.</span>
-            </div>
-            <div class="spec-cell">
-              <strong>WebRTC P2P + TURN</strong>
-              <span>Direct across venue Wi-Fi; automatic TURN relay on cellular or isolated guest networks.</span>
-            </div>
-            <div class="spec-cell">
-              <strong>Open-ended feeds</strong>
-              <span>Add the languages your desk and laptop can carry, each routed to its own channel.</span>
-            </div>
-            <div class="spec-cell">
-              <strong>Zero audio stored</strong>
-              <span>Every Tongue never records, logs, or archives audio or spoken captions.</span>
-            </div>
           </div>
         </div>
       </section>
@@ -1524,9 +1388,8 @@
       <section class="section" id="languages" aria-labelledby="langs-title">
         <div class="wrap">
           <div class="head" data-reveal>
-            <span class="eyebrow">Localized listener UI · 21 languages</span>
-            <h2 id="langs-title">21 languages. Every listener's own script.</h2>
-            <p>Broadcast the feeds your desk runs — or optionally let attendees pick any supported language on their phone. Selecting a language re-typesets the entire listener page.</p>
+            <h2 id="langs-title">21 languages, each with its own listener page.</h2>
+            <p>Tap one to see what a listener gets. Phones can ask for other languages if you allow it.</p>
           </div>
 
           <div class="lang-preview" data-reveal aria-live="polite">
@@ -1569,15 +1432,13 @@
       <section class="section" aria-labelledby="bento-title">
         <div class="wrap">
           <div class="head" data-reveal>
-            <span class="eyebrow">Built for live rooms</span>
-            <h2 id="bento-title">Built for the sound desk, not the stage.</h2>
-            <p>Built around real failure modes — silent feeds, busy booths, custom names, and zero-install phones.</p>
+            <h2 id="bento-title">Made for the person at the sound desk.</h2>
           </div>
           <div class="bento">
             <article class="tile t-wide" data-reveal style="--stagger: 0ms">
               <div>
                 <h3>It says when a language goes silent.</h3>
-                <p>Each language runs on one clock beside the speaker. When a feed goes silent while the speaker keeps talking, the console names it in a plain sentence.</p>
+                <p>Every feed runs on the speaker’s clock. If one goes quiet while the speaker is still talking, the console says which.</p>
               </div>
               <div class="viz" aria-hidden="true">
                 <div class="sentence"><span class="pill">Silent</span>Русский is translating, but no audio is coming out.</div>
@@ -1591,8 +1452,8 @@
 
             <article class="tile t-tall" data-reveal style="--stagger: 70ms">
               <div>
-                <h3>Phones, with zero app.</h3>
-                <p>Attendees scan the room code or type 6 characters to hear audio and read captions.</p>
+                <h3>Phones need no app.</h3>
+                <p>Listeners scan the code or type six characters, then pick a language to hear and read.</p>
               </div>
               <div class="viz" aria-hidden="true">
                 <div class="qr-wrap">
@@ -1603,14 +1464,14 @@
                     <li><b>3</b>Start listening</li>
                   </ol>
                 </div>
-                <div class="qr-note">Arrives muted · lock screen keeps playing</div>
+                <div class="qr-note">Keeps playing with the screen locked</div>
               </div>
             </article>
 
             <article class="tile t-third" data-reveal style="--stagger: 0ms">
               <div>
                 <h3>As many languages as you need.</h3>
-                <p>Add feeds for every desk output channel — headsets, stream mixes, or extra rooms.</p>
+                <p>Give each language its own output: headsets, a stream mix, an overflow room.</p>
               </div>
               <ul class="viz route" aria-hidden="true">
                 <li><span>English</span><svg><use href="#arrow" /></svg><span>Output ch 1</span></li>
@@ -1622,8 +1483,8 @@
 
             <article class="tile t-third" data-reveal style="--stagger: 70ms">
               <div>
-                <h3>Your terminology, kept exact.</h3>
-                <p>Load a glossary of company jargon, Estonian place names, or scripture wording before Go Live.</p>
+                <h3>Names and terms come out right.</h3>
+                <p>Load a glossary before you go live: speaker names, product terms, scripture wording.</p>
               </div>
               <div class="viz">
                 <div class="glos-head">
@@ -1651,7 +1512,7 @@
             <article class="tile t-third" data-reveal style="--stagger: 140ms">
               <div>
                 <h3>Run the booth from an iPad.</h3>
-                <p>Pair a phone or tablet as a live remote when the booth laptop is behind presentation slides.</p>
+                <p>Pair a phone or tablet as a remote when the laptop is busy showing slides.</p>
               </div>
               <div class="viz remote-viz" aria-hidden="true">
                 <div class="remote-top">
@@ -1684,19 +1545,14 @@
       <section class="section" id="run" aria-labelledby="run-title">
         <div class="wrap">
           <div class="head center" data-reveal>
-            <span class="eyebrow">Transparent pricing &amp; hosting</span>
-            <h2 id="run-title">Free open-source software. Or turnkey for your event.</h2>
-            <p>Use the hosted console free with your own Google AI key, self-host the entire stack yourself, or ask us to provide a ready-to-run room with API included.</p>
+            <h2 id="run-title">Free to run yourself. Or we run it for you.</h2>
+            <p>Free and open source. Use your own Google AI key, your own server, or let us cover it.</p>
           </div>
           <div class="three">
             <article class="card" data-reveal style="--stagger: 0ms">
-              <div class="card-top">
-                <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="M10.8 12.2 20 3M16 7l3 3M18 5l2 2" /></svg></div>
-                <span class="plan-tag">Free software</span>
-              </div>
               <div>
-                <h3>Hosted · Bring your own key</h3>
-                <p>Run in Chrome or Edge on our hosted site with your own Google AI Studio key. Every Tongue charges nothing; Google bills your account directly.</p>
+                <h3>Your key, our site</h3>
+                <p>Open the console here with your own Google AI Studio key. We charge nothing. Google bills you for what you use.</p>
               </div>
               <div class="viz kv">
                 <div class="kv-row"><span>Platform</span><b>Free</b></div>
@@ -1706,41 +1562,33 @@
             </article>
 
             <article class="card" data-reveal style="--stagger: 70ms">
-              <div class="card-top">
-                <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1.5" /><rect x="3" y="13" width="18" height="7" rx="1.5" /><path d="M7 7.5h.01M7 16.5h.01" /></svg></div>
-                <span class="plan-tag">AGPL-3.0</span>
-              </div>
               <div>
-                <h3>Self-hosted · Your own server</h3>
-                <p>Run both the operator console and the WebRTC signalling server locally on your booth laptop or private host in one command.</p>
+                <h3>Your own server</h3>
+                <p>The code is AGPL-3.0. Run the console and signalling server on the booth laptop or your own host with one command.</p>
               </div>
               <div class="viz term" aria-hidden="true"><span class="p">$ </span>npm run selfhost<br /><span class="c"># or</span><br /><span class="p">$ </span>docker compose up -d</div>
             </article>
 
             <article class="card" data-reveal style="--stagger: 140ms">
-              <div class="card-top">
-                <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M4 12h16M4 17h7" /><circle cx="17" cy="7" r="2" /><circle cx="14" cy="17" r="2" /></svg></div>
-                <span class="plan-tag">Turnkey</span>
-              </div>
               <div>
-                <h3>Managed · API included</h3>
-                <p>Running a church service or corporate event and don't want to manage Google billing or API keys? Ask us for a turnkey room.</p>
+                <h3>We handle it</h3>
+                <p>Running a service or a corporate event and don’t want to deal with Google billing? We set up the room and cover the API.</p>
               </div>
               <div class="viz kv">
                 <div class="kv-row"><span>API &amp; hosting</span><b>Included</b></div>
                 <div class="kv-row"><span>Billing</span><b>Per event or monthly</b></div>
-                <a class="kv-link" href="mailto:__CONTACT_EMAIL__?subject=Every%20Tongue%20%E2%80%94%20Turnkey%20plan">Ask about turnkey plans →</a>
+                <a class="kv-link" href="mailto:__CONTACT_EMAIL__?subject=Every%20Tongue%20managed%20plan">Ask about pricing</a>
               </div>
             </article>
           </div>
-          <p class="privacy-note" data-reveal>Every Tongue never records, logs, or stores your audio or captions. Live audio streams to Google's Gemini Live API under the active key.</p>
+          <p class="privacy-note" data-reveal>Every Tongue never records or stores your audio or captions. Live audio goes to Google’s Gemini Live API under the key in use.</p>
         </div>
       </section>
 
       <section class="cta" aria-labelledby="cta-title">
         <div class="wrap" data-reveal>
           <h2 id="cta-title">Ready at the desk before the first word.</h2>
-          <p>Set up in minutes, verify your send with a test tone, and go live.</p>
+          <p>Set up in minutes, check your send with a test tone, and go live.</p>
           <div class="actions">
             <a class="btn btn-primary" href="/console">Set up your event</a>
             <a class="btn btn-ghost" href="mailto:__CONTACT_EMAIL__?subject=Every%20Tongue">Write to us</a>
@@ -1793,17 +1641,17 @@
           ja: "各言語は専用の出力チャンネルとスマホ向けルームへ送られます。",
         },
         {
-          et: "Every Tongue ei salvesta ega talleta kunagi ruumi otseheli.",
-          en: "Every Tongue never records, logs, or stores your live room audio.",
-          ru: "Every Tongue никогда не записывает и не хранит живой звук зала.",
-          uk: "Every Tongue ніколи не записує та не зберігає живий звук залу.",
-          de: "Every Tongue zeichnet den Live-Ton im Raum weder auf noch speichert ihn.",
-          fi: "Every Tongue ei koskaan nauhoita eikä tallenna salin live-ääntä.",
-          sv: "Every Tongue spelar aldrig in och lagrar aldrig rummets liveljud.",
-          es: "Every Tongue nunca graba ni almacena el audio en directo de la sala.",
-          fr: "Every Tongue n'enregistre et ne stocke jamais l'audio en direct.",
-          ko: "Every Tongue는 현장의 실시간 음성을 녹음하거나 저장하지 않습니다.",
-          ja: "Every Tongueは会場のライブ音声を録音も保存も行いません。",
+          et: "Aitäh, et olete täna hommikul siin. Alustame.",
+          en: "Thank you for being here this morning. Let's begin.",
+          ru: "Спасибо, что пришли сегодня утром. Давайте начнём.",
+          uk: "Дякуємо, що прийшли сьогодні вранці. Почнімо.",
+          de: "Danke, dass Sie heute Morgen hier sind. Fangen wir an.",
+          fi: "Kiitos, että olette täällä tänä aamuna. Aloitetaan.",
+          sv: "Tack för att ni är här i morse. Nu börjar vi.",
+          es: "Gracias por estar aquí esta mañana. Comencemos.",
+          fr: "Merci d'être là ce matin. Commençons.",
+          ko: "오늘 아침 함께해 주셔서 감사합니다. 시작하겠습니다.",
+          ja: "今朝はお越しいただきありがとうございます。始めましょう。",
         },
       ];
 
@@ -1949,17 +1797,6 @@
         updateScrollMotion();
       });
 
-      // Brushed-metal cursor sheen on desktop cards
-      if (matchMedia("(hover: hover) and (pointer: fine)").matches && !isReduced()) {
-        document.querySelectorAll(".node, .tile, .card").forEach((card) => {
-          card.addEventListener("pointermove", (e) => {
-            const r = card.getBoundingClientRect();
-            card.style.setProperty("--mx", `${(e.clientX - r.left).toFixed(1)}px`);
-            card.style.setProperty("--my", `${(e.clientY - r.top).toFixed(1)}px`);
-          });
-        });
-      }
-
       // Build 4 clickable source+target scenarios starting in the visitor's browser language
       const lead = browserLanguage();
       const buildScenarios = (src) => {
@@ -2031,7 +1868,7 @@
         langButtons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.code === code)));
       };
       langButtons.forEach((btn) => btn.addEventListener("click", () => setPreviewLang(btn.dataset.code)));
-      if (lead && lead !== "en" && LISTENER_LOCALE[lead]) setPreviewLang(lead);
+      setPreviewLang(LISTENER_LOCALE[lead] ? lead : "en");
 
       // Interactive glossary tabs
       const glosTabs = [...document.querySelectorAll("[data-glossary-tab]")];

@@ -115,8 +115,8 @@ solidifies the console masthead.
 
 *(The public landing page at `/` is the single intentional exception to
 strictly zero ambient motion: it uses a whisper-quiet hero wave, a scroll-linked
-3D stage settle, travelling signal-path packets, single-shot scroll reveals,
-and a subtle desktop card sheen — all grounded in the same curve and frozen or
+3D stage settle, travelling signal-path packets and single-shot scroll reveals,
+all grounded in the same curve and frozen or
 disabled under `prefers-reduced-motion`. The operating surfaces — console,
 remote, and listener — stay strictly zero-decoration-motion.)*
 
@@ -562,18 +562,20 @@ listener phone** in dark mode (`/listen`, localized `CONNECTED` tally,
 channel selector, Piazzolla greeting and synchronized captions with the
 breathing ember caret). Floating hero greeting cards and the looping welcome
 marquee are gone. Below the fold: single-shot scroll reveals (`[data-reveal]`)
-and desktop hover edge-sheen introduce a 3-node technical **signal path**
+introduce a 3-node technical **signal path**
 schematic connected by illuminated socket-to-socket patch buses with inline
 protocol pills and gradient signal pulses (`Aux send → Parallel Gemini Live
-engine → House channels + WebRTC QR`) and spec strip; an **interactive 21-language matrix** previewing exact localized `/listen`
+engine → House channels + WebRTC QR`); an **interactive 21-language matrix** previewing exact localized `/listen`
 strings (`listenerStrings.ts`); a 5-tile room bento (shared-clock `SILENT`
 fault, scannable `/listen` QR, expandable multi-channel feed routing, dual
 `event.md` / `church.md` glossary tabs, and an authentic iPad remote card);
 and three balanced hosting/pricing cards clarifying free BYO-key hosted
-use, AGPL-3.0 self-hosting, and turnkey per-event/monthly rooms. A
+use, AGPL-3.0 self-hosting, and managed per-event/monthly rooms. A
 hairline scroll-progress trace sits along the sticky nav's bottom edge,
 and mobile nav (`≤ 640px`) highlights `Join a room` (`/listen`). Lamp gold
 marks only live state; `--flame-strong` fills the primary action alone;
+no section eyebrows, no hero pill badge, no background grid, no icon tiles
+on the pricing cards, and about 400 visible words (de-slop pass 2026-12-13);
 Piazzolla carries spoken words only (upright weights only); all ambient and
 scroll motion collapses under `prefers-reduced-motion`.
 
