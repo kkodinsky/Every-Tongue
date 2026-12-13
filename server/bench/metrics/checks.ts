@@ -81,6 +81,10 @@ for (const [script, codes] of Object.entries(SCRIPTS)) {
 // Japanese is written in three scripts at once.
 SCRIPT_OF.set("ja", [/[\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Han}]/gu]);
 
+/// Written without spaces between words, like the languages text.ts scores by
+/// character, but not in its list.
+const UNSPACED = new Set(["km", "lo", "my"]);
+
 const base = (lang: string) => lang.toLowerCase().split("-")[0]!;
 
 /// Share of the letters in `text` that are in the script `lang` is written in.
@@ -153,6 +157,8 @@ const SCRIPT_OF_REFERENCE = 0.6;
 const SCRIPT_ALONE = 0.5;
 /// Fewer letters or words than this say too little to judge by.
 const MIN_LETTERS = 12;
+const MIN_LETTERS_NONE = 4;
+const SCRIPT_REFERENCE_FLOOR = 0.3;
 const MIN_ECHO_TOKENS = 6;
 
 export function runChecks(input: CheckInput): CheckResults {
@@ -171,14 +177,14 @@ export function runChecks(input: CheckInput): CheckResults {
 
   const wanted = (input.terms ?? []).map(alternatives).filter((t) => t.length > 0);
   if (wanted.length > 0) results.terms = spoke && wanted.every((options) => options.some((option) => output.includes(option)));
-  // A forbidden term is a whole word, or run of words: "art" must not fail
-  // "heart". (A required term is matched as a stem, so that an inflected form
-  // still counts; the two are deliberately different.) Where there are no
-  // spaces between words there is nothing to anchor on, and it is a substring.
+  // A forbidden term has to start a word: "art" must not fail "heart", and
+  // "Непал" must still catch "Непале". Where a language puts no spaces between
+  // words there is nothing to anchor on, and it is matched anywhere.
   const banned = (input.forbidden ?? []).flatMap(alternatives);
   if (banned.length > 0) {
-    const padded = ` ${output} `;
-    results.forbidden = !banned.some((term) => (isUnsegmented(input.target) ? output.includes(term) : padded.includes(` ${term} `)));
+    const padded = ` ${output}`;
+    const anywhere = isUnsegmented(input.target) || UNSPACED.has(base(input.target));
+    results.forbidden = !banned.some((term) => (anywhere ? output.includes(term) : padded.includes(` ${term}`)));
   }
 
   const reference = input.reference;
@@ -193,9 +199,17 @@ export function runChecks(input: CheckInput): CheckResults {
   if (!spoke) return results;
 
   const share = scriptShare(input.output, input.target);
-  if (share !== null && (input.output.match(/\p{L}/gu)?.length ?? 0) >= MIN_LETTERS) {
-    const ofReference = reference === null ? null : scriptShare(reference, input.target);
-    results.language = share >= (ofReference === null ? SCRIPT_ALONE : Math.min(SCRIPT_ALONE, ofReference * SCRIPT_OF_REFERENCE));
+  const ofReference = reference === null ? null : scriptShare(reference, input.target);
+  // A reference that is itself mostly in another script (a line of product
+  // names) says nothing about what script the translation should be in.
+  if (share !== null && (ofReference === null || ofReference >= SCRIPT_REFERENCE_FLOOR)) {
+    const letters = input.output.match(/\p{L}/gu)?.length ?? 0;
+    if (letters >= MIN_LETTERS) {
+      results.language = share >= (ofReference === null ? SCRIPT_ALONE : Math.min(SCRIPT_ALONE, ofReference * SCRIPT_OF_REFERENCE));
+    } else if (letters >= MIN_LETTERS_NONE) {
+      // Too short to weigh a share, long enough to see that none of it is.
+      results.language = share > 0;
+    }
   }
 
   // The source said back instead of translated: closer to the transcript than

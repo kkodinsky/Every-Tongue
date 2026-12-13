@@ -72,6 +72,9 @@ export interface BoardTable {
   /// Recordings left out because not every system in the table was run on
   /// them. A table only ever shows systems on the same recordings.
   leftOut: number;
+  /// Systems that were each run on this pair, with no recording in common.
+  /// The table is then empty: there is nothing to compare them on.
+  disjoint: string[];
   /// Set when the systems were not given the same number of trials.
   trials: Record<string, number> | null;
   /// The head-to-head results the ranks were worked out from.
@@ -135,7 +138,9 @@ export function loadRun(dir: string): LoadedRun {
   };
 }
 
-export function buildLeaderboard(runs: readonly LoadedRun[]): Leaderboard {
+export function buildLeaderboard(given: readonly LoadedRun[]): Leaderboard {
+  // The same directory named twice is one run.
+  const runs = given.filter((run, i) => given.findIndex((other) => other.dir === run.dir) === i);
   if (runs.length === 0) throw new Error("a leaderboard needs at least one scored run directory");
 
   for (const run of runs) {
@@ -190,16 +195,16 @@ export function buildLeaderboard(runs: readonly LoadedRun[]): Leaderboard {
   const item = (s: RecordScore) => `${s.corpus}/${s.caseId}|${s.target}`;
 
   /// The translations of one pair that every system in it was run on.
-  const shared = (pair: string): { kept: RecordScore[]; leftOut: number } => {
+  const shared = (pair: string): { kept: RecordScore[]; leftOut: number; present: string[] } => {
     const inPair = scores.filter((s) => pairOf(s) === pair);
     const present = [...new Set(inPair.map((s) => s.variant))];
     const attempted = present.map((variant) => new Set(inPair.filter((s) => s.variant === variant).map(item)));
     const everyone = new Set([...(attempted[0] ?? [])].filter((id) => attempted.every((set) => set.has(id))));
     const all = new Set(inPair.map(item));
-    return { kept: inPair.filter((s) => everyone.has(item(s))), leftOut: all.size - everyone.size };
+    return { kept: inPair.filter((s) => everyone.has(item(s))), leftOut: all.size - everyone.size, present };
   };
 
-  const table = (pair: string, kept: readonly RecordScore[], leftOut: number): BoardTable => {
+  const table = (pair: string, kept: readonly RecordScore[], leftOut: number, ranHere: readonly string[]): BoardTable => {
     const keys = new Set(kept.map((s) => s.key));
     const summary = summarize(kept, { judge, calibration: null, judgeFailures: 0 }, records.filter((r) => keys.has(r.key)));
     const groups = summary.groups.filter((g) => g.pair === pair);
@@ -207,7 +212,8 @@ export function buildLeaderboard(runs: readonly LoadedRun[]): Leaderboard {
     const comparisons = comparisonsFor(kept, present, [RANKED_ON], pair);
     const rows = groups.map((group) => row(group, present, comparisons, meta.get(group.variant)));
     rows.sort((a, b) => a.rankLow - b.rankLow || (b.score?.mean ?? -1) - (a.score?.mean ?? -1) || a.variant.localeCompare(b.variant));
-    const absent = variants.filter((v) => !present.includes(v));
+    const disjoint = kept.length === 0 ? [...ranHere].sort() : [];
+    const absent = variants.filter((v) => !present.includes(v) && !disjoint.includes(v));
     const notOffered = absent.filter((v) => pair !== "all" && (meta.get(v)?.unsupported ?? []).includes(pair));
     const trials = Object.fromEntries(present.map((v) => [v, Math.max(...kept.filter((s) => s.variant === v).map((s) => s.trial))]));
     return {
@@ -217,17 +223,20 @@ export function buildLeaderboard(runs: readonly LoadedRun[]): Leaderboard {
       notRun: absent.filter((v) => !notOffered.includes(v)),
       comparisons,
       leftOut,
+      disjoint,
       trials: new Set(Object.values(trials)).size > 1 ? trials : null,
     };
   };
 
   const perPair = pairs.map((pair) => ({ pair, ...shared(pair) }));
-  const tables = perPair.map(({ pair, kept, leftOut }) => table(pair, kept, leftOut));
+  const tables = perPair.map(({ pair, kept, leftOut, present }) => table(pair, kept, leftOut, present));
   let noOverall: string | null = null;
   if (pairs.length > 1) {
     const partial = variants.filter((v) => pairs.some((pair) => !ran(v, pair)));
-    if (partial.length === 0) {
-      tables.push(table("all", perPair.flatMap((p) => p.kept), 0));
+    if (perPair.some((p) => p.kept.length === 0)) {
+      noOverall = "There is no table across all languages: in at least one pair the systems share no recording.";
+    } else if (partial.length === 0) {
+      tables.push(table("all", perPair.flatMap((p) => p.kept), perPair.reduce((sum, p) => sum + p.leftOut, 0), variants));
     } else {
       noOverall =
         `There is no table across all languages: ${partial.join(", ")} ${partial.length === 1 ? "was" : "were"} not run on every pair, ` +
@@ -309,6 +318,10 @@ export function renderLeaderboard(board: Leaderboard): string {
 
   for (const table of board.tables) {
     out.push(`## ${table.pair === "all" ? "All language pairs" : table.pair}`, "");
+    if (table.disjoint.length > 0) {
+      out.push(`${table.disjoint.join(", ")} were each run on this pair, on different recordings. With none in common there is nothing to rank them on.`, "");
+      continue;
+    }
     const withJudge = board.judge !== null && table.rows.some((r) => r.adequacy);
     const withTerms = table.rows.some((r) => r.termRecall);
     const withNumbers = table.rows.some((r) => r.numbersKept);
@@ -350,7 +363,12 @@ export function renderLeaderboard(board: Leaderboard): string {
       out.push(`${recordings} recordings is a small test. Expect wide ranges and shared ranks.`, "");
     }
     if (table.leftOut > 0) {
-      out.push(`${table.leftOut} recording(s) that not every system here was run on are left out of this table, so that all of them are scored on the same ones.`, "");
+      out.push(
+        table.pair === "all"
+          ? `${table.leftOut} recording-and-language combination(s) that not every system was run on are left out of this table, so that all of them are scored on the same ones.`
+          : `${table.leftOut} recording(s) that not every system here was run on are left out of this table, so that all of them are scored on the same ones.`,
+        "",
+      );
     }
     if (table.trials) {
       out.push(`The systems were not given the same number of trials (${Object.entries(table.trials).map(([v, n]) => `${v}: ${n}`).join(", ")}). Each recording's trials are averaged first, so the comparison holds; the ranges are tighter for the ones with more.`, "");

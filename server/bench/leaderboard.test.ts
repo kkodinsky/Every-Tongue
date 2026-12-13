@@ -114,6 +114,44 @@ describe("leaderboard", () => {
     expect(text).toContain("Not run on this pair: fake-60.");
   });
 
+  it("has nothing to rank systems that share no recording on", async () => {
+    const { corpus, known, options, dir } = world();
+    const first = dir();
+    const second = dir();
+    const half = (from: number, to: number) => ({ ...corpus, manifest: { ...corpus.manifest, cases: corpus.manifest.cases.slice(from, to) } });
+    await run(options(first, [new FakeEngine(known, 0.95)], { corpora: [half(0, 6)] }));
+    await run(options(second, [new FakeEngine(known, 0.6)], { corpora: [half(6, 12)] }));
+    await score({ runDir: first, corpora: [corpus], languageName: names });
+    await score({ runDir: second, corpora: [corpus], languageName: names });
+    const board = buildLeaderboard([loadRun(first), loadRun(second)]);
+    expect(board.tables.map((t) => t.pair)).toEqual(["et→en", "et→ru"]);
+    expect(board.tables[0]!.rows).toEqual([]);
+    expect(board.tables[0]!.disjoint).toEqual(["fake-60", "fake-95"]);
+    expect(board.tables[0]!.notRun).toEqual([]);
+    const text = renderLeaderboard(board);
+    expect(text).toContain("there is nothing to rank them on");
+    expect(text).not.toContain("Not run on this pair");
+    expect(text).toContain("the systems share no recording");
+  });
+
+  it("counts a directory named twice once, and reports what the table across languages left out", async () => {
+    const { corpus, known, options, dir } = world();
+    const whole = dir();
+    const part = dir();
+    await run(options(whole, [new FakeEngine(known, 0.95)]));
+    await run(options(part, [new FakeEngine(known, 0.6)], { targets: ["en"] }));
+    const three = { ...corpus, manifest: { ...corpus.manifest, cases: corpus.manifest.cases.slice(0, 3) } };
+    await run(options(part, [new FakeEngine(known, 0.6)], { corpora: [three], targets: ["ru"] }));
+    await score({ runDir: whole, corpora: [corpus], languageName: names });
+    await score({ runDir: part, corpora: [corpus], languageName: names });
+    const once = buildLeaderboard([loadRun(whole), loadRun(part)]);
+    const twice = buildLeaderboard([loadRun(whole), loadRun(part), loadRun(whole)]);
+    expect(twice.tables[0]!.rows.map((r) => r.translations)).toEqual(once.tables[0]!.rows.map((r) => r.translations));
+    const all = once.tables.find((t) => t.pair === "all")!;
+    expect(all.leftOut).toBe(9);
+    expect(renderLeaderboard(once)).toContain("9 recording-and-language combination(s)");
+  });
+
   it("refuses one system split over two directories", async () => {
     const { corpus, known, options, dir } = world(2);
     const first = dir();

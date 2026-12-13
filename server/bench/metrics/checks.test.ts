@@ -102,9 +102,25 @@ describe("runChecks", () => {
     const ja = runChecks({ target: "ja", sourceLang: "en", transcript: "the computer server data", reference: "コンピューターサーバーのデータ", output: "コンピューターサーバーのデータ" });
     expect(ja.language).toBe(true);
     const ru = runChecks({ target: "ru", sourceLang: "en", transcript: "this is an iPhone and a MacBook from Apple", reference: "Это iPhone и MacBook от Apple", output: "Это iPhone и MacBook от Apple" });
-    expect(ru.language).toBe(true);
+    // Its reference is mostly Latin names too, so the script is not judged at all.
+    expect(ru.language).toBeNull();
     // The same words where the reference is in Cyrillic throughout are the wrong language.
     expect(runChecks({ target: "ru", sourceLang: "en", transcript: "x", reference: "Это телефон и ноутбук от компании", output: "This is a phone and a laptop from the company" }).language).toBe(false);
+  });
+
+  it("catches an inflected forbidden term, and one in a language without spaces", () => {
+    const ru = { target: "ru", sourceLang: "et", transcript: "me palvetame eile ja täna koos", reference: "мы молились вчера и сегодня вместе" };
+    expect(runChecks({ ...ru, output: "мы были в Непале вчера и сегодня вместе", forbidden: ["Непал"] }).forbidden).toBe(false);
+    expect(runChecks({ ...base, output: "Nepal's shepherd leads his flock beside the quiet waters", forbidden: ["Nepal"] }).forbidden).toBe(false);
+    expect(runChecks({ target: "ko", sourceLang: "en", transcript: "we went", reference: "우리는 갔습니다", output: "네팔에 갔습니다", forbidden: ["네팔"] }).forbidden).toBe(false);
+    expect(runChecks({ target: "km", sourceLang: "en", transcript: "we went", reference: "យើងបានទៅ", output: "យើងបានទៅនេប៉ាល់", forbidden: ["នេប៉ាល់"] }).forbidden).toBe(false);
+  });
+
+  it("does not judge the script against a reference that is mostly foreign names, and catches a short wrong-language answer", () => {
+    expect(runChecks({ target: "ru", sourceLang: "en", transcript: "ok google play spotify", reference: "OK Google, play Spotify", output: "OK Google, play Spotify now please" }).language).toBeNull();
+    expect(runChecks({ ...base, output: "我们今天去教堂做礼拜" }).language).toBe(false);
+    expect(runChecks({ ...base, output: "Да, конечно" }).language).toBe(false);
+    expect(runChecks({ ...base, output: "Yes." }).language).toBeNull();
   });
 
   it("matches a forbidden term as a whole word and a required one as a stem", () => {
