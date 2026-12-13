@@ -215,10 +215,10 @@ export class GeminiLiveEngine implements Engine {
     target: string,
     onMessage: (message: unknown) => void,
     onClose: (code: number, reason: string) => void,
-  ): Promise<{ socket: SocketLike; setupMs: number }> {
+  ): Promise<{ socket: SocketLike; setupMs: number; capLifted: boolean }> {
     if (!this.capRefused) {
       try {
-        return await this.connectOnce(target, true, onMessage, onClose);
+        return { ...(await this.connectOnce(target, true, onMessage, onClose)), capLifted: true };
       } catch (e) {
         // 1007 is this API refusing a setup field, and the cap lift is the only
         // optional one sent. Anything else is a real failure.
@@ -226,7 +226,7 @@ export class GeminiLiveEngine implements Engine {
         this.capRefused = true;
       }
     }
-    return this.connectOnce(target, false, onMessage, onClose);
+    return { ...(await this.connectOnce(target, false, onMessage, onClose)), capLifted: false };
   }
 
   async translate(request: TranslateRequest): Promise<TranslateResult> {
@@ -287,7 +287,7 @@ export class GeminiLiveEngine implements Engine {
       return session;
     };
 
-    const { setupMs } = await openSession();
+    const { setupMs, capLifted } = await openSession();
     try {
       streamStart = Date.now();
       for (let i = 0; i < chunks.length; i++) {
@@ -349,7 +349,8 @@ export class GeminiLiveEngine implements Engine {
         text,
         reconnects,
         closes,
-        capLifted: !this.capRefused,
+        // What THIS session was opened with, not what the engine has learned since.
+        capLifted,
       },
     };
   }

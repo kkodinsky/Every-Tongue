@@ -1,7 +1,7 @@
 /// Stage three: a report a person can read and argue with. Markdown, written
 /// from the summary and scores already on disk.
 
-import type { Interval } from "./stats";
+import { minRecordingsFor, type Interval } from "./stats";
 import { metricValue, type GroupSummary, type Metric, type Summary } from "./score";
 import type { CorpusCase, RecordScore, RunRecord } from "./types";
 
@@ -50,7 +50,9 @@ export interface ReportInput {
 }
 
 export function renderReport(input: ReportInput): string {
-  const { summary, scores, records } = input;
+  const { summary, scores } = input;
+  const left = new Set(summary.stale ?? []);
+  const records = input.records.filter((r) => !left.has(r.key));
   const out: string[] = [];
   const variants = [...new Set(summary.groups.map((g) => g.variant))];
   const pairs = [...new Set(summary.groups.map((g) => g.pair))];
@@ -74,7 +76,11 @@ export function renderReport(input: ReportInput): string {
   } else if (!summary.calibration || summary.calibration.controls === 0) {
     notes.push(
       `Judge: \`${summary.judge}\`. It was NOT checked on this run` +
-        (summary.calibration ? " (the corpus has no reference translations long enough to build controls from)" : "") +
+        (!summary.calibration
+          ? ""
+          : (summary.calibration.built ?? 0) > 0
+            ? ` (it answered none of the ${summary.calibration.built} control requests)`
+            : " (the corpus has no reference translations long enough to build controls from)") +
         "; its scores are unverified.",
     );
   } else {
@@ -97,9 +103,13 @@ export function renderReport(input: ReportInput): string {
   const minCases = Math.min(...summary.groups.filter((g) => g.pair !== "all").map((g) => g.cases));
   if (minCases < 30) {
     notes.push(
-      `The smallest language pair has ${minCases} recording(s). Under about 30, expect wide ranges and read "no significant difference" as "not enough data"` +
-        (minCases < 6 ? "; under 6, no difference of any size can be called significant" : "") +
-        ".",
+      `The smallest language pair has ${minCases} recording(s). Under about 30, expect wide ranges and read "no significant difference" as "not enough data".`,
+    );
+  }
+  if (left.size > 0) {
+    notes.push(
+      `**${left.size} translation(s) were left out** because the recording they were made from has since been replaced. ` +
+        "To put them back, run again with the same --out and the same models, languages and trials.",
     );
   }
   const interrupted = summary.groups.filter((g) => g.pair !== "all").reduce((sum, g) => sum + g.interrupted, 0);
@@ -166,7 +176,7 @@ export function renderReport(input: ReportInput): string {
           comparisons.map((c) => {
             const { delta, low, high, n, p, significant } = c.comparison;
             const verdict = !significant ? "no significant difference" : delta > 0 ? `**${c.a} better**` : `**${c.b} better**`;
-            const shown = p < 0.001 ? "<0.001" : p.toFixed(3);
+            const shown = p === undefined ? "n/a" : p < 0.001 ? "<0.001" : p.toFixed(3);
             return [HEADINGS[c.metric], c.a, c.b, `${delta.toFixed(1)} (${low.toFixed(1)} to ${high.toFixed(1)})`, String(n), shown, verdict];
           }),
         ),
@@ -174,6 +184,15 @@ export function renderReport(input: ReportInput): string {
         "p is from a paired sign-flip test, adjusted (Holm) for the other comparisons in this table. A verdict needs p under 0.05.",
         "",
       );
+      const floor = minRecordingsFor(comparisons.length);
+      const fewest = Math.min(...comparisons.map((c) => c.comparison.n));
+      if (fewest < floor) {
+        out.push(
+          `With ${comparisons.length} comparison(s) in this table, no difference of any size can reach that on fewer than ${floor} recordings. ` +
+            `This table has as few as ${fewest}: its "no significant difference" means "not enough recordings".`,
+          "",
+        );
+      }
     }
   }
 

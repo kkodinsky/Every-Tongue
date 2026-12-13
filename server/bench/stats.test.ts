@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bootstrap, compare, holm, mean, rng, signFlipP } from "./stats";
+import { bootstrap, compare, holm, mean, minRecordingsFor, rng, signFlipP } from "./stats";
 
 describe("rng", () => {
   it("repeats for a seed and differs between seeds", () => {
@@ -99,5 +99,15 @@ describe("holm", () => {
     expect(holm([0.5, 0.9])).toEqual([1, 1]);
     expect(holm([0.02])).toEqual([0.02]);
     expect(holm([])).toEqual([]);
+  });
+  it("knows how many recordings a table needs before anything in it can be significant", () => {
+    expect(minRecordingsFor(1)).toBe(6);
+    expect(minRecordingsFor(3)).toBe(7);
+    expect(minRecordingsFor(9)).toBe(9);
+    // And the arithmetic agrees with the test itself: seven one-sided recordings, three comparisons.
+    const seven = compare([9, 8, 7, 9, 8, 7, 9], [1, 2, 3, 1, 2, 3, 1])!;
+    expect(holm([seven.p, seven.p, seven.p])[0]).toBeLessThan(0.05);
+    const six = compare([9, 8, 7, 9, 8, 7], [1, 2, 3, 1, 2, 3])!;
+    expect(holm([six.p, six.p, six.p])[0]).toBeGreaterThan(0.05);
   });
 });

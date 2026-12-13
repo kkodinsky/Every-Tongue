@@ -9,9 +9,9 @@ import type { JudgeProvider } from "./judge/judge";
 import { chrfpp } from "./metrics/text";
 import { renderReport } from "./report";
 import { readRecords, run, type RunOptions } from "./run";
-import { readScores, score } from "./score";
+import { readScores, score, summarize } from "./score";
 import { toneWav, writeCorpus } from "./testing";
-import type { CorpusCase, LoadedCorpus } from "./types";
+import type { CorpusCase, LoadedCorpus, RecordScore } from "./types";
 
 const isTarget = (code: string) => ["en", "ru", "et"].includes(code);
 const names = (code: string) => ({ en: "English", ru: "Russian", et: "Estonian" })[code] ?? code;
@@ -125,12 +125,32 @@ describe("run", () => {
     // Same case id, same transcript, a different recording.
     writeFileSync(join(corpus.dir, "audio", "1.wav"), toneWav(40));
     const changed = loadCorpus(corpus.dir, isTarget);
-    await expect(score({ runDir, corpora: [changed], languageName: names })).rejects.toThrow(/2 translation\(s\) were made from recordings that have since changed/);
+    // Scoring leaves the two stale translations out, and says so, instead of scoring them against the new recording.
+    const partial = await score({ runDir, corpora: [changed], languageName: names });
+    expect(partial.stale).toHaveLength(2);
+    expect(partial.groups.find((g) => g.pair === "et→en")).toMatchObject({ records: 1, cases: 1 });
+    expect(renderReport({ summary: partial, scores: readScores(runDir), records: readRecords(runDir), cases: casesOf(changed), runDir })).toContain(
+      "**2 translation(s) were left out**",
+    );
     const relearned = changed.manifest.cases.map((c) => ({ samples: loadCaseAudio(changed, c), transcript: c.transcript, references: c.references }));
     const again = await run(options([new FakeEngine(relearned, 0.9)], { trials: 1, corpora: [changed] }));
     expect(again).toMatchObject({ planned: 4, alreadyDone: 2, stale: 2, ok: 2 });
     expect(readRecords(runDir).every((r) => r.audioHash === changed.audioHashes[r.caseId])).toBe(true);
-    await expect(score({ runDir, corpora: [changed], languageName: names })).resolves.toBeTruthy();
+    expect((await score({ runDir, corpora: [changed], languageName: names })).stale).toEqual([]);
+  });
+
+  it("still scores a directory whose stale translations are outside the run that follows", async () => {
+    const { corpus, known, runDir, options } = setup(2);
+    await run(options([new FakeEngine(known, 0.9)], { trials: 1 }));
+    writeFileSync(join(corpus.dir, "audio", "1.wav"), toneWav(40));
+    const changed = loadCorpus(corpus.dir, isTarget);
+    const relearned = changed.manifest.cases.map((c) => ({ samples: loadCaseAudio(changed, c), transcript: c.transcript, references: c.references }));
+    // English only this time: the stale Russian translation is never redone.
+    await run(options([new FakeEngine(relearned, 0.9)], { trials: 1, corpora: [changed], targets: ["en"] }));
+    const summary = await score({ runDir, corpora: [changed], languageName: names });
+    expect(summary.stale).toEqual(["fake-90|test-corpus/case-1|ru|1"]);
+    expect(summary.groups.find((g) => g.pair === "et→ru")).toMatchObject({ records: 1 });
+    expect(summary.groups.find((g) => g.pair === "et→en")).toMatchObject({ records: 2 });
   });
 
   it("keeps a session the server hung up on, says so, and replaces it only when asked", async () => {
@@ -152,6 +172,22 @@ describe("run", () => {
     expect(await run(options([cut], { trials: 1 }))).toMatchObject({ alreadyDone: 4, ok: 0 });
     expect(await run(options([cut], { trials: 1, redoInterrupted: true }))).toMatchObject({ alreadyDone: 2, ok: 2 });
     expect(readRecords(runDir).every((r) => r.timing!.reconnects === 0)).toBe(true);
+  });
+
+  it("keeps an interrupted translation when its redo cannot run at all", async () => {
+    const { known, runDir, options } = setup(1);
+    const cut = new FakeEngine(known, 0.9);
+    const translate = cut.translate.bind(cut);
+    cut.translate = async (request) => {
+      const result = await translate(request);
+      return { ...result, timing: { ...result.timing, reconnects: 1, closes: ["1011 at 0.2s"] } };
+    };
+    const one = { trials: 1, targets: ["en"], concurrency: 1 };
+    await run(options([cut], one));
+    const dead = await run(options([new FakeEngine(known, 0.9, 9)], { ...one, redoInterrupted: true }));
+    expect(dead).toMatchObject({ ok: 0, failed: 1 });
+    expect(readRecords(runDir)).toHaveLength(1);
+    expect(readRecords(runDir)[0]).toMatchObject({ status: "ok" });
   });
 
   it("refuses a count that is not a whole number", async () => {
@@ -193,6 +229,25 @@ describe("score and report", () => {
     expect(report).toContain("**fake-90 better**");
     expect(report).toContain("The smallest language pair has 12 recording(s)");
     expect(report).toContain("## Worst translations, by chrF++");
+  });
+
+  it("does not reward a variant for failing on the harder language", () => {
+    // A and B score the same everywhere: 80 into English, 40 into Russian. A's Russian session failed on every recording.
+    const base = { corpus: "c", sourceLang: "et", trial: 1, sourceErrorRate: null, termRecall: null, lengthRatio: null, timing: null, judge: null, mqm: null };
+    const scores: RecordScore[] = [];
+    for (let i = 0; i < 8; i++) {
+      for (const variant of ["a", "b"]) {
+        for (const target of ["en", "ru"]) {
+          const failed = variant === "a" && target === "ru";
+          scores.push({ ...base, key: `${variant}|c/${i}|${target}|1`, variant, caseId: String(i), target, status: failed ? "failed" : "ok", chrf: failed ? null : target === "en" ? 80 + i : 40 + i });
+        }
+      }
+    }
+    const summary = summarize(scores, { judge: null, calibration: null, judgeFailures: 0 });
+    const all = summary.comparisons.find((c) => c.pair === "all" && c.metric === "chrf")!;
+    expect(all.comparison.n).toBe(8);
+    expect(all.comparison.delta).toBe(0);
+    expect(all.comparison.significant).toBe(false);
   });
 
   it("does not call two runs of the same engine different", async () => {
@@ -237,6 +292,20 @@ describe("score and report", () => {
     const report = renderReport({ summary, scores: readScores(runDir), records: readRecords(runDir), cases: casesOf(corpus), runDir });
     expect(report).toContain("The judge FAILED its checks");
 
+    // A judge that errors on every control was asked and did not answer: that is not "no controls could be built".
+    const mute: JudgeProvider = {
+      id: "test:mute",
+      complete: async (_system, user) => {
+        if (!user.includes("<reference_translation")) throw new Error("rate limited");
+        return JSON.stringify({ adequacy: 80, fluency: 80, errors: [], summary: "fine" });
+      },
+    };
+    const unchecked = await score({ runDir, corpora: [corpus], judge: mute, controls: 4, judgeRetryDelayMs: 0, languageName: names });
+    expect(unchecked.calibration).toMatchObject({ controls: 0, built: 12, trusted: false });
+    expect(renderReport({ summary: unchecked, scores: readScores(runDir), records: readRecords(runDir), cases: casesOf(corpus), runDir })).toContain(
+      "it answered none of the 12 control requests",
+    );
+
     const broken: JudgeProvider = { id: "test:broken", complete: async () => "not json" };
     const none = await score({ runDir, corpora: [corpus], judge: broken, controls: 0, judgeRetryDelayMs: 0, languageName: names });
     expect(none.judgeFailures).toBe(16);
@@ -255,6 +324,12 @@ describe("score and report", () => {
     expect(all("silent")).toMatchObject({ records: 8, failed: 0, empty: 8 });
     expect(all("silent").metrics.chrf!.mean).toBe(0);
     expect(all("fake-90")).toMatchObject({ records: 8, failed: 3, empty: 0, cases: 4 });
+    // Against the silent variant, a recording counts only through the targets BOTH got through.
+    const versus = summary.comparisons.find((c) => c.pair === "all" && c.metric === "chrf")!;
+    const en = summary.comparisons.find((c) => c.pair === "et→en" && c.metric === "chrf")!;
+    const ru = summary.comparisons.find((c) => c.pair === "et→ru" && c.metric === "chrf")!;
+    expect(en.comparison.n + ru.comparison.n).toBe(5);
+    expect(versus.comparison.n).toBeLessThanOrEqual(4);
     expect(summary.groups.filter((g) => g.variant === "fake-90" && g.pair !== "all").reduce((n, g) => n + g.metrics.chrf!.n, 0)).toBe(5);
     const report = renderReport({ summary, scores: readScores(runDir), records: readRecords(runDir), cases: casesOf(corpus), runDir });
     expect(report).toContain("## Sessions that could not run");

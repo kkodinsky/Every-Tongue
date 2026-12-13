@@ -87,6 +87,9 @@ export interface Calibration {
   passUnrelated: number | null;
   passTruncated: number | null;
   controls: number;
+  /// Controls that were built and put to the judge. More than `controls` when
+  /// the judge failed to answer some.
+  built: number;
   /// All three kinds were tested and each passed at least nine times in ten.
   /// False when there was nothing to test with: see `controls`.
   trusted: boolean;
@@ -96,7 +99,7 @@ export const REFERENCE_FLOOR = 85;
 export const UNRELATED_CEILING = 30;
 export const TRUNCATION_DROP = 15;
 
-export function calibrate(judgeId: string, results: readonly ControlResult[]): Calibration {
+export function calibrate(judgeId: string, results: readonly ControlResult[], built = results.length): Calibration {
   const adequacy = (kind: ControlKind) => results.filter((r) => r.control.kind === kind).map((r) => r.judgement.adequacy);
   const avg = (values: number[]) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : null);
   const share = (flags: boolean[]) => (flags.length ? flags.filter(Boolean).length / flags.length : null);
@@ -121,6 +124,7 @@ export function calibrate(judgeId: string, results: readonly ControlResult[]): C
     passUnrelated,
     passTruncated,
     controls: results.length,
+    built,
     trusted: tested.length === 3 && tested.every((p) => p >= 0.9),
   };
 }

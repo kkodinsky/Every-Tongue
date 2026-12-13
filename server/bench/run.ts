@@ -237,12 +237,16 @@ export async function run(options: RunOptions): Promise<RunSummary> {
         }
       }
       record ??= { ...base, status: "failed", attempts: options.attempts, error: lastError, inputText: "", outputText: "", timing: null };
-      appendFileSync(recordsPath, `${JSON.stringify(record)}\n`);
+      // A redo that could not run must not cost the translation it was meant
+      // to improve on: an interrupted one that exists beats a failed one.
+      const kept = earlier.get(task.key);
+      const keepEarlier = record.status === "failed" && !!kept && kept.status === "ok" && kept.audioHash === base.audioHash;
+      if (!keepEarlier) appendFileSync(recordsPath, `${JSON.stringify(record)}\n`);
       if (record.status === "ok") ok += 1;
       else failed += 1;
       const note =
         record.status === "failed"
-          ? `: ${lastError}`
+          ? `: ${lastError}${keepEarlier ? " (the earlier translation is kept)" : ""}`
           : record.outputText === ""
             ? " (no translation came back)"
             : wasInterrupted(record)

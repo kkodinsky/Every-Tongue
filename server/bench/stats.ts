@@ -112,6 +112,16 @@ export function signFlipP(diffs: readonly number[], seed = 1): number {
   return (extreme + 1) / (draws + 1);
 }
 
+/// The fewest recordings at which a sign-flip test can reach significance when
+/// `family` comparisons are adjusted together. The smallest p it can give is
+/// 2 / 2^n (every difference the same sign), times the family. One comparison
+/// needs 6 recordings, three need 7, nine need 9.
+export function minRecordingsFor(family: number): number {
+  let n = 1;
+  while ((Math.max(1, family) * 2) / 2 ** n >= ALPHA) n += 1;
+  return n;
+}
+
 /// Holm's correction: p-values adjusted for having been tested together, in
 /// the order given. Testing three metrics for each pair of models and calling
 /// any hit a finding is three chances at a false one; this takes them back.

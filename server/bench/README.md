@@ -63,14 +63,18 @@ For every recording, target language, model and trial:
 Every mean comes with a 95% bootstrap interval over recordings. Every pair of
 variants is compared on the recordings both translated. The size of the gap is
 shown with a bootstrap interval; whether it is real is decided by a paired
-sign-flip test, corrected (Holm) for the three measures compared side by side.
-The report prints the p-value and says "no significant difference" at 0.05 or
-above. Below six recordings no difference can be called significant, however
-one-sided it looks.
+sign-flip test, corrected (Holm) for every comparison in the same table: each
+pair of variants on each of meaning, MQM and chrF++. The report prints the
+p-value and says "no significant difference" at 0.05 or above. A small corpus
+cannot produce a verdict at all, however one-sided it looks: one comparison
+needs at least 6 recordings, the three of a judged two-model run need 7, and
+the report says so when a table is under its minimum.
 
 In the row for all languages together, the unit is still the recording: its
 scores in each language are averaged first, so 50 recordings in two languages
-count as 50, not 100.
+count as 50, not 100. Two variants are compared there only on the recordings
+and languages both got through, so failing on the harder language does not
+flatter a model.
 
 ## Why it is built this way
 
@@ -102,7 +106,8 @@ numbers. A session that ran and said nothing is a result: it scores zero on
 every quality measure, MQM included. A session the server hung up on part-way
 is also a result, and is scored as it came out; the report counts those per
 variant, and `--redo-interrupted` replaces them if you judge the hang-ups to be
-the vendor's bad hour and not the model.
+the vendor's bad hour and not the model. (A warning from the server that it is
+about to close counts as an interruption too.)
 
 **Running and scoring are separate.** `run` writes one line per translation to
 `records.jsonl` as it finishes, and can be resumed or extended by running it
@@ -110,8 +115,9 @@ again with the same `--out`. `score` reads those records and costs nothing but
 the judge, whose verdicts are cached by content in `judgements.jsonl`.
 
 Each record carries a fingerprint of the recording it was made from. Replace a
-recording and the next `run` redoes its translations; `score` refuses to score
-an old translation against the new recording's transcript.
+recording and the next `run` redoes its translations. Any that run does not
+cover (another language, a model no longer listed) are left out of scoring,
+and the report says how many.
 
 **The judge is blind and is itself tested.** It never sees which model produced
 a translation. On every scoring run it is also given controls built from the

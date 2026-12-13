@@ -83,6 +83,9 @@ export interface Summary {
   calibration: Calibration | null;
   /// Translations the judge could not give a verdict on.
   judgeFailures: number;
+  /// Keys of translations left out because the recording they were made from
+  /// has since been replaced in the corpus.
+  stale: string[];
   groups: GroupSummary[];
   comparisons: PairwiseSummary[];
   /// variant → error category → count by severity.
@@ -98,18 +101,32 @@ function unit(score: RecordScore, pair: string): string {
   return pair === "all" ? `${score.corpus}/${score.caseId}` : `${score.corpus}/${score.caseId}|${score.target}`;
 }
 
-/// Per unit, the mean of its trials (and, across pairs, of its targets). The
-/// unit is what everything after this is computed over; see stats.ts for why.
-function perCase(scores: readonly RecordScore[], metric: Metric, pair: string): Map<string, number> {
+/// Per recording and target, the mean of its trials.
+function perTarget(scores: readonly RecordScore[], metric: Metric): Map<string, number> {
   const byCase = new Map<string, number[]>();
   for (const score of scores) {
     if (score.status !== "ok") continue;
     const value = metricValue(score, metric);
     if (value === null) continue;
-    const id = unit(score, pair);
+    const id = `${score.corpus}/${score.caseId}|${score.target}`;
     byCase.set(id, [...(byCase.get(id) ?? []), value]);
   }
   return new Map([...byCase].map(([id, values]) => [id, mean(values)]));
+}
+
+/// Per unit: within a pair that is `perTarget` as it stands; across pairs, the
+/// mean over a recording's targets. `only` limits it to the recording-and-
+/// target entries named, which is how a comparison keeps to what BOTH variants
+/// translated: a variant whose Russian session failed must not be compared on
+/// its English score alone against the other's average of both.
+function perCase(values: ReadonlyMap<string, number>, pair: string, only?: ReadonlySet<string>): Map<string, number> {
+  const byUnit = new Map<string, number[]>();
+  for (const [id, value] of values) {
+    if (only && !only.has(id)) continue;
+    const key = pair === "all" ? id.slice(0, id.lastIndexOf("|")) : id;
+    byUnit.set(key, [...(byUnit.get(key) ?? []), value]);
+  }
+  return new Map([...byUnit].map(([id, list]) => [id, mean(list)]));
 }
 
 function spread(scores: readonly RecordScore[], metric: Metric): number | null {
@@ -126,7 +143,7 @@ function spread(scores: readonly RecordScore[], metric: Metric): number | null {
 
 export function summarize(
   scores: readonly RecordScore[],
-  extra: Pick<Summary, "judge" | "calibration" | "judgeFailures">,
+  extra: Pick<Summary, "judge" | "calibration" | "judgeFailures"> & { stale?: string[] },
   records: readonly RunRecord[] = [],
 ): Summary {
   const variants = [...new Set(scores.map((s) => s.variant))].sort();
@@ -143,7 +160,7 @@ export function summarize(
       const own = inPair.filter((s) => s.variant === variant);
       if (own.length === 0) continue;
       const metrics = {} as Record<Metric, Interval | null>;
-      for (const metric of METRICS) metrics[metric] = bootstrap([...perCase(own, metric, pair).values()]);
+      for (const metric of METRICS) metrics[metric] = bootstrap([...perCase(perTarget(own, metric), pair).values()]);
       groups.push({
         variant,
         pair,
@@ -160,11 +177,15 @@ export function summarize(
     for (let i = 0; i < variants.length; i++) {
       for (let j = i + 1; j < variants.length; j++) {
         for (const metric of COMPARED) {
-          const a = perCase(inPair.filter((s) => s.variant === variants[i]), metric, pair);
-          const b = perCase(inPair.filter((s) => s.variant === variants[j]), metric, pair);
-          // Only the cases both translated: anything else compares one model's
-          // easy recordings with the other's hard ones.
-          const shared = [...a.keys()].filter((id) => b.has(id)).sort();
+          const allA = perTarget(inPair.filter((s) => s.variant === variants[i]), metric);
+          const allB = perTarget(inPair.filter((s) => s.variant === variants[j]), metric);
+          // Only what both translated, recording by recording and target by
+          // target: anything else compares one model's easy material with the
+          // other's hard material.
+          const both = new Set([...allA.keys()].filter((id) => allB.has(id)));
+          const a = perCase(allA, pair, both);
+          const b = perCase(allB, pair, both);
+          const shared = [...a.keys()].sort();
           const comparison = compare(shared.map((id) => a.get(id)!), shared.map((id) => b.get(id)!));
           if (comparison) inThisPair.push({ pair, metric, a: variants[i]!, b: variants[j]!, comparison });
         }
@@ -188,7 +209,7 @@ export function summarize(
       counts[error.severity] += 1;
     }
   }
-  return { scoredAt: new Date().toISOString(), ...extra, groups, comparisons, errors };
+  return { scoredAt: new Date().toISOString(), ...extra, stale: extra.stale ?? [], groups, comparisons, errors };
 }
 
 /// The text metrics for one record. Pure: the judge is added by `score`.
@@ -253,8 +274,8 @@ async function pool<T>(items: readonly T[], size: number, work: (item: T) => Pro
 
 export async function score(options: ScoreOptions): Promise<Summary> {
   const log = options.log ?? (() => {});
-  const records = readRecords(options.runDir);
-  if (records.length === 0) throw new Error(`${options.runDir} has no records yet`);
+  const everything = readRecords(options.runDir);
+  if (everything.length === 0) throw new Error(`${options.runDir} has no records yet`);
 
   const cases = new Map<string, CorpusCase>();
   const audioHashes = new Map<string, string>();
@@ -267,14 +288,19 @@ export async function score(options: ScoreOptions): Promise<Summary> {
   const scores: RecordScore[] = [];
   const tasks = new Map<string, JudgeTask>();
   // A translation of a recording that has since been replaced would be scored
-  // against a transcript of something else. Refuse, and say how to fix it.
-  const stale = records.filter((r) => r.status === "ok" && audioHashes.has(`${r.corpus}/${r.caseId}`) && audioHashes.get(`${r.corpus}/${r.caseId}`) !== r.audioHash);
+  // against a transcript of something else. Leave those out, loudly: refusing
+  // to score at all would strand a directory whose stale records belong to a
+  // language, a model or a trial that nobody is running any more.
+  const isStale = (r: RunRecord) => r.status === "ok" && audioHashes.has(`${r.corpus}/${r.caseId}`) && audioHashes.get(`${r.corpus}/${r.caseId}`) !== r.audioHash;
+  const stale = everything.filter(isStale).map((r) => r.key);
+  const records = everything.filter((r) => !isStale(r));
   if (stale.length > 0) {
-    throw new Error(
-      `${stale.length} translation(s) were made from recordings that have since changed (first: ${stale[0]!.key}). ` +
-        `Run the same \`run\` command again with --out ${options.runDir} to redo them, then score.`,
+    log(
+      `LEFT OUT: ${stale.length} translation(s) made from recordings that have since changed (first: ${stale[0]}). ` +
+        `To put them back, run again with the same --out and the same models, languages and trials.`,
     );
   }
+  if (records.length === 0) throw new Error(`every translation in ${options.runDir} is of a recording that has since changed; run again to redo them`);
   for (const record of records) {
     const testCase = cases.get(`${record.corpus}/${record.caseId}`);
     if (!testCase) throw new Error(`record ${record.key} is for a case that is not in the corpora given`);
@@ -356,18 +382,19 @@ export async function score(options: ScoreOptions): Promise<Summary> {
         sources.push({ caseKey, task });
       }
       const results: ControlResult[] = [];
-      await pool(buildControls(sources, wanted), size, async (control) => {
+      const built = buildControls(sources, wanted);
+      await pool(built, size, async (control) => {
         try {
           results.push({ control, judgement: await verdict(control.task) });
         } catch (e) {
           log(`judge failed on a ${control.kind} control: ${(e as Error).message}`);
         }
       });
-      calibration = calibrate(provider.id, results);
+      calibration = calibrate(provider.id, results, built.length);
     }
   }
 
-  const summary = summarize(scores, { judge: provider?.id ?? null, calibration, judgeFailures }, records);
+  const summary = summarize(scores, { judge: provider?.id ?? null, calibration, judgeFailures, stale }, records);
   writeFileSync(join(options.runDir, "scores.jsonl"), scores.map((s) => JSON.stringify(s)).join("\n") + "\n");
   writeFileSync(join(options.runDir, "summary.json"), JSON.stringify(summary, null, 2));
   return summary;
