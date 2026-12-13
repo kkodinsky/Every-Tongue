@@ -439,7 +439,7 @@ describe("POST /api/signal", () => {
       [{ code: "ru", name: "x".repeat(49) }],
       // One past MAX_FEEDS, which bounds the whole menu (running feeds plus the
       // ones the console would start on request) rather than what is live.
-      Array.from({ length: 25 }, () => ({ code: "ru", name: "Russian" })),
+      Array.from({ length: 97 }, () => ({ code: "ru", name: "Russian" })),
       // A flag that is neither absent nor a boolean. The phone renders this
       // list, and the only thing standing behind it is knowledge of a room code.
       [{ code: "ru", name: "Russian", onDemand: "yes" }],

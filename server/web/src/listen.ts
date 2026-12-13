@@ -31,6 +31,7 @@ import { CAPTION_CHANNEL, ROOM_FULL_ANSWER } from "./channel/listenerBroadcast";
 import { isNearBottom, parseCaptionMessage, TranscriptStore } from "./lib/captionSync";
 import {
   baseLanguage,
+  languageDirection,
   canonicalLanguage,
   nativeLanguageName,
   stringsFor,
@@ -244,6 +245,7 @@ function applyLanguage(code: string): void {
   // page left tagged English was read aloud in an English voice, which is the
   // one reader this surface most needs to get right.
   document.documentElement.lang = baseLanguage(code) || "en";
+  document.documentElement.dir = languageDirection(code);
 
   greetingEl.textContent = strings.greeting;
   const others = ["Welcome", "Tere tulemast", "Добро пожаловать"].filter(

@@ -60,8 +60,9 @@ export function geminiTokenWsUrl(token: string): string {
 export const GEMINI_INPUT_RATE = 16000;
 export const GEMINI_OUTPUT_RATE = 24000;
 
-/// Every language this console can speak. The model advertises 70+; this is the
-/// subset the LISTENER PAGE can also write itself in (lib/listenerStrings.ts),
+/// Every language this console can speak: Gemini 4 Live Translate's supported
+/// list (76 languages since 2026-12-13), each one also a language the LISTENER
+/// PAGE can write itself in (lib/listenerStrings.ts),
 /// and that is the boundary on purpose — a translation delivered inside a page
 /// the listener cannot read fails the one person the product exists for.
 /// listenerStrings.test.ts holds the two sets together in both directions, so
@@ -102,6 +103,65 @@ export const GEMINI_TARGETS: readonly Language[] = [
   { code: "hi", name: "Hindi" },
   { code: "id", name: "Indonesian" },
   { code: "vi", name: "Vietnamese" },
+  // Added 2026-12-13: the rest of Gemini 4 Live Translate's supported list,
+  // alphabetical by English name. Chinese (Traditional) and Portuguese
+  // (Portugal) are not separate entries yet: the listener page keys its text
+  // by base language, so they would share zh and pt.
+  { code: "af", name: "Afrikaans" },
+  { code: "ak", name: "Akan" },
+  { code: "sq", name: "Albanian" },
+  { code: "am", name: "Amharic" },
+  { code: "ar", name: "Arabic" },
+  { code: "hy", name: "Armenian" },
+  { code: "az", name: "Azerbaijani" },
+  { code: "eu", name: "Basque" },
+  { code: "be", name: "Belarusian" },
+  { code: "bn", name: "Bengali" },
+  { code: "bg", name: "Bulgarian" },
+  { code: "my", name: "Burmese" },
+  { code: "ca", name: "Catalan" },
+  { code: "hr", name: "Croatian" },
+  { code: "cs", name: "Czech" },
+  { code: "nl", name: "Dutch" },
+  { code: "fil", name: "Filipino" },
+  { code: "gl", name: "Galician" },
+  { code: "ka", name: "Georgian" },
+  { code: "el", name: "Greek" },
+  { code: "gu", name: "Gujarati" },
+  { code: "ha", name: "Hausa" },
+  { code: "he", name: "Hebrew" },
+  { code: "hu", name: "Hungarian" },
+  { code: "is", name: "Icelandic" },
+  { code: "jv", name: "Javanese" },
+  { code: "kn", name: "Kannada" },
+  { code: "kk", name: "Kazakh" },
+  { code: "km", name: "Khmer" },
+  { code: "rw", name: "Kinyarwanda" },
+  { code: "lo", name: "Lao" },
+  { code: "mk", name: "Macedonian" },
+  { code: "ms", name: "Malay" },
+  { code: "ml", name: "Malayalam" },
+  { code: "mr", name: "Marathi" },
+  { code: "mn", name: "Mongolian" },
+  { code: "ne", name: "Nepali" },
+  { code: "fa", name: "Persian" },
+  { code: "pl", name: "Polish" },
+  { code: "pa", name: "Punjabi" },
+  { code: "ro", name: "Romanian" },
+  { code: "sr", name: "Serbian" },
+  { code: "sd", name: "Sindhi" },
+  { code: "si", name: "Sinhala" },
+  { code: "sk", name: "Slovak" },
+  { code: "sl", name: "Slovenian" },
+  { code: "su", name: "Sundanese" },
+  { code: "sw", name: "Swahili" },
+  { code: "ta", name: "Tamil" },
+  { code: "te", name: "Telugu" },
+  { code: "th", name: "Thai" },
+  { code: "tr", name: "Turkish" },
+  { code: "ur", name: "Urdu" },
+  { code: "uz", name: "Uzbek" },
+  { code: "zu", name: "Zulu" },
 ];
 
 export function geminiTargetName(code: string): string {

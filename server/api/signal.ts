@@ -151,16 +151,23 @@ const OFFER_MAX_AGE_MS = OFFER_MAX_AGE_S * 1000;
 /// SLOT_COUNT was 2. Since 2026-08-30 it is the whole MENU: the running feeds
 /// plus every language the console would START on request (each entry flagged
 /// `onDemand`), which is bounded by the set the listener page can both speak and
-/// write itself in — 21 today. 24 leaves room for a few more translated pages
+/// write itself in — 76 since 2026-12-13 (it was 21, with a cap of 24). 96
+/// leaves room for Chinese (Traditional), Portuguese (Portugal) and a few more
 /// without a server change, and is still nowhere near enough for anyone to use a
-/// room key as free storage: 24 entries of a 8-char code and a 48-char name is
-/// under 2 KB, expiring in three minutes.
+/// room key as free storage: 96 entries of an 8-char code and a 48-char name is
+/// under 6 KB, expiring in three minutes.
+///
+/// The bandwidth this costs is the menu read, not the write. A phone waiting on
+/// a printed QR polls `feeds` every 5s; fifty of them reading a ~4 KB menu is
+/// about 2.4 MB a minute before anyone joins, against the ~0.7 MB the 21-entry
+/// menu cost. Nothing here rate-limits by bytes, so this is a cost and not a
+/// failure.
 ///
 /// Raising this does NOT raise what a console will actually run. The number of
 /// simultaneous sessions is the operator's own ceiling in Settings, applied on
 /// the console where the API key lives; this only bounds what may be written
 /// into a room.
-const MAX_FEEDS = 24;
+const MAX_FEEDS = 96;
 /// A display name is a language written out ("Estonian"), not a sentence.
 const MAX_FEED_NAME = 48;
 

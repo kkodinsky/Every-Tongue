@@ -3,6 +3,7 @@ import {
   baseLanguage,
   canonicalLanguage,
   hasStringsFor,
+  languageDirection,
   localizedLanguages,
   nativeLanguageName,
   stringsFor,
@@ -96,5 +97,23 @@ describe("listener strings", () => {
     expect(stringsFor("en").langNoteMany(3)).toBe("This event is in 3 languages.");
     expect(stringsFor("et").langNoteOne("Eesti keel")).toContain("Eesti keel");
     expect(stringsFor("ru").langNoteMany(2)).toContain("2");
+  });
+
+  // An Arabic or Hebrew page laid out left to right puts the buttons on the
+  // wrong side and reads its punctuation backwards.
+  it("lays right-to-left scripts out right to left", () => {
+    for (const code of ["ar", "he", "fa", "ur", "sd", "ar-EG"]) {
+      expect(languageDirection(code), code).toBe("rtl");
+    }
+    for (const code of ["en", "pl", "nl", "zh", "hi"]) {
+      expect(languageDirection(code), code).toBe("ltr");
+    }
+  });
+
+  it("speaks Polish, Dutch and Arabic among the 2026-12-13 additions", () => {
+    expect(stringsFor("pl").joinButton).not.toBe("Start listening");
+    expect(stringsFor("nl-NL").joinButton).not.toBe("Start listening");
+    expect(nativeLanguageName("ar", "Arabic")).toBe("العربية");
+    expect(BROADCASTABLE.length).toBe(76);
   });
 });
