@@ -565,7 +565,7 @@ marquee are gone. Below the fold: single-shot scroll reveals (`[data-reveal]`)
 introduce a 3-node technical **signal path**
 schematic connected by illuminated socket-to-socket patch buses with inline
 protocol pills and gradient signal pulses (`Aux send in → One stream per
-language → Back to the desk, out to phones`); an **interactive 21-language matrix** previewing exact localized `/listen`
+language → Back to the desk, out to phones`); an **interactive list of all 76 listener languages** (compact native-name chips, four rows plus "Show all 76" on phones, right-to-left preview for Arabic, Hebrew, Persian, Urdu and Sindhi) previewing exact localized `/listen`
 strings (`listenerStrings.ts`); a 5-tile room bento (shared-clock `SILENT`
 fault, scannable `/listen` QR, expandable multi-channel feed routing, dual
 `event.md` / `church.md` glossary tabs, and an authentic iPad remote card);

@@ -780,7 +780,7 @@
       }
 
 
-      /* Section 3: Interactive 21-Language Matrix */
+      /* Section 3: every listener language, as a compact list */
       .lang-preview {
         display: flex;
         align-items: center;
@@ -825,31 +825,50 @@
       }
 
       .lang-grid {
-        display: grid;
-        grid-template-columns: repeat(7, minmax(0, 1fr));
-        gap: 9px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
       }
       .lang-btn {
-        display: grid;
-        gap: 5px;
-        align-content: space-between;
-        padding: 11px 13px;
-        text-align: left;
+        padding: 7px 12px;
         border: 1px solid var(--line);
-        border-radius: 11px;
+        border-radius: 999px;
         background: var(--card);
+        color: var(--ink-2);
+        font: 500 15px/1.2 var(--serif);
+        font-optical-sizing: auto;
+        white-space: nowrap;
         cursor: pointer;
-        transition: border-color 140ms var(--ease), background-color 140ms var(--ease), transform 70ms var(--ease);
+        transition: border-color 140ms var(--ease), background-color 140ms var(--ease), color 140ms var(--ease), transform 70ms var(--ease);
       }
-      .lang-btn:hover { border-color: var(--line-3); background: var(--card-2); }
-      .lang-btn:active { transform: scale(0.98); }
+      .lang-more { display: none; }
+      @media (max-width: 640px) {
+        /* Four rows on a phone; the rest behind one tap. */
+        .lang-grid:not(.is-open) {
+          max-height: 168px;
+          overflow: hidden;
+          mask-image: linear-gradient(180deg, #000 70%, transparent);
+          -webkit-mask-image: linear-gradient(180deg, #000 70%, transparent);
+        }
+        .lang-more {
+          display: block;
+          margin: 10px auto 0;
+          padding: 9px 16px;
+          border: 1px solid var(--line-2);
+          border-radius: 999px;
+          background: var(--card);
+          color: var(--ink);
+          font: 600 14px/1 var(--sans);
+          cursor: pointer;
+        }
+      }
+      .lang-btn:hover { border-color: var(--line-3); background: var(--card-2); color: var(--ink); }
+      .lang-btn:active { transform: scale(0.97); }
       .lang-btn[aria-pressed="true"] {
         border-color: rgba(228, 87, 46, 0.65);
         background: linear-gradient(180deg, rgba(228, 87, 46, 0.1), var(--card));
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+        color: var(--ink);
       }
-      .lang-btn small { font: 500 11.5px/1.2 var(--sans); color: var(--dim-text); }
-      .lang-btn span { font: 500 17.5px/1.2 var(--serif); font-optical-sizing: auto; color: var(--ink); overflow-wrap: anywhere; }
 
       /* Section 4: Bento */
       .bento { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
@@ -1091,7 +1110,6 @@
 
       /* Responsive */
       @media (max-width: 1080px) {
-        .lang-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
       }
       @media (max-width: 1020px) {
         .stage-grid { grid-template-columns: minmax(0, 1fr); }
@@ -1148,7 +1166,6 @@
         .rail { padding: 16px; grid-template-columns: minmax(0, 1fr); }
         .transport-deco { display: none; }
         .clock { font-size: 28px; }
-        .lang-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .bento { grid-template-columns: minmax(0, 1fr); }
         .t-tall, .t-third { grid-column: 1 / -1; }
         .row { grid-template-columns: 56px minmax(0, 1fr) 46px; gap: 6px; }
@@ -1387,11 +1404,11 @@
       <section class="section" id="languages" aria-labelledby="langs-title">
         <div class="wrap">
           <div class="head" data-reveal>
-            <h2 id="langs-title">21 languages, each with its own listener page.</h2>
+            <h2 id="langs-title">76 languages, each with its own listener page.</h2>
             <p>Tap one to see what a listener gets. Phones can ask for other languages if you allow it.</p>
           </div>
 
-          <div class="lang-preview" data-reveal aria-live="polite">
+          <div class="lang-preview" id="lang-preview" data-reveal aria-live="polite">
             <div class="lp-left">
               <div class="lp-meta"><b id="lp-code">en</b><span id="lp-name">English</span></div>
               <div class="lp-greeting" id="lp-greeting" lang="en">Welcome</div>
@@ -1403,28 +1420,84 @@
           </div>
 
           <div class="lang-grid" id="lang-grid" data-reveal style="--stagger: 60ms">
-            <button class="lang-btn" type="button" data-code="en" aria-pressed="true"><small>English</small><span>Welcome</span></button>
-            <button class="lang-btn" type="button" data-code="et" aria-pressed="false"><small>Eesti keel</small><span lang="et">Tere tulemast</span></button>
-            <button class="lang-btn" type="button" data-code="ru" aria-pressed="false"><small>Русский</small><span lang="ru">Добро пожаловать</span></button>
-            <button class="lang-btn" type="button" data-code="uk" aria-pressed="false"><small>Українська</small><span lang="uk">Ласкаво просимо</span></button>
-            <button class="lang-btn" type="button" data-code="lv" aria-pressed="false"><small>Latviešu</small><span lang="lv">Laipni lūdzam</span></button>
-            <button class="lang-btn" type="button" data-code="lt" aria-pressed="false"><small>Lietuvių</small><span lang="lt">Sveiki atvykę</span></button>
-            <button class="lang-btn" type="button" data-code="fi" aria-pressed="false"><small>Suomi</small><span lang="fi">Tervetuloa</span></button>
-            <button class="lang-btn" type="button" data-code="sv" aria-pressed="false"><small>Svenska</small><span lang="sv">Välkommen</span></button>
-            <button class="lang-btn" type="button" data-code="no" aria-pressed="false"><small>Norsk</small><span lang="no">Velkommen</span></button>
-            <button class="lang-btn" type="button" data-code="da" aria-pressed="false"><small>Dansk</small><span lang="da">Velkommen</span></button>
-            <button class="lang-btn" type="button" data-code="de" aria-pressed="false"><small>Deutsch</small><span lang="de">Willkommen</span></button>
-            <button class="lang-btn" type="button" data-code="es" aria-pressed="false"><small>Español</small><span lang="es">Bienvenido</span></button>
-            <button class="lang-btn" type="button" data-code="pt" aria-pressed="false"><small>Português</small><span lang="pt">Bem-vindo</span></button>
-            <button class="lang-btn" type="button" data-code="fr" aria-pressed="false"><small>Français</small><span lang="fr">Bienvenue</span></button>
-            <button class="lang-btn" type="button" data-code="it" aria-pressed="false"><small>Italiano</small><span lang="it">Benvenuto</span></button>
-            <button class="lang-btn" type="button" data-code="zh" aria-pressed="false"><small>中文</small><span lang="zh">欢迎</span></button>
-            <button class="lang-btn" type="button" data-code="ja" aria-pressed="false"><small>日本語</small><span lang="ja">ようこそ</span></button>
-            <button class="lang-btn" type="button" data-code="ko" aria-pressed="false"><small>한국어</small><span lang="ko">환영합니다</span></button>
-            <button class="lang-btn" type="button" data-code="hi" aria-pressed="false"><small>हिन्दी</small><span lang="hi">स्वागत है</span></button>
-            <button class="lang-btn" type="button" data-code="id" aria-pressed="false"><small>Bahasa Indonesia</small><span lang="id">Selamat datang</span></button>
-            <button class="lang-btn" type="button" data-code="vi" aria-pressed="false"><small>Tiếng Việt</small><span lang="vi">Chào mừng</span></button>
+            <button class="lang-btn" type="button" data-code="af" aria-pressed="false" title="Afrikaans" lang="af">Afrikaans</button>
+            <button class="lang-btn" type="button" data-code="ak" aria-pressed="false" title="Akan" lang="ak">Akan</button>
+            <button class="lang-btn" type="button" data-code="sq" aria-pressed="false" title="Albanian" lang="sq">Shqip</button>
+            <button class="lang-btn" type="button" data-code="am" aria-pressed="false" title="Amharic" lang="am">አማርኛ</button>
+            <button class="lang-btn" type="button" data-code="ar" aria-pressed="false" title="Arabic" lang="ar" dir="rtl">العربية</button>
+            <button class="lang-btn" type="button" data-code="hy" aria-pressed="false" title="Armenian" lang="hy">Հայերեն</button>
+            <button class="lang-btn" type="button" data-code="az" aria-pressed="false" title="Azerbaijani" lang="az">Azərbaycanca</button>
+            <button class="lang-btn" type="button" data-code="eu" aria-pressed="false" title="Basque" lang="eu">Euskara</button>
+            <button class="lang-btn" type="button" data-code="be" aria-pressed="false" title="Belarusian" lang="be">Беларуская</button>
+            <button class="lang-btn" type="button" data-code="bn" aria-pressed="false" title="Bengali" lang="bn">বাংলা</button>
+            <button class="lang-btn" type="button" data-code="bg" aria-pressed="false" title="Bulgarian" lang="bg">Български</button>
+            <button class="lang-btn" type="button" data-code="my" aria-pressed="false" title="Burmese" lang="my">မြန်မာ</button>
+            <button class="lang-btn" type="button" data-code="ca" aria-pressed="false" title="Catalan" lang="ca">Català</button>
+            <button class="lang-btn" type="button" data-code="zh" aria-pressed="false" title="Chinese" lang="zh">中文</button>
+            <button class="lang-btn" type="button" data-code="hr" aria-pressed="false" title="Croatian" lang="hr">Hrvatski</button>
+            <button class="lang-btn" type="button" data-code="cs" aria-pressed="false" title="Czech" lang="cs">Čeština</button>
+            <button class="lang-btn" type="button" data-code="da" aria-pressed="false" title="Danish" lang="da">Dansk</button>
+            <button class="lang-btn" type="button" data-code="nl" aria-pressed="false" title="Dutch" lang="nl">Nederlands</button>
+            <button class="lang-btn" type="button" data-code="en" aria-pressed="true" title="English" lang="en">English</button>
+            <button class="lang-btn" type="button" data-code="et" aria-pressed="false" title="Estonian" lang="et">Eesti keel</button>
+            <button class="lang-btn" type="button" data-code="fil" aria-pressed="false" title="Filipino" lang="fil">Filipino</button>
+            <button class="lang-btn" type="button" data-code="fi" aria-pressed="false" title="Finnish" lang="fi">Suomi</button>
+            <button class="lang-btn" type="button" data-code="fr" aria-pressed="false" title="French" lang="fr">Français</button>
+            <button class="lang-btn" type="button" data-code="gl" aria-pressed="false" title="Galician" lang="gl">Galego</button>
+            <button class="lang-btn" type="button" data-code="ka" aria-pressed="false" title="Georgian" lang="ka">ქართული</button>
+            <button class="lang-btn" type="button" data-code="de" aria-pressed="false" title="German" lang="de">Deutsch</button>
+            <button class="lang-btn" type="button" data-code="el" aria-pressed="false" title="Greek" lang="el">Ελληνικά</button>
+            <button class="lang-btn" type="button" data-code="gu" aria-pressed="false" title="Gujarati" lang="gu">ગુજરાતી</button>
+            <button class="lang-btn" type="button" data-code="ha" aria-pressed="false" title="Hausa" lang="ha">Hausa</button>
+            <button class="lang-btn" type="button" data-code="he" aria-pressed="false" title="Hebrew" lang="he" dir="rtl">עברית</button>
+            <button class="lang-btn" type="button" data-code="hi" aria-pressed="false" title="Hindi" lang="hi">हिन्दी</button>
+            <button class="lang-btn" type="button" data-code="hu" aria-pressed="false" title="Hungarian" lang="hu">Magyar</button>
+            <button class="lang-btn" type="button" data-code="is" aria-pressed="false" title="Icelandic" lang="is">Íslenska</button>
+            <button class="lang-btn" type="button" data-code="id" aria-pressed="false" title="Indonesian" lang="id">Bahasa Indonesia</button>
+            <button class="lang-btn" type="button" data-code="it" aria-pressed="false" title="Italian" lang="it">Italiano</button>
+            <button class="lang-btn" type="button" data-code="ja" aria-pressed="false" title="Japanese" lang="ja">日本語</button>
+            <button class="lang-btn" type="button" data-code="jv" aria-pressed="false" title="Javanese" lang="jv">Basa Jawa</button>
+            <button class="lang-btn" type="button" data-code="kn" aria-pressed="false" title="Kannada" lang="kn">ಕನ್ನಡ</button>
+            <button class="lang-btn" type="button" data-code="kk" aria-pressed="false" title="Kazakh" lang="kk">Қазақ тілі</button>
+            <button class="lang-btn" type="button" data-code="km" aria-pressed="false" title="Khmer" lang="km">ខ្មែរ</button>
+            <button class="lang-btn" type="button" data-code="rw" aria-pressed="false" title="Kinyarwanda" lang="rw">Ikinyarwanda</button>
+            <button class="lang-btn" type="button" data-code="ko" aria-pressed="false" title="Korean" lang="ko">한국어</button>
+            <button class="lang-btn" type="button" data-code="lo" aria-pressed="false" title="Lao" lang="lo">ລາວ</button>
+            <button class="lang-btn" type="button" data-code="lv" aria-pressed="false" title="Latvian" lang="lv">Latviešu</button>
+            <button class="lang-btn" type="button" data-code="lt" aria-pressed="false" title="Lithuanian" lang="lt">Lietuvių</button>
+            <button class="lang-btn" type="button" data-code="mk" aria-pressed="false" title="Macedonian" lang="mk">Македонски</button>
+            <button class="lang-btn" type="button" data-code="ms" aria-pressed="false" title="Malay" lang="ms">Bahasa Melayu</button>
+            <button class="lang-btn" type="button" data-code="ml" aria-pressed="false" title="Malayalam" lang="ml">മലയാളം</button>
+            <button class="lang-btn" type="button" data-code="mr" aria-pressed="false" title="Marathi" lang="mr">मराठी</button>
+            <button class="lang-btn" type="button" data-code="mn" aria-pressed="false" title="Mongolian" lang="mn">Монгол</button>
+            <button class="lang-btn" type="button" data-code="ne" aria-pressed="false" title="Nepali" lang="ne">नेपाली</button>
+            <button class="lang-btn" type="button" data-code="no" aria-pressed="false" title="Norwegian" lang="no">Norsk</button>
+            <button class="lang-btn" type="button" data-code="fa" aria-pressed="false" title="Persian" lang="fa" dir="rtl">فارسی</button>
+            <button class="lang-btn" type="button" data-code="pl" aria-pressed="false" title="Polish" lang="pl">Polski</button>
+            <button class="lang-btn" type="button" data-code="pt" aria-pressed="false" title="Portuguese" lang="pt">Português</button>
+            <button class="lang-btn" type="button" data-code="pa" aria-pressed="false" title="Punjabi" lang="pa">ਪੰਜਾਬੀ</button>
+            <button class="lang-btn" type="button" data-code="ro" aria-pressed="false" title="Romanian" lang="ro">Română</button>
+            <button class="lang-btn" type="button" data-code="ru" aria-pressed="false" title="Russian" lang="ru">Русский</button>
+            <button class="lang-btn" type="button" data-code="sr" aria-pressed="false" title="Serbian" lang="sr">Српски</button>
+            <button class="lang-btn" type="button" data-code="sd" aria-pressed="false" title="Sindhi" lang="sd" dir="rtl">سنڌي</button>
+            <button class="lang-btn" type="button" data-code="si" aria-pressed="false" title="Sinhala" lang="si">සිංහල</button>
+            <button class="lang-btn" type="button" data-code="sk" aria-pressed="false" title="Slovak" lang="sk">Slovenčina</button>
+            <button class="lang-btn" type="button" data-code="sl" aria-pressed="false" title="Slovenian" lang="sl">Slovenščina</button>
+            <button class="lang-btn" type="button" data-code="es" aria-pressed="false" title="Spanish" lang="es">Español</button>
+            <button class="lang-btn" type="button" data-code="su" aria-pressed="false" title="Sundanese" lang="su">Basa Sunda</button>
+            <button class="lang-btn" type="button" data-code="sw" aria-pressed="false" title="Swahili" lang="sw">Kiswahili</button>
+            <button class="lang-btn" type="button" data-code="sv" aria-pressed="false" title="Swedish" lang="sv">Svenska</button>
+            <button class="lang-btn" type="button" data-code="ta" aria-pressed="false" title="Tamil" lang="ta">தமிழ்</button>
+            <button class="lang-btn" type="button" data-code="te" aria-pressed="false" title="Telugu" lang="te">తెలుగు</button>
+            <button class="lang-btn" type="button" data-code="th" aria-pressed="false" title="Thai" lang="th">ไทย</button>
+            <button class="lang-btn" type="button" data-code="tr" aria-pressed="false" title="Turkish" lang="tr">Türkçe</button>
+            <button class="lang-btn" type="button" data-code="uk" aria-pressed="false" title="Ukrainian" lang="uk">Українська</button>
+            <button class="lang-btn" type="button" data-code="ur" aria-pressed="false" title="Urdu" lang="ur" dir="rtl">اردو</button>
+            <button class="lang-btn" type="button" data-code="uz" aria-pressed="false" title="Uzbek" lang="uz">Oʻzbekcha</button>
+            <button class="lang-btn" type="button" data-code="vi" aria-pressed="false" title="Vietnamese" lang="vi">Tiếng Việt</button>
+            <button class="lang-btn" type="button" data-code="zu" aria-pressed="false" title="Zulu" lang="zu">isiZulu</button>
           </div>
+          <button class="lang-more" type="button" id="lang-more" aria-controls="lang-grid" aria-expanded="false">Show all 76</button>
         </div>
       </section>
 
@@ -1654,29 +1727,85 @@
         },
       ];
 
-      // Exact localized strings from server/web/src/lib/listenerStrings.ts
+      // Exact localized strings from server/web/src/lib/listenerStrings.ts and
+      // listenerStringsMore.ts (every language the console can broadcast).
       const LISTENER_LOCALE = {
+        af: { name: "Afrikaans", greeting: "Welkom", join: "Begin luister", conn: "Gekoppel" },
+        ak: { name: "Akan", greeting: "Akwaaba", join: "Fi ase tie", conn: "Aka abom" },
+        sq: { name: "Shqip", greeting: "Mirë se vini", join: "Fillo dëgjimin", conn: "I lidhur" },
+        am: { name: "አማርኛ", greeting: "እንኳን ደህና መጡ", join: "ማዳመጥ ይጀምሩ", conn: "ተገናኝቷል" },
+        ar: { name: "العربية", greeting: "أهلاً بكم", join: "ابدأ الاستماع", conn: "متصل", rtl: true },
+        hy: { name: "Հայերեն", greeting: "Բարի գալուստ", join: "Սկսել լսել", conn: "Միացված է" },
+        az: { name: "Azərbaycanca", greeting: "Xoş gəlmisiniz", join: "Dinləməyə başla", conn: "Qoşulub" },
+        eu: { name: "Euskara", greeting: "Ongi etorri", join: "Hasi entzuten", conn: "Konektatuta" },
+        be: { name: "Беларуская", greeting: "Вітаем", join: "Пачаць слухаць", conn: "Падключана" },
+        bn: { name: "বাংলা", greeting: "স্বাগতম", join: "শোনা শুরু করুন", conn: "সংযুক্ত" },
+        bg: { name: "Български", greeting: "Добре дошли", join: "Започни слушане", conn: "Свързано" },
+        my: { name: "မြန်မာ", greeting: "ကြိုဆိုပါတယ်", join: "စတင်နားထောင်ရန်", conn: "ချိတ်ဆက်ပြီး" },
+        ca: { name: "Català", greeting: "Benvinguts", join: "Comença a escoltar", conn: "Connectat" },
+        zh: { name: "中文", greeting: "欢迎", join: "开始收听", conn: "已连接" },
+        hr: { name: "Hrvatski", greeting: "Dobro došli", join: "Počni slušati", conn: "Povezano" },
+        cs: { name: "Čeština", greeting: "Vítejte", join: "Začít poslouchat", conn: "Připojeno" },
+        da: { name: "Dansk", greeting: "Velkommen", join: "Begynd at lytte", conn: "Forbundet" },
+        nl: { name: "Nederlands", greeting: "Welkom", join: "Begin met luisteren", conn: "Verbonden" },
         en: { name: "English", greeting: "Welcome", join: "Start listening", conn: "Connected" },
         et: { name: "Eesti keel", greeting: "Tere tulemast", join: "Alusta kuulamist", conn: "Ühendatud" },
-        ru: { name: "Русский", greeting: "Добро пожаловать", join: "Начать слушать", conn: "Подключено" },
-        uk: { name: "Українська", greeting: "Ласкаво просимо", join: "Почати слухати", conn: "Підключено" },
+        fil: { name: "Filipino", greeting: "Maligayang pagdating", join: "Simulang makinig", conn: "Nakakonekta" },
+        fi: { name: "Suomi", greeting: "Tervetuloa", join: "Aloita kuuntelu", conn: "Yhdistetty" },
+        fr: { name: "Français", greeting: "Bienvenue", join: "Commencer à écouter", conn: "Connecté" },
+        gl: { name: "Galego", greeting: "Benvidos", join: "Comezar a escoitar", conn: "Conectado" },
+        ka: { name: "ქართული", greeting: "კეთილი იყოს თქვენი მობრძანება", join: "მოსმენის დაწყება", conn: "დაკავშირებულია" },
+        de: { name: "Deutsch", greeting: "Willkommen", join: "Zuhören starten", conn: "Verbunden" },
+        el: { name: "Ελληνικά", greeting: "Καλώς ήρθατε", join: "Έναρξη ακρόασης", conn: "Συνδέθηκε" },
+        gu: { name: "ગુજરાતી", greeting: "સ્વાગત છે", join: "સાંભળવાનું શરૂ કરો", conn: "કનેક્ટેડ" },
+        ha: { name: "Hausa", greeting: "Barka da zuwa", join: "Fara sauraro", conn: "An haɗa" },
+        he: { name: "עברית", greeting: "ברוכים הבאים", join: "התחלת האזנה", conn: "מחובר", rtl: true },
+        hi: { name: "हिन्दी", greeting: "स्वागत है", join: "सुनना शुरू करें", conn: "जुड़ा हुआ" },
+        hu: { name: "Magyar", greeting: "Üdvözöljük", join: "Hallgatás indítása", conn: "Csatlakozva" },
+        "is": { name: "Íslenska", greeting: "Velkomin", join: "Byrja að hlusta", conn: "Tengt" },
+        id: { name: "Bahasa Indonesia", greeting: "Selamat datang", join: "Mulai mendengarkan", conn: "Terhubung" },
+        it: { name: "Italiano", greeting: "Benvenuto", join: "Inizia ad ascoltare", conn: "Connesso" },
+        ja: { name: "日本語", greeting: "ようこそ", join: "聴き始める", conn: "接続済み" },
+        jv: { name: "Basa Jawa", greeting: "Sugeng rawuh", join: "Wiwit mirengaken", conn: "Kasambung" },
+        kn: { name: "ಕನ್ನಡ", greeting: "ಸ್ವಾಗತ", join: "ಕೇಳಲು ಪ್ರಾರಂಭಿಸಿ", conn: "ಸಂಪರ್ಕಗೊಂಡಿದೆ" },
+        kk: { name: "Қазақ тілі", greeting: "Қош келдіңіз", join: "Тыңдауды бастау", conn: "Қосылды" },
+        km: { name: "ខ្មែរ", greeting: "សូមស្វាគមន៍", join: "ចាប់ផ្ដើមស្ដាប់", conn: "បានភ្ជាប់" },
+        rw: { name: "Ikinyarwanda", greeting: "Murakaza neza", join: "Tangira kumva", conn: "Byahujwe" },
+        ko: { name: "한국어", greeting: "환영합니다", join: "듣기 시작", conn: "연결됨" },
+        lo: { name: "ລາວ", greeting: "ຍິນດີຕ້ອນຮັບ", join: "ເລີ່ມຟັງ", conn: "ເຊື່ອມຕໍ່ແລ້ວ" },
         lv: { name: "Latviešu", greeting: "Laipni lūdzam", join: "Sākt klausīties", conn: "Savienots" },
         lt: { name: "Lietuvių", greeting: "Sveiki atvykę", join: "Pradėti klausytis", conn: "Prisijungta" },
-        fi: { name: "Suomi", greeting: "Tervetuloa", join: "Aloita kuuntelu", conn: "Yhdistetty" },
-        sv: { name: "Svenska", greeting: "Välkommen", join: "Börja lyssna", conn: "Ansluten" },
+        mk: { name: "Македонски", greeting: "Добредојдовте", join: "Почни со слушање", conn: "Поврзано" },
+        ms: { name: "Bahasa Melayu", greeting: "Selamat datang", join: "Mula mendengar", conn: "Disambungkan" },
+        ml: { name: "മലയാളം", greeting: "സ്വാഗതം", join: "കേൾക്കാൻ തുടങ്ങുക", conn: "കണക്റ്റ് ചെയ്തു" },
+        mr: { name: "मराठी", greeting: "स्वागत आहे", join: "ऐकायला सुरुवात करा", conn: "जोडलेले" },
+        mn: { name: "Монгол", greeting: "Тавтай морил", join: "Сонсож эхлэх", conn: "Холбогдсон" },
+        ne: { name: "नेपाली", greeting: "स्वागत छ", join: "सुन्न सुरु गर्नुहोस्", conn: "जोडिएको" },
         no: { name: "Norsk", greeting: "Velkommen", join: "Begynn å lytte", conn: "Tilkoblet" },
-        da: { name: "Dansk", greeting: "Velkommen", join: "Begynd at lytte", conn: "Forbundet" },
-        de: { name: "Deutsch", greeting: "Willkommen", join: "Zuhören starten", conn: "Verbunden" },
-        es: { name: "Español", greeting: "Bienvenido", join: "Empezar a escuchar", conn: "Conectado" },
+        fa: { name: "فارسی", greeting: "خوش آمدید", join: "شروع گوش دادن", conn: "متصل", rtl: true },
+        pl: { name: "Polski", greeting: "Witamy", join: "Zacznij słuchać", conn: "Połączono" },
         pt: { name: "Português", greeting: "Bem-vindo", join: "Começar a ouvir", conn: "Conectado" },
-        fr: { name: "Français", greeting: "Bienvenue", join: "Commencer à écouter", conn: "Connecté" },
-        it: { name: "Italiano", greeting: "Benvenuto", join: "Inizia ad ascoltare", conn: "Connesso" },
-        zh: { name: "中文", greeting: "欢迎", join: "开始收听", conn: "已连接" },
-        ja: { name: "日本語", greeting: "ようこそ", join: "聴き始める", conn: "接続済み" },
-        ko: { name: "한국어", greeting: "환영합니다", join: "듣기 시작", conn: "연결됨" },
-        hi: { name: "हिन्दी", greeting: "स्वागत है", join: "सुनना शुरू करें", conn: "जुड़ा हुआ" },
-        id: { name: "Bahasa Indonesia", greeting: "Selamat datang", join: "Mulai mendengarkan", conn: "Terhubung" },
+        pa: { name: "ਪੰਜਾਬੀ", greeting: "ਜੀ ਆਇਆਂ ਨੂੰ", join: "ਸੁਣਨਾ ਸ਼ੁਰੂ ਕਰੋ", conn: "ਜੁੜਿਆ ਹੋਇਆ" },
+        ro: { name: "Română", greeting: "Bun venit", join: "Începeți ascultarea", conn: "Conectat" },
+        ru: { name: "Русский", greeting: "Добро пожаловать", join: "Начать слушать", conn: "Подключено" },
+        sr: { name: "Српски", greeting: "Добро дошли", join: "Почни слушање", conn: "Повезано" },
+        sd: { name: "سنڌي", greeting: "ڀلي ڪري آيا", join: "ٻڌڻ شروع ڪريو", conn: "ڳنڍيل", rtl: true },
+        si: { name: "සිංහල", greeting: "සාදරයෙන් පිළිගනිමු", join: "සවන් දීම අරඹන්න", conn: "සම්බන්ධයි" },
+        sk: { name: "Slovenčina", greeting: "Vitajte", join: "Začať počúvať", conn: "Pripojené" },
+        sl: { name: "Slovenščina", greeting: "Dobrodošli", join: "Začni poslušati", conn: "Povezano" },
+        es: { name: "Español", greeting: "Bienvenido", join: "Empezar a escuchar", conn: "Conectado" },
+        su: { name: "Basa Sunda", greeting: "Wilujeng sumping", join: "Mimitian ngadangukeun", conn: "Nyambung" },
+        sw: { name: "Kiswahili", greeting: "Karibu", join: "Anza kusikiliza", conn: "Imeunganishwa" },
+        sv: { name: "Svenska", greeting: "Välkommen", join: "Börja lyssna", conn: "Ansluten" },
+        ta: { name: "தமிழ்", greeting: "வரவேற்கிறோம்", join: "கேட்கத் தொடங்குங்கள்", conn: "இணைக்கப்பட்டது" },
+        te: { name: "తెలుగు", greeting: "స్వాగతం", join: "వినడం ప్రారంభించండి", conn: "కనెక్ట్ అయింది" },
+        th: { name: "ไทย", greeting: "ยินดีต้อนรับ", join: "เริ่มฟัง", conn: "เชื่อมต่อแล้ว" },
+        tr: { name: "Türkçe", greeting: "Hoş geldiniz", join: "Dinlemeye başla", conn: "Bağlı" },
+        uk: { name: "Українська", greeting: "Ласкаво просимо", join: "Почати слухати", conn: "Підключено" },
+        ur: { name: "اردو", greeting: "خوش آمدید", join: "سننا شروع کریں", conn: "جڑا ہوا", rtl: true },
+        uz: { name: "Oʻzbekcha", greeting: "Xush kelibsiz", join: "Tinglashni boshlash", conn: "Ulangan" },
         vi: { name: "Tiếng Việt", greeting: "Chào mừng", join: "Bắt đầu nghe", conn: "Đã kết nối" },
+        zu: { name: "isiZulu", greeting: "Siyakwamukela", join: "Qala ukulalela", conn: "Kuxhunyiwe" },
       };
 
       const DEMO_LANGS = {
@@ -1852,7 +1981,7 @@
       };
       renderTraces();
 
-      // Interactive 21-language selector
+      // Interactive language selector
       const langButtons = [...document.querySelectorAll("#lang-grid [data-code]")];
       const setPreviewLang = (code) => {
         const entry = LISTENER_LOCALE[code];
@@ -1864,9 +1993,15 @@
         g.lang = code;
         $("lp-tally").textContent = entry.conn;
         $("lp-cta").textContent = entry.join;
+        $("lang-preview").dir = entry.rtl ? "rtl" : "ltr";
         langButtons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.code === code)));
       };
       langButtons.forEach((btn) => btn.addEventListener("click", () => setPreviewLang(btn.dataset.code)));
+      $("lang-more").addEventListener("click", (e) => {
+        $("lang-grid").classList.add("is-open");
+        e.currentTarget.hidden = true;
+        e.currentTarget.setAttribute("aria-expanded", "true");
+      });
       const previewLang = (() => {
         const asked = new URLSearchParams(location.search).get("lang");
         for (const code of [asked, ...(navigator.languages ?? [navigator.language])]) {
