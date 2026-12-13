@@ -159,7 +159,8 @@ const OFFER_MAX_AGE_MS = OFFER_MAX_AGE_S * 1000;
 ///
 /// What it costs is the menu read. A phone's 5s room watch only runs until it
 /// finds a menu and then stops, so a waiting phone reads the ~4 KB menu about
-/// once per join, not every five seconds. Nothing here rate-limits by bytes.
+/// once per join attempt (every ~30s while a join goes unanswered), not every
+/// five seconds. Nothing here rate-limits by bytes.
 ///
 /// Raising this does NOT raise what a console will actually run. The number of
 /// simultaneous sessions is the operator's own ceiling in Settings, applied on
