@@ -71,15 +71,22 @@ export function decodeWav(buf: Buffer, name = "file"): Pcm {
 /// 48 kHz desk recording is band-limited before it is decimated instead of
 /// aliasing into the band the model listens in.
 export function toInputRate(pcm: Pcm): Float32Array {
-  if (pcm.rate === INPUT_RATE) return pcm.samples;
-  const resampler = new Resampler(pcm.rate, INPUT_RATE);
-  const head = resampler.process(pcm.samples);
+  return resample(pcm.samples, pcm.rate, INPUT_RATE);
+}
+
+/// Samples at one rate → the same sound at another. An engine that takes a
+/// rate other than 16 kHz is fed through this, so every engine hears the same
+/// recording and none is handed a worse copy of it.
+export function resample(samples: Float32Array, from: number, to: number): Float32Array {
+  if (from === to) return samples;
+  const resampler = new Resampler(from, to);
+  const head = resampler.process(samples);
   // The filter holds back its lookahead; a little silence pushes it out.
   const tail = resampler.process(new Float32Array(64));
   const out = new Float32Array(head.length + tail.length);
   out.set(head, 0);
   out.set(tail, head.length);
-  const expected = Math.round((pcm.samples.length * INPUT_RATE) / pcm.rate);
+  const expected = Math.round((samples.length * to) / from);
   return out.subarray(0, Math.min(out.length, expected));
 }
 

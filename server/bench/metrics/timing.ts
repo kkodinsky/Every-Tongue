@@ -36,6 +36,7 @@ export function scoreTiming(timing: SessionTiming | null): TimingScore | null {
   }
 
   return {
+    firstTextS: text.length > 0 ? text[0]!.t : null,
     firstAudioS: audio.length > 0 ? audio[0]!.t : null,
     avgLagS: totalChars > 0 ? lag / totalChars : null,
     finishLagS: audio.length > 0 ? playHead - clipSeconds : null,

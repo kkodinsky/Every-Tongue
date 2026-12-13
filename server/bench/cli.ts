@@ -8,7 +8,10 @@ import { allowlistedGeminiLiveModel, GEMINI_LIVE_MODELS } from "../web/src/lib/g
 import { caseSeconds, loadCaseAudio, loadCorpus } from "./corpus";
 import type { Engine } from "./engines/engine";
 import { FakeEngine } from "./engines/fake";
+import { AzureSpeechEngine } from "./engines/azureSpeech";
 import { GeminiLiveEngine } from "./engines/geminiLive";
+import { OpenAiRealtimeEngine } from "./engines/openaiRealtime";
+import { buildLeaderboard, loadRun, renderLeaderboard } from "./leaderboard";
 import { buildFleursCorpus } from "./fleurs";
 import { judgeFromSpec } from "./judge/providers";
 import { renderReport } from "./report";
@@ -27,15 +30,18 @@ const HELP = `Translation benchmark. Run from server/.
       Validate a corpus you wrote: manifest, references, every recording.
 
   npm run bench -- run --corpus DIR[,DIR] --to en,ru [--out RUNDIR]
-        [--models all|id,id] [--trials 2] [--glossary FILE] [--concurrency 3]
-        [--budget 10] [--limit N] [--attempts 3] [--no-audio] [--engine fake]
-        [--judge provider:model] [--redo-interrupted]
-      Translate every recording with every model, in real time, then score and
-      report. Resumable: run it again with the same --out to finish or to add
-      a model, a language or a glossary variant. Costs money; prints an
-      estimate and stops if it is over --budget (US dollars; the judge and
-      retried sessions are extra). --redo-interrupted also replaces
-      translations whose session the server hung up on.
+        [--systems gemini,openai,azure|all|fake] [--models all|id,id]
+        [--trials 2] [--glossary FILE] [--concurrency 3] [--budget 10]
+        [--limit N] [--attempts 3] [--no-audio] [--judge provider:model]
+        [--redo-interrupted]
+      Translate every recording with every system, in real time, then score,
+      report and rank. --systems defaults to gemini; "all" is every system
+      whose key is set. --models and --glossary apply to gemini. Resumable:
+      run it again with the same --out to finish, or to add a system, a model
+      or a language. Costs money; prints an estimate and stops if it is over
+      --budget (US dollars; the judge and retried sessions are extra).
+      --redo-interrupted also replaces translations whose session the server
+      hung up on.
 
   npm run bench -- score RUNDIR [--judge provider:model] [--controls 12] [--corpus DIR,...]
       Score again from the records on disk. Free without a judge.
@@ -44,11 +50,19 @@ const HELP = `Translation benchmark. Run from server/.
   npm run bench -- report RUNDIR
       Rewrite report.md from the last scoring.
 
+  npm run bench -- leaderboard RUNDIR [RUNDIR...] [--out FILE]
+      Rank every system in one or more scored run directories that used the
+      same recordings. Writes leaderboard.md and leaderboard.json. Free.
+
+  npm run bench -- systems
+      The systems that can be benchmarked, and whether each one's key is set.
+
   npm run bench -- models
       The live translate models the console allows, which is what "all" means.
 
-Keys come from the environment or server/.env.local: GEMINI_API_KEY for the
-models under test and a gemini: judge, ANTHROPIC_API_KEY for an anthropic: judge.`;
+Keys come from the environment or server/.env.local: GEMINI_API_KEY (gemini,
+and a gemini: judge), OPENAI_API_KEY (openai), AZURE_SPEECH_KEY and
+AZURE_SPEECH_REGION (azure), ANTHROPIC_API_KEY (an anthropic: judge).`;
 
 interface Args {
   positional: string[];
@@ -173,10 +187,73 @@ function writeReport(runDir: string, corpora: LoadedCorpus[], summary: Summary):
   console.log(`\n${report}\n\nReport: ${resolve(path)}`);
 }
 
+/// The systems that can be put on a leaderboard, and the keys each needs.
+const SYSTEMS: Record<string, { keys: string[]; what: string }> = {
+  gemini: { keys: ["GEMINI_API_KEY"], what: "Gemini Live translate, every model the console allows" },
+  openai: { keys: ["OPENAI_API_KEY"], what: "OpenAI gpt-realtime-translate" },
+  azure: { keys: ["AZURE_SPEECH_KEY", "AZURE_SPEECH_REGION"], what: "Azure AI Speech translation (text)" },
+};
+const ALIASES: Record<string, string> = { "gemini-live": "gemini", "openai-realtime": "openai", "azure-speech": "azure" };
+const missingKeys = (system: string) => SYSTEMS[system]!.keys.filter((key) => !process.env[key]);
+
+function enginesFor(args: Args, corpora: readonly LoadedCorpus[]): Engine[] {
+  // --engine is the name this option had when Gemini was the only system.
+  const asked = list(args, "systems").length > 0 ? list(args, "systems") : list(args, "engine");
+  let names = (asked.length > 0 ? asked : ["gemini"]).map((name) => ALIASES[name] ?? name);
+  if (names.includes("fake")) {
+    if (names.length > 1) throw new Error("--systems fake stands in for the real ones and cannot be mixed with them");
+    const known_ = corpora.flatMap((corpus) =>
+      corpus.manifest.cases.map((c) => ({ samples: loadCaseAudio(corpus, c), transcript: c.transcript, references: c.references })),
+    );
+    return [new FakeEngine(known_, 0.9), new FakeEngine(known_, 0.6)];
+  }
+  if (names.includes("all")) {
+    names = Object.keys(SYSTEMS).filter((system) => missingKeys(system).length === 0);
+    const skipped = Object.keys(SYSTEMS).filter((system) => !names.includes(system));
+    for (const system of skipped) console.log(`Skipping ${system}: ${missingKeys(system).join(" and ")} not set.`);
+    if (names.length === 0) throw new Error("no system has its key set. See: npm run bench -- systems");
+  }
+  const engines: Engine[] = [];
+  for (const name of [...new Set(names)]) {
+    if (!SYSTEMS[name]) throw new Error(`unknown system "${name}": ${Object.keys(SYSTEMS).join(", ")}, all or fake`);
+    const missing = missingKeys(name);
+    if (missing.length > 0) throw new Error(`${missing.join(" and ")} ${missing.length > 1 ? "are" : "is"} not set (environment or server/.env.local), needed for ${name}`);
+    if (name === "gemini") {
+      const apiKey = process.env.GEMINI_API_KEY!;
+      const wanted = list(args, "models");
+      const models =
+        wanted.length === 0 || wanted.includes("all")
+          ? GEMINI_LIVE_MODELS.map((m) => m.id)
+          : wanted.map((raw) => {
+              const id = allowlistedGeminiLiveModel(raw);
+              if (!id) throw new Error(`"${raw}" is not a model the console allows. Add it to web/src/lib/geminiModels.ts first, or see: npm run bench -- models`);
+              return id;
+            });
+      const glossaryFile = text(args, "glossary");
+      const glossary = glossaryFile ? readFileSync(glossaryFile, "utf8") : null;
+      engines.push(...models.map((model) => new GeminiLiveEngine({ apiKey, model, glossary })));
+    } else if (name === "openai") {
+      engines.push(new OpenAiRealtimeEngine({ apiKey: process.env.OPENAI_API_KEY! }));
+    } else {
+      engines.push(new AzureSpeechEngine({ key: process.env.AZURE_SPEECH_KEY!, region: process.env.AZURE_SPEECH_REGION! }));
+    }
+  }
+  return engines;
+}
+
+function writeLeaderboard(runDirs: readonly string[], outFile?: string): void {
+  const board = buildLeaderboard(runDirs.map(loadRun));
+  const path = resolve(outFile ?? join(runDirs[0]!, "leaderboard.md"));
+  const rendered = renderLeaderboard(board);
+  writeFileSync(path, rendered);
+  writeFileSync(path.replace(/\.md$/i, "") + ".json", JSON.stringify(board, null, 2));
+  console.log(`\n${rendered}\n\nLeaderboard: ${path}`);
+}
+
 async function commandRun(args: Args): Promise<void> {
   known(args, [
     "corpus", "to", "out", "models", "trials", "glossary", "concurrency", "budget", "limit", "attempts",
-    "no-audio", "redo-interrupted", "engine", "judge", "controls", "seed",
+    "no-audio", "redo-interrupted", "engine", "systems", "judge", "controls", "seed",
   ]);
   const dirs = list(args, "corpus");
   if (dirs.length === 0) throw new Error("--corpus is required: one or more corpus directories");
@@ -199,31 +276,7 @@ async function commandRun(args: Args): Promise<void> {
     }
   }
 
-  const engineName = text(args, "engine") ?? "gemini-live";
-  let engines: Engine[];
-  if (engineName === "fake") {
-    const known_ = corpora.flatMap((corpus) =>
-      corpus.manifest.cases.map((c) => ({ samples: loadCaseAudio(corpus, c), transcript: c.transcript, references: c.references })),
-    );
-    engines = [new FakeEngine(known_, 0.9), new FakeEngine(known_, 0.6)];
-  } else if (engineName === "gemini-live") {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) throw new Error("GEMINI_API_KEY is not set (environment or server/.env.local)");
-    const wanted = list(args, "models");
-    const models =
-      wanted.length === 0 || wanted.includes("all")
-        ? GEMINI_LIVE_MODELS.map((m) => m.id)
-        : wanted.map((raw) => {
-            const id = allowlistedGeminiLiveModel(raw);
-            if (!id) throw new Error(`"${raw}" is not a model the console allows. Add it to web/src/lib/geminiModels.ts first, or see: npm run bench -- models`);
-            return id;
-          });
-    const glossaryFile = text(args, "glossary");
-    const glossary = glossaryFile ? readFileSync(glossaryFile, "utf8") : null;
-    engines = models.map((model) => new GeminiLiveEngine({ apiKey, model, glossary }));
-  } else {
-    throw new Error(`unknown --engine "${engineName}": gemini-live or fake`);
-  }
+  const engines = enginesFor(args, corpora);
 
   const runDir = resolve(text(args, "out") ?? join("bench", "results", new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)));
   console.log(`Run directory: ${runDir}`);
@@ -246,6 +299,7 @@ async function commandRun(args: Args): Promise<void> {
   // Every corpus this directory has ever been run with, whole: an earlier
   // invocation may have covered more cases, or another corpus, than this one.
   await scoreAndReport(runDir, corporaFor(runDir, { positional: [], flags: new Map() }), args);
+  writeLeaderboard([runDir]);
   if (result.failed > 0) {
     console.log(`\n${result.failed} session(s) could not run. Run the same command with --out ${runDir} to retry only those.`);
     process.exitCode = 1;
@@ -295,6 +349,19 @@ async function main(): Promise<void> {
   loadEnv();
   if (command === "run") return commandRun(args);
   if (command === "corpus") return commandCorpus(args);
+  if (command === "systems") {
+    for (const [name, system] of Object.entries(SYSTEMS)) {
+      const missing = missingKeys(name);
+      console.log(`${name.padEnd(8)} ${system.what}. ${missing.length === 0 ? "Key set." : `Needs ${missing.join(" and ")}.`}`);
+    }
+    return;
+  }
+  if (command === "leaderboard") {
+    known(args, ["out"]);
+    const dirs = args.positional.slice(1).map((dir) => resolve(dir));
+    if (dirs.length === 0) throw new Error("leaderboard needs one or more run directories");
+    return writeLeaderboard(dirs, text(args, "out"));
+  }
   if (command === "models") {
     for (const model of GEMINI_LIVE_MODELS) console.log(`${model.id}  (${model.label})`);
     return;

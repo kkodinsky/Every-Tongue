@@ -6,13 +6,19 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs
 import { join } from "node:path";
 import { buildControls, calibrate, type Calibration, type ControlResult, type ControlSource } from "./judge/controls";
 import { judge, judgeKey, mqmScore, type JudgeProvider, type JudgeTask } from "./judge/judge";
+import { CHECKS, passed, runChecks, type CheckName } from "./metrics/checks";
 import { chrfpp, errorRate, lengthRatio, termRecall } from "./metrics/text";
 import { scoreTiming } from "./metrics/timing";
 import { readRecords, wasInterrupted } from "./run";
 import { ALPHA, bootstrap, compare, holm, mean, type Comparison, type Interval } from "./stats";
+import { BENCH_VERSION } from "./version";
 import type { CorpusCase, Judgement, LoadedCorpus, RecordScore, RunRecord } from "./types";
 
 export const METRICS = [
+  "score",
+  "pass",
+  "numbersKept",
+  "firstTextS",
   "adequacy",
   "mqm",
   "fluency",
@@ -27,10 +33,19 @@ export const METRICS = [
 export type Metric = (typeof METRICS)[number];
 
 /// The metrics two variants are tested against each other on.
-export const COMPARED: readonly Metric[] = ["adequacy", "mqm", "chrf"];
+export const COMPARED: readonly Metric[] = ["score", "pass", "chrf", "adequacy", "mqm"];
 
 export function metricValue(score: RecordScore, metric: Metric): number | null {
   switch (metric) {
+    case "score":
+      // The headline: overlap with the reference, worth nothing when the
+      // translation failed a check. A fluent sentence in the wrong language, a
+      // loop, or half a sermon is not a 60; it is a miss.
+      return score.chrf === null || score.pass === null || score.pass === undefined ? null : score.pass === 0 ? 0 : score.chrf;
+    case "pass":
+      return score.pass ?? null;
+    case "numbersKept":
+      return score.numbersKept ?? null;
     case "adequacy":
       return score.judge?.adequacy ?? null;
     case "fluency":
@@ -67,6 +82,8 @@ export interface GroupSummary {
   /// Typical gap between the best and worst trial of one case, for the two
   /// headline metrics: how much a single run of this model can be trusted.
   trialSpread: { adequacy: number | null; chrf: number | null };
+  /// Check → how many translations it applied to and how many failed it.
+  checks: Record<CheckName, { applied: number; failed: number }>;
 }
 
 export interface PairwiseSummary {
@@ -78,6 +95,10 @@ export interface PairwiseSummary {
 }
 
 export interface Summary {
+  /// BENCH_VERSION at scoring time.
+  version: string;
+  /// The corpora as they were when this was scored.
+  corpora: { name: string; hash: string; cases: number }[];
   scoredAt: string;
   judge: string | null;
   calibration: Calibration | null;
@@ -141,9 +162,45 @@ function spread(scores: readonly RecordScore[], metric: Metric): number | null {
   return ranges.length > 0 ? mean(ranges) : null;
 }
 
+/// Every pair of variants compared on each metric, over what both translated,
+/// with the p-values adjusted together (Holm): every comparison in a table is
+/// a chance at a false finding, so "better" means better after allowing for
+/// how many were asked.
+export function comparisonsFor(
+  inPair: readonly RecordScore[],
+  variants: readonly string[],
+  metrics: readonly Metric[],
+  pair: string,
+): PairwiseSummary[] {
+  const found: PairwiseSummary[] = [];
+  for (let i = 0; i < variants.length; i++) {
+    for (let j = i + 1; j < variants.length; j++) {
+      for (const metric of metrics) {
+        const allA = perTarget(inPair.filter((s) => s.variant === variants[i]), metric);
+        const allB = perTarget(inPair.filter((s) => s.variant === variants[j]), metric);
+        // Only what both translated, recording by recording and target by
+        // target: anything else compares one model's easy material with the
+        // other's hard material.
+        const both = new Set([...allA.keys()].filter((id) => allB.has(id)));
+        const a = perCase(allA, pair, both);
+        const b = perCase(allB, pair, both);
+        const shared = [...a.keys()].sort();
+        const comparison = compare(shared.map((id) => a.get(id)!), shared.map((id) => b.get(id)!));
+        if (comparison) found.push({ pair, metric, a: variants[i]!, b: variants[j]!, comparison });
+      }
+    }
+  }
+  const adjusted = holm(found.map((c) => c.comparison.p));
+  found.forEach((c, i) => {
+    c.comparison.p = adjusted[i]!;
+    c.comparison.significant = adjusted[i]! < ALPHA;
+  });
+  return found;
+}
+
 export function summarize(
   scores: readonly RecordScore[],
-  extra: Pick<Summary, "judge" | "calibration" | "judgeFailures"> & { stale?: string[] },
+  extra: Pick<Summary, "judge" | "calibration" | "judgeFailures"> & { stale?: string[]; corpora?: Summary["corpora"] },
   records: readonly RunRecord[] = [],
 ): Summary {
   const variants = [...new Set(scores.map((s) => s.variant))].sort();
@@ -171,33 +228,15 @@ export function summarize(
         interrupted: own.filter((s) => interruptedKeys.has(s.key)).length,
         metrics,
         trialSpread: { adequacy: spread(own, "adequacy"), chrf: spread(own, "chrf") },
+        checks: Object.fromEntries(
+          CHECKS.map((name) => {
+            const applied = own.filter((s) => s.checks && s.checks[name] !== null);
+            return [name, { applied: applied.length, failed: applied.filter((s) => s.checks![name] === false).length }];
+          }),
+        ) as GroupSummary["checks"],
       });
     }
-    const inThisPair: PairwiseSummary[] = [];
-    for (let i = 0; i < variants.length; i++) {
-      for (let j = i + 1; j < variants.length; j++) {
-        for (const metric of COMPARED) {
-          const allA = perTarget(inPair.filter((s) => s.variant === variants[i]), metric);
-          const allB = perTarget(inPair.filter((s) => s.variant === variants[j]), metric);
-          // Only what both translated, recording by recording and target by
-          // target: anything else compares one model's easy material with the
-          // other's hard material.
-          const both = new Set([...allA.keys()].filter((id) => allB.has(id)));
-          const a = perCase(allA, pair, both);
-          const b = perCase(allB, pair, both);
-          const shared = [...a.keys()].sort();
-          const comparison = compare(shared.map((id) => a.get(id)!), shared.map((id) => b.get(id)!));
-          if (comparison) inThisPair.push({ pair, metric, a: variants[i]!, b: variants[j]!, comparison });
-        }
-      }
-    }
-    // Every comparison in a table is a chance at a false finding. Adjust them
-    // together, so "better" means better after allowing for how many were asked.
-    const adjusted = holm(inThisPair.map((c) => c.comparison.p));
-    inThisPair.forEach((c, i) => {
-      c.comparison.p = adjusted[i]!;
-      c.comparison.significant = adjusted[i]! < ALPHA;
-    });
+    const inThisPair = comparisonsFor(inPair, variants, COMPARED, pair);
     comparisons.push(...inThisPair);
   }
 
@@ -209,7 +248,16 @@ export function summarize(
       counts[error.severity] += 1;
     }
   }
-  return { scoredAt: new Date().toISOString(), ...extra, stale: extra.stale ?? [], groups, comparisons, errors };
+  return {
+    version: BENCH_VERSION,
+    scoredAt: new Date().toISOString(),
+    ...extra,
+    corpora: extra.corpora ?? [],
+    stale: extra.stale ?? [],
+    groups,
+    comparisons,
+    errors,
+  };
 }
 
 /// The text metrics for one record. Pure: the judge is added by `score`.
@@ -225,11 +273,26 @@ export function scoreRecord(record: RunRecord, testCase: CorpusCase): RecordScor
     status: record.status,
   };
   if (record.status !== "ok") {
-    return { ...base, chrf: null, sourceErrorRate: null, termRecall: null, lengthRatio: null, timing: null, judge: null, mqm: null };
+    return {
+      ...base, chrf: null, sourceErrorRate: null, termRecall: null, lengthRatio: null,
+      checks: null, pass: null, numbersKept: null, timing: null, judge: null, mqm: null,
+    };
   }
   const reference = testCase.references[record.target] ?? null;
+  const checks = runChecks({
+    output: record.outputText,
+    target: record.target,
+    transcript: testCase.transcript,
+    sourceLang: record.sourceLang,
+    reference,
+    terms: testCase.terms?.[record.target],
+    forbidden: testCase.forbidden?.[record.target],
+  });
   return {
     ...base,
+    checks,
+    pass: passed(checks) ? 100 : 0,
+    numbersKept: checks.numbers === null ? null : checks.numbers ? 100 : 0,
     chrf: reference === null ? null : chrfpp(record.outputText, reference, record.target),
     sourceErrorRate: errorRate(record.inputText, testCase.transcript, record.sourceLang),
     termRecall: termRecall(record.outputText, testCase.terms?.[record.target]),
@@ -394,7 +457,8 @@ export async function score(options: ScoreOptions): Promise<Summary> {
     }
   }
 
-  const summary = summarize(scores, { judge: provider?.id ?? null, calibration, judgeFailures, stale }, records);
+  const corpora = options.corpora.map((c) => ({ name: c.manifest.name, hash: c.hash, cases: c.manifest.cases.length }));
+  const summary = summarize(scores, { judge: provider?.id ?? null, calibration, judgeFailures, stale, corpora }, records);
   writeFileSync(join(options.runDir, "scores.jsonl"), scores.map((s) => JSON.stringify(s)).join("\n") + "\n");
   writeFileSync(join(options.runDir, "summary.json"), JSON.stringify(summary, null, 2));
   return summary;

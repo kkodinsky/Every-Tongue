@@ -17,6 +17,7 @@ import {
   GEMINI_INPUT_RATE,
   GEMINI_OUTPUT_RATE,
   geminiWsUrl,
+  isGeminiTarget,
   parseGeminiMessage,
 } from "../../web/src/lib/geminiLive";
 import type { GeminiLiveModelId } from "../../web/src/lib/geminiModels";
@@ -86,6 +87,7 @@ export function shortModel(model: string): string {
 
 export class GeminiLiveEngine implements Engine {
   readonly variant: string;
+  readonly system = "gemini-live";
   private readonly glossary: string | null;
   private readonly factor: number;
   private readonly chunkMs: number;
@@ -111,6 +113,11 @@ export class GeminiLiveEngine implements Engine {
       ? `+glossary-${createHash("sha256").update(this.glossary).digest("hex").slice(0, 6)}`
       : "";
     this.variant = `${shortModel(options.model)}${glossaryTag}`;
+  }
+
+  /// The model detects the language spoken, so any source will do.
+  supports(_sourceLang: string, target: string): boolean {
+    return isGeminiTarget(target);
   }
 
   describe(): Record<string, unknown> {

@@ -28,6 +28,7 @@ function fingerprint(samples: Float32Array): string {
 
 export class FakeEngine implements Engine {
   readonly variant: string;
+  readonly system = "fake";
   private readonly known = new Map<string, FakeCase>();
   private calls = 0;
 
@@ -40,6 +41,10 @@ export class FakeEngine implements Engine {
   ) {
     this.variant = `fake-${Math.round(keep * 100)}`;
     for (const entry of cases) this.known.set(fingerprint(entry.samples), entry);
+  }
+
+  supports(): boolean {
+    return true;
   }
 
   describe(): Record<string, unknown> {

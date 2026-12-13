@@ -1,5 +1,5 @@
-/// What a translation engine has to do to be benchmarked. One implementation
-/// today (Gemini Live); the next vendor is a second file, not a rewrite.
+/// What a translation engine has to do to be benchmarked. Each vendor is one
+/// file implementing this; nothing else in the benchmark knows their names.
 
 import type { TranslateResult } from "../types";
 
@@ -11,6 +11,13 @@ export interface TranslateRequest {
 }
 
 export interface Engine {
+  /// Whose service this is: "gemini-live", "openai-realtime", "azure-speech".
+  /// Groups variants on a leaderboard and names the key a run needs.
+  system: string;
+  /// Whether this engine can translate speech in `sourceLang` into `target`.
+  /// A pair it cannot do is not run and not held against it: the leaderboard
+  /// shows it as unsupported, which is a fact about the product, not a score.
+  supports(sourceLang: string, target: string): boolean;
   /// Names this exact configuration in records and reports: the model, plus
   /// anything set on it that could change the result.
   variant: string;

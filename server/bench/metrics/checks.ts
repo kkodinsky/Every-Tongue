@@ -1,0 +1,215 @@
+/// Pass-or-fail checks: things a translation has to do that can be decided
+/// without anyone's opinion.
+///
+/// An overlap score says how close a translation is to one reference, and a
+/// judge says what it thinks. Neither is a definition. These are: each check
+/// names an outcome fixed before the run (the model spoke, in the right
+/// language, said the whole thing, kept this name, did not say that word), and
+/// a translation either meets it or does not. The same input always gives the
+/// same answer, on any machine, for any target language.
+///
+/// Two kinds. Checks that need nothing written by hand apply to every
+/// translation. Checks a corpus author writes (required terms, forbidden terms)
+/// apply to the recordings they are written for, and are where a benchmark
+/// says what matters to the people it is for.
+
+import { chrfpp, isUnsegmented, normalize } from "./text";
+
+export const CHECKS = ["spoke", "language", "notEcho", "noLoop", "complete", "terms", "forbidden", "numbers"] as const;
+export type CheckName = (typeof CHECKS)[number];
+
+/// The checks a translation must pass to count as passed. `numbers` is left
+/// out, and reported beside it: a model that says "nineteen forty-five" where
+/// the reference writes 1945 is right, and telling the two apart takes a
+/// number grammar for every target language. Until a corpus spells its numbers
+/// as required terms, a missed digit is a warning, not a verdict.
+export const GATING: readonly CheckName[] = ["spoke", "language", "notEcho", "noLoop", "complete", "terms", "forbidden"];
+
+export interface CheckInput {
+  /// The translation.
+  output: string;
+  target: string;
+  /// What was said, in the source language.
+  transcript: string;
+  sourceLang: string;
+  reference: string | null;
+  /// Terms that must appear. `a|b` accepts either.
+  terms?: readonly string[];
+  /// Terms that must not appear: a known mistranslation, a source-language
+  /// word left untranslated. `a|b` forbids both.
+  forbidden?: readonly string[];
+}
+
+/// true passed, false failed, null does not apply to this translation.
+export type CheckResults = Record<CheckName, boolean | null>;
+
+/// The script each language is written in, as a Unicode property. A language
+/// written in more than one (Serbian) or not listed is not checked.
+const SCRIPTS: Record<string, string> = {
+  Cyrillic: "ru uk bg be mk kk ky mn tg",
+  Arabic: "ar fa ur ps",
+  Devanagari: "hi mr ne",
+  Han: "zh",
+  Hangul: "ko",
+  Thai: "th",
+  Greek: "el",
+  Hebrew: "he",
+  Bengali: "bn",
+  Tamil: "ta",
+  Telugu: "te",
+  Gujarati: "gu",
+  Kannada: "kn",
+  Malayalam: "ml",
+  Gurmukhi: "pa",
+  Armenian: "hy",
+  Georgian: "ka",
+  Khmer: "km",
+  Lao: "lo",
+  Myanmar: "my",
+  Sinhala: "si",
+  Ethiopic: "am",
+  Latin:
+    "en et fi sv no nb da de fr es pt it nl pl cs sk sl hr ro hu lt lv tr id ms vi tl fil sw af ca is ga sq eu gl cy mt az uz",
+};
+
+const SCRIPT_OF = new Map<string, RegExp[]>();
+for (const [script, codes] of Object.entries(SCRIPTS)) {
+  for (const code of codes.split(" ")) SCRIPT_OF.set(code, [new RegExp(`\\p{Script=${script}}`, "gu")]);
+}
+// Japanese is written in three scripts at once.
+SCRIPT_OF.set("ja", [/\p{Script=Hiragana}/gu, /\p{Script=Katakana}/gu, /\p{Script=Han}/gu]);
+
+const base = (lang: string) => lang.toLowerCase().split("-")[0]!;
+
+/// Share of the letters in `text` that are in the script `lang` is written in.
+/// Null when the language's script is not known here or there are no letters.
+export function scriptShare(text: string, lang: string): number | null {
+  const scripts = SCRIPT_OF.get(base(lang));
+  if (!scripts) return null;
+  const letters = text.match(/\p{L}/gu)?.length ?? 0;
+  if (letters === 0) return null;
+  const own = scripts.reduce((sum, script) => sum + (text.match(script)?.length ?? 0), 0);
+  return own / letters;
+}
+
+function tokens(text: string, lang: string): string[] {
+  const clean = normalize(text);
+  if (clean === "") return [];
+  return isUnsegmented(lang) ? [...clean.replace(/ /g, "")] : clean.split(" ");
+}
+
+/// How many times the most repeated run of `n` tokens occurs.
+export function maxRepeat(items: readonly string[], n: number): number {
+  const counts = new Map<string, number>();
+  let most = 0;
+  for (let i = 0; i + n <= items.length; i++) {
+    const key = items.slice(i, i + n).join("\u0001");
+    const count = (counts.get(key) ?? 0) + 1;
+    counts.set(key, count);
+    if (count > most) most = count;
+  }
+  return most;
+}
+
+/// Numbers written in digits, as digit strings: "1,517" and "1 517" are 1517,
+/// "3.5" is 3.5. Single digits are left out; they are as often written as
+/// words, in every language.
+export function numbersIn(text: string): string[] {
+  // Thousands in groups of three (one to three digits first, so "1945 300
+  // people" stays two numbers), or a plain run of digits; then a decimal part.
+  const found = text.normalize("NFKC").match(/(?<!\d)\d{1,3}(?:[.,  ]\d{3})+(?!\d)(?:[.,]\d+)?|\d+(?:[.,]\d+)?/g) ?? [];
+  return found
+    .map((raw) => {
+      const grouped = raw.replace(/[.,  ](?=\d{3}(?:\D|$))/g, "");
+      return grouped.replace(",", ".");
+    })
+    .filter((n) => n.replace(/\D/g, "").length >= 2);
+}
+
+function alternatives(term: string): string[] {
+  return term.split("|").map(normalize).filter(Boolean);
+}
+
+/// A translation this much shorter or longer than the reference has dropped
+/// part of what was said, or kept talking. Wide on purpose: languages and
+/// translators differ in length, and this is for the half that went missing,
+/// not for a concise sentence.
+const SHORTEST = 0.5;
+const LONGEST = 2;
+/// A run of four tokens said four times over is a loop, unless the reference
+/// repeats itself as much (a refrain, a list).
+const LOOP_RUN = 4;
+const LOOP_TIMES = 4;
+
+export function runChecks(input: CheckInput): CheckResults {
+  const output = normalize(input.output);
+  const spoke = output !== "";
+  const results: CheckResults = {
+    spoke,
+    language: null,
+    notEcho: null,
+    noLoop: null,
+    complete: null,
+    terms: null,
+    forbidden: null,
+    numbers: null,
+  };
+
+  const wanted = (input.terms ?? []).map(alternatives).filter((t) => t.length > 0);
+  if (wanted.length > 0) results.terms = spoke && wanted.every((options) => options.some((option) => output.includes(option)));
+  const banned = (input.forbidden ?? []).flatMap(alternatives);
+  if (banned.length > 0) results.forbidden = !banned.some((term) => output.includes(term));
+
+  const reference = input.reference;
+  const expected = reference === null ? [] : [...new Set(numbersIn(reference))];
+  if (expected.length > 0) {
+    const said = new Set(numbersIn(input.output));
+    results.numbers = expected.every((n) => said.has(n));
+  }
+
+  // Everything below describes what was said; a silent translation fails
+  // `spoke` and has nothing further to describe.
+  if (!spoke) {
+    for (const name of ["language", "notEcho", "noLoop", "complete"] as const) results[name] = false;
+    return results;
+  }
+
+  const share = scriptShare(input.output, input.target);
+  if (share !== null) results.language = share >= 0.7;
+
+  // The source said back instead of translated: closer to the transcript than
+  // to the reference, and close to the transcript outright. Related languages
+  // share names and loanwords, so nearness to the transcript alone proves
+  // nothing; it has to beat the reference by a clear margin.
+  const toSource = chrfpp(input.output, input.transcript, input.sourceLang);
+  if (reference !== null) {
+    const toReference = chrfpp(input.output, reference, input.target);
+    results.notEcho = !(toSource >= 50 && toSource >= toReference + 15);
+  } else {
+    results.notEcho = toSource < 70;
+  }
+
+  const said = tokens(input.output, input.target);
+  const allowed = reference === null ? 1 : Math.max(1, maxRepeat(tokens(reference, input.target), LOOP_RUN));
+  results.noLoop = maxRepeat(said, LOOP_RUN) < Math.max(LOOP_TIMES, allowed + 2);
+
+  if (reference !== null) {
+    const length = normalize(reference).replace(/ /g, "").length;
+    if (length >= 20) {
+      const ratio = output.replace(/ /g, "").length / length;
+      results.complete = ratio >= SHORTEST && ratio <= LONGEST;
+    }
+  }
+  return results;
+}
+
+/// Passed every gating check that applied. Null when none did, which cannot
+/// happen for a translation that ran: `spoke` always applies.
+export function passed(results: CheckResults): boolean {
+  return GATING.every((name) => results[name] !== false);
+}
+
+/// The gating checks a translation failed, for showing why.
+export function failures(results: CheckResults): CheckName[] {
+  return GATING.filter((name) => results[name] === false);
+}

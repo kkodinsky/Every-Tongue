@@ -49,6 +49,14 @@ export function validateManifest(raw: unknown, isTarget: (code: string) => boole
         }
       }
     }
+    if (entry.forbidden !== undefined) {
+      if (!isRecord(entry.forbidden)) problems.push(`${where}: forbidden must be an object`);
+      else {
+        for (const [code, list] of Object.entries(entry.forbidden)) {
+          if (!Array.isArray(list) || !list.every(isText)) problems.push(`${where}: forbidden.${code} must be a list of words`);
+        }
+      }
+    }
     if (entry.tags !== undefined && !(Array.isArray(entry.tags) && entry.tags.every(isText))) {
       problems.push(`${where}: tags must be a list of words`);
     }

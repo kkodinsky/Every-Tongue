@@ -1,11 +1,16 @@
 /// Stage three: a report a person can read and argue with. Markdown, written
 /// from the summary and scores already on disk.
 
+import { CHECKS, failures as failedChecks, type CheckName } from "./metrics/checks";
 import { minRecordingsFor, type Interval } from "./stats";
 import { metricValue, type GroupSummary, type Metric, type Summary } from "./score";
 import type { CorpusCase, RecordScore, RunRecord } from "./types";
 
 const HEADINGS: Record<Metric, string> = {
+  score: "Score (0-100)",
+  pass: "Checks passed",
+  numbersKept: "Numbers kept",
+  firstTextS: "First text (s)",
   adequacy: "Meaning (judge, 0-100)",
   mqm: "MQM (judge errors, 0-100)",
   fluency: "Fluency (judge, 0-100)",
@@ -18,6 +23,17 @@ const HEADINGS: Record<Metric, string> = {
   speechRatio: "Speech per second of source",
 };
 
+const CHECK_HEADINGS: Record<CheckName, string> = {
+  spoke: "Said nothing",
+  language: "Wrong language",
+  notEcho: "Repeated the speaker",
+  noLoop: "Stuck in a loop",
+  complete: "Dropped or added half",
+  terms: "Missed a required term",
+  forbidden: "Used a forbidden term",
+  numbers: "Lost a number (not scored)",
+};
+
 function interval(value: Interval | null, digits = 1, scale = 1): string {
   if (!value) return "n/a";
   const f = (v: number) => (v * scale).toFixed(digits);
@@ -27,6 +43,7 @@ function interval(value: Interval | null, digits = 1, scale = 1): string {
 function cell(group: GroupSummary, metric: Metric): string {
   const value = group.metrics[metric];
   if (metric === "termRecall" || metric === "sourceErrorRate") return value ? `${interval(value, 1, 100)}%` : "n/a";
+  if (metric === "pass" || metric === "numbersKept") return value ? `${interval(value, 0)}%` : "n/a";
   if (metric === "speechRatio") return interval(value, 2);
   return interval(value, metric.endsWith("S") ? 2 : 1);
 }
@@ -70,8 +87,8 @@ export function renderReport(input: ReportInput): string {
   const notes: string[] = [];
   if (!judged) {
     notes.push(
-      "No judge was used. The only quality number is chrF++, which measures overlap with one reference translation " +
-        "and cannot see a wrong number or name. Score again with `--judge` before deciding anything on it.",
+      "No judge was used. The score is chrF++ (overlap with one reference translation), counted as 0 where a pass-or-fail check failed. " +
+        "Overlap cannot see a wrong name unless the corpus lists it as a required term, so the more of those a corpus has, the more this is worth.",
     );
   } else if (!summary.calibration || summary.calibration.controls === 0) {
     notes.push(
@@ -132,7 +149,8 @@ export function renderReport(input: ReportInput): string {
   for (const pair of pairs) {
     const groups = summary.groups.filter((g) => g.pair === pair);
     out.push(`## ${pair === "all" ? "All language pairs" : pair}`, "");
-    const quality: Metric[] = judged ? ["adequacy", "mqm", "fluency", "chrf", "termRecall"] : ["chrf", "termRecall"];
+    const computed: Metric[] = ["score", "pass", "chrf", "termRecall", "numbersKept"];
+    const quality: Metric[] = judged ? [...computed, "adequacy", "mqm", "fluency"] : computed;
     out.push(
       table(
         ["Variant", "Recordings", ...quality.map((m) => HEADINGS[m]), "Failed", "Silent", "Interrupted"],
@@ -147,12 +165,25 @@ export function renderReport(input: ReportInput): string {
       ),
       "",
     );
-    const live: Metric[] = ["sourceErrorRate", "firstAudioS", "avgLagS", "finishLagS", "speechRatio"];
+    const live: Metric[] = ["sourceErrorRate", "firstTextS", "firstAudioS", "avgLagS", "finishLagS", "speechRatio"];
     out.push(table(["Variant", ...live.map((m) => HEADINGS[m])], groups.map((g) => [g.variant, ...live.map((m) => cell(g, m))])), "");
     if (pair === "all" && groups.some((g) => g.failed > 0)) {
       out.push(
         "Each row above averages the languages that variant got through. A variant with failed sessions may be missing its harder language " +
           "for some recordings, which flatters its row; the comparison table below uses only what both variants translated.",
+        "",
+      );
+    }
+    const tallied = groups.filter((g) => g.checks);
+    const failing = CHECKS.filter((name) => tallied.some((g) => g.checks[name].failed > 0));
+    if (failing.length > 0) {
+      out.push(
+        "Checks failed, of the translations each applied to:",
+        "",
+        table(
+          ["Variant", ...failing.map((name) => CHECK_HEADINGS[name])],
+          tallied.map((g) => [g.variant, ...failing.map((name) => `${g.checks[name].failed} of ${g.checks[name].applied}`)]),
+        ),
         "",
       );
     }
@@ -227,9 +258,9 @@ export function renderReport(input: ReportInput): string {
   }
 
   const worst = input.worst ?? 5;
-  const rank: Metric = judged ? "adequacy" : "chrf";
+  const rank: Metric = judged ? "adequacy" : "score";
   const recordByKey = new Map(records.map((r) => [r.key, r]));
-  out.push(`## Worst translations, by ${judged ? "meaning" : "chrF++"}`, "");
+  out.push(`## Worst translations, by ${judged ? "meaning" : "score"}`, "");
   for (const variant of variants) {
     const ranked = scores
       .filter((s) => s.variant === variant && s.status === "ok" && metricValue(s, rank) !== null)
@@ -246,6 +277,8 @@ export function renderReport(input: ReportInput): string {
       const reference = testCase?.references[entry.target];
       if (reference) out.push(`- Reference: ${oneLine(reference)}`);
       out.push(`- Translated: ${oneLine(record?.outputText ?? "")}`);
+      const failed = entry.checks ? failedChecks(entry.checks) : [];
+      if (failed.length > 0) out.push(`- Failed: ${failed.map((name) => CHECK_HEADINGS[name].toLowerCase()).join(", ")}`);
       if (entry.judge) out.push(`- Judge: ${oneLine(entry.judge.summary)}`);
       for (const error of entry.judge?.errors.filter((e) => e.severity !== "minor").slice(0, 4) ?? []) {
         out.push(`  - ${error.severity} ${error.category}: ${oneLine(error.note)}`);

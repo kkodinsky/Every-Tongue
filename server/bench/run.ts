@@ -14,6 +14,7 @@ import { caseSeconds, loadCaseAudio } from "./corpus";
 import type { Engine } from "./engines/engine";
 import { rng } from "./stats";
 import type { CorpusCase, LoadedCorpus, RunRecord } from "./types";
+import { BENCH_VERSION } from "./version";
 
 export interface RunOptions {
   runDir: string;
@@ -100,11 +101,18 @@ export async function run(options: RunOptions): Promise<RunSummary> {
   }
 
   const tasks: Task[] = [];
+  /// variant → language pairs it cannot translate. Not run, and written down.
+  const unsupported = new Map<string, Set<string>>();
   for (const corpus of options.corpora) {
     for (const testCase of corpus.manifest.cases) {
       for (const target of options.targets) {
         if (target === testCase.sourceLang) continue;
         for (const engine of options.engines) {
+          if (!engine.supports(testCase.sourceLang, target)) {
+            const pairs = unsupported.get(engine.variant) ?? new Set<string>();
+            unsupported.set(engine.variant, pairs.add(`${testCase.sourceLang}→${target}`));
+            continue;
+          }
           for (let trial = 1; trial <= options.trials; trial++) {
             const key = recordKey(engine.variant, corpus.manifest.name, testCase.id, target, trial);
             tasks.push({ key, engine, corpus, testCase, target, trial });
@@ -113,7 +121,14 @@ export async function run(options: RunOptions): Promise<RunSummary> {
       }
     }
   }
-  if (tasks.length === 0) throw new Error("nothing to run: no case has a target language other than its own");
+  for (const [variant, pairs] of unsupported) log(`${variant} does not translate ${[...pairs].sort().join(", ")}: not run, and shown as unsupported.`);
+  if (tasks.length === 0) {
+    throw new Error(
+      unsupported.size > 0
+        ? "nothing to run: no engine given supports any of these language pairs"
+        : "nothing to run: no case has a target language other than its own",
+    );
+  }
 
   const earlier = new Map(readRecords(options.runDir).map((r) => [r.key, r]));
   let stale = 0;
@@ -169,10 +184,17 @@ export async function run(options: RunOptions): Promise<RunSummary> {
   const previous = existsSync(manifestPath) ? (JSON.parse(readFileSync(manifestPath, "utf8")) as { invocations?: unknown[] }) : null;
   const invocation = {
     at: new Date().toISOString(),
+    version: BENCH_VERSION,
     node: process.version,
     ...options.meta,
     corpora: options.corpora.map((c) => ({ name: c.manifest.name, dir: c.dir, hash: c.hash, cases: c.manifest.cases.length })),
-    variants: options.engines.map((e) => ({ variant: e.variant, ...e.describe() })),
+    variants: options.engines.map((e) => ({
+      variant: e.variant,
+      system: e.system,
+      unsupported: [...(unsupported.get(e.variant) ?? [])].sort(),
+      usdPerHour: Number(e.estimateUsd(3600).toFixed(2)),
+      ...e.describe(),
+    })),
     targets: options.targets,
     trials: options.trials,
     seed: options.seed,

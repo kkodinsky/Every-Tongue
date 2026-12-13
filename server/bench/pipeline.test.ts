@@ -228,12 +228,12 @@ describe("score and report", () => {
     expect(report).toContain("No judge was used");
     expect(report).toContain("**fake-90 better**");
     expect(report).toContain("The smallest language pair has 12 recording(s)");
-    expect(report).toContain("## Worst translations, by chrF++");
+    expect(report).toContain("## Worst translations, by score");
   });
 
   it("does not reward a variant for failing on the harder language", () => {
     // A and B score the same everywhere: 80 into English, 40 into Russian. A's Russian session failed on every recording.
-    const base = { corpus: "c", sourceLang: "et", trial: 1, sourceErrorRate: null, termRecall: null, lengthRatio: null, timing: null, judge: null, mqm: null };
+    const base = { corpus: "c", sourceLang: "et", trial: 1, sourceErrorRate: null, termRecall: null, lengthRatio: null, checks: null, pass: null, numbersKept: null, timing: null, judge: null, mqm: null };
     const scores: RecordScore[] = [];
     for (let i = 0; i < 8; i++) {
       for (const variant of ["a", "b"]) {

@@ -5,6 +5,8 @@
 /// (a live model hears audio at 1x); scoring and reporting are free and can be
 /// redone as often as the metrics change, from the records already on disk.
 
+import type { CheckResults } from "./metrics/checks";
+
 /// One thing to translate: a recording, what is said in it, and what a good
 /// translation says.
 export interface CorpusCase {
@@ -24,6 +26,9 @@ export interface CorpusCase {
   /// (names, books of the Bible, a church's own vocabulary). `a|b` accepts
   /// either spelling.
   terms?: Record<string, string[]>;
+  /// Target language code → terms that must NOT appear: a known mistranslation,
+  /// a source-language word left untranslated. `a|b` forbids both.
+  forbidden?: Record<string, string[]>;
   /// Free labels for slicing a report: "scripture", "names", "noisy".
   tags?: string[];
 }
@@ -116,6 +121,9 @@ export interface RunRecord {
 }
 
 export interface TimingScore {
+  /// Seconds from the first input chunk to the first translated text. Every
+  /// engine has this one; an engine that returns text only has no first audio.
+  firstTextS: number | null;
   /// Seconds from the first input chunk to the first translated audio.
   firstAudioS: number | null;
   /// How far behind the speaker the listener is on average, in seconds. See
@@ -164,6 +172,15 @@ export interface RecordScore {
   termRecall: number | null;
   /// Translation length over reference length, in characters.
   lengthRatio: number | null;
+  /// Each pass-or-fail check: true, false, or null where it does not apply.
+  /// See metrics/checks.ts. Absent on a session that could not run.
+  checks: CheckResults | null;
+  /// 100 if every gating check passed, 0 if any failed. A number so that it
+  /// averages into a pass rate like any other metric.
+  pass: number | null;
+  /// 100 or 0: every number the reference writes in digits is in the
+  /// translation. Null when the reference has none.
+  numbersKept: number | null;
   timing: TimingScore | null;
   judge: Judgement | null;
   /// 0 to 100, from the judge's error list alone. See judge/judge.ts.
