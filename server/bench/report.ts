@@ -93,6 +93,7 @@ export function renderReport(input: ReportInput): string {
         `an unrelated sentence ${num(c.unrelated)} (passed ${pct(c.passUnrelated)}), ` +
         `and a reference cut in half ${num(c.truncated)} (passed ${pct(c.passTruncated)}).`,
     );
+    if ((c.built ?? c.controls) > c.controls) notes.push(`${c.built - c.controls} of ${c.built} control requests got no answer from the judge; the check rests on the rest.`);
     notes.push(
       c.trusted
         ? "The judge passed all three checks."
@@ -148,6 +149,13 @@ export function renderReport(input: ReportInput): string {
     );
     const live: Metric[] = ["sourceErrorRate", "firstAudioS", "avgLagS", "finishLagS", "speechRatio"];
     out.push(table(["Variant", ...live.map((m) => HEADINGS[m])], groups.map((g) => [g.variant, ...live.map((m) => cell(g, m))])), "");
+    if (pair === "all" && groups.some((g) => g.failed > 0)) {
+      out.push(
+        "Each row above averages the languages that variant got through. A variant with failed sessions may be missing its harder language " +
+          "for some recordings, which flatters its row; the comparison table below uses only what both variants translated.",
+        "",
+      );
+    }
     if (groups.some((g) => g.empty > 0)) {
       out.push("First audio and the two lags are over sessions that produced speech; silent sessions have none to time and are not in them.", "");
     }
@@ -185,11 +193,13 @@ export function renderReport(input: ReportInput): string {
         "",
       );
       const floor = minRecordingsFor(comparisons.length);
-      const fewest = Math.min(...comparisons.map((c) => c.comparison.n));
-      if (fewest < floor) {
+      // The floor is for the best-placed row. Only when even the row with the
+      // most recordings is under it is the whole table unable to give a verdict.
+      const most = Math.max(...comparisons.map((c) => c.comparison.n));
+      if (most < floor) {
         out.push(
           `With ${comparisons.length} comparison(s) in this table, no difference of any size can reach that on fewer than ${floor} recordings. ` +
-            `This table has as few as ${fewest}: its "no significant difference" means "not enough recordings".`,
+            `This table has at most ${most}: its "no significant difference" means "not enough recordings".`,
           "",
         );
       }

@@ -67,14 +67,16 @@ sign-flip test, corrected (Holm) for every comparison in the same table: each
 pair of variants on each of meaning, MQM and chrF++. The report prints the
 p-value and says "no significant difference" at 0.05 or above. A small corpus
 cannot produce a verdict at all, however one-sided it looks: one comparison
-needs at least 6 recordings, the three of a judged two-model run need 7, and
-the report says so when a table is under its minimum.
+needs at least 6 recordings, the three of a judged two-model run need 7 (when
+all three have the same recordings), and the report says so when a table is
+under its minimum.
 
 In the row for all languages together, the unit is still the recording: its
 scores in each language are averaged first, so 50 recordings in two languages
 count as 50, not 100. Two variants are compared there only on the recordings
 and languages both got through, so failing on the harder language does not
-flatter a model.
+win a comparison. (A variant's own row in that table still averages whatever
+it got through; the report says so when sessions failed.)
 
 ## Why it is built this way
 

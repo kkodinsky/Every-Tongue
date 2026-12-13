@@ -329,6 +329,7 @@ describe("score and report", () => {
     const en = summary.comparisons.find((c) => c.pair === "et→en" && c.metric === "chrf")!;
     const ru = summary.comparisons.find((c) => c.pair === "et→ru" && c.metric === "chrf")!;
     expect(en.comparison.n + ru.comparison.n).toBe(5);
+    expect(versus.comparison.n).toBeGreaterThanOrEqual(3);
     expect(versus.comparison.n).toBeLessThanOrEqual(4);
     expect(summary.groups.filter((g) => g.variant === "fake-90" && g.pair !== "all").reduce((n, g) => n + g.metrics.chrf!.n, 0)).toBe(5);
     const report = renderReport({ summary, scores: readScores(runDir), records: readRecords(runDir), cases: casesOf(corpus), runDir });

@@ -287,7 +287,10 @@ export class GeminiLiveEngine implements Engine {
       return session;
     };
 
-    const { setupMs, capLifted } = await openSession();
+    const first = await openSession();
+    const { setupMs } = first;
+    // False if any session of this translation ran without the lift.
+    let capLifted = first.capLifted;
     try {
       streamStart = Date.now();
       for (let i = 0; i < chunks.length; i++) {
@@ -306,7 +309,7 @@ export class GeminiLiveEngine implements Engine {
           // Let go of the dead socket first, so its close event, if it has not
           // been delivered yet, cannot be mistaken for the new session's.
           socket = null;
-          await openSession();
+          capLifted = (await openSession()).capLifted && capLifted;
           i = Math.min(chunks.length - 1, Math.max(i, Math.floor((Date.now() - streamStart) / step)));
         }
         socket!.send(JSON.stringify(buildAudioChunk(chunks[i]!)));
