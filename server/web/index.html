@@ -843,13 +843,11 @@
       }
       .lang-more { display: none; }
       @media (max-width: 640px) {
-        /* Four rows on a phone; the rest behind one tap. */
-        .lang-grid:not(.is-open) {
-          max-height: 168px;
-          overflow: hidden;
-          mask-image: linear-gradient(180deg, #000 70%, transparent);
-          -webkit-mask-image: linear-gradient(180deg, #000 70%, transparent);
-        }
+        /* About four rows on a phone; the rest behind one tap. Hidden chips are
+           display:none, so they are out of the tab order too, and the pressed
+           chip is pinned first so the preview's language is always in view. */
+        .lang-grid:not(.is-open) .lang-btn:nth-child(n+15) { display: none; }
+        .lang-grid:not(.is-open) .lang-btn[aria-pressed="true"] { display: inline-block; order: -1; }
         .lang-more {
           display: block;
           margin: 10px auto 0;
@@ -1109,8 +1107,6 @@
       footer a:hover { color: var(--ink); }
 
       /* Responsive */
-      @media (max-width: 1080px) {
-      }
       @media (max-width: 1020px) {
         .stage-grid { grid-template-columns: minmax(0, 1fr); }
         .phone-frame { max-width: 360px; width: 100%; margin: 0 auto; }
@@ -1405,7 +1401,7 @@
         <div class="wrap">
           <div class="head" data-reveal>
             <h2 id="langs-title">76 languages, each with its own listener page.</h2>
-            <p>Tap one to see what a listener gets. Phones can ask for other languages if you allow it.</p>
+            <p>Tap one to see what a listener gets. You choose which ones run, and phones can ask for the rest if you allow it.</p>
           </div>
 
           <div class="lang-preview" id="lang-preview" data-reveal aria-live="polite">
@@ -1624,11 +1620,11 @@
             <article class="card" data-reveal style="--stagger: 0ms">
               <div>
                 <h3>Your key, our site</h3>
-                <p>Open the console here with your own API key and pick the translation model in Settings. We charge nothing. Your provider bills you for what you use.</p>
+                <p>Open the console here with your own Google AI Studio key and pick the translation model in Settings. Gemini today, more providers coming. We charge nothing; Google bills you for what you use.</p>
               </div>
               <div class="viz kv">
                 <div class="kv-row"><span>Platform</span><b>Free</b></div>
-                <div class="kv-row"><span>API billing</span><b>Direct to your provider</b></div>
+                <div class="kv-row"><span>API billing</span><b>Direct via Google</b></div>
                 <div class="kv-row"><span>Key storage</span><b>Browser + encrypted backup</b></div>
               </div>
             </article>
@@ -1653,7 +1649,7 @@
               </div>
             </article>
           </div>
-          <p class="privacy-note" data-reveal>Every Tongue never records or stores your audio or captions. Live audio goes only to the translation model you choose, under your key.</p>
+          <p class="privacy-note" data-reveal>Every Tongue never records or stores your audio or captions. Live audio goes only to the model you choose (today Google’s Gemini Live), under your key.</p>
         </div>
       </section>
 
@@ -1988,6 +1984,7 @@
         if (!entry) return;
         $("lp-code").textContent = code;
         $("lp-name").textContent = entry.name;
+        $("lp-name").lang = code;
         const g = $("lp-greeting");
         g.textContent = entry.greeting;
         g.lang = code;
@@ -1998,15 +1995,16 @@
       };
       langButtons.forEach((btn) => btn.addEventListener("click", () => setPreviewLang(btn.dataset.code)));
       $("lang-more").addEventListener("click", (e) => {
-        $("lang-grid").classList.add("is-open");
-        e.currentTarget.hidden = true;
-        e.currentTarget.setAttribute("aria-expanded", "true");
+        const open = $("lang-grid").classList.toggle("is-open");
+        e.currentTarget.textContent = open ? "Show fewer" : "Show all 76";
+        e.currentTarget.setAttribute("aria-expanded", String(open));
       });
       const previewLang = (() => {
         const asked = new URLSearchParams(location.search).get("lang");
         for (const code of [asked, ...(navigator.languages ?? [navigator.language])]) {
           if (!code) continue;
-          const base = baseLanguage(code) === "nb" ? "no" : baseLanguage(code);
+          const raw = baseLanguage(code);
+          const base = { nb: "no", tl: "fil", iw: "he", jw: "jv", in: "id" }[raw] ?? raw;
           if (Object.prototype.hasOwnProperty.call(LISTENER_LOCALE, base)) return base;
         }
         return "en";
