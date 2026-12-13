@@ -564,8 +564,8 @@ breathing ember caret). Floating hero greeting cards and the looping welcome
 marquee are gone. Below the fold: single-shot scroll reveals (`[data-reveal]`)
 introduce a 3-node technical **signal path**
 schematic connected by illuminated socket-to-socket patch buses with inline
-protocol pills and gradient signal pulses (`Aux send → Parallel Gemini Live
-engine → House channels + WebRTC QR`); an **interactive 21-language matrix** previewing exact localized `/listen`
+protocol pills and gradient signal pulses (`Aux send in → One stream per
+language → Back to the desk, out to phones`); an **interactive 21-language matrix** previewing exact localized `/listen`
 strings (`listenerStrings.ts`); a 5-tile room bento (shared-clock `SILENT`
 fault, scannable `/listen` QR, expandable multi-channel feed routing, dual
 `event.md` / `church.md` glossary tabs, and an authentic iPad remote card);
@@ -634,3 +634,4 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-11-29 | Restore classic language dropdown + Start listening button | The auto-joining language rows (2026-11-13) were confusing in practice: tapping a language joined immediately instead of letting the congregant preview/choose their language and confirm with an explicit Start listening button. Restored the `<select>` + flame-filled **Start listening** flow for all states (room-aware options, live languages first, on-demand note underneath) |
 | 2026-12-05 | The gate's dim line follows the billing switch | Every Tongue went free and open source first. With billing off (the default) there is no trial and no plan to name, so the line under the sign-in card says it is free and runs on the organization's own key. Same position, same dim style; only the words change. Shipped with the self-host release |
 | 2026-12-11 | Landing moves to the console's dark ground, rebuilt with Hallmark, then restyled after t3.codes at Kyler's request | Kyler: the page should feel modern and need not stay on cream, and asked to try the Hallmark skill. Its linter put the old page at 49 Floor failures (literal colours, off-scale spacing, tracked-caps labels, eyebrows, dot-joined strings) and a first dark draft modelled on t3.codes added more (eyebrows, a coloured headline word, a drawn browser bar). The redesign keeps every link, script hook and fact, keeps Piazzolla, Golos, flame and lamp as the brand, and shows the product: the console demo in the hero and a real capture of the listener page. Adds a GitHub link. Pending Kyler's OK |
+| 2026-12-13 | Landing de-slop pass | Kyler asked for a review of anything that read as AI-made. Copy cut to about 400 words with each fact said once; section eyebrows, hero pill badge, background grid, card cursor sheen, spec strip and pricing icon tiles removed. The "as many languages" tile assumes the uncapped language list from the Settings PR (#5) |
