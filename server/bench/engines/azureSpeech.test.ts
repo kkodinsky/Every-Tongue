@@ -10,6 +10,8 @@ interface Script {
 
 interface FakeState {
   writes: number[];
+  /// Cancel events that were delivered to the engine's handler.
+  cancels: number;
   closed: boolean;
   config: { speechRecognitionLanguage: string; targets: string[]; key: string; region: string };
   recognizer: RecognizerLike;
@@ -44,12 +46,18 @@ function fakeSdk(script: Script = {}): { sdk: SpeechSdkLike; states: FakeState[]
         const self = this as unknown as RecognizerLike;
         const state: FakeState = {
           writes: [],
+          cancels: 0,
           closed: false,
           config,
           recognizer: self,
           say: (text, translation) =>
             setTimeout(() => self.recognized?.(self, { result: { reason: 6, text, translations: { get: (code) => (code === config.targets[0] ? translation : undefined) } } }), 0),
-          cancel: (reason, errorDetails) => setTimeout(() => self.canceled?.(self, { reason, errorDetails }), 0),
+          cancel: (reason, errorDetails) =>
+            setTimeout(() => {
+              if (!self.canceled) return;
+              state.cancels += 1;
+              self.canceled(self, { reason, errorDetails });
+            }, 0),
         };
         stream.state = state;
         states.push(state);
@@ -120,18 +128,11 @@ describe("AzureSpeechEngine", () => {
   });
 
   it("does not treat the end of the stream as an error", async () => {
-    let cancelled = 0;
     const { sdk, states } = fakeSdk({ onWrite: (state) => state.writes.length === 2 && state.cancel(1) });
-    const engine = new AzureSpeechEngine({ ...fast, sdk });
-    const pending = engine.translate({ samples: second, sourceLang: "et", target: "en" });
-    await new Promise((r) => setTimeout(r, 5));
-    const delivered = states[0]!.recognizer.canceled!;
-    states[0]!.recognizer.canceled = (sender, event) => (cancelled++, delivered(sender, event));
-    states[0]!.cancel(1);
-    const result = await pending;
-    expect(cancelled).toBe(1);
+    const result = await new AzureSpeechEngine({ ...fast, sdk }).translate({ samples: second, sourceLang: "et", target: "en" });
+    // The cancel reached the engine, and it went on sending the whole recording.
+    expect(states[0]!.cancels).toBe(1);
     expect(result.timing.closes).toEqual([]);
-    // It went on sending the whole recording afterwards.
     expect(states[0]!.writes.length).toBeGreaterThanOrEqual(10);
   });
 
