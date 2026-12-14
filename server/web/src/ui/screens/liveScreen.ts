@@ -2,7 +2,7 @@ import { resolveDevice } from "../../channel/audioDevices";
 import { geminiTargetName } from "../../lib/geminiLive";
 import { TRACE_SECONDS, type TraceSpan } from "../../lib/activityTrace";
 import { feedViews, spokenAge, tallyFor, type SessionHealth } from "../../lib/consoleView";
-import { joinBase, joinHost, joinUrl, LISTEN_PATH, qrElement, wifiPayload } from "../../lib/joinQr";
+import { joinBase, joinHost, joinUrl, LISTEN_PATH, qrElement } from "../../lib/joinQr";
 import { DBFS_FLOOR, faderLabel } from "../../lib/audioMath";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "../../lib/noiseGate";
 import { keyLine, restartCost } from "../../lib/setup";
@@ -78,6 +78,10 @@ export class LiveScreen implements Screen {
   private listenerCount!: HTMLElement;
   private listenerHint!: HTMLElement;
   private listenerReopen!: HTMLButtonElement;
+  private listenerClose!: HTMLButtonElement;
+  /// When Close room was pressed with phones listening and is waiting for the
+  /// second press; 0 when it is not asking.
+  private closeArmedAtMs = 0;
   private listenerExtra!: HTMLElement;
   private listenerCantHear!: HTMLElement;
   private listenerQr!: HTMLElement;
@@ -85,18 +89,6 @@ export class LiveScreen implements Screen {
   private qrOverlay!: HTMLElement;
   private qrOverlayCode!: HTMLElement;
   private qrOverlayArt!: HTMLElement;
-  private qrWifiStep!: HTMLElement;
-  private qrWifiArt!: HTMLElement;
-  private qrWifiName!: HTMLElement;
-  private qrJoinStepLabel!: HTMLElement;
-  /// The wifi payload currently drawn, for the same reason as renderedQrUrl.
-  /// Starts UNDEFINED, not null: null is a real value here ("no wifi
-  /// configured"), and a fresh mount that begins on null would find nothing
-  /// changed and skip the very pass that hides the empty wifi step. That is
-  /// how a church with no wifi field got a numbered sheet with a blank plate.
-  /// the network can change without the room changing, and encoding is not
-  /// free on a laptop already running two translation sockets.
-  private renderedWifiPayload: string | null | undefined = undefined;
   /// The URL the rendered QR encodes, so an unchanged room does not re-encode
   /// on every tick of the elapsed clock.
   private renderedQrUrl: string | null = null;
@@ -289,10 +281,10 @@ export class LiveScreen implements Screen {
     // people set up can't quietly run on the wrong one.
     this.keyLine = el("div", { class: "key-line" }, [""]);
 
-    // Listener streaming. Reporting, not configuration — enabling it lives in
-    // Settings, because a control that can cut phones off mid-service does not
-    // belong on the operating surface. The code has to carry across a room, so
-    // it gets the largest type on the screen after the status band.
+    // Listener streaming. Phones are always on (2026-12-11): every Go Live
+    // opens the room, and the one control here closes it for this session.
+    // The code has to carry across a room, so it gets the largest type on the
+    // screen after the status band.
     this.listenerCode = el("div", { class: "listener-code" }, ["------"]);
     this.listenerCount = el("div", { class: "listener-count" }, ["—"]);
     this.listenerHint = el("div", { class: "hint" }, [""]);
@@ -306,6 +298,15 @@ export class LiveScreen implements Screen {
       "button",
       { class: "subtle", onclick: () => this.store.startListeners() },
       ["Reopen the room"],
+    );
+    // Closes the phone room for this session only; the next Go Live opens it
+    // again, and nothing is saved. With phones listening it asks first, in the
+    // word on the button (the same grammar as a feed's Restart): every one of
+    // them goes silent, and a stray click must not do that mid-sermon.
+    this.listenerClose = el(
+      "button",
+      { class: "subtle", onclick: () => this.pressCloseRoom() },
+      ["Close room"],
     );
     // Languages a congregant asked this console to start, which nobody in the
     // booth chose and which each cost another billed session. The feed tiles in
@@ -332,6 +333,7 @@ export class LiveScreen implements Screen {
           this.listenerHint,
           this.listenerCantHear,
           this.listenerReopen,
+          this.listenerClose,
           this.listenerExtra,
           this.listenerEnlarge,
         ]),
@@ -347,37 +349,20 @@ export class LiveScreen implements Screen {
     // worse than no overlay.
     this.qrOverlayArt = el("div", { class: "qr-plate qr-plate-huge" });
     this.qrOverlayCode = el("div", { class: "qr-overlay-code" }, ["------"]);
-    // The wifi step, when the church has set one. A visitor's phone has to be
-    // on the local network before the room code means anything — listener audio
-    // goes direct and never leaves the building — and one QR cannot do both
-    // jobs (see wifiPayload). So the sheet is two codes in the order they are
-    // scanned, which is the closest thing to the single code that cannot exist.
-    this.qrWifiArt = el("div", { class: "qr-plate qr-plate-huge" });
-    this.qrWifiName = el("div", { class: "qr-overlay-code qr-wifi-name" }, [""]);
-    this.qrWifiStep = el("div", { class: "qr-step" }, [
-      el("div", { class: "qr-step-label" }, ["1 · Join the wifi"]),
-      this.qrWifiArt,
-      this.qrWifiName,
-    ]);
-    this.qrJoinStepLabel = el("div", { class: "qr-step-label" }, ["2 · Open the translation"]);
+    // One code. The sheet carried a second, for the venue wifi, from
+    // 2026-08-30 until 2026-12-11 (Kyler's decision to remove it).
     this.qrOverlay = el(
       "div",
       { class: "qr-overlay", onclick: () => this.showQrOverlay(false) },
       [
         el("div", { class: "qr-overlay-inner" }, [
           // A projected slide has a pastor saying what it is. A sheet by the
-          // door does not, and two unlabelled QR codes on a wall are a sign
+          // door does not, and an unlabelled QR code on a wall is a sign
           // nobody scans. One line, on both, because the operator has to be
           // able to check the sheet on screen before printing it.
           el("div", { class: "qr-overlay-title" }, ["Live translation"]),
-          el("div", { class: "qr-steps" }, [
-            this.qrWifiStep,
-            el("div", { class: "qr-step" }, [
-              this.qrJoinStepLabel,
-              this.qrOverlayArt,
-              this.qrOverlayCode,
-            ]),
-          ]),
+          this.qrOverlayArt,
+          this.qrOverlayCode,
           // Split so the sheet can drop the half that is only true on a
           // screen: paper cannot be clicked, and a printed instruction to click
           // is how a congregant decides the sign is not for them.
@@ -557,16 +542,26 @@ export class LiveScreen implements Screen {
     this.update();
   }
 
-  /// Honest gaps, per the console's own rule: when listener streaming is off,
-  /// or on but not yet live, say which — never show a dash that could be read
-  /// as "nobody is listening" when the room was never opened.
-  private updateListeners(enabled: boolean, active: boolean): void {
-    this.listenerCard.style.display = enabled ? "" : "none";
-    if (!enabled) {
-      this.bandListeners.textContent = "";
+  /// Close room: at once with nobody listening, otherwise on a second press
+  /// within six seconds of the first.
+  private pressCloseRoom(): void {
+    const now = Date.now();
+    const listening = this.store.listenerCount;
+    if (listening > 0 && !(this.closeArmedAtMs > 0 && now - this.closeArmedAtMs <= 6000)) {
+      this.closeArmedAtMs = now;
+      this.listenerClose.textContent = `Close? ${listening} listening`;
       return;
     }
+    this.closeArmedAtMs = 0;
+    this.listenerClose.textContent = "Close room";
+    this.store.closeRoom();
+  }
 
+  /// Honest gaps, per the console's own rule: before Go Live, while the room
+  /// is open, after the operator closed it, or when it could not open — say
+  /// which, and never show a dash that could be read as "nobody is listening"
+  /// when the room was never opened.
+  private updateListeners(active: boolean): void {
     const room = this.store.listenerRoom;
     const count = this.store.listenerCount;
     // A church with a permanent code can be shown its code and QR before it
@@ -585,17 +580,33 @@ export class LiveScreen implements Screen {
     // Signal colour means something or isn't used: green here would read as
     // "live" while the room is still closed.
     this.listenerCount.className = `listener-count${room ? "" : " listener-count-idle"}`;
+    const open = this.store.sessionOpen;
+    const refused = this.store.phoneRoomRefused;
     this.listenerHint.textContent = room
       ? `${joinHost()}${LISTEN_PATH} — or scan, then enter ${room}`
-      : active
-        ? // Live with no room: it closed itself (the signalling store went
-          // away). "opening…" sat here for the rest of the service.
-          "The room closed, so phones cannot join. The session is still running."
-        : fixed
-          ? `Permanent code — the QR keeps working. The room opens when you go live.`
-          : "The room opens when you go live.";
+      : open && this.store.roomClosedThisSession
+        ? "Closed for this session. It opens again at the next Go Live."
+        : open && refused
+          ? `The phone room could not open: ${refused}.`
+          : active
+            ? // Live with no room: it closed itself (the signalling store went
+              // away). "opening…" sat here for the rest of the service.
+              "The room closed, so phones cannot join. The session is still running."
+            : fixed
+              ? `Permanent code — the QR keeps working. The room opens when you go live.`
+              : "The room opens when you go live.";
 
-    this.listenerReopen.style.display = !room && active ? "" : "none";
+    this.listenerReopen.style.display = !room && open ? "" : "none";
+    this.listenerClose.style.display = room && open ? "" : "none";
+    // The question goes back to the plain word on the next redraw past its
+    // window, or once there is nobody left to ask about.
+    if (
+      this.closeArmedAtMs > 0 &&
+      (Date.now() - this.closeArmedAtMs > 6000 || !room || this.store.listenerCount === 0)
+    ) {
+      this.closeArmedAtMs = 0;
+      this.listenerClose.textContent = "Close room";
+    }
 
     // Named, counted, and against the ceiling — the three things somebody
     // paying for these needs. Absent entirely when nobody has asked for one,
@@ -605,7 +616,7 @@ export class LiveScreen implements Screen {
       extra.length === 0
         ? ""
         : `On request: ${extra.map((c) => geminiTargetName(c.targetLanguage)).join(", ")} ` +
-          `— ${extra.length}/${this.store.settings.onDemandFeedLimit} extra feeds`;
+          `— ${extra.length}/${this.store.onDemandLimit} extra feeds`;
     this.listenerExtra.style.display = extra.length === 0 ? "none" : "";
   }
 
@@ -622,7 +633,6 @@ export class LiveScreen implements Screen {
     }
     this.listenerQr.style.display = "";
     this.listenerEnlarge.style.display = "";
-    this.renderWifiQr();
     const url = joinUrl(joinBase(), room);
     if (url === this.renderedQrUrl) return;
     this.renderedQrUrl = url;
@@ -639,39 +649,6 @@ export class LiveScreen implements Screen {
     const big = qrElement(url);
     if (big) this.qrOverlayArt.replaceChildren(big);
     this.qrOverlayCode.textContent = room;
-  }
-
-  /// The wifi half of the printed sheet, or nothing at all.
-  ///
-  /// Nothing at all is the default and has to stay cheap: a church that never
-  /// filled the field should see a sheet identical to the one this printed
-  /// before the feature existed — one code, no step numbers, no empty plate
-  /// where a second one would go.
-  private renderWifiQr(): void {
-    const ssid = this.store.settings.wifiSsid;
-    const payload = ssid === null ? null : wifiPayload(ssid, this.store.settings.wifiPassword);
-    if (payload === this.renderedWifiPayload) return;
-    this.renderedWifiPayload = payload;
-    // Sizing two plates side by side is the overlay's job, not this one's — it
-    // only has to say which sheet this is.
-    this.qrOverlay.classList.toggle("has-wifi", payload !== null);
-    this.qrWifiStep.style.display = payload === null ? "none" : "";
-    this.qrJoinStepLabel.style.display = payload === null ? "none" : "";
-    if (payload === null) {
-      this.qrWifiArt.replaceChildren();
-      return;
-    }
-    const svg = qrElement(payload);
-    // Same fallback rule as the join code: a plate that cannot be drawn is
-    // hidden rather than printed blank. The network name below it still tells
-    // a visitor which wifi to look for by hand.
-    if (!svg) {
-      this.qrWifiStep.style.display = "none";
-      this.qrJoinStepLabel.style.display = "none";
-      return;
-    }
-    this.qrWifiArt.replaceChildren(svg);
-    this.qrWifiName.textContent = ssid ?? "";
   }
 
   /// The sheet is parented to body and covers the console; while it is up the
@@ -763,7 +740,7 @@ export class LiveScreen implements Screen {
     // it resumed.
     this.holdButton.textContent = this.store.isHolding ? "Resume" : "Hold";
 
-    this.updateListeners(settings.listenersEnabled, active);
+    this.updateListeners(active);
 
     // Absent entirely when nothing is connected: a church that never pairs a
     // device never sees a line about the feature, and an empty "REMOTE —"
@@ -1035,12 +1012,11 @@ export class LiveScreen implements Screen {
     return "auto-detected";
   }
 
-  /// What the listeners get: every enabled feed ("English + Russian").
+  /// What the listeners get: every listed feed ("English + Russian"), or a
+  /// plain "none" when the list is empty.
   private describeTargets(): string {
-    return this.store.settings.channelSlots
-      .filter((slot) => slot.enabled)
-      .map((slot) => geminiTargetName(slot.targetLanguage))
-      .join(" + ");
+    const names = this.store.settings.feeds.map((feed) => geminiTargetName(feed.targetLanguage));
+    return names.length === 0 ? "none — add a language in Settings" : names.join(" + ");
   }
 
   /// Restart, pressed. On the organization's own key it restarts at once. On
@@ -1281,7 +1257,6 @@ export class LiveScreen implements Screen {
       this.escapeQrOverlay = null;
     }
     this.renderedQrUrl = null;
-    this.renderedWifiPayload = undefined; // the wifi nodes are rebuilt too
     this.root.replaceChildren();
     // Every cached node reference is now detached, and mount() builds fresh
     // ones. Leaving these populated means the reconcilers think their rows

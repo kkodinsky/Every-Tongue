@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { joinBase, joinHost, joinUrl, pairingBase, qrSvg, wifiPayload } from "./joinQr";
+import { joinBase, joinHost, joinUrl, pairingBase, qrSvg } from "./joinQr";
 
 describe("joinUrl", () => {
   it("points at the listener page, carrying the room code", () => {
@@ -84,32 +84,6 @@ describe("joinQrSvg", () => {
     expect(grid("https://example.com/listen?room=ABCDEF")).toBeLessThanOrEqual(
       grid("https://example.com/listen.html?room=ABCDEF"),
     );
-  });
-});
-
-describe("wifiPayload", () => {
-  it("encodes a WPA network the way a camera app reads it", () => {
-    expect(wifiPayload("Church Guest", "sunday123")).toBe(
-      "WIFI:T:WPA;S:Church Guest;P:sunday123;;",
-    );
-  });
-
-  it("escapes the characters that would otherwise end a field early", () => {
-    // A password with a semicolon in it produces a QR that looks fine, scans
-    // fine, and joins nothing — the failure this escape exists to prevent.
-    expect(wifiPayload("Net;work", 'pa"ss;wo,rd:1\\2')).toBe(
-      'WIFI:T:WPA;S:Net\\;work;P:pa\\"ss\\;wo\\,rd\\:1\\\\2;;',
-    );
-  });
-
-  it("says open network rather than empty password", () => {
-    // T:WPA with a blank P is a network nothing can join. A guest network with
-    // no password is a real thing a church runs, and it has its own payload.
-    expect(wifiPayload("Open Church", "")).toBe("WIFI:T:nopass;S:Open Church;;");
-  });
-
-  it("encodes to a QR like any other payload", () => {
-    expect(qrSvg(wifiPayload("Church Guest", "sunday123"))).toContain("<svg");
   });
 });
 

@@ -95,7 +95,7 @@ describe("formatOutputSpec", () => {
 
 describe("planOutputRouting", () => {
   const plan = (o: Partial<Parameters<typeof planOutputRouting>[0]> = {}) =>
-    planOutputRouting({ slotOutputs: [], listenersEnabled: false, ...o });
+    planOutputRouting({ slotOutputs: [], phonesWereSwitchedOn: false, ...o });
 
   it("keeps a lone whole-device feed off the router entirely", () => {
     // The <audio> element's own setSinkId is a better-supported way to reach
@@ -110,10 +110,12 @@ describe("planOutputRouting", () => {
     expect(plan({ slotOutputs: ["device", "device"] }).usesRouter).toBe(true);
   });
 
-  it("routes a single whole-device feed once listeners are on", () => {
-    // A phone feed is a tap off the router's graph; the element path has
-    // nothing to tap, which is why phones heard silence on 2026-08-09.
-    expect(plan({ listenersEnabled: true }).usesRouter).toBe(true);
+  it("keeps a church that had switched phones on on the router it has played through", () => {
+    // Phones are always on since 2026-12-11, and must not move either kind of
+    // church to a different house path: one that never had phones on stays
+    // off the router (above), one that did stays on it.
+    expect(plan({ phonesWereSwitchedOn: true }).usesRouter).toBe(true);
+    expect(plan({ slotOutputs: ["device"], phonesWereSwitchedOn: true }).usesRouter).toBe(true);
   });
 
   // The `multiFeed: false` case this used to assert is gone with the OpenAI
@@ -121,7 +123,7 @@ describe("planOutputRouting", () => {
   // it tapped its remote WebRTC stream and never reached the router. What is
   // left is the honest floor: one whole-device feed, no listeners, no router.
   it("stays off the router for a single whole-device feed with no listeners", () => {
-    const p = plan({ slotOutputs: ["device"], listenersEnabled: false });
+    const p = plan({ slotOutputs: ["device"], phonesWereSwitchedOn: false });
     expect(p.usesRouter).toBe(false);
     expect(p.specs).toHaveLength(1);
   });
@@ -129,7 +131,7 @@ describe("planOutputRouting", () => {
   it("reports whole-device as the assignment when no slot is configured", () => {
     // The specs drive whether the router widens the destination at all, so a
     // slot-less session must still say what it is doing.
-    expect(plan({ listenersEnabled: true }).specs).toEqual([{ mode: "device", base: 0 }]);
+    expect(plan({ phonesWereSwitchedOn: true }).specs).toEqual([{ mode: "device", base: 0 }]);
   });
 
   it("carries every enabled slot's assignment, in order", () => {

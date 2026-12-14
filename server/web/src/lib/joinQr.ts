@@ -73,28 +73,6 @@ export function pairingBase(doc: Document = document, fallback: string = locatio
   return base.startsWith("https:") ? base : fallback;
 }
 
-/// A phone that has to be on the church wifi before the join URL resolves, and
-/// a congregant who has to be told the password by someone. Both of those are
-/// QR-shaped problems, and a camera app joins a network from `WIFI:` the same
-/// way it opens a page from `https:`.
-///
-/// It cannot be ONE code. A QR carries a single payload and both formats are
-/// terminal — there is no way to say "join this network, then open that page",
-/// and no phone would chain them if there were. Two codes on one printed sheet
-/// is the whole of what is possible here: wifi first, then the room.
-///
-/// The escape set is from the WPA3 spec's URI format, and it is not decoration:
-/// a password containing `;` (or `:`, `,`, `"`, `\`) unescaped ends the field
-/// early, and the QR joins nothing while looking perfectly valid. An empty
-/// password means an open network, which is a different payload rather than an
-/// empty field.
-export function wifiPayload(ssid: string, password: string): string {
-  const escape = (value: string) => value.replace(/([\\;,:"])/g, "\\$1");
-  const network = `S:${escape(ssid)};`;
-  return password === ""
-    ? `WIFI:T:nopass;${network};`
-    : `WIFI:T:WPA;${network}P:${escape(password)};;`;
-}
 
 /// Medium error correction: a projected or screen-photographed code is read at
 /// an angle, partly glared, and sometimes out of focus. Low would be smaller but

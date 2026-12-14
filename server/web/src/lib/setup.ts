@@ -207,7 +207,6 @@ export interface SetupSnapshot {
   /// once at least one has, so the step can say "half done" instead of "not
   /// tested". "pass" above needs every output, not just the last one beeped.
   untestedOutputs: string[];
-  listenersEnabled: boolean;
   fixedRoomCode: string | null;
 }
 
@@ -269,7 +268,7 @@ function credentialStep(snapshot: SetupSnapshot): SetupStep {
       id: "credential",
       stamp: "Account",
       value: "Included time used up",
-      fix: "Add your organization's own Google AI key in Settings → API key, or ask us for an Event Pass or a Managed plan.",
+      fix: "Add your organization's own Google AI key in Settings → Account & key, or ask us for an Event Pass or a Managed plan.",
       state: "todo",
     };
   }
@@ -280,7 +279,7 @@ function credentialStep(snapshot: SetupSnapshot): SetupStep {
     id: "credential",
     stamp: "Account",
     value: "No API key",
-    fix: "Translation is paid, and it bills to your organization's own Google AI Studio account. Add the key in Settings → API key.",
+    fix: "Translation is paid, and it bills to your organization's own Google AI Studio account. Add the key in Settings → Account & key.",
     state: "todo",
   };
 }
@@ -291,7 +290,7 @@ function languagesStep(snapshot: SetupSnapshot): SetupStep {
     id: "languages",
     stamp: "Languages",
     value: none ? "None chosen" : snapshot.languages.join(" · "),
-    fix: none ? "Choose what the console speaks in Settings → Translation." : null,
+    fix: none ? "Choose what the console speaks in Settings → Languages." : null,
     state: none ? "todo" : "done",
   };
 }
@@ -339,7 +338,7 @@ function outputStep(snapshot: SetupSnapshot): SetupStep {
       snapshot.outputTest === "muted"
         ? "The volume fader is at mute, so the test tone had nothing to play. Raise it, then send the tone again."
         : snapshot.outputTest === "fail"
-          ? "The test tone failed. Check the device and its channel in Settings → Audio, then send it again."
+          ? "The test tone failed. Check the device and its channel in Settings → Sound, then send it again."
           : snapshot.untestedOutputs.length > 0
             ? `Not tested yet on ${snapshot.untestedOutputs.join(", ")}. Send the test tone — every output beeps at once, so check each headset hears it.`
             : "Not tested yet. Send the test tone and listen for the beep.",
@@ -348,22 +347,21 @@ function outputStep(snapshot: SetupSnapshot): SetupStep {
   };
 }
 
+/// Phones are always on since 2026-12-11, so this step only says which kind
+/// of code they get.
 function listenersStep(snapshot: SetupSnapshot): SetupStep {
-  const value = !snapshot.listenersEnabled
-    ? "Off · headsets from the desk"
-    : snapshot.fixedRoomCode
-      ? `On · permanent code ${snapshot.fixedRoomCode}`
-      : "On · new code each service";
+  const value = snapshot.fixedRoomCode
+    ? `On · permanent code ${snapshot.fixedRoomCode}`
+    : "On · new code each service";
   return {
     id: "listeners",
     stamp: "Phones",
     value,
     // Never a fix: this step is a choice, and the one thing worth saying is
     // the consequence a church cannot see from the setting's name.
-    fix:
-      snapshot.listenersEnabled && !snapshot.fixedRoomCode
-        ? "A printed sign cannot carry a code that changes. Set a permanent code in Settings → Preferences if you want one."
-        : null,
+    fix: snapshot.fixedRoomCode
+      ? null
+      : "A printed sign cannot carry a code that changes. Set a permanent code in Settings → Phones & QR code if you want one.",
     state: "optional",
   };
 }

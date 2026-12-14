@@ -23,7 +23,7 @@ the length of a service, and know at a glance that it is still working.
 ## Product Purpose
 
 Real-time speech translation for a multilingual congregation. A speaker on stage
-is transcribed, translated, and spoken in one or two target languages
+is transcribed, translated, and spoken in one or more target languages
 simultaneously, each routed to its own channel of the house interface.
 
 Success is a service where nobody thinks about the console. Failure is silence
