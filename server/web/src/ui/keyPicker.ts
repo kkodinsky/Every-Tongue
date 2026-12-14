@@ -98,11 +98,10 @@ export class KeyPicker {
         // church could opt to carry keys between machines as ciphertext (see
         // lib/keySync.ts). The sentence now says what actually leaves: the key
         // goes to the provider, and at most a sealed copy goes to the server.
+        // That longer sentence is in Settings' Account & key "More" since
+        // 2026-12-11; this line keeps only what the field needs beside it.
         el("label", { class: "hint" }, [
-          `Which ${this.deps.provider} account this console's usage bills to. ` +
-            `Keys live in this browser and go straight to ${this.deps.provider}; if this organization ` +
-            `backs them up, only an encrypted copy leaves, sealed under a passphrase we never hold. ` +
-            `No key yet? Get one at `,
+          `Which ${this.deps.provider} account pays. No key yet? Get one at `,
           el("a", { href: this.deps.keyUrl, target: "_blank", rel: "noopener" }, [
             this.deps.keyUrl.replace(/^https:\/\//, ""),
           ]),

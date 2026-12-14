@@ -29,7 +29,7 @@ The model the included-time path locks to, when a console has not chosen one, is
 `models/gemini-4-live-translate` (`server/web/src/lib/geminiModels.ts`).
 `models/gemini-3.5-live-translate-preview` stays selectable in Settings.
 A church or an event uses a Google AI Studio key of its own, saved in the browser
-(Settings → API key). That key goes from the console to Google. It is not an
+(Settings → Account & key). That key goes from the console to Google. It is not an
 environment variable.
 
 Billing is off by default. A deployment that sets `VITE_BILLING_ENABLED=true`
@@ -235,7 +235,7 @@ plans; this repo does not record those rates.
   shows a meter, a gate, spoken-utterance counts, and an event log. Setup
   refuses to call an input working until the meter has seen signal.
 - **A booth that also runs slides on this laptop should pair a remote**
-  (Settings → Preferences → Remote control), so the console is not hidden
+  (Settings → Remote control), so the console is not hidden
   behind the presentation for the whole session.
 
 ## Contributing

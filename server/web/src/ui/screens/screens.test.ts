@@ -1409,8 +1409,8 @@ describe("SettingsScreen permanent room code", () => {
     document.body.append(root);
     screen.mount(root);
     screen.update();
-    const input = root.querySelector<HTMLInputElement>(".room-code-row input")!;
-    const error = () => root.querySelector<HTMLElement>(".room-code-row + .hint-warn")!.textContent;
+    const input = root.querySelector<HTMLInputElement>("#settings-phones .room-code-row input")!;
+    const error = () => root.querySelector<HTMLElement>("#settings-phones .room-code-row + .hint-warn")!.textContent;
     const type = async (value: string) => {
       input.value = value;
       input.dispatchEvent(new Event("change"));
@@ -1854,5 +1854,208 @@ describe("SettingsScreen translation model", () => {
     screen.update();
     expect(modelSelect(root).value).toBe("models/gemini-4-live-translate");
     expect(store.settings.storage.getItem("geminiLiveModel")).toBe("models/gemini-9-live-translate");
+  });
+});
+
+// Regrouped 2026-12-11 by the job an operator comes to do, with the long
+// explanations folded behind "More". The facts a church may have promised
+// someone — where audio goes, who is billed, where the key lives — stay in
+// the short lines, outside any disclosure.
+describe("SettingsScreen layout", () => {
+  // Unmounted after each test, so no screen's window listeners outlive it.
+  let mounted: SettingsScreen[] = [];
+  const mount = (): HTMLElement => {
+    const store = new AppStore({
+      settings: new Settings(fakeStorage()),
+      audioElement: document.createElement("audio"),
+    });
+    const screen = new SettingsScreen(store);
+    mounted.push(screen);
+    const root = document.createElement("div");
+    document.body.append(root);
+    screen.mount(root);
+    screen.update();
+    return root;
+  };
+
+  afterEach(() => {
+    for (const screen of mounted) screen.unmount();
+    mounted = [];
+    document.body.replaceChildren();
+  });
+
+  it("lists its sections in order, and the index points at each", () => {
+    const root = mount();
+    const stamps = [...root.querySelectorAll(".settings-section > .settings-heading")].map((s) => s.textContent);
+    expect(stamps).toEqual(["Account & key", "Languages", "Sound", "Phones & QR code", "Remote control"]);
+    const links = [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")];
+    expect(links.map((a) => a.textContent)).toEqual(stamps);
+    for (const a of links) expect(root.querySelector(a.getAttribute("href")!)).not.toBeNull();
+  });
+
+  it("marks exactly one index entry as the section in view, and moves it on click", () => {
+    const root = mount();
+    const links = [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")];
+    expect(links.filter((a) => a.hasAttribute("aria-current"))).toHaveLength(1);
+    links[3]!.click();
+    expect(links.map((a) => a.hasAttribute("aria-current"))).toEqual([false, false, false, true, false]);
+  });
+
+  it("holds a clicked entry through the scroll it causes, and moves focus to the section", async () => {
+    const root = mount();
+    const links = [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")];
+    links[3]!.click();
+    const phones = root.querySelector<HTMLElement>("#settings-phones")!;
+    expect(document.activeElement).toBe(phones);
+    expect(phones.getAttribute("tabindex")).toBe("-1");
+    expect(document.getElementById(phones.getAttribute("aria-labelledby")!)?.textContent).toBe(
+      "Phones & QR code",
+    );
+    window.dispatchEvent(new Event("scroll"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(links[3]!.hasAttribute("aria-current")).toBe(true);
+  });
+
+  describe("index with real geometry", () => {
+    // jsdom lays nothing out, so each section's top is set by hand and the
+    // page is made scrollable.
+    const tops = new Map<string, number>();
+    let atBottom = false;
+    const place = (root: HTMLElement): void => {
+      for (const s of root.querySelectorAll<HTMLElement>(".settings-section")) {
+        s.getBoundingClientRect = () => {
+          const top = tops.get(s.id) ?? 0;
+          return { top, bottom: top + 400 } as DOMRect;
+        };
+      }
+    };
+    let scrollYDescriptor: PropertyDescriptor | undefined;
+    beforeEach(() => {
+      tops.clear();
+      atBottom = false;
+      scrollYDescriptor = Object.getOwnPropertyDescriptor(window, "scrollY");
+      Object.defineProperty(document.documentElement, "scrollHeight", {
+        configurable: true,
+        get: () => 4000,
+      });
+      Object.defineProperty(window, "scrollY", {
+        configurable: true,
+        get: () => (atBottom ? 4000 - window.innerHeight : 1000),
+      });
+    });
+    afterEach(() => {
+      delete (document.documentElement as unknown as Record<string, unknown>).scrollHeight;
+      if (scrollYDescriptor) Object.defineProperty(window, "scrollY", scrollYDescriptor);
+      else delete (window as unknown as Record<string, unknown>).scrollY;
+    });
+    const current = (root: HTMLElement) =>
+      root.querySelector(".settings-index a[aria-current]")?.textContent;
+    // Phones cannot reach the top: the page bottoms out with it mid-screen.
+    const bottomedOut = (): void => {
+      atBottom = true;
+      tops.set("settings-account", -2400);
+      tops.set("settings-languages", -1800);
+      tops.set("settings-sound", -300);
+      tops.set("settings-phones", 300);
+      tops.set("settings-remote", 600);
+    };
+    const settle = () => new Promise((r) => setTimeout(r, 200));
+
+    it("keeps a clicked section that cannot reach the top marked at the page's bottom", async () => {
+      const root = mount();
+      place(root);
+      [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")][3]!.click();
+      bottomedOut();
+      window.dispatchEvent(new Event("scrollend"));
+      expect(current(root)).toBe("Phones & QR code");
+      // Another scroll event at the bottom (a wheel tick that cannot move it).
+      window.dispatchEvent(new Event("scroll"));
+      await settle();
+      expect(current(root)).toBe("Phones & QR code");
+    });
+
+    it("marks the last section at the bottom when nothing was clicked", async () => {
+      const root = mount();
+      place(root);
+      bottomedOut();
+      window.dispatchEvent(new Event("scroll"));
+      await settle();
+      expect(current(root)).toBe("Remote control");
+    });
+
+    it("lets go of a click at once on a wheel, before its scroll settles", () => {
+      const root = mount();
+      place(root);
+      [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")][3]!.click();
+      tops.set("settings-account", -900);
+      tops.set("settings-languages", 40);
+      tops.set("settings-sound", 900);
+      tops.set("settings-phones", 1600);
+      tops.set("settings-remote", 2200);
+      window.dispatchEvent(new Event("scroll"));
+      expect(current(root)).toBe("Phones & QR code");
+      window.dispatchEvent(new Event("wheel"));
+      expect(current(root)).toBe("Languages");
+    });
+
+    it("leaves no timer or frame behind when unmounted mid-settle", () => {
+      vi.useFakeTimers();
+      try {
+        const root = mount();
+        place(root);
+        const before = vi.getTimerCount();
+        [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")][3]!.click();
+        window.dispatchEvent(new Event("scroll"));
+        expect(vi.getTimerCount()).toBeGreaterThan(before);
+        mounted.pop()!.unmount();
+        expect(vi.getTimerCount()).toBe(before);
+        expect(() => vi.runAllTimers()).not.toThrow();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("lets go of a click once its scroll settles, with no wheel or key", async () => {
+      const root = mount();
+      place(root);
+      [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")][3]!.click();
+      // Something else moves the page (a scrollbar drag, Tab, the walkthrough).
+      atBottom = false;
+      tops.set("settings-account", -900);
+      tops.set("settings-languages", 40);
+      tops.set("settings-sound", 900);
+      tops.set("settings-phones", 1600);
+      tops.set("settings-remote", 2200);
+      window.dispatchEvent(new Event("scroll"));
+      await settle();
+      expect(current(root)).toBe("Languages");
+    });
+  });
+
+  it("puts languages started on request with the phones that spend them", () => {
+    const root = mount();
+    const phones = root.querySelector("#settings-phones")!;
+    expect(phones.textContent).toContain("Languages started on request");
+    expect(root.querySelector("#settings-languages")!.textContent).not.toContain(
+      "Languages started on request",
+    );
+  });
+
+  it("marks an unticked second feed as off", () => {
+    const root = mount();
+    const tiles = [...root.querySelectorAll(".feed.tile")];
+    expect(tiles[0]!.classList.contains("is-off")).toBe(false);
+    expect(tiles[1]!.classList.contains("is-off")).toBe(true);
+  });
+
+  it("keeps the relay, billing and key-location facts outside the More disclosures", () => {
+    const root = mount();
+    const clone = root.cloneNode(true) as HTMLElement;
+    for (const d of clone.querySelectorAll("details")) d.remove();
+    const shown = clone.textContent ?? "";
+    expect(shown).toContain("off-site, via Cloudflare");
+    expect(shown).toContain("bills to your organization's Google account");
+    expect(shown).toContain("The key stays in this browser; at most an encrypted backup leaves.");
+    expect(shown).toContain("Each one is billed");
   });
 });

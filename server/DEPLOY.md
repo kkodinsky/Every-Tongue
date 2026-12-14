@@ -79,7 +79,7 @@ with `Content-Security-Policy-Report-Only`.
 
 **There are no server-side provider keys, and no operator passphrase.** As of
 2026-08-19 every church runs on its own Google AI Studio account: the key is
-saved in the operator's browser, selected by name in Settings → API key, and
+saved in the operator's browser, selected by name in Settings → Account & key, and
 goes straight to Google. Nothing about translation passes through us.
 (Since 2026-11 there is one exception, described under "Included translation
 time" below: `api/gemini-token.ts` came back for the trial and the paid plans,
@@ -152,7 +152,7 @@ a dead QR.
 
 ## Permanent room codes belong to an organization
 
-A permanent room code (Settings → Preferences) is printed on a sign, so it is
+A permanent room code (Settings → Phones & QR code) is printed on a sign, so it is
 not a secret. It is recorded against the organization that set it, in
 `room_codes` (`supabase/migrations/20261111110000_room_code_binding.sql`), and
 `/api/signal` asks whose a code is before any console takes a free room:
@@ -593,7 +593,7 @@ still has a way past it.
 **The API key is not synced with the settings, and never will be** — that blob
 is plaintext in `console_config`, and a table of provider keys is what an
 attacker with read access would come for. Since 2026-08-31 a church can opt in
-separately: Settings → API key → *Keys on other machines* seals them in the
+separately: Settings → Account & key → *Keys on other machines* seals them in the
 browser under a passphrase the church chooses and stores only the ciphertext,
 in `console_keys`. We cannot open it. There is no recovery — a church that
 forgets the passphrase pastes its key again, which is exactly where it stood
