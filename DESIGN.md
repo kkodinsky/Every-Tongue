@@ -643,7 +643,10 @@ version (for example in print) is not designed yet. The mark is the favicon
 on the landing, console, listener and remote pages (`public/favicon.svg`),
 the `#mark` symbol in the landing nav and footer, and the app icons
 (`icon-192/512`, `icon-512-maskable`, `apple-touch-icon`), drawn on a dark
-ember-glow tile.
+ember-glow tile. On a light browser scheme the favicon's gold is deepened
+(`#c26f12` → `#dc8f24` → `#eba33a`, a `prefers-color-scheme` rule inside the
+SVG), because the pale tip vanished on a light tab bar; the dark scheme and
+every other use keep the gradient above.
 
 ## Accessibility
 

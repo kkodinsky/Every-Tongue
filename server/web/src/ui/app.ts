@@ -67,6 +67,8 @@ class App {
   ]);
   private readonly notesButton = el("button", { class: "notes-button" }, ["Patch notes"]);
   private notesOverlay: HTMLElement | null = null;
+  /// Closes the open panel, or null when none is up.
+  private closeNotes: (() => void) | null = null;
   /// Whether the panel has already opened itself this page load, so a console
   /// left running all morning cannot have it reappear behind the operator.
   private notesAutoShown = false;
@@ -137,6 +139,12 @@ class App {
     this.store.subscribe(() => {
       if (offered) return;
       this.maybeAutoShowNotes();
+    });
+    // A session started from the remote, while the panel sat open at the
+    // desk, must not leave the Live screen inert behind it: nobody at the
+    // desk may be there to click it away.
+    this.store.subscribe(() => {
+      if (this.store.sessionOpen) this.closeNotes?.();
     });
     this.maybeAutoShowNotes();
     // Devices are what the Setup checklist reports on, so they load as soon as
@@ -250,6 +258,7 @@ class App {
     const close = (): void => {
       this.notesOverlay?.remove();
       this.notesOverlay = null;
+      this.closeNotes = null;
       document.removeEventListener("keydown", onKey);
       releaseInert?.();
       if (previouslyFocused instanceof HTMLElement) previouslyFocused.focus();
@@ -286,6 +295,7 @@ class App {
     document.body.append(overlay);
     document.addEventListener("keydown", onKey);
     this.notesOverlay = overlay;
+    this.closeNotes = close;
     releaseInert = holdInert(this.root);
     closeButton.focus();
 
