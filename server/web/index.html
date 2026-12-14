@@ -165,7 +165,7 @@
         letter-spacing: -0.02em;
         white-space: nowrap;
       }
-      .brand svg { width: 18px; height: 25px; color: var(--flame); }
+      .brand svg { width: 24px; height: 24px; }
       .nav-links { display: flex; align-items: center; gap: 4px; }
       .nav-links a {
         color: var(--muted);
@@ -1181,7 +1181,8 @@
   <body>
     <a class="skip" href="#main">Skip to content</a>
     <svg width="0" height="0" style="position: absolute" aria-hidden="true">
-      <symbol id="mark" viewBox="-40 -56 80 112"><path fill="currentColor" d="M 0 52 C -24 52 -36 36 -34 16 C -32 -6 -20 -28 -12 -52 C -4 -36 2 -24 2 -10 C 6 -24 12 -34 20 -44 C 30 -24 36 -4 34 18 C 32 38 20 52 0 52 Z" /></symbol>
+      <defs><linearGradient id="mark-em" x1="12" y1="56" x2="28" y2="10" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#c23815"/><stop offset=".58" stop-color="#e4572e"/><stop offset="1" stop-color="#f47842"/></linearGradient><linearGradient id="mark-go" x1="35" y1="52" x2="52" y2="6" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#dd8a1e"/><stop offset=".55" stop-color="#f8b94d"/><stop offset="1" stop-color="#ffe3a8"/></linearGradient></defs>
+      <symbol id="mark" viewBox="5.9 5.4 52 52"><path fill="url(#mark-em)" d="M20.8 55.8C14.7 55.8 10.6 51.7 10.6 45.6C10.6 32.5 16.3 18.8 27.6 11.2C28.2 10.8 28.8 11.4 28.4 12.0C23.5 19.8 21.4 27.8 22.8 34.8C23.2 36.6 24.4 37.3 25.9 38.2C28.7 39.8 30.2 42.4 30.2 45.8C30.2 51.5 26.2 55.8 20.8 55.8Z" /><path fill="url(#mark-go)" d="M43.8 51.6C37.7 51.6 33.6 47.5 33.6 41.4C33.6 28.3 39.3 14.6 50.6 7.0C51.2 6.6 51.8 7.2 51.4 7.8C46.5 15.6 44.4 23.6 45.8 30.6C46.2 32.4 47.4 33.1 48.9 34.0C51.7 35.6 53.2 38.2 53.2 41.6C53.2 47.3 49.2 51.6 43.8 51.6Z" /></symbol>
       <symbol id="gh" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 007.86 10.93c.58.1.79-.25.79-.56v-2c-3.2.69-3.88-1.37-3.88-1.37-.52-1.33-1.27-1.69-1.27-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.02 1.76 2.68 1.25 3.33.96.1-.75.4-1.25.72-1.54-2.55-.29-5.24-1.27-5.24-5.67 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.45.11-3.02 0 0 .96-.31 3.15 1.18a10.96 10.96 0 015.74 0c2.19-1.49 3.15-1.18 3.15-1.18.62 1.57.23 2.73.11 3.02.74.8 1.18 1.83 1.18 3.08 0 4.41-2.7 5.38-5.27 5.66.41.36.78 1.06.78 2.13v3.16c0 .31.21.67.8.56A11.5 11.5 0 0023.5 12C23.5 5.65 18.35.5 12 .5z" /></symbol>
       <symbol id="arrow" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M13 6l6 6-6 6" /></symbol>
       <symbol id="speaker" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14" /></symbol>

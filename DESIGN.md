@@ -631,9 +631,15 @@ on the pricing cards, and about 400 visible words (de-slop pass 2026-12-13);
 Piazzolla carries spoken words only (upright weights only); all ambient and
 scroll motion collapses under `prefers-reduced-motion`.
 
-**The mark** is provisional until Kyler picks one: a flame parting into two
-tongues (Acts 2:3), flat flame. It is the favicon (`public/favicon.svg`) and
-sits in the nav.
+**The mark is Antiphon** (Kyler's pick, 2026-12-14): an opening quotation
+mark whose two strokes are tongues of fire, the left in ember (`#c23815` →
+`#e4572e` → `#f47842`), the right in candlelight (`#dd8a1e` → `#f8b94d` →
+`#ffe3a8`). It says both "spoken words" and Acts 2:3. Keep the two strokes
+apart at Gemini's spacing; closer, overlapping and mirrored versions were tried
+and rejected. One-colour use (print, the QR sheet) fills both strokes with ink.
+It is the favicon on every page (`public/favicon.svg`), the `#mark` symbol in
+the landing nav and footer, and the app icons (`icon-192/512`,
+`icon-512-maskable`, `apple-touch-icon`), drawn on a dark ember-glow tile.
 
 ## Accessibility
 
@@ -693,3 +699,4 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-12-11 | Languages are a list, with cost and a per-machine suggestion instead of a cap (Kyler's decision) | Two fixed slots, the second a dashed empty tile, made the room's third language a second console. Now any number of feeds, one per language, each a tile with Remove, a line saying each is its own billed session, and a suggested number of sessions for this computer (half its cores, fewer with little memory, at most 8) that warns but never blocks. Stored as `feeds`, with the first two still written as the old `channelSlots` for older consoles. On-request languages became a switch, "Let phones choose any language": off by default (Kyler's decision), its cost said beside it before it is turned on; a church that had phones switched on and had not set the old number to 0 starts with it on. How many phones may start is now a safety ceiling, the suggestion less the desk's languages, never above what a church allowed before (its old number, clamped to the old maximum of 6, or the old default of 2 for a church that had phones on and never set one), which is kept through turning the switch off and on. The remote's Setup lists every feed (protocol version 2) |
 | 2026-12-11 | Landing moves to the console's dark ground, rebuilt with Hallmark, then restyled after t3.codes at Kyler's request | Kyler: the page should feel modern and need not stay on cream, and asked to try the Hallmark skill. Its linter put the old page at 49 Floor failures (literal colours, off-scale spacing, tracked-caps labels, eyebrows, dot-joined strings) and a first dark draft modelled on t3.codes added more (eyebrows, a coloured headline word, a drawn browser bar). The redesign keeps every link, script hook and fact, keeps Piazzolla, Golos, flame and lamp as the brand, and shows the product: the console demo in the hero and a real capture of the listener page. Adds a GitHub link. Pending Kyler's OK |
 | 2026-12-13 | Landing de-slop pass | Kyler asked for a review of anything that read as AI-made. Copy cut to about 400 words with each fact said once; section eyebrows, hero pill badge, background grid, card cursor sheen, spec strip and pricing icon tiles removed. The "as many languages" tile assumes the uncapped language list from the Settings PR (#5) |
+| 2026-12-14 | The mark is Antiphon (Kyler's decision) | After three rounds (flat flames by Claude, then open briefs to GPT-6.3 Astra and Gemini 4 Neon), Kyler chose Gemini's Antiphon: quotation marks as two tongues of fire, ember and candlelight. Replaces the provisional parting flame and the old layered-flame app icon. Variants with a closing quote, closer or overlapping strokes were tried; he kept the original spacing |
