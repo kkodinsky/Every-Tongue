@@ -30,14 +30,16 @@ to `NEEDED` is telling you something changed.
 
    One consequence worth knowing: signing in on a *new* laptop brings back every
    other setting, but not the key. Somebody has to paste it once per machine.
-2. **Languages** — Settings → Languages. Which languages it speaks. (The translation model, if you want to change it from the default, is under Settings → Account & key.)
+2. **Languages** — Settings → Languages. Which languages it speaks: one feed
+   per language, as many as you add. Each is its own billed session, and the
+   line under the list says how many this computer should run at once. (The translation model, if you want to change it from the default, is under Settings → Account & key.)
 3. **Sound in** — pick the desk's send in Settings → Sound, then talk into the
    speaker's mic. This row only completes when the meter actually moves: a
    correctly chosen device carrying nothing is the failure nobody notices.
 4. **Sound out** — pick the output, then **Test audio output** and listen. The
    console can only tell you it sent the beep; whether it reached the room is
    your ears' job.
-5. **Phones** — optional, see below.
+5. **Phones** — always on, see below.
 
 **Live is the only screen that locks.** Until the console has an API key (or
 included translation time on a signed-in account) it cannot reach a translator,
@@ -53,13 +55,19 @@ Congregants hear the translation on their own phone and earbuds instead of a
 receiver headset. Audio goes direct over the church wifi; nothing leaves the
 building.
 
-**Off by default, and the setting lives in that browser** — ticking it on one
-laptop does not tick it on another.
+**Always on** (since 2026-12-11 — there is no switch). Every Go Live opens
+the phone room.
 
-1. Settings → Phones & QR code → **Listeners on their phones**.
-2. **Go Live.** The room only opens then.
-3. The **Listeners** card shows the code, a QR, and a live count. **Show big**
+1. **Go Live.** The room only opens then.
+2. The **Listeners** card shows the code, a QR, and a live count. **Show big**
    fills the screen for projecting.
+3. To stop phones for one service, press **Close room** on the card (with
+   phones listening it asks a second time). It opens again at the next Go
+   Live, and nothing is saved. **Reopen the room** brings it back mid-service.
+
+If the organization's account cannot open a phone room (no plan, or signed
+out), the card says so and the event log notes it once; translation to the
+desk outputs runs as normal.
 
 Congregants scan the QR, or open the listener page (`/listen`) and type the code.
 By default the code is new every time you go live, so no printed sign can carry
@@ -74,16 +82,26 @@ console, not cellular, not a guest SSID that stops devices seeing each other.
 
 ### Languages you did not configure
 
-A visitor whose language is not on either of your feeds can still pick it on
+A visitor whose language is not one of your feeds can still pick it on
 their phone. The console opens a translation for it there and then — audio to
 that phone only, never onto a headset channel — and drops it again once nobody
 is listening.
 
-Settings → Phones & QR code → **Languages started on request** is the ceiling: how
-many of these may run *at the same time*, on top of your configured feeds.
-**Two by default.** Each one is another session billed to your own API key, so
-this is a real number, not a formality; set it to **0** to offer phones only the
-languages you configured.
+Settings → Phones & QR code → **Let phones choose any language** turns this on
+or off. **Off on a new console**, so phones are offered only the languages your
+desk is running until you turn it on. Each language a phone starts is another
+session, billed to your organization's own API key — or, on a deployment with
+billing switched on and no key selected, spending its included time. A console
+that had phones switched on
+before this setting changed (and had not set the old on-request number to 0)
+starts with it on.
+
+How many may run *at the same time* is not a number you set: the console allows
+what this laptop should carry (the suggestion under Settings → Languages) less
+the languages your desk is running, so phones cannot overload it mid-service.
+A console updated from an older version keeps its old **Languages started on
+request** number as an upper limit (2, if phones were on and you never changed
+it). It stays the limit if you switch the setting off and on again.
 
 While one is running, the Live screen shows it — a feed tile in ENGINE reading
 *on request · phones*, with the same state word and utterance count as your own
@@ -142,14 +160,22 @@ the same feeds, the same words, the same event log, and it can go live, hold,
 resume, end the session, move the gate and volume, open or close the listener
 room, and start a language on request.
 
-**Off by default, and it pairs to one console.**
+**Always on (since 2026-12-11), and it pairs to one console.** There is no
+switch. What keeps a stranger out is the pairing code, which only appears in
+Settings, blurred.
 
-1. Console: Settings → Remote control → **Remote control from another device**.
-2. Open **Pair a device** underneath and point the phone or tablet's camera at
-   the code. It opens the remote page already paired, and stays paired — the
-   device reconnects on its own after it sleeps, and after the console restarts.
+1. Console: Settings → Remote control. Click the blurred code to show it; it
+   blurs itself again after about five seconds.
+2. Point the phone or tablet's camera at the code. It opens the remote page
+   already paired, and stays paired — the device reconnects on its own after it
+   sleeps, and after the console restarts.
 3. If the camera will not read it, the line under the code is the same link;
    paste it into **Or paste the pairing link** on the device.
+
+Anyone who sees the code can control the session, so show it only at the
+desk. **Unpair all devices** makes a new code and disconnects every device.
+A remote's **Phones** switch closes or reopens the listener room for that
+session only, like **Close room** on the Live screen.
 
 Everything after pairing goes device-to-laptop over the church's own network,
 like listener audio. Nothing about the service passes through our servers.
@@ -258,23 +284,21 @@ change to notice. Nothing about it touches the audio: it never moves the gate,
 never changes the level, never stops the session. The fix is still the aux send,
 and it is still yours to make.
 
-### Settings → Languages → *Someone also interprets out loud in the room*
+### There is no interpreter switch any more
 
-Tick it if your services always run with one. It asks the translator not to
-re-translate speech that has already been said in the target language, and not
-to repeat itself. It applies at the next Go Live.
-
-Set expectations low: it is a request, not a control. The console already asks
-the same thing a second way, and that has been observed to fail on this exact
-audio. **It is not a substitute for the aux send** — if the interpreter is
-reaching the input, the desk is the thing that fixes it.
+Settings used to have *Someone also interprets out loud in the room*, which
+added a sentence to every session asking the translator to skip what the
+interpreter had already said. It was removed on 2026-12-11: nobody could tell
+whether it worked. Proper echo protection is planned. Until then the aux send
+is the fix, and the warning above still tells you when it is needed.
 
 ## Two languages on a plain stereo sound card
 
 No Dante needed. Any stereo output (USB dongle, laptop jack) is two mono
 channels:
 
-1. Settings → Languages → enable both feeds (e.g. English + Russian).
+1. Settings → Languages → **Add another language** so there are two feeds (e.g.
+   English + Russian).
 2. Feed 1 output → **ch 1 mono** (left); feed 2 → **ch 2 mono** (right).
 3. Pick the stereo device as the output device.
 

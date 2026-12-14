@@ -6,7 +6,7 @@ import { defaultGeminiLiveModel, GEMINI_TARGETS, isGeminiTarget } from "../../li
 import { GEMINI_LIVE_MODELS } from "../../lib/geminiModels";
 import { checkGlossaryFile, formatGlossarySize, GLOSSARY_ACCEPT } from "../../lib/glossaryFile";
 import { outputChannelOptions } from "../../lib/outputChannels";
-import { ON_DEMAND_LIMIT_MAX, SLOT_COUNT, type ChannelSlot } from "../../lib/settings";
+import type { Feed } from "../../lib/settings";
 import { billingEnabled, CONTACT_EMAIL } from "../../lib/site";
 import { generateRoomCode, normalizeRoomCode, ROOM_CODE_LENGTH } from "../../lib/signaling";
 import { el, pointerHeld } from "../dom";
@@ -21,19 +21,16 @@ import type { Screen } from "./screen";
 /// reconnect, and the tone would play to the listeners; language changes
 /// apply on the next Go Live.
 ///
-/// The Languages section is per-feed: the church runs two simultaneous
-/// translations (e.g. English on Dante channel 1, Russian on channel 2), so
-/// each feed gets its own language and output channel. There is no voice
-/// picker — Gemini mimics the speaker.
-interface SlotControls {
+/// The Languages section is a list of feeds: each language the desk runs is
+/// its own tile with its own output channel (e.g. English on Dante channel 1,
+/// Russian on channel 2), and "Add another language" adds one. There is no
+/// voice picker — Gemini mimics the speaker.
+interface FeedControls {
   block: HTMLElement;
-  fields: HTMLElement;
-  /// What an unticked feed says instead of its pickers, so the tile reads as
-  /// a slot switched off rather than an empty box.
-  offNote: HTMLElement | null;
-  enable: HTMLInputElement | null;
+  title: HTMLElement;
   language: HTMLSelectElement;
   output: HTMLSelectElement;
+  remove: HTMLButtonElement;
 }
 
 /// Chrome's ceilings on one device's channels: capture is stereo at most, and
@@ -70,6 +67,10 @@ const SECTIONS = [
 /// How long the page must be still before an index click's scroll counts as
 /// settled, where the browser has no `scrollend` event to say so.
 const SCROLL_SETTLE_MS = 150;
+/// How long the pairing code stays readable after a click before it blurs
+/// itself again: long enough to lift a device and scan, short enough that a
+/// code shown and forgotten does not sit on a shared screen.
+export const PAIRING_SHOWN_MS = 5000;
 const RELEASE_EVENTS = ["wheel", "touchstart", "pointerdown"] as const;
 
 export class SettingsScreen implements Screen {
@@ -108,24 +109,29 @@ export class SettingsScreen implements Screen {
   private keySyncAction!: HTMLButtonElement;
   private keySyncOff!: HTMLButtonElement;
   private keySyncError!: HTMLElement;
-  private interpreterInput!: HTMLInputElement;
   private feedsSection!: HTMLElement;
-  private slots: SlotControls[] = [];
+  private feedGrid!: HTMLElement;
+  private feedRows: FeedControls[] = [];
+  private addFeedButton!: HTMLButtonElement;
+  private feedBudgetHint!: HTMLElement;
+  private feedBudgetWarn!: HTMLElement;
   private volumeInput!: HTMLInputElement;
   private volumeReadout!: HTMLElement;
   private volumeHeld: () => boolean = () => false;
-  private listenersInput!: HTMLInputElement;
-  private onDemandInput!: HTMLInputElement;
+  private phonesChooseInput!: HTMLInputElement;
+  private phonesChooseHint!: HTMLElement;
   private roomCodeInput!: HTMLInputElement;
   private roomCodeError!: HTMLElement;
-  private wifiSsidInput!: HTMLInputElement;
-  private remoteInput!: HTMLInputElement;
   private remoteBlock!: HTMLElement;
   private remoteStatus!: HTMLElement;
-  private remotePairing!: HTMLDetailsElement;
+  private remotePairing!: HTMLElement;
+  private remoteCode!: HTMLElement;
+  private remoteRevealButton!: HTMLButtonElement;
+  /// Re-blurs the pairing code; null while it is blurred.
+  private remoteHideTimer: ReturnType<typeof setTimeout> | null = null;
   private remoteQr!: HTMLElement;
   private remoteManual!: HTMLElement;
-  /// The pairing URL currently drawn, so reopening the disclosure does not
+  /// The pairing URL currently drawn, so a redraw of the screen does not
   /// re-encode a QR that has not changed. Rotating the key changes the URL,
   /// which is exactly when a redraw is wanted.
   private renderedPairingUrl: string | null = null;
@@ -168,7 +174,6 @@ export class SettingsScreen implements Screen {
     if (this.settleTimer !== null) clearTimeout(this.settleTimer);
     this.settleTimer = setTimeout(this.settle, SCROLL_SETTLE_MS);
   }
-  private wifiPasswordInput!: HTMLInputElement;
   private lineCountInput!: HTMLInputElement;
   /// The key store as the backup last heard about it — list and selection,
   /// serialised. The picker calls onChange for every event it has, including
@@ -502,46 +507,6 @@ export class SettingsScreen implements Screen {
         this.store.emit();
       },
     });
-    // The church runs a human stage interpreter, taking turns with the speaker.
-    // This asks the model, in prose, not to translate what the interpreter has
-    // already said — a second attempt at what `echoTargetLanguage: false`
-    // already requests as a flag and was field-observed to ignore.
-    //
-    // Setup, not an operating control: it is part of the session's setup
-    // message, so it takes effect at the next Go Live. And it is NOT the fix.
-    // The fix is an aux send carrying only the speaker's mic, which is what the
-    // Live screen says when it sees two languages on the input — so this switch
-    // is written as a fact about the room, never as a remedy the operator can
-    // reach for when the console warns them.
-    this.interpreterInput = el("input", {
-      type: "checkbox",
-      ...(s.interpreterInRoom ? { checked: true } : {}),
-      onchange: (e) => {
-        s.interpreterInRoom = (e.target as HTMLInputElement).checked;
-        this.store.emit();
-      },
-    });
-    // The More sits outside the switch's <label>: a disclosure inside it would
-    // be a click that also flips the switch.
-    const interpreterBlock = el("div", { class: "switch-block" }, [
-      el("label", { class: "switch-row" }, [
-        this.interpreterInput,
-        el("span", { class: "switch", "aria-hidden": "true" }),
-        el("span", { class: "switch-copy" }, [
-          el("span", { class: "switch-title" }, ["Someone also interprets out loud in the room"]),
-          el("span", { class: "switch-hint" }, [
-            "Asks the translator to skip what the interpreter already said. Next Go Live.",
-          ]),
-        ]),
-      ]),
-      more([
-        "Turn this on if a person translates the sermon aloud (a stage interpreter) and their " +
-          "voice can reach this input. The translator is then asked to skip sentences that are " +
-          "already in the listeners' language, so they don't hear them twice. It only helps — it " +
-          "can't remove the interpreter's voice. The real fix is to send this console the " +
-          "speaker's mic alone, without the interpreter.",
-      ]),
-    ]);
     const glossaryField = el("div", { class: "field" }, [
       el("label", {}, ["Translation glossary (optional)"]),
       this.glossaryFileInput,
@@ -559,16 +524,36 @@ export class SettingsScreen implements Screen {
       ]),
     ]);
 
-    this.slots = Array.from({ length: SLOT_COUNT }, (_, i) => this.buildSlot(i));
     // Feeds sit side by side rather than stacked: they're peers, and a
-    // two-language service should be comparable at a glance. The walkthrough's
-    // "languages" step rings the whole grid, not one feed's dropdown — the
-    // thing being taught is that there are two.
-    this.feedsSection = el(
-      "div",
-      { class: "feed-grid", "data-tour": "languages" },
-      this.slots.map((c) => c.block),
-    );
+    // two-language service should be comparable at a glance. Only the feeds
+    // that exist are drawn — no switched-off slots (2026-12-11) — and the
+    // walkthrough's "languages" step rings the whole list with its add button
+    // and the cost line, because the lesson is that each language is a feed
+    // and each feed is paid for.
+    this.feedGrid = el("div", { class: "feed-grid" });
+    this.addFeedButton = el("button", { class: "subtle", onclick: () => this.addFeed() }, [
+      "+ Add another language",
+    ]);
+    this.feedBudgetHint = el("div", { class: "hint" }, [""]);
+    this.feedBudgetWarn = el("div", { class: "hint hint-warn" }, [""]);
+    this.feedsSection = el("div", { class: "feed-list-settings", "data-tour": "languages" }, [
+      this.feedGrid,
+      el("div", { class: "row feed-add-row" }, [this.addFeedButton]),
+      el("div", { class: "hint" }, [
+        "Each language is its own live translation session, billed to your organization's Google key" +
+          (billingEnabled() ? " (or its own slice of included time)." : "."),
+      ]),
+      this.feedBudgetHint,
+      this.feedBudgetWarn,
+      more([
+        "There is no fixed number of languages. Every one you add opens another session with " +
+          "Google when you go live, another capture of the input and another audio graph on this " +
+          "laptop, so the cost and the load grow with each. The suggestion above is worked out " +
+          "from what the browser reports about this computer — half its processor cores, fewer " +
+          "if it reports little memory, at most 8. It is advice; nothing stops you going past it, " +
+          "but a laptop that is also running slides may start to drop audio.",
+      ]),
+    ]);
 
     // MARK: Account & key
 
@@ -629,42 +614,21 @@ export class SettingsScreen implements Screen {
         this.store.emit();
       },
     });
-    // Setup, not an operating control: switching listener streaming off mid
-    // service would cut every phone at once, so it lives here rather than on
-    // the Live screen, and switching it OFF takes effect at the next Go Live.
-    // Switching it ON opens the room straight away: an operator who notices
-    // mid-service that phones were never enabled should not have to end the
-    // session to fix it, and until 2026-11-11 the Live screen answered that
-    // click with "opening…" for the rest of the service.
-    this.listenersInput = el("input", {
+    // Whether a phone may start a language the desk is not running. A switch
+    // since 2026-12-11 (it was a number): how many may run at once is now a
+    // safety ceiling the console derives from this laptop, and the church's
+    // decision is only whether to allow it. The cost is said before the switch
+    // is turned on, in its short line, not after. Read live, so a change
+    // applies from the next request, even mid-service.
+    this.phonesChooseInput = el("input", {
       type: "checkbox",
-      ...(s.listenersEnabled ? { checked: true } : {}),
+      ...(s.phonesChooseLanguages ? { checked: true } : {}),
       onchange: (e) => {
-        s.listenersEnabled = (e.target as HTMLInputElement).checked;
-        if (s.listenersEnabled && this.store.sessionOpen) this.store.startListeners();
+        s.phonesChooseLanguages = (e.target as HTMLInputElement).checked;
         this.store.emit();
       },
     });
-    // The ceiling on feeds a congregant can cause. It sits under the listener
-    // switch, in Phones & QR code, because it is only ever spent by phones —
-    // and unlike the Languages section it is read live, so a change applies
-    // at once rather than at the next Go Live. It is a
-    // number rather than a switch because the honest question is not "may
-    // visitors pick their own language" but "how many at once is this church
-    // willing to pay for".
-    this.onDemandInput = el("input", {
-      type: "number",
-      min: 0,
-      max: ON_DEMAND_LIMIT_MAX,
-      value: s.onDemandFeedLimit,
-      onchange: (e) => {
-        s.onDemandFeedLimit = Number((e.target as HTMLInputElement).value);
-        // Rewritten to what was actually stored: the field must never show a
-        // number the console will not honour, and this one costs money.
-        this.onDemandInput.value = String(s.onDemandFeedLimit);
-        this.store.emit();
-      },
-    });
+    this.phonesChooseHint = el("span", { class: "switch-hint" }, [""]);
 
     // A permanent room code, so the QR can be printed instead of read off the
     // Live screen every week. Blank keeps the original behaviour (a fresh
@@ -685,103 +649,59 @@ export class SettingsScreen implements Screen {
       onchange: (e) => void this.saveRoomCode((e.target as HTMLInputElement).value.trim()),
     });
     this.roomCodeError = el("div", { class: "hint hint-warn" });
-    // The church wifi, for the second QR on the printed sheet. Optional in
-    // every sense: leave the name blank and no wifi code is drawn, printed, or
-    // stored. See settings.wifiSsid for what saving one actually means.
-    this.wifiSsidInput = el("input", {
-      type: "text",
-      placeholder: "No wifi code on the sheet",
-      spellcheck: false,
-      value: s.wifiSsid ?? "",
-      onchange: (e) => {
-        s.wifiSsid = (e.target as HTMLInputElement).value;
-        this.store.emit();
-      },
-    });
-    // type=text, not password. The operator is checking a string they are about
-    // to PRINT ON A WALL against the router — dots would hide exactly the typo
-    // that makes the printed sheet useless, and hide nothing from anyone
-    // standing at the sound desk.
-    this.wifiPasswordInput = el("input", {
-      type: "text",
-      // The field's label goes to the network name beside it (linkFieldLabels
-      // ties a label to the first control), so this one names itself.
-      "aria-label": "Venue wifi password",
-      placeholder: "Open network",
-      spellcheck: false,
-      autocapitalize: "none",
-      value: s.wifiPassword,
-      onchange: (e) => {
-        s.wifiPassword = (e.target as HTMLInputElement).value;
-        this.store.emit();
-      },
-    });
     // REMOTE CONTROL. A second device that mirrors this console and can drive
     // it — for the booth where the same laptop is running the slides, so the
     // one surface that answers "is the translation still working?" spends the
     // sermon behind ProPresenter.
     //
-    // Off by default, and pairing is a deliberate act behind a closed
-    // disclosure: revealing the code puts a key that can end the service on
-    // screen, and a console is a thing people screen-share and project.
-    this.remoteInput = el("input", {
-      type: "checkbox",
-      ...(s.remoteEnabled ? { checked: true } : {}),
-      onchange: (e) => {
-        s.remoteEnabled = (e.target as HTMLInputElement).checked;
-        // Applied at once rather than at the next Go Live, unlike the listener
-        // switch: a remote is how an operator STARTS a service, so making them
-        // start one at the desk first to enable the thing that starts services
-        // would be a circle.
-        if (s.remoteEnabled) this.store.startRemote();
-        else this.store.stopRemote();
-        this.store.emit();
-      },
-    });
+    // Always on since 2026-12-11 (Kyler's decision): no switch, and the code
+    // is shown here rather than behind a closed disclosure — but BLURRED until
+    // the operator clicks it, and blurred again a few seconds later. It is a
+    // key that can end the service, and a console is a thing people
+    // screen-share and project; a code that only shows while somebody is
+    // holding a device up to it is the honest amount of exposure.
     this.remoteStatus = el("div", { class: "hint" }, [""]);
     this.remoteQr = el("div", { class: "qr-plate" });
     this.remoteManual = el("div", { class: "mono-line" }, [""]);
-    this.remotePairing = el("details", {
-      class: "pairing-details",
-      // Drawn when the disclosure OPENS, not only when the store next changes.
-      // Opening a <details> is not a state change the console hears about, so
-      // without this an operator opened the panel and read an empty plate
-      // until something unrelated re-rendered the screen.
-      ontoggle: () => {
-        if (this.remotePairing.open) this.renderPairingQr();
-      },
-    }, [
-      el("summary", { class: "subtle-summary" }, ["Pair a device"]),
-      el("div", { class: "pairing-body" }, [
-        el("label", { class: "hint" }, [
-          "Scan with the device's camera. Anyone who sees this code can end a session.",
-        ]),
-        more([
-          "It opens a page that mirrors this console and can control it, so show the code " +
-            "only at the desk — not on a projector or a shared screen.",
-        ]),
-        this.remoteQr,
-        this.remoteManual,
-        el(
-          "button",
-          {
-            class: "subtle",
-            onclick: () => {
-              // The drawn code is now stale in the one way that matters — it
-              // encodes a key nothing accepts — so it is redrawn before the
-              // operator can scan it.
-              this.renderedPairingUrl = null;
-              this.store.unpairRemotes();
-            },
+    this.remoteRevealButton = el(
+      "button",
+      { class: "subtle pairing-reveal-button", onclick: () => this.revealPairing() },
+      ["Click to show the pairing code"],
+    );
+    this.remoteCode = el("div", { class: "pairing-code is-blurred", "aria-hidden": "true" }, [
+      this.remoteQr,
+      this.remoteManual,
+    ]);
+    this.remotePairing = el("div", { class: "pairing-body" }, [
+      el("label", { class: "hint" }, [
+        "Scan with the device's camera. Anyone who sees this code can control the session.",
+      ]),
+      more([
+        "It opens a page that mirrors this console and can control it — hold, resume, start and " +
+          "end the session. The code hides itself again a few seconds after you show it; show it " +
+          "only at the desk, not on a projector or a shared screen.",
+      ]),
+      el("div", { class: "pairing-reveal" }, [this.remoteCode, this.remoteRevealButton]),
+      el(
+        "button",
+        {
+          class: "subtle",
+          onclick: () => {
+            // The drawn code is now stale in the one way that matters — it
+            // encodes a key nothing accepts — so it is redrawn before the
+            // operator can scan it, and hidden again first.
+            this.renderedPairingUrl = null;
+            this.hidePairing();
+            this.store.unpairRemotes();
           },
-          ["Unpair all devices"],
-        ),
-        el("label", { class: "hint" }, [
-          "Unpairing makes a new code. Every paired device has to scan again.",
-        ]),
-        more([
-          "There is one code for all paired devices, which is the whole of what unpairing means here.",
-        ]),
+        },
+        ["Unpair all devices"],
+      ),
+      el("label", { class: "hint" }, [
+        "Unpairing makes a new code. Every paired device has to scan again.",
+      ]),
+      more([
+        "There is one code for all paired devices, which is the whole of what unpairing means here.",
       ]),
     ]);
     this.remoteBlock = el("div", { class: "field" }, [this.remoteStatus, this.remotePairing]);
@@ -830,11 +750,8 @@ export class SettingsScreen implements Screen {
     const languages = section(1, "What listeners hear, and where each feed goes. Next Go Live.", [
       this.feedsSection,
       cols(
+        [glossaryField],
         [
-          interpreterBlock,
-        ],
-        [
-          glossaryField,
           el("div", { class: "field" }, [
             el("label", {}, ["Caption lines on screen"]),
             this.lineCountInput,
@@ -867,27 +784,21 @@ export class SettingsScreen implements Screen {
       ),
     ]);
 
-    const phones = section(3, "Let listeners hear on their own phones, and print the codes.", [
+    // The walkthrough's phones step rings the section: with no switch left,
+    // the lesson is that phones are there, and where their code lives.
+    const phones = section(3, "Listeners hear on their own phones, and the code can be printed.", [
       cols(
         [
-          // The headline preference gets a real switch on a raised row — the
-          // whole row is the control, and ON is lit in the lamp's gold.
-          el("div", { class: "switch-block" }, [
-            el("label", { class: "switch-row", "data-tour": "listeners" }, [
-              this.listenersInput,
-              el("span", { class: "switch", "aria-hidden": "true" }),
-              el("span", { class: "switch-copy" }, [
-                el("span", { class: "switch-title" }, ["Listeners on their phones"]),
-                el("span", { class: "switch-hint" }, [
-                  "Opens a room at Go Live, or straight away if a session is running.",
-                ]),
-              ]),
+          // No switch since 2026-12-11 (Kyler's decision): phones are always
+          // on, and the Live screen's Close room shuts the room for one
+          // session. What stays is where the audio goes, which a church may
+          // have promised its congregation, so it is in the short line.
+          el("div", { class: "field" }, [
+            el("label", {}, ["Listeners on their phones"]),
+            el("div", { class: "hint" }, [
+              "Always on: every Go Live opens a room. Close it for one session on the Live screen.",
             ]),
-            // Said in the short line, not only behind More: where the audio
-            // goes is a fact a church may have promised its congregation. It
-            // sits under the switch it qualifies, sharing that switch's one
-            // More, rather than as a second floating note with its own.
-            el("span", { class: "hint relay-note" }, [
+            el("div", { class: "hint relay-note" }, [
               "Phones that can't reach this laptop may get audio off-site, via Cloudflare.",
             ]),
             more([
@@ -903,20 +814,36 @@ export class SettingsScreen implements Screen {
               ]),
             ]),
           ]),
-          el("div", { class: "field" }, [
-            el("label", {}, ["Languages started on request"]),
-            this.onDemandInput,
-            el("label", { class: "hint" }, [
-              "Visitors can start other languages from their phones. Each one is billed.",
+          // The More sits outside the switch's <label>: a disclosure inside
+          // it would be a click that also flips the switch.
+          el("div", { class: "switch-block" }, [
+            el("label", { class: "switch-row" }, [
+              this.phonesChooseInput,
+              el("span", { class: "switch", "aria-hidden": "true" }),
+              el("span", { class: "switch-copy" }, [
+                el("span", { class: "switch-title" }, ["Let phones choose any language"]),
+                this.phonesChooseHint,
+              ]),
             ]),
             more([
-              "A visitor whose language nobody configured can pick it on their phone, and this " +
-                "console opens a translation for it — up to this many at once, on top of the " +
-                "feeds under Languages. Each one is another session billed to your " +
-                "organization's API key, and each appears on the Live screen while it runs. " +
-                "Feeds are dropped again once nobody is listening. A change counts from the next " +
-                "request, even mid-service; feeds already running carry on. Set 0 to offer " +
-                "phones only the languages you configured.",
+              el("p", {}, [
+                "On: a visitor whose language the desk is not running can pick it on their phone, " +
+                  "and this console opens a translation for it. Each one is another session " +
+                  (billingEnabled()
+                    ? "billed to your organization's key, or spending its included time, "
+                    : "billed to your organization's key, ") +
+                  "appears on the Live screen while it runs, and is " +
+                  "dropped again once nobody is listening. Off (the default): phones are offered " +
+                  "only the languages the desk is running.",
+              ]),
+              el("p", {}, [
+                "So phones cannot overload this laptop in the middle of a service, they can start " +
+                  "at most the number of sessions suggested for this computer under Languages, less " +
+                  "the languages the desk is running, and never more than the number of languages " +
+                  "started on request this console had before the update (2, if phones were on and " +
+                  "it was never changed). A phone asking past that is told the language is not " +
+                  "available. A change applies from the next request, even mid-service.",
+              ]),
             ]),
           ]),
         ],
@@ -943,32 +870,9 @@ export class SettingsScreen implements Screen {
             ]),
             more(["So it can be printed on an agenda, a program or a sign by the door."]),
           ]),
-          el("div", { class: "field" }, [
-            el("label", {}, ["Venue wifi (printed sheet)"]),
-            el("div", { class: "wifi-row" }, [
-              el("div", {}, [
-                el("span", { class: "field-caption", "aria-hidden": "true" }, ["Network"]),
-                this.wifiSsidInput,
-              ]),
-              el("div", {}, [
-                el("span", { class: "field-caption", "aria-hidden": "true" }, ["Password"]),
-                this.wifiPasswordInput,
-              ]),
-            ]),
-            el("label", { class: "hint" }, [
-              "Adds a wifi QR to the printed sheet. Leave the name blank to skip it.",
-            ]),
-            more([
-              "A visitor scans the wifi code, then the room code. A phone on the same network as " +
-                "this laptop connects directly; without the relay, a phone on cellular hears " +
-                "nothing — this is how they get on the network without asking anyone. When you " +
-                "are signed in, the wifi follows the organization's account to any machine you " +
-                "sign in on.",
-            ]),
-          ]),
         ],
       ),
-    ]);
+    ], { "data-tour": "listeners" });
 
     // Exact on screen, not only behind More: the key itself stays here, but
     // the backup below can send an encrypted copy, and with billing on an
@@ -982,20 +886,14 @@ export class SettingsScreen implements Screen {
       { "data-tour": "key" },
     );
 
-    // One column: the pairing block belongs under the switch that reveals
-    // it, and with the feature off there is nothing to put beside it.
+    // One column: the pairing code, then what to do about devices already
+    // paired. There is no switch beside it to balance.
     const remote = section(4, "Watch and run this console from a phone or tablet.", [
       el("div", { class: "settings-single" }, [
-        el("div", { class: "switch-block" }, [
-          el("label", { class: "switch-row" }, [
-            this.remoteInput,
-            el("span", { class: "switch", "aria-hidden": "true" }),
-            el("span", { class: "switch-copy" }, [
-              el("span", { class: "switch-title" }, ["Remote control from another device"]),
-              el("span", { class: "switch-hint" }, [
-                "Mirrors this console and can hold, resume, start and end the session.",
-              ]),
-            ]),
+        el("div", { class: "field" }, [
+          el("label", {}, ["Pair a device"]),
+          el("div", { class: "hint" }, [
+            "Mirrors this console and can hold, resume, start and end the session.",
           ]),
           more([
             "Shows the meter, feeds, captions and event log. For a booth where this laptop is " +
@@ -1107,53 +1005,60 @@ export class SettingsScreen implements Screen {
     });
   }
 
-  /// One simultaneous feed's controls. Feed 1 is always on; feed 2 has an
-  /// enable checkbox so the single-language setup stays a single dropdown.
-  private buildSlot(index: number): SlotControls {
+  /// One feed's tile: its language, its output, and Remove.
+  private buildFeedRow(index: number): FeedControls {
     const language = el("select", {
-      onchange: (e) =>
-        this.patchSlot(index, { targetLanguage: (e.target as HTMLSelectElement).value }),
+      onchange: (e) => this.patchFeed(index, { targetLanguage: (e.target as HTMLSelectElement).value }),
     });
     const output = el("select", {
-      onchange: (e) => this.patchSlot(index, { output: (e.target as HTMLSelectElement).value }),
+      onchange: (e) => this.patchFeed(index, { output: (e.target as HTMLSelectElement).value }),
     });
-
-    const enable =
-      index === 0
-        ? null
-        : el("input", {
-            type: "checkbox",
-            onchange: (e) => this.patchSlot(index, { enabled: (e.target as HTMLInputElement).checked }),
-          });
-
-    // No voice picker: Gemini mimics the speaker. The engines that offered a
-    // fixed neural voice are gone (2026-08-20), and so is the slot's voiceId.
-    const fields = el("div", {}, [
-      el("div", { class: "field" }, [el("label", {}, ["Listeners hear"]), language]),
-      el("div", { class: "field" }, [
-        el("label", {}, ["Output"]),
-        output,
-        el("label", { class: "hint" }, ["Which channel of the interface this feed goes to."]),
-      ]),
+    const remove = el("button", { class: "subtle feed-remove", onclick: () => this.removeFeed(index) }, [
+      "Remove",
     ]);
-
-    const heading = enable
-      ? el("label", { class: "feed-toggle" }, [enable, ` Second language (feed ${index + 1})`])
-      : el("h3", { class: "feed-title" }, [`Feed ${index + 1}`]);
-    const offNote = enable
-      ? el("p", { class: "feed-off" }, ["Off. Tick it to send a second language to its own output."])
-      : null;
-
+    const title = el("h3", { class: "feed-title" }, [`Feed ${index + 1}`]);
     return {
       // Same tile treatment as the Live screen's feed tiles, so a feed looks
       // like the same object whether you're configuring it or watching it run.
-      block: el("div", { class: "feed tile" }, [heading, fields, ...(offNote ? [offNote] : [])]),
-      fields,
-      offNote,
-      enable,
+      block: el("div", { class: "feed tile" }, [
+        el("div", { class: "feed-head-row" }, [title, remove]),
+        el("div", { class: "field" }, [el("label", {}, ["Listeners hear"]), language]),
+        el("div", { class: "field" }, [
+          el("label", {}, ["Output"]),
+          output,
+          el("label", { class: "hint" }, ["Which channel of the interface this feed goes to."]),
+        ]),
+      ]),
+      title,
       language,
       output,
+      remove,
     };
+  }
+
+  private patchFeed(index: number, patch: Partial<Feed>): void {
+    const feeds = this.store.settings.feeds;
+    if (!feeds[index]) return;
+    feeds[index] = { ...feeds[index]!, ...patch };
+    this.store.settings.feeds = feeds;
+    this.store.emit();
+  }
+
+  private removeFeed(index: number): void {
+    const feeds = this.store.settings.feeds;
+    feeds.splice(index, 1);
+    this.store.settings.feeds = feeds;
+    this.store.emit();
+  }
+
+  /// A new feed in the first language not already listed, on the whole
+  /// output device; the operator picks the real ones in its tile.
+  private addFeed(): void {
+    const feeds = this.store.settings.feeds;
+    const free = GEMINI_TARGETS.find((t) => !feeds.some((f) => f.targetLanguage === t.code));
+    if (!free) return;
+    this.store.settings.feeds = [...feeds, { targetLanguage: free.code, output: "device" }];
+    this.store.emit();
   }
 
   /// Read a dropped/chosen glossary file into settings. Validation messages
@@ -1189,13 +1094,6 @@ export class SettingsScreen implements Screen {
     const a = el("a", { href: url, download: s.geminiGlossaryName ?? "glossary.md" });
     a.click();
     URL.revokeObjectURL(url);
-  }
-
-  private patchSlot(index: number, patch: Partial<ChannelSlot>): void {
-    const slots = this.store.settings.channelSlots;
-    slots[index] = { ...slots[index]!, ...patch };
-    this.store.settings.channelSlots = slots;
-    this.store.emit();
   }
 
   private snapshotKeys(): string {
@@ -1294,40 +1192,70 @@ export class SettingsScreen implements Screen {
     }[status];
   }
 
-  /// The remote-control block: how many devices are on, and the pairing code
-  /// when the operator has opened the disclosure.
-  ///
-  /// The whole block disappears when the feature is off, rather than sitting
-  /// there disabled. A church that does not use this should not be reading past
-  /// a pairing control every time it opens Settings — and the switch above it
-  /// already says what turning it on would give them.
+  /// The remote-control block: how many devices are on, and the pairing code.
   private updateRemote(): void {
-    const enabled = this.store.settings.remoteEnabled;
-    this.remoteBlock.style.display = enabled ? "" : "none";
-    if (!enabled) {
-      // Closed on the way out, so re-enabling the feature does not reveal a
-      // key the operator opened the panel for weeks ago.
-      this.remotePairing.open = false;
-      this.renderedPairingUrl = null;
-      return;
-    }
     const count = this.store.remoteCount;
+    const refused = this.store.remoteRefused;
     // An honest gap rather than a dash: "no devices" and "the room has not
     // opened" are different states, and only one of them is a problem.
     this.remoteStatus.textContent =
       this.store.remoteRoom === null
-        ? "Opening the control room…"
+        ? refused
+          ? refused
+          : this.remoteWaitingFor() ?? "Opening the control room…"
         : count === 0
-          ? "No device connected. Pair one below."
+          ? "No device connected."
           : count === 1
             ? "1 device connected."
             : `${count} devices connected.`;
-    if (this.remotePairing.open) this.renderPairingQr();
+    this.renderPairingQr();
   }
 
-  /// Drawn only while the disclosure is open, and only when the URL changed.
-  /// Encoding is not free on a laptop that may be running two translation
-  /// sockets, and this panel is re-read on every store update.
+  /// Why the control room cannot open yet, when it is the account: the room
+  /// waits for a sign-in (store.startRemote), so "Opening…" would be untrue.
+  private remoteWaitingFor(): string | null {
+    switch (this.store.account.state.kind) {
+      case "signed-in":
+      case "unconfigured":
+        return null;
+      case "loading":
+        return "Waiting for the sign-in before remote control can start.";
+      case "no-church":
+        return "Name your organization under Setup to use remote control.";
+      case "error":
+        return "Sign in again to use remote control.";
+      default:
+        return "Sign in to use remote control.";
+    }
+  }
+
+  /// Un-blur the pairing code, and blur it again after a few seconds.
+  private revealPairing(): void {
+    this.renderPairingQr();
+    this.remoteCode.classList.remove("is-blurred");
+    this.remoteCode.removeAttribute("aria-hidden");
+    this.remoteRevealButton.style.display = "none";
+    // A device about to scan should not wait out the slow poll of a console
+    // nothing has paired with yet.
+    this.store.setRemotePairingShown(true);
+    if (this.remoteHideTimer !== null) clearTimeout(this.remoteHideTimer);
+    this.remoteHideTimer = setTimeout(() => this.hidePairing(), PAIRING_SHOWN_MS);
+  }
+
+  private hidePairing(): void {
+    if (this.remoteHideTimer !== null) clearTimeout(this.remoteHideTimer);
+    this.remoteHideTimer = null;
+    this.remoteCode.classList.add("is-blurred");
+    this.remoteCode.setAttribute("aria-hidden", "true");
+    this.remoteRevealButton.style.display = "";
+    // Back to the never-paired pace. A device that scanned in the last
+    // seconds is still answered: that poll (15 s) sits inside its 20 s wait.
+    this.store.setRemotePairingShown(false);
+  }
+
+  /// Drawn only when the URL changed. Encoding is not free on a laptop that
+  /// may be running two translation sockets, and this panel is re-read on
+  /// every store update.
   private renderPairingQr(): void {
     const s = this.store.settings;
     const url = pairingUrl(pairingBase(), { room: s.remoteRoom, key: s.remoteKey });
@@ -1362,13 +1290,6 @@ export class SettingsScreen implements Screen {
     // The volume follows the Live fader, the remote and a sign-in's pull.
     this.volumeReadout.textContent = faderLabel(this.store.volume);
     if (!this.volumeHeld()) this.volumeInput.value = String(this.store.volume);
-    // Signing in can bring the church's wifi onto this machine. Left alone
-    // while focused, so a store update mid-typing does not put back the value
-    // the operator is replacing.
-    if (document.activeElement !== this.wifiSsidInput) this.wifiSsidInput.value = s.wifiSsid ?? "";
-    if (document.activeElement !== this.wifiPasswordInput) {
-      this.wifiPasswordInput.value = s.wifiPassword;
-    }
     const active = this.store.channel?.isActive ?? false;
 
     this.updateRemote();
@@ -1400,44 +1321,8 @@ export class SettingsScreen implements Screen {
     this.modelSelect.value = s.geminiLiveModel ?? modelDefault;
     this.modelSelect.disabled = active;
 
-    // Unconditional: every session is a set of feeds now. This used to be
-    // gated on the engine being multi-feed.
-    const slots = s.channelSlots;
-    const outputOptions = outputChannelOptions(this.store.outputChannelCount);
-    const languageOptions = GEMINI_TARGETS.map((t) => ({ value: t.code, label: t.name }));
-    this.slots.forEach((controls, i) => {
-      const slot = slots[i]!;
-      if (controls.enable) {
-        controls.enable.checked = slot.enabled;
-        controls.enable.disabled = active;
-      }
-      controls.fields.style.display = slot.enabled ? "" : "none";
-      if (controls.offNote) controls.offNote.style.display = slot.enabled ? "none" : "";
-      controls.block.classList.toggle("is-off", !slot.enabled);
-
-      // A stored code this build does not speak (a synced row from a newer
-      // build) is shown as itself, greyed, rather than as a blank picker or a
-      // silent fall-back to English that would then sync everywhere.
-      this.fillOptions(
-        controls.language,
-        isGeminiTarget(slot.targetLanguage)
-          ? languageOptions
-          : [
-              ...languageOptions,
-              {
-                value: slot.targetLanguage,
-                label: `${slot.targetLanguage} — not available in this build`,
-                disabled: true,
-              },
-            ],
-      );
-      controls.language.value = slot.targetLanguage;
-      controls.language.disabled = active;
-
-      this.fillOptions(controls.output, outputOptions);
-      controls.output.value = slot.output;
-      controls.output.disabled = active;
-    });
+    this.updateFeeds(active);
+    this.updatePhonesChoose();
 
     // The Audio card is always visible so the operator can always retry; the
     // device error and the pickers swap depending on whether access succeeded.
@@ -1523,6 +1408,80 @@ export class SettingsScreen implements Screen {
     else this.meter.idle(this.canvas);
   }
 
+  /// The feed tiles: one per listed language, rebuilt only when the count
+  /// changes so an open dropdown is not yanked away by an unrelated update.
+  private updateFeeds(active: boolean): void {
+    const feeds = this.store.settings.feeds;
+    if (this.feedRows.length !== feeds.length) {
+      this.feedRows = feeds.map((_, i) => this.buildFeedRow(i));
+      this.feedGrid.replaceChildren(...this.feedRows.map((r) => r.block));
+    }
+    this.feedGrid.style.display = feeds.length === 0 ? "none" : "";
+    const outputOptions = outputChannelOptions(this.store.outputChannelCount);
+    this.feedRows.forEach((controls, i) => {
+      const feed = feeds[i]!;
+      // Another feed's language is shown but not offered: two feeds in one
+      // language would bill twice for one sermon.
+      const taken = new Set(feeds.filter((_, j) => j !== i).map((f) => f.targetLanguage));
+      const languageOptions = GEMINI_TARGETS.map((t) => ({
+        value: t.code,
+        label: taken.has(t.code) ? `${t.name} — already a feed` : t.name,
+        ...(taken.has(t.code) ? { disabled: true } : {}),
+      }));
+      // A stored code this build does not speak (a synced row from a newer
+      // build) is shown as itself, greyed, rather than as a blank picker or a
+      // silent fall-back to English that would then sync everywhere.
+      this.fillOptions(
+        controls.language,
+        isGeminiTarget(feed.targetLanguage)
+          ? languageOptions
+          : [
+              ...languageOptions,
+              {
+                value: feed.targetLanguage,
+                label: `${feed.targetLanguage} — not available in this build`,
+                disabled: true,
+              },
+            ],
+      );
+      controls.language.value = feed.targetLanguage;
+      controls.language.disabled = active;
+      this.fillOptions(controls.output, outputOptions);
+      controls.output.value = feed.output;
+      controls.output.disabled = active;
+      controls.remove.disabled = active;
+    });
+    this.addFeedButton.textContent =
+      feeds.length === 0 ? "+ Add a language" : "+ Add another language";
+    this.addFeedButton.disabled =
+      active || GEMINI_TARGETS.every((t) => feeds.some((f) => f.targetLanguage === t.code));
+
+    const budget = this.store.sessionBudget;
+    this.feedBudgetHint.textContent =
+      `This computer should run about ${budget} language${budget === 1 ? "" : "s"} at once.`;
+    this.feedBudgetWarn.textContent =
+      feeds.length === 0
+        ? "No languages: Go Live will have nothing to start."
+        : feeds.length > budget
+          ? `${feeds.length} languages is more than suggested for this computer. It may drop audio — ` +
+            "a second console on another laptop is the safer way to add more."
+          : "";
+    this.feedBudgetWarn.style.display = this.feedBudgetWarn.textContent ? "" : "none";
+  }
+
+  /// The phones switch's short line: what turning it on costs while it is
+  /// off, and how many phones can start right now while it is on.
+  private updatePhonesChoose(): void {
+    const on = this.store.settings.phonesChooseLanguages;
+    if (document.activeElement !== this.phonesChooseInput) this.phonesChooseInput.checked = on;
+    const limit = this.store.onDemandLimit;
+    this.phonesChooseHint.textContent = !on
+      ? "Turning this on lets each language a phone picks start a new billed session."
+      : limit === 0
+        ? "On, but this computer has no room for more sessions beside the desk's languages."
+        : `Each language a phone picks starts a new billed session — up to ${limit} at once here.`;
+  }
+
   /// Rebuild a select's options only when the set actually changed, so an open
   /// dropdown or focus is never yanked away by an unrelated update.
   private fillOptions(
@@ -1566,6 +1525,10 @@ export class SettingsScreen implements Screen {
     this.spyFrame = 0;
     this.meter.onLevel = null;
     this.meter.detach();
+    if (this.remoteHideTimer !== null) clearTimeout(this.remoteHideTimer);
+    this.remoteHideTimer = null;
+    this.renderedPairingUrl = null;
+    this.store.setRemotePairingShown(false);
     this.root.replaceChildren();
   }
 }

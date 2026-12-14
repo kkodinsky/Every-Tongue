@@ -21,7 +21,6 @@ const snapshot = (overrides: Partial<SetupSnapshot> = {}): SetupSnapshot => ({
   inputHasSignal: true,
   outputTest: "pass",
   untestedOutputs: [],
-  listenersEnabled: false,
   fixedRoomCode: null,
   ...overrides,
 });
@@ -151,17 +150,17 @@ describe("setup steps", () => {
   // up, and a row that nags is a row an operator learns to read past.
   it("never blocks readiness on the phones step", () => {
     expect(step(snapshot(), "listeners").state).toBe("optional");
-    expect(isReady(setupSteps(snapshot({ listenersEnabled: false })))).toBe(true);
+    expect(isReady(setupSteps(snapshot()))).toBe(true);
   });
 
   it("says whether a printed QR will keep working", () => {
-    const rotating = step(snapshot({ listenersEnabled: true }), "listeners").fix ?? "";
-    const permanent = step(
-      snapshot({ listenersEnabled: true, fixedRoomCode: "GRACE3" }),
-      "listeners",
-    ).value;
-    expect(rotating).toContain("cannot carry a code that changes");
-    expect(permanent).toContain("GRACE3");
+    const rotating = step(snapshot(), "listeners");
+    const permanent = step(snapshot({ fixedRoomCode: "GRACE3" }), "listeners");
+    expect(rotating.fix ?? "").toContain("cannot carry a code that changes");
+    // Phones are always on (2026-12-11): the step reads as on either way.
+    expect(rotating.value).toBe("On · new code each service");
+    expect(permanent.value).toContain("GRACE3");
+    expect(permanent.fix).toBeNull();
   });
 
   it("counts only the required steps in the progress summary", () => {

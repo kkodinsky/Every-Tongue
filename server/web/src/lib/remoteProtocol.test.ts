@@ -82,10 +82,11 @@ describe("parseCommand: setup", () => {
     expect(parseCommand({ do: "inputDevice", id: "" })).toBeNull();
     expect(parseCommand({ do: "inputDevice", id: "x".repeat(513) })).toBeNull();
     expect(parseCommand({ do: "inputChannel", ch: 1.5 })).toBeNull();
-    expect(parseCommand({ do: "feed", slot: 2, lang: "ko" })).toBeNull();
+    expect(parseCommand({ do: "feed", slot: 64, lang: "ko" })).toBeNull();
     expect(parseCommand({ do: "feed", slot: 0 })).toBeNull();
     expect(parseCommand({ do: "feed", slot: 0, output: "x1" })).toBeNull();
     expect(parseCommand({ do: "feed", slot: 0, enabled: "yes" })).toBeNull();
+    expect(parseCommand({ do: "feed", slot: 0, output: "m1", cur: 3 })).toBeNull();
   });
 });
 

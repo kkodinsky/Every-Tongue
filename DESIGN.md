@@ -156,8 +156,10 @@ stops at its next reconnect until someone signs in. The banner is the existing
 
 The first hour, for someone who has never seen this. It dims the console, cuts
 a lamp-gold ring around **one real control** — or around the one section, when
-the lesson is the section itself: the languages step rings the whole two-feed
-grid because the thing being taught is that there are two, and the key step
+the lesson is the section itself: the languages step rings the whole feed
+list with its add button and cost line, because the thing being taught is
+that each language is a feed and each feed is paid for; the phones step rings
+the Phones & QR code section, since there is no switch left to ring; and the key step
 rings the whole Account & key section because the key and its backup belong
 together — and puts a card beside it: Skip / Back / Next, and a step count. Steps run in signal order: key,
 languages, sound in, the meter, sound out, the tone, phones.
@@ -271,7 +273,15 @@ a transmission map, top to bottom:
    fader + readout) · TRANSLATION (the shared clock, below; engine name and
    key as a stamp; volume fader + dB readout when live) · LISTENERS (count,
    room code in lamp gold, QR plate + Show big; an amber line when phones
-   report they cannot hear). INPUT beside TRANSLATION with LISTENERS under
+   report they cannot hear). Phones are always on (2026-12-11): Go Live opens
+   the room, and while it is open the card carries a quiet **Close room**
+   (`button.subtle`) that closes it for this session only — nothing is saved,
+   and the next Go Live opens it again. With phones listening the first press
+   only changes the word to `Close? 3 listening`; a second within six seconds
+   closes it, the same grammar as a feed's Restart. Closed, the card says so
+   and offers **Reopen the room**. A room the server refuses (no plan, signed
+   out) is said once in the log as a state line and on the card in words,
+   not as an error at every Go Live. INPUT beside TRANSLATION with LISTENERS under
    both ≤1360px, one column ≤880px.
 
    **The shared clock.** TRANSLATION draws the speaker and every configured
@@ -378,20 +388,29 @@ page). Five sections, stacked: **Account & key** first (key picker and
 backup, translation model) — the one section a new console cannot run
 without, and where the walkthrough and Setup send a first-timer before
 anything else; it is short, so a weekly visitor scrolls past little — then in
-the order an operator comes to do things: **Languages** (the two feed tiles,
-the interpreter switch, glossary, caption lines — everything here applies at
-the next Go Live, which the section line says once), **Sound** (input,
-channel, output, meter, output volume, test tone), **Phones & QR code** (the
-listener switch with the relay note hanging under it and sharing its one
-More, languages started on request — spent only by phones, and read live —
-permanent room code, venue wifi as network and
-password side by side), **Remote control** (one column: the pairing block
-sits under its switch, still behind its closed disclosure). A sticky index of
+the order an operator comes to do things: **Languages** (a list of feed
+tiles, one per language the desk runs — language, output, Remove — and
+"+ Add another language" under them; a new console starts with English
+alone. Under the list, one line on cost (each language is its own billed
+session) and one with this computer's suggested number of sessions
+(lib/machine.ts), with an amber line past it or with no languages at all —
+advice, never a block. Then glossary and caption lines. Everything here
+applies at the next Go Live, which the section line says once; there is no
+interpreter switch, and echo protection for a room with a live interpreter is
+planned, not built), **Sound** (input, channel, output, meter, output volume,
+test tone), **Phones & QR code** (no switch — phones are always on; a field
+saying so with the relay note under it and one More, then "Let phones choose
+any language" as a switch, off on a new console, whose short line says,
+before it is turned on, that each language a phone picks starts a billed
+session — read live —
+then the permanent room code), **Remote control** (one column, no switch:
+the pairing code shown in place but blurred until clicked, and Unpair). A sticky index of
 the section names runs down the left edge and marks the section in view with
 a 2px flame bar (`aria-current`); inside a section two columns carry the
 density, and every control in a column runs to the column's edge so right
-edges line up down the page. Feed 2, unticked, keeps its tile's place as an
-empty slot — dashed hairline, no surface, one line saying it is off. Small
+edges line up down the page. Only the feeds that exist are drawn; a
+language another feed already has is shown greyed in each picker, so none
+can be listed twice. Small
 actions (Refresh devices, Send test tone, Add a key, Suggest) are compact
 raised buttons, not bare text. Spacing is on a 4px grid: 8 inside a field,
 20 between fields, 24 around a section. Each section opens on a real heading (an `h2` in Golos 22px/600, ink, sentence case; Kyler asked for headings that read as headings, 2026-12-11), then one line of prose under it, and
@@ -412,19 +431,17 @@ The VU meter draws the ember scale: lamp gold → amber (≥ −12dB) → warm r
 (it gets projected) and materializes in; dismissal is instant on purpose.
 
 **The overlay is also the printed sheet.** It carries a mono title line
-(`LIVE TRANSLATION`), then the codes in scan order — the church wifi first
-when one is configured, then the room — each under a numbered mono step
-label. Only the room code takes the display size; the network name is the
-same meter face at roughly half, because exactly one string on the sheet is
-the code and someone reading from the back of a room has to be able to tell
-which. Plates size against the viewport *minus* the chrome beneath them
-(`min(calc(100vh - 230px), 62vw)`, tighter when there are two), since a code
-the projector cuts off is the one thing this surface exists to show.
+(`LIVE TRANSLATION`), then the room's one code at the display size. The plate
+sizes against the viewport *minus* the chrome beneath it
+(`min(calc(100vh - 230px), 62vw)`), since a code the projector cuts off is the
+one thing this surface exists to show. (From 2026-08-30 to 2026-12-11 it could
+carry a second code for the venue wifi; that was removed, see the decisions
+log.)
 
 `@media print` drops the console, lays the same overlay on white at physical
-millimetres (72mm alone, 62mm each when paired — a QR read at arm's length in
-a foyer is a physical size, not a viewport fraction), and removes the two
-things that are only true on a screen: the print button and "click to close".
+millimetres (72mm — a QR read at arm's length in a foyer is a physical size,
+not a viewport fraction), and removes the two things that are only true on a
+screen: the print button and "click to close".
 It does not depend on the overlay being open, so ⌘P anywhere on Live prints
 the sheet.
 
@@ -461,7 +478,9 @@ column at listener-page touch sizes (≥56px on anything pressable):
    fader) · ENGINE (feed tiles, and what may be started on request) · OUTPUT ·
    LISTENERS, each a chassis block with its silkscreen stamp.
 5. **Setup** — a closed disclosure under the rail: re-pick the input, its
-   channel, the output, and each feed's language and output, for when the
+   channel, the output, and each feed's language and output — one row per
+   language the desk runs, each with Remove, and an "Add language" picker
+   (protocol version 2, 2026-12-11) — for when the
    laptop is busy with slides and a cable drops. Closed by default so the
    operating controls above stay uncluttered, and refused by the console while
    live exactly as its own Settings is; the controls dim to say so. Hidden when
@@ -483,11 +502,17 @@ means the link rather than a quiet console; past the allowance the page says
 which, and dims every reading but the band — every number on it is now of
 unknown age, and saying so once, everywhere, is the honest treatment.
 
-**Pairing and unpairing live in the console's Settings**, behind a closed
-disclosure, on the rule that keeps the listener switch there: a control that can
-cut a device off mid-service does not belong on the operating surface — and
-revealing the code puts a key that can end a service on a screen people project
-and screen-share. The console's own band gains one word, `remote`, whenever a
+**Pairing and unpairing live in the console's Settings**, and nowhere else: a
+control that can cut a device off mid-service does not belong on the operating
+surface. Since 2026-12-11 remote control is always on (no switch) and the code
+sits on the page rather than behind a closed disclosure, **blurred** (14px,
+`.pairing-code.is-blurred`) under a "Click to show the pairing code" button. A
+click un-blurs it and it blurs itself again after five seconds, because it is a
+key that can end a service on a screen people project and screen-share. Until a
+device has ever paired, the console's control room polls every 15 seconds
+while idle (inside the remote page's 20-second answer window), and at its usual
+pace while the code is shown or a session is live. A console that had the old
+switch on is treated as paired. The console's own band gains one word, `remote`, whenever a
 device is connected, and every command a device lands is written into the
 operator's event log in the operator's words. The booth must never have to
 wonder why the session ended.
@@ -632,3 +657,8 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-11-29 | Restore classic language dropdown + Start listening button | The auto-joining language rows (2026-11-13) were confusing in practice: tapping a language joined immediately instead of letting the congregant preview/choose their language and confirm with an explicit Start listening button. Restored the `<select>` + flame-filled **Start listening** flow for all states (room-aware options, live languages first, on-demand note underneath) |
 | 2026-12-05 | The gate's dim line follows the billing switch | Every Tongue went free and open source first. With billing off (the default) there is no trial and no plan to name, so the line under the sign-in card says it is free and runs on the organization's own key. Same position, same dim style; only the words change. Shipped with the self-host release |
 | 2026-12-11 | Settings regrouped by job, with an index and folded prose (pending Kyler's OK) | The 2×2 grid filed things by where they fitted: a "Preferences" grab bag held phones, remote pairing, on-request languages, room code, wifi, volume and caption lines, the model picker sat under "API key", and Audio was a near-empty quadrant. Nearly every control carried a 4–5 line paragraph in 11px dim text, and links were browser blue. Now five sections in operator order with a sticky index, one short line per control and the rest behind "More", legible stamps and hints, links in palette. No setting's behaviour changed; walkthrough targets unchanged. Same day, an unslop polish pass: Account & key moved first (matches the walkthrough and Setup), the index marks the section in view, one More per control (the relay note joined the listener switch), controls run to the column edge, an unticked feed 2 reads as an empty slot, small actions became real buttons, spacing on a 4px grid, label weight 500. Then, at Kyler's request, the section stamps became real headings (22px Golos, ink, sentence case), reversing the 2026-08-12 call against big headings for this one screen |
+| 2026-12-11 | The interpreter switch is gone (Kyler's decision) | "Someone also interprets out loud in the room" added a sentence to every session's setup asking the model to skip what an interpreter had said. Nothing could tell whether it was obeyed, and `echoTargetLanguage: false` already asks for the same thing. The stored value is deleted on load and no longer synced; the interpreter-bleed warning stays. Proper echo protection is planned and not built |
+| 2026-12-11 | The venue wifi leaves the printed sheet (Kyler's decision) | The sheet's second code, for the guest wifi, kept the network password in plain text in every browser and in the organization's synced row. The sheet is back to one room code at the single-plate size; the stored keys are deleted from each browser on load, no longer synced, and a migration (`20261211120000_strip_console_wifi.sql`) strips them from stored rows. Supersedes the 2026-08-30 wifi row |
+| 2026-12-11 | Remote control is always on; the pairing code is blurred until clicked (Kyler's decision) | A switch in front of a feature nobody can use without pairing anyway was one more thing to find. The pairing key is the protection, so it is shown only in Settings, blurred, revealed by a click for five seconds and then hidden again. Always-on costs a poll per open console, so an idle console nothing has paired with polls every 15 s (under 6,000 requests a day, inside the remote page's 20 s answer window) and quickens while the code is shown or a session is live; one that had the old switch on counts as paired. The remote opens its room once the sign-in has settled (it used to ask while it was loading, was refused, and never reopened) |
+| 2026-12-11 | Phones are always on; Close room is on Live (Kyler's decision) | A switch in Settings that a new church had to find before its congregation could listen was the most common reason phones heard nothing. Every Go Live now opens the room, and a quiet Close room on the Listeners card shuts it for that session only, asking twice with phones listening; the remote's Phones switch does the same, saved nowhere. A refused room (no plan, signed out) is said once, quietly. The house path is unchanged: a single whole-device feed stays off the output router unless the church had switched phones on before (it was on the router then and stays there); phones tap the feed's own playback graph, the tap on-request feeds already use. Not yet heard on real hardware |
+| 2026-12-11 | Languages are a list, with cost and a per-machine suggestion instead of a cap (Kyler's decision) | Two fixed slots, the second a dashed empty tile, made the room's third language a second console. Now any number of feeds, one per language, each a tile with Remove, a line saying each is its own billed session, and a suggested number of sessions for this computer (half its cores, fewer with little memory, at most 8) that warns but never blocks. Stored as `feeds`, with the first two still written as the old `channelSlots` for older consoles. On-request languages became a switch, "Let phones choose any language": off by default (Kyler's decision), its cost said beside it before it is turned on; a church that had phones switched on and had not set the old number to 0 starts with it on. How many phones may start is now a safety ceiling, the suggestion less the desk's languages, never above what a church allowed before (its old number, clamped to the old maximum of 6, or the old default of 2 for a church that had phones on and never set one), which is kept through turning the switch off and on. The remote's Setup lists every feed (protocol version 2) |

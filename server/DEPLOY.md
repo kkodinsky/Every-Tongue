@@ -226,6 +226,26 @@ used since) can be bound by whoever asks first while nobody is using it; and on
 a room nobody holds, anyone can still publish a language menu (not answer a
 phone).
 
+## Venue wifi removed from stored settings
+
+Until 2026-12-11 the console synced the venue wifi (`wifiSsid`,
+`wifiPassword`, the password in plain text) in `console_config.config`, for a
+second code on the printed QR sheet. That code is gone, and
+`supabase/migrations/20261211120000_strip_console_wifi.sql` deletes the two
+keys from every stored row. Nothing else in a row is touched.
+
+**Order: safe either way, but apply it after the merge.** The build on `main`
+before this change treats a missing wifi as "no opinion", so the migration
+breaks nothing whichever goes first. But that build writes the wifi it holds
+in a browser back into the row, so applying first only clears it until that
+console's next sync. The new build deletes the keys from each browser on load
+and never sends them.
+
+**Then run it once more, about a week after the deploy.** A console tab left
+open on the old build (a booth laptop nobody reloaded) can still write its wifi
+back until it is reloaded. A second run clears whatever came back; running it
+again is always harmless.
+
 ## Stored event log
 
 The console's event log is kept with the organization's account, in

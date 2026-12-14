@@ -146,6 +146,11 @@ export interface ListenerBroadcastDeps {
   languages: () => RoomFeed[];
   onChange: () => void;
   onError: (message: string) => void;
+  /// The server will not open a room for this organization (no plan, or
+  /// signed out), or the deployment has switched new rooms off. Optional: without it the refusal goes to onError
+  /// like any other fault. The console's phones are always on, so for it this is an
+  /// expected state, said quietly (store.startListeners).
+  onRefused?: (message: string) => void;
   /// A listener pressed "Can't hear?" (listen.ts). Called at most once per
   /// phone per CANT_HEAR_REPEAT_MS, with the language that phone is on.
   onCantHear?: (language: string) => void;
@@ -358,7 +363,7 @@ export class ListenerBroadcast {
   /// trial is over), or the sign-in has lapsed. Stated in words the operator
   /// can act on, and the room is not retried — it would be refused again.
   private refused(code: "no_plan" | "not_signed_in"): void {
-    this.deps.onError(
+    (this.deps.onRefused ?? this.deps.onError)(
       code === "no_plan"
         ? billingEnabled()
           ? "phones: this organization has no active plan, so the phone room cannot open — " +
@@ -373,7 +378,7 @@ export class ListenerBroadcast {
   /// The deployment has turned new phone rooms off (SIGNAL_ENABLED=false).
   /// Retrying would be refused the same way, so the room is not retried.
   private signallingDisabled(): void {
-    this.deps.onError(
+    (this.deps.onRefused ?? this.deps.onError)(
       "phones: this deployment is not opening new phone rooms right now — " +
         "translation to the desk outputs still runs",
     );
