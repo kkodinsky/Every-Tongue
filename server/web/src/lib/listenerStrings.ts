@@ -15,6 +15,11 @@
 /// Nothing on the page is exempt. The one deliberate English island — the
 /// volunteers' lock-screen diagnostics rig — was removed on 2026-08-30, so
 /// every string a congregant can see is in here.
+///
+/// The 55 languages added on 2026-12-13 live in listenerStringsMore.ts and are
+/// merged into the tables below.
+
+import { MORE_LANGUAGES } from "./listenerStringsMore";
 
 export interface ListenerStrings {
   greeting: string;
@@ -95,6 +100,7 @@ const NATIVE_NAMES: Record<string, string> = {
   hi: "हिन्दी",
   id: "Bahasa Indonesia",
   vi: "Tiếng Việt",
+  ...Object.fromEntries(Object.entries(MORE_LANGUAGES).map(([code, l]) => [code, l.native])),
 };
 
 const EN: ListenerStrings = {
@@ -1167,6 +1173,7 @@ const TABLES: Record<string, Partial<ListenerStrings>> = {
   hi: HI,
   id: ID,
   vi: VI,
+  ...Object.fromEntries(Object.entries(MORE_LANGUAGES).map(([code, l]) => [code, l.table])),
 };
 
 /// The base tag of anything a browser or a console might hand us — "et-EE",
@@ -1181,7 +1188,9 @@ export function baseLanguage(code: string): string {
 /// their own entries in the tables below so a caller that never canonicalizes
 /// still lands; this is for the caller that has to MATCH one against the other
 /// — the picker's auto-select — where a base-tag comparison alone would miss.
-const ALIASES: Record<string, string> = { nb: "no" };
+/// The older ISO tags some phones still report for Filipino, Hebrew, Javanese
+/// and Indonesian fold to the codes the menu uses.
+const ALIASES: Record<string, string> = { nb: "no", tl: "fil", iw: "he", jw: "jv", in: "id" };
 
 /// The base tag with aliases folded: what two codes must agree on to be the
 /// same language to the person holding the phone.
@@ -1221,4 +1230,13 @@ export function hasStringsFor(code: string): boolean {
 /// which is worse — silence they chose.
 export function localizedLanguages(): string[] {
   return ["en", ...Object.keys(TABLES).filter((code) => code !== "nb")];
+}
+
+/// Scripts written right to left. The listener page sets `dir` from this so an
+/// Arabic page reads from the right, with its buttons and notes mirrored.
+const RTL_LANGUAGES = new Set(["ar", "he", "fa", "ur", "sd"]);
+
+/// The text direction for `code`'s page.
+export function languageDirection(code: string): "rtl" | "ltr" {
+  return RTL_LANGUAGES.has(baseLanguage(code)) ? "rtl" : "ltr";
 }

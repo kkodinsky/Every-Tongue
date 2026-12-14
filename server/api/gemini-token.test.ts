@@ -425,6 +425,10 @@ describe("deployable as an unbundled function", () => {
       const source = readFileSync(join(dir, file), "utf8");
       expect(source, file).not.toMatch(/\bfrom\s+["']\.\.?\//);
       expect(source, file).not.toMatch(/\bimport\s*\(\s*["']\.\.?\//);
+      // api/signal.test.ts references vite/client types for its web imports,
+      // which makes import.meta.env type-check here too. It is undefined in a
+      // deployed function, so refuse it by source instead.
+      expect(source, file).not.toMatch(/import\.meta\.env/);
     }
   });
 });
