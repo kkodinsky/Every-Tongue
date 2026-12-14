@@ -4,9 +4,12 @@ import { Settings } from "../../lib/settings";
 import { CONTACT_EMAIL } from "../../lib/site";
 import { AppStore, type ChannelHandle } from "../store";
 import { SignalClient } from "../../lib/signaling";
-import { fakeStorage, offlineSignal, silentRouter } from "../testing/fakes";
+import { fakeStorage, offlineSignal, silentRouter, stopStoresAfterEach } from "../testing/fakes";
 import { LiveScreen, RESTART_CONFIRM_MIN_MS, RESTART_CONFIRM_MS } from "./liveScreen";
-import { SettingsScreen } from "./settingsScreen";
+import { PAIRING_SHOWN_MS, SettingsScreen } from "./settingsScreen";
+
+// No session or control room outlives the test that opened it.
+stopStoresAfterEach();
 
 class FakeChannel implements ChannelHandle {
   state: ChannelHandle["state"] = { kind: "live" };
@@ -48,6 +51,7 @@ const makeStore = () => {
   settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
   const channel = new FakeChannel();
   const store = new AppStore({
+    signal: offlineSignal(),
     settings,
     audioElement: document.createElement("audio"),
     createChannel: (_slot, onChange) => {
@@ -686,12 +690,13 @@ describe("Live band health and the rail's shared clock", () => {
   it("names the feed that has gone quiet instead of averaging it away", () => {
     const settings = new Settings(fakeStorage());
     settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
-    settings.channelSlots = [
-      { enabled: true, targetLanguage: "en", output: "m0" },
-      { enabled: true, targetLanguage: "ru", output: "m1" },
+    settings.feeds = [
+      { targetLanguage: "en", output: "m0" },
+      { targetLanguage: "ru", output: "m1" },
     ];
     const feeds: FakeChannel[] = [];
     const store = new AppStore({
+      signal: offlineSignal(),
       settings,
       audioElement: document.createElement("audio"),
       createRouter: silentRouter,
@@ -742,12 +747,13 @@ describe("Live rail per-feed restart", () => {
   const twoFeeds = () => {
     const settings = new Settings(fakeStorage());
     settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
-    settings.channelSlots = [
-      { enabled: true, targetLanguage: "en", output: "m0" },
-      { enabled: true, targetLanguage: "ko", output: "m1" },
+    settings.feeds = [
+      { targetLanguage: "en", output: "m0" },
+      { targetLanguage: "ko", output: "m1" },
     ];
     const feeds: FakeChannel[] = [];
     const store = new AppStore({
+      signal: offlineSignal(),
       settings,
       audioElement: document.createElement("audio"),
       createRouter: silentRouter,
@@ -1071,8 +1077,8 @@ describe("Live rail on-demand feeds", () => {
 
   const liveWithExtras = () => {
     const settings = new Settings(fakeStorage());
+    settings.phonesChooseLanguages = true;
     settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
-    settings.listenersEnabled = true;
     const slot = new FakeChannel();
     store = new AppStore({
       settings,
@@ -1094,6 +1100,25 @@ describe("Live rail on-demand feeds", () => {
     store.goLive();
     return store;
   };
+
+  it("closes the phone room for this session from the Listeners card", () => {
+    const store = liveWithExtras();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    const button = () =>
+      [...host.querySelectorAll<HTMLButtonElement>(".listener-card button")].find((b) =>
+        /^Close/.test(b.textContent ?? ""),
+      )!;
+    expect(store.listenerRoom).not.toBeNull();
+    expect(button().style.display).toBe("");
+    button().click();
+    screen.update();
+    expect(store.listenerRoom).toBeNull();
+    expect(store.roomClosedThisSession).toBe(true);
+    expect(host.textContent).toContain("Closed for this session");
+    expect(button().style.display).toBe("none");
+    screen.unmount();
+  });
 
   it("shows a feed a phone caused, with where it actually goes", async () => {
     const store = liveWithExtras();
@@ -1131,7 +1156,7 @@ describe("Live rail on-demand feeds", () => {
       n.textContent?.includes("On request"),
     );
     expect(line?.textContent).toContain("Korean");
-    expect(line?.textContent).toContain(`1/${store.settings.onDemandFeedLimit} extra feeds`);
+    expect(line?.textContent).toContain(`1/${store.onDemandLimit} extra feeds`);
   });
 });
 
@@ -1141,6 +1166,7 @@ describe("Live rail on-demand feeds", () => {
 describe("SettingsScreen key backup", () => {
   const mount = (): { root: HTMLElement; store: AppStore; screen: SettingsScreen } => {
     const store = new AppStore({
+      signal: offlineSignal(),
       settings: new Settings(fakeStorage()),
       audioElement: document.createElement("audio"),
     });
@@ -1196,6 +1222,11 @@ describe("SettingsScreen key backup", () => {
 // on a screen people project and screen-share, so it sits behind a closed
 // disclosure.
 describe("SettingsScreen remote control", () => {
+  const mounted: SettingsScreen[] = [];
+  afterEach(() => {
+    for (const screen of mounted.splice(0)) screen.unmount();
+    vi.useRealTimers();
+  });
   const mount = (): { root: HTMLElement; store: AppStore; screen: SettingsScreen } => {
     const store = new AppStore({
       settings: new Settings(fakeStorage()),
@@ -1207,47 +1238,56 @@ describe("SettingsScreen remote control", () => {
     document.body.append(root);
     screen.mount(root);
     screen.update();
+    mounted.push(screen);
     return { root, store, screen };
   };
 
-  const block = (root: HTMLElement) =>
-    root.querySelector<HTMLElement>(".pairing-details")!.parentElement!;
+  const code = (root: HTMLElement) => root.querySelector<HTMLElement>(".pairing-code")!;
+  const reveal = (root: HTMLElement) =>
+    root.querySelector<HTMLButtonElement>(".pairing-reveal-button")!;
 
-  it("hides the pairing block entirely until the church turns the feature on", () => {
-    const { root } = mount();
-    expect(block(root).style.display).toBe("none");
-  });
-
-  it("does not draw the code until the operator opens the disclosure", () => {
-    const { root, store, screen } = mount();
-    store.settings.remoteEnabled = true;
-    screen.update();
-
-    expect(block(root).style.display).not.toBe("none");
-    const plate = root.querySelector(".pairing-details .qr-plate")!;
-    expect(plate.childElementCount).toBe(0);
-
-    const details = root.querySelector<HTMLDetailsElement>(".pairing-details")!;
-    details.open = true;
-    screen.update();
-    expect(plate.childElementCount).toBeGreaterThan(0);
+  // Always on since 2026-12-11: no switch, and the code is on the page —
+  // blurred until somebody clicks it.
+  it("shows the pairing code blurred, with no switch to turn it on", () => {
+    const { root, store } = mount();
+    expect(root.querySelector("#settings-remote input[type=checkbox]")).toBeNull();
+    expect(code(root).classList.contains("is-blurred")).toBe(true);
+    expect(code(root).getAttribute("aria-hidden")).toBe("true");
+    expect(reveal(root).style.display).toBe("");
     // The manual fallback carries the same link, with the key in the fragment
     // so it never reaches the server.
-    const manual = root.querySelector(".pairing-details .mono-line")!.textContent ?? "";
+    const manual = root.querySelector(".pairing-code .mono-line")!.textContent ?? "";
     expect(manual).toContain("/remote#r=");
     expect(manual).toContain(store.settings.remoteKey);
   });
 
+  it("un-blurs on a click and blurs itself again a few seconds later", () => {
+    vi.useFakeTimers();
+    const { root } = mount();
+    reveal(root).click();
+    expect(code(root).classList.contains("is-blurred")).toBe(false);
+    expect(code(root).hasAttribute("aria-hidden")).toBe(false);
+    expect(reveal(root).style.display).toBe("none");
+    vi.advanceTimersByTime(PAIRING_SHOWN_MS - 1);
+    expect(code(root).classList.contains("is-blurred")).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(code(root).classList.contains("is-blurred")).toBe(true);
+    expect(reveal(root).style.display).toBe("");
+  });
+
   it("says whether a device is connected, and tells apart a room that never opened", () => {
     const { root, store, screen } = mount();
-    store.settings.remoteEnabled = true;
+    const status = root
+      .querySelector("#settings-remote .pairing-body")!
+      .parentElement!.querySelector(".hint")!;
+    let room: string | null = null;
+    Object.defineProperty(store, "remoteRoom", { get: () => room });
     screen.update();
-    const status = root.querySelector(".pairing-details")!.parentElement!.querySelector(".hint")!;
     // An honest gap: "no device has connected" and "the room never opened" are
     // not the same news.
     expect(status.textContent).toContain("Opening the control room");
 
-    Object.defineProperty(store, "remoteRoom", { get: () => "ABC345" });
+    room = "ABC345";
     screen.update();
     expect(status.textContent).toContain("No device connected");
 
@@ -1256,18 +1296,14 @@ describe("SettingsScreen remote control", () => {
     expect(status.textContent).toBe("1 device connected.");
   });
 
-  it("mints a new code when devices are unpaired, and redraws it", () => {
+  it("mints a new code when devices are unpaired, redraws it, and hides it", () => {
     const { root, store, screen } = mount();
-    store.settings.remoteEnabled = true;
-    screen.update();
-    const details = root.querySelector<HTMLDetailsElement>(".pairing-details")!;
-    details.open = true;
-    screen.update();
-    const before = root.querySelector(".pairing-details .mono-line")!.textContent;
+    reveal(root).click();
+    const before = root.querySelector(".pairing-code .mono-line")!.textContent;
     const key = store.settings.remoteKey;
 
-    const unpair = [...root.querySelectorAll<HTMLButtonElement>(".pairing-details button")].find(
-      (b) => b.textContent?.includes("Unpair"),
+    const unpair = [...root.querySelectorAll<HTMLButtonElement>(".pairing-body button")].find((b) =>
+      b.textContent?.includes("Unpair"),
     )!;
     unpair.click();
     screen.update();
@@ -1275,23 +1311,9 @@ describe("SettingsScreen remote control", () => {
     expect(store.settings.remoteKey).not.toBe(key);
     // The drawn code is stale in the one way that matters — it encodes a key
     // nothing accepts — so it must not still be on screen.
-    expect(root.querySelector(".pairing-details .mono-line")!.textContent).not.toBe(before);
+    expect(root.querySelector(".pairing-code .mono-line")!.textContent).not.toBe(before);
+    expect(code(root).classList.contains("is-blurred")).toBe(true);
     expect(store.errorLog.entries.some((e) => e.message.includes("unpaired"))).toBe(true);
-  });
-
-  it("closes the disclosure when the feature is switched off", () => {
-    // Re-enabling must not reveal a key the operator opened this panel for
-    // weeks ago.
-    const { root, store, screen } = mount();
-    store.settings.remoteEnabled = true;
-    screen.update();
-    const details = root.querySelector<HTMLDetailsElement>(".pairing-details")!;
-    details.open = true;
-    screen.update();
-
-    store.settings.remoteEnabled = false;
-    screen.update();
-    expect(details.open).toBe(false);
   });
 });
 
@@ -1409,8 +1431,8 @@ describe("SettingsScreen permanent room code", () => {
     document.body.append(root);
     screen.mount(root);
     screen.update();
-    const input = root.querySelector<HTMLInputElement>(".room-code-row input")!;
-    const error = () => root.querySelector<HTMLElement>(".room-code-row + .hint-warn")!.textContent;
+    const input = root.querySelector<HTMLInputElement>("#settings-phones .room-code-row input")!;
+    const error = () => root.querySelector<HTMLElement>("#settings-phones .room-code-row + .hint-warn")!.textContent;
     const type = async (value: string) => {
       input.value = value;
       input.dispatchEvent(new Event("change"));
@@ -1805,6 +1827,7 @@ describe("Live rail — past sessions in the event log's well", () => {
 describe("SettingsScreen translation model", () => {
   const mount = (): { root: HTMLElement; store: AppStore; screen: SettingsScreen } => {
     const store = new AppStore({
+      signal: offlineSignal(),
       settings: new Settings(fakeStorage()),
       audioElement: document.createElement("audio"),
     });
@@ -1854,5 +1877,234 @@ describe("SettingsScreen translation model", () => {
     screen.update();
     expect(modelSelect(root).value).toBe("models/gemini-4-live-translate");
     expect(store.settings.storage.getItem("geminiLiveModel")).toBe("models/gemini-9-live-translate");
+  });
+});
+
+// Regrouped 2026-12-11 by the job an operator comes to do, with the long
+// explanations folded behind "More". The facts a church may have promised
+// someone — where audio goes, who is billed, where the key lives — stay in
+// the short lines, outside any disclosure.
+describe("SettingsScreen layout", () => {
+  // Unmounted after each test, so no screen's window listeners outlive it.
+  let mounted: SettingsScreen[] = [];
+  const mount = (): HTMLElement => {
+    const store = new AppStore({
+      signal: offlineSignal(),
+      settings: new Settings(fakeStorage()),
+      audioElement: document.createElement("audio"),
+    });
+    const screen = new SettingsScreen(store);
+    mounted.push(screen);
+    const root = document.createElement("div");
+    document.body.append(root);
+    screen.mount(root);
+    screen.update();
+    return root;
+  };
+
+  afterEach(() => {
+    for (const screen of mounted) screen.unmount();
+    mounted = [];
+    document.body.replaceChildren();
+  });
+
+  it("lists its sections in order, and the index points at each", () => {
+    const root = mount();
+    const stamps = [...root.querySelectorAll(".settings-section > .settings-heading")].map((s) => s.textContent);
+    expect(stamps).toEqual(["Account & key", "Languages", "Sound", "Phones & QR code", "Remote control"]);
+    const links = [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")];
+    expect(links.map((a) => a.textContent)).toEqual(stamps);
+    for (const a of links) expect(root.querySelector(a.getAttribute("href")!)).not.toBeNull();
+  });
+
+  it("marks exactly one index entry as the section in view, and moves it on click", () => {
+    const root = mount();
+    const links = [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")];
+    expect(links.filter((a) => a.hasAttribute("aria-current"))).toHaveLength(1);
+    links[3]!.click();
+    expect(links.map((a) => a.hasAttribute("aria-current"))).toEqual([false, false, false, true, false]);
+  });
+
+  it("holds a clicked entry through the scroll it causes, and moves focus to the section", async () => {
+    const root = mount();
+    const links = [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")];
+    links[3]!.click();
+    const phones = root.querySelector<HTMLElement>("#settings-phones")!;
+    expect(document.activeElement).toBe(phones);
+    expect(phones.getAttribute("tabindex")).toBe("-1");
+    expect(document.getElementById(phones.getAttribute("aria-labelledby")!)?.textContent).toBe(
+      "Phones & QR code",
+    );
+    window.dispatchEvent(new Event("scroll"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(links[3]!.hasAttribute("aria-current")).toBe(true);
+  });
+
+  describe("index with real geometry", () => {
+    // jsdom lays nothing out, so each section's top is set by hand and the
+    // page is made scrollable.
+    const tops = new Map<string, number>();
+    let atBottom = false;
+    const place = (root: HTMLElement): void => {
+      for (const s of root.querySelectorAll<HTMLElement>(".settings-section")) {
+        s.getBoundingClientRect = () => {
+          const top = tops.get(s.id) ?? 0;
+          return { top, bottom: top + 400 } as DOMRect;
+        };
+      }
+    };
+    let scrollYDescriptor: PropertyDescriptor | undefined;
+    beforeEach(() => {
+      tops.clear();
+      atBottom = false;
+      scrollYDescriptor = Object.getOwnPropertyDescriptor(window, "scrollY");
+      Object.defineProperty(document.documentElement, "scrollHeight", {
+        configurable: true,
+        get: () => 4000,
+      });
+      Object.defineProperty(window, "scrollY", {
+        configurable: true,
+        get: () => (atBottom ? 4000 - window.innerHeight : 1000),
+      });
+    });
+    afterEach(() => {
+      delete (document.documentElement as unknown as Record<string, unknown>).scrollHeight;
+      if (scrollYDescriptor) Object.defineProperty(window, "scrollY", scrollYDescriptor);
+      else delete (window as unknown as Record<string, unknown>).scrollY;
+    });
+    const current = (root: HTMLElement) =>
+      root.querySelector(".settings-index a[aria-current]")?.textContent;
+    // Phones cannot reach the top: the page bottoms out with it mid-screen.
+    const bottomedOut = (): void => {
+      atBottom = true;
+      tops.set("settings-account", -2400);
+      tops.set("settings-languages", -1800);
+      tops.set("settings-sound", -300);
+      tops.set("settings-phones", 300);
+      tops.set("settings-remote", 600);
+    };
+    const settle = () => new Promise((r) => setTimeout(r, 200));
+
+    it("keeps a clicked section that cannot reach the top marked at the page's bottom", async () => {
+      const root = mount();
+      place(root);
+      [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")][3]!.click();
+      bottomedOut();
+      window.dispatchEvent(new Event("scrollend"));
+      expect(current(root)).toBe("Phones & QR code");
+      // Another scroll event at the bottom (a wheel tick that cannot move it).
+      window.dispatchEvent(new Event("scroll"));
+      await settle();
+      expect(current(root)).toBe("Phones & QR code");
+    });
+
+    it("marks the last section at the bottom when nothing was clicked", async () => {
+      const root = mount();
+      place(root);
+      bottomedOut();
+      window.dispatchEvent(new Event("scroll"));
+      await settle();
+      expect(current(root)).toBe("Remote control");
+    });
+
+    it("lets go of a click at once on a wheel, before its scroll settles", () => {
+      const root = mount();
+      place(root);
+      [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")][3]!.click();
+      tops.set("settings-account", -900);
+      tops.set("settings-languages", 40);
+      tops.set("settings-sound", 900);
+      tops.set("settings-phones", 1600);
+      tops.set("settings-remote", 2200);
+      window.dispatchEvent(new Event("scroll"));
+      expect(current(root)).toBe("Phones & QR code");
+      window.dispatchEvent(new Event("wheel"));
+      expect(current(root)).toBe("Languages");
+    });
+
+    it("leaves no timer or frame behind when unmounted mid-settle", () => {
+      vi.useFakeTimers();
+      try {
+        const root = mount();
+        place(root);
+        const before = vi.getTimerCount();
+        [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")][3]!.click();
+        window.dispatchEvent(new Event("scroll"));
+        expect(vi.getTimerCount()).toBeGreaterThan(before);
+        mounted.pop()!.unmount();
+        expect(vi.getTimerCount()).toBe(before);
+        expect(() => vi.runAllTimers()).not.toThrow();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("lets go of a click once its scroll settles, with no wheel or key", async () => {
+      const root = mount();
+      place(root);
+      [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")][3]!.click();
+      // Something else moves the page (a scrollbar drag, Tab, the walkthrough).
+      atBottom = false;
+      tops.set("settings-account", -900);
+      tops.set("settings-languages", 40);
+      tops.set("settings-sound", 900);
+      tops.set("settings-phones", 1600);
+      tops.set("settings-remote", 2200);
+      window.dispatchEvent(new Event("scroll"));
+      await settle();
+      expect(current(root)).toBe("Languages");
+    });
+  });
+
+  it("puts the phones' language switch with the phones that spend it", () => {
+    const root = mount();
+    const phones = root.querySelector("#settings-phones")!;
+    expect(phones.textContent).toContain("Let phones choose any language");
+    expect(root.querySelector("#settings-languages")!.textContent).not.toContain(
+      "Let phones choose any language",
+    );
+  });
+
+  // A list since 2026-12-11: only the feeds that exist are drawn.
+  it("draws one tile per listed language, and adds and removes them", () => {
+    const root = mount();
+    const store = (mounted.at(-1) as unknown as { store: AppStore }).store;
+    const tiles = () => [...root.querySelectorAll("#settings-languages .feed.tile")];
+    expect(tiles()).toHaveLength(1);
+    const add = [...root.querySelectorAll<HTMLButtonElement>("#settings-languages button")].find((b) =>
+      b.textContent?.includes("Add another language"),
+    )!;
+    add.click();
+    mounted.at(-1)!.update();
+    expect(tiles()).toHaveLength(2);
+    expect(store.settings.feeds).toHaveLength(2);
+    // Another feed's language is not offered again.
+    const second = tiles()[1]!.querySelector("select")!;
+    const english = [...second.options].find((o) => o.value === "en")!;
+    expect(english.disabled).toBe(true);
+    tiles()[0]!.querySelector<HTMLButtonElement>(".feed-remove")!.click();
+    mounted.at(-1)!.update();
+    expect(tiles()).toHaveLength(1);
+    expect(store.settings.feeds[0]!.targetLanguage).not.toBe("en");
+  });
+
+  it("says what each language costs and how many this computer should run", () => {
+    const root = mount();
+    const text = root.querySelector("#settings-languages")!.textContent ?? "";
+    expect(text).toContain("Each language is its own live translation session");
+    expect(text).toMatch(/This computer should run about \d+ language/);
+  });
+
+  it("keeps the relay, billing and key-location facts outside the More disclosures", () => {
+    const root = mount();
+    const clone = root.cloneNode(true) as HTMLElement;
+    for (const d of clone.querySelectorAll("details")) d.remove();
+    const shown = clone.textContent ?? "";
+    expect(shown).toContain("off-site, via Cloudflare");
+    expect(shown).toContain("bills to your organization's Google account");
+    expect(shown).toContain("The key stays in this browser; at most an encrypted backup leaves.");
+    // The cost of letting phones choose is said beside the switch, before it
+    // is turned on (it is off on a new console).
+    expect(shown).toContain("start a new billed session");
   });
 });

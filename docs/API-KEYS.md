@@ -24,7 +24,7 @@ removed.
 3. Click **Create API key**
 4. Copy the key it shows you. You cannot see it again after you close the page,
    though you can always create another.
-5. In the console: **Settings → API key → Add a key**, give it a name your
+5. In the console: **Settings → Account & key → Add a key**, give it a name your
    team will recognise ("Church Google account"), and paste it in.
 
 The key works immediately on Google's free tier, with no card required.
@@ -53,7 +53,7 @@ The free tier is also rate-limited, which a real service can hit.
   project's servers.
 - By default it does not travel with your church account, so a second laptop
   needs its own copy. If you would rather it followed the account, **Settings →
-  API key → Keys on other machines** asks you for a passphrase and the console
+  Account & key → Keys on other machines** asks you for a passphrase and the console
   encrypts the keys in your browser before anything is stored. The passphrase
   is never sent anywhere, so what the server holds is unreadable to it — and to
   us. That is also why there is no "forgot your passphrase" path: lose it and
@@ -71,5 +71,5 @@ The console's event log names the reason. The two common ones:
 - **Your key was rejected (401)** — usually pasted with a character missing, or
   deleted in the provider's dashboard. Create a fresh one.
 - **No API key selected** — a key is saved but none is chosen, or none is saved
-  at all. Pick one in Settings → API key. Nothing runs without it: there is no
+  at all. Pick one in Settings → Account & key. Nothing runs without it: there is no
   shared key behind the empty selection, which is what this page is for.

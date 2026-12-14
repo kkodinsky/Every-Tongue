@@ -32,6 +32,11 @@ const KEYS = {
   captionLineCount: "captionLineCount",
   tourSeen: "tourSeen",
   notesSeen: "notesSeenDate",
+  /// The languages the desk runs, as a list (since 2026-12-11).
+  feeds: "feeds",
+  /// The two-slot shape builds before the list read and wrote. Still written,
+  /// as the first two feeds, so an older console in the same church runs the
+  /// same service; and read back when an older build changed it since.
   channelSlots: "channelSlots",
   inputFloorDb: "inputFloorDb",
   geminiKey: "geminiApiKey",
@@ -39,15 +44,18 @@ const KEYS = {
   geminiKeyId: "geminiApiKeyId",
   geminiGlossary: "geminiGlossary",
   geminiGlossaryName: "geminiGlossaryName",
-  interpreterInRoom: "interpreterInRoom",
   /// Which Live translate model a session opens. Absent means the deployment
   /// default (Gemini 4 unless VITE_GEMINI_LIVE_MODEL names another allowlisted id).
   geminiLiveModel: "geminiLiveModel",
   listenersEnabled: "listenersEnabled",
   fixedRoomCode: "fixedRoomCode",
-  wifiSsid: "wifiSsid",
-  wifiPassword: "wifiPassword",
   onDemandLimit: "onDemandFeedLimit",
+  /// "Let phones choose any language", once chosen on this build: "1" or "0".
+  phonesChoose: "phonesChooseLanguages",
+  /// The ceiling a church carried over from the old "languages started on
+  /// request", saved the first time the switch is touched on this build, so
+  /// turning it off and on (which rewrites the old key) cannot lose it.
+  phonesChooseCapCarried: "phonesChooseCapCarried",
   // The paired-remote trio. DELIBERATELY ABSENT from consoleConfig's
   // SYNCED_KEYS, and it must stay that way: pairing is an agreement between two
   // specific devices, so carrying the key to a fresh laptop would let an iPad
@@ -57,6 +65,12 @@ const KEYS = {
   remoteEnabled: "remoteEnabled",
   remoteRoom: "remoteRoom",
   remoteKey: "remoteKey",
+  /// Set the first time a device pairs, cleared by Unpair. Local for the same
+  /// reason as the trio above. Only the remote's poll cadence reads it.
+  remotePaired: "remotePaired",
+  /// Set once the old switch has been read for remotePaired (see the
+  /// constructor), so it is read once and never again.
+  remotePairedSeeded: "remotePairedSeeded",
 } as const;
 
 /// One operator-supplied API key, remembered under a name the booth chooses.
@@ -178,54 +192,43 @@ export class NamedKeyStore {
 }
 
 /// One simultaneous translation feed: a target language onto a chosen output
-/// channel. The church runs two of these today (e.g. English on Dante channel
-/// 1, Russian on channel 2). Slot 0 is always on; slot 1 is opt-in, so the
-/// single-language setup keeps working unchanged.
+/// channel (e.g. English on Dante channel 1, Russian on channel 2). The desk
+/// runs as many as the church lists — there is no fixed number of slots since
+/// 2026-12-11 (Kyler's decision), and each one is its own live session billed
+/// to the church's key.
 ///
 /// No voice. The engine mimics the speaker; the `voiceId` a slot used to carry
 /// belonged to the engines that offered a fixed neural voice, and went with
 /// them (2026-08-20). A stored slot that still has one is read without it.
-export interface ChannelSlot {
-  enabled: boolean;
+export interface Feed {
   /// Normally a code from GEMINI_TARGETS, but stored and read back AS IS. A
   /// code this build does not know — a synced row from a newer build that
   /// speaks a language this one does not — is the church's setting, not this
   /// laptop's to correct: reading it as the default and writing that back
   /// would sync a silent revert to every other machine. The store skips such
-  /// a slot at Go Live and says so in the log; Settings shows the code and
+  /// a feed at Go Live and says so in the log; Settings shows the code and
   /// that it is not available here (see isGeminiTarget in lib/geminiLive.ts).
   targetLanguage: string;
   /// Encoded output channel: "device" | "m<n>" | "s<n>" (see outputChannels.ts).
   output: string;
 }
 
-export const SLOT_COUNT = 2;
+/// The two-slot shape older builds store under `channelSlots`.
+interface LegacySlot {
+  enabled: boolean;
+  targetLanguage: string;
+  output: string;
+}
 
-/// The most extra feeds a congregant's phone may cause to be started, over and
-/// above the operator's configured slots.
-///
-/// A hard ceiling on the ceiling. Each on-demand feed is another Gemini Live
-/// socket, another capture of the input device, and another AudioContext on the
-/// booth laptop; six plus the two slots is eight simultaneous sessions, which is
-/// past what a volunteer's machine will carry gracefully and well past what any
-/// congregation has ever needed at once. An operator who reaches for a number
-/// beyond this wants a second console, not a bigger slider.
-export const ON_DEMAND_LIMIT_MAX = 6;
+/// The old "languages started on request" setting's default and maximum. An
+/// older build read a missing number as 2 and clamped any number to 0…6, so
+/// that is what a church carried over was actually running with.
+const OLD_ON_DEMAND_DEFAULT = 2;
+const OLD_ON_DEMAND_MAX = 6;
+const clampOldLimit = (n: number): number => Math.max(1, Math.min(Math.round(n), OLD_ON_DEMAND_MAX));
 
-/// What a church gets without choosing.
-///
-/// TWO, not zero. Zero would ship the feature switched off, and the Sunday it
-/// was built for — the visiting family nobody anticipated — would go exactly as
-/// it went before, because the operator would first have to know the setting
-/// existed. Two is a visiting family and one more, and it can only ever run in a
-/// church that has already turned listener streaming on, which is itself off by
-/// default and switched on deliberately. So the church paying for these sessions
-/// has already decided that phones in the pews matter.
-///
-/// It is also bounded by the same number as the configured slots, which makes
-/// the worst case easy for the booth to hold in their head: at most twice the
-/// billing they already understand.
-export const ON_DEMAND_LIMIT_DEFAULT = 2;
+/// How many feeds the old two-slot shape can carry.
+const LEGACY_SLOTS = 2;
 
 /// Storage keys this console no longer reads, deleted on load.
 ///
@@ -243,6 +246,15 @@ export const ON_DEMAND_LIMIT_DEFAULT = 2;
 ///   per-feed slots. Nothing read it for weeks while it still synced with the
 ///   church's config (consoleConfig.ts), so a stale value was being faithfully
 ///   carried to every new laptop and applied to nothing. Retired 2026-09-03.
+/// - `interpreterInRoom` — the "someone also interprets out loud" switch, which
+///   added a prose note to every session's setup. Retired 2026-12-11 (Kyler's
+///   decision); proper echo protection is planned in its place. The
+///   interpreter-bleed warning on the Live screen does not depend on it.
+/// - `wifiSsid`, `wifiPassword` — the venue wifi for a second code on the
+///   printed sheet. Retired 2026-12-11 (Kyler's decision). The password was
+///   the guest network's key in plain text, so it is deleted from every
+///   browser that loads this build, and a migration strips both keys from the
+///   organizations' stored rows.
 const RETIRED_KEYS = [
   "operatorToken",
   "openaiApiKey",
@@ -251,17 +263,25 @@ const RETIRED_KEYS = [
   "translationEngine",
   "targetLanguageCode",
   "geminiTargetLanguage",
+  "interpreterInRoom",
+  "wifiSsid",
+  "wifiPassword",
 ] as const;
 
-function defaultSlots(): ChannelSlot[] {
-  return [
-    { enabled: true, targetLanguage: "en", output: "device" },
-    { enabled: false, targetLanguage: "ru", output: "device" },
-  ];
+/// What a console with nothing stored runs: one language, English, on the
+/// whole output device — the same service the two-slot default gave, whose
+/// second slot was off.
+function defaultFeeds(): Feed[] {
+  return [{ targetLanguage: "en", output: "device" }];
 }
 
-const clampOnDemand = (value: number) =>
-  Math.max(0, Math.min(Math.round(value), ON_DEMAND_LIMIT_MAX));
+function sameFeeds(a: Feed[], b: Feed[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((f, i) => f.targetLanguage === b[i]!.targetLanguage && f.output === b[i]!.output)
+  );
+}
+
 const clampVolume = (value: number) => Math.max(0, Math.min(value, 1));
 const clampLineCount = (value: number) => Math.max(1, Math.min(Math.round(value), 20));
 const clampFloor = (value: number) =>
@@ -283,18 +303,40 @@ export class Settings {
     this.geminiKeys = new NamedKeyStore(storage, KEYS.geminiKeys, KEYS.geminiKeyId, KEYS.geminiKey);
     this.geminiKeys.migrate();
     for (const key of RETIRED_KEYS) storage.removeItem(key);
+    // A console that had remote control switched on before it became always
+    // on may have a device paired with it, and must not drop to the slow poll
+    // that a console nothing has paired with gets (remoteControl.ts). The old
+    // switch's value is read once and carried over. It is left in place, for
+    // an older-build tab sharing this storage; the one-time flag is what stops
+    // it undoing every later Unpair.
+    if (storage.getItem(KEYS.remotePairedSeeded) === null) {
+      if (storage.getItem(KEYS.remoteEnabled) === "1") storage.setItem(KEYS.remotePaired, "1");
+      storage.setItem(KEYS.remotePairedSeeded, "1");
+    }
   }
 
-  /// Whether going live also opens a listener room for phones. Off by default
-  /// and switched on deliberately: listener streaming is additive, but a church
-  /// that has not set it up should never have a room quietly open during a
-  /// service.
+  /// Whether going live also opens a listener room for phones. Always, since
+  /// 2026-12-11 (Kyler's decision): the switch is gone, and the Live screen's
+  /// "Close room" closes it for one session without saving anything. The
+  /// setter is a no-op, kept so callers written against the old switch still
+  /// compile; the stored key stays synced for consoles on older builds.
   get listenersEnabled(): boolean {
-    return this.storage.getItem(KEYS.listenersEnabled) === "true";
+    return true;
   }
-  set listenersEnabled(value: boolean) {
-    if (value) this.storage.setItem(KEYS.listenersEnabled, "true");
-    else this.storage.removeItem(KEYS.listenersEnabled);
+  set listenersEnabled(_value: boolean) {
+    // Nothing to save: phones are always on.
+  }
+
+  /// Whether this church had switched phones ON before phones became always
+  /// on — read from the old switch's stored value, which this build never
+  /// writes. It decides one thing only: whether a single whole-device feed
+  /// plays through the output router (as it has since phones were switched
+  /// on) or through the feed's own playback graph (as it always has for a
+  /// church that never switched them on). Making phones always-on must not
+  /// change what the ROOM hears in either kind of church; see
+  /// planOutputRouting.
+  get phonesWereSwitchedOn(): boolean {
+    return this.storage.getItem(KEYS.listenersEnabled) === "true";
   }
 
   /// A room code the church keeps, instead of a fresh random one each service.
@@ -323,69 +365,81 @@ export class Settings {
     else this.storage.setItem(KEYS.fixedRoomCode, normalized);
   }
 
-  /// The church wifi, so the printed sheet can carry a second QR that joins it.
+  /// Whether a phone may ask for a language the desk is not running, which
+  /// starts a new billed session for it (Settings → Phones & QR code, "Let
+  /// phones choose any language"). Off, phones are offered only the
+  /// languages the desk runs.
   ///
-  /// Listener audio goes phone-to-laptop across the local network, so a
-  /// visitor on cellular hears nothing unless the deployment has a relay and
-  /// this console is signed in (see listenerBroadcast). Getting them onto the
-  /// wifi is therefore part of getting them the audio, and without this it is
-  /// done by someone reading a password aloud across a foyer.
+  /// OFF by default (Kyler's decision, 2026-12-11): every phone-started
+  /// language is money, and phones are now on in every church, not only the
+  /// ones that switched them on. So a church is asked, with the cost in front
+  /// of it, before phones can start sessions. Nobody loses what they had: a
+  /// church that had switched phones on under the old setting, and had not
+  /// set the old "languages started on request" number to 0, starts ON.
   ///
-  /// A PASSWORD IN localStorage, deliberately, and it is worth being plain
-  /// about what that is: the church's own guest wifi key, on the church's own
-  /// sound-desk laptop, which the console then prints onto a sheet of paper
-  /// meant to be pinned to a wall. Every one of those is more exposed than the
-  /// browser store. Blank is the default and the feature simply does not appear
-  /// — a church that would rather not do this does nothing.
-  ///
-  /// Both fields follow the church account like the other church settings
-  /// (SYNCED_KEYS), the password included, stored readable in the church's row.
-  get wifiSsid(): string | null {
-    const raw = this.storage.getItem(KEYS.wifiSsid)?.trim();
-    return raw ? raw : null;
+  /// Stored in its own key once anyone has chosen here. Until then it is read
+  /// from the old settings as above. The setter also keeps the old number's
+  /// key in step for consoles on older builds: off writes "0"; on keeps a
+  /// number above zero the church set, or removes the key (an older build
+  /// then uses its default of 2).
+  get phonesChooseLanguages(): boolean {
+    const chosen = this.storage.getItem(KEYS.phonesChoose);
+    if (chosen !== null) return chosen === "1";
+    const old = this.oldOnDemandLimit();
+    if (old === 0) return false;
+    return this.phonesWereSwitchedOn;
   }
-  ///
-  /// Cleared is stored as "", not removed. The name follows the church account
-  /// (consoleConfig.ts), and there "" means "this church took its wifi off the
-  /// sheet" while an absent key means "never set here" — the difference between
-  /// a removal that should reach the other laptops and a fresh laptop that must
-  /// not erase theirs.
-  set wifiSsid(ssid: string | null) {
-    this.storage.setItem(KEYS.wifiSsid, ssid?.trim() ?? "");
-  }
-
-  /// NOT trimmed, unlike the SSID: a trailing space is a legal character in a
-  /// wifi password, and silently eating one would print a QR that cannot join.
-  get wifiPassword(): string {
-    return this.storage.getItem(KEYS.wifiPassword) ?? "";
-  }
-  set wifiPassword(password: string) {
-    if (password === "") this.storage.removeItem(KEYS.wifiPassword);
-    else this.storage.setItem(KEYS.wifiPassword, password);
+  set phonesChooseLanguages(value: boolean) {
+    // The first choice on this build saves what the church carried over,
+    // before the old key is rewritten under it.
+    if (this.storage.getItem(KEYS.phonesChoose) === null) {
+      const carried = this.oldSettingsCap();
+      if (carried !== null && this.storage.getItem(KEYS.phonesChooseCapCarried) === null) {
+        this.storage.setItem(KEYS.phonesChooseCapCarried, String(carried));
+      }
+    }
+    this.storage.setItem(KEYS.phonesChoose, value ? "1" : "0");
+    if (!value) this.storage.setItem(KEYS.onDemandLimit, "0");
+    else if ((this.oldOnDemandLimit() ?? 0) <= 0) this.storage.removeItem(KEYS.onDemandLimit);
   }
 
-  /// How many feeds a congregant's phone may cause to be started beyond the
-  /// configured slots, at any one moment. 0 refuses on-demand languages
-  /// entirely — phones then get exactly the slots, which is how this worked
-  /// before 2026-08-30.
+  /// The most languages phones may start at once that this church carried
+  /// over from an older build, or null when it carried nothing — a church
+  /// that turns the switch on itself gets the console's machine-based
+  /// ceiling alone. The ceiling never goes above this (AppStore.onDemandLimit),
+  /// so upgrading cannot raise a church's spend.
   ///
-  /// A ceiling and not a budget: it bounds what runs SIMULTANEOUSLY, not what a
-  /// service may start over its length. A feed that has been dropped frees its
-  /// place, so a morning where four different visitors each ask for a different
-  /// language at different times runs inside a limit of one.
-  ///
-  /// Stored as a plain integer, clamped on both read and write, because this
-  /// number is spendable: it travels with the church's account (consoleConfig),
-  /// and a corrupt or hand-edited value must resolve to something bounded
-  /// rather than to a console that opens sockets until the key is exhausted.
-  get onDemandFeedLimit(): number {
+  /// What it carried: the old "languages started on request" number when it
+  /// set one above zero (clamped to that setting's old maximum, 6); or, for a
+  /// church that had phones switched on and never set the number, the old
+  /// default of 2 — the number it was in fact running with. Read from the
+  /// saved copy once the switch has been touched here (see the setter).
+  get phonesChooseCap(): number | null {
+    const saved = this.storage.getItem(KEYS.phonesChooseCapCarried);
+    if (saved !== null) {
+      const n = Number(saved);
+      if (Number.isFinite(n) && n > 0) return clampOldLimit(n);
+    }
+    if (this.storage.getItem(KEYS.phonesChoose) === null) return this.oldSettingsCap();
+    // Chosen here with nothing carried: only a number an older-build tab has
+    // set since (above zero) still counts.
+    const old = this.oldOnDemandLimit();
+    return old !== null && old > 0 ? clampOldLimit(old) : null;
+  }
+
+  /// The cap the old settings imply, before anything was chosen here.
+  private oldSettingsCap(): number | null {
+    const old = this.oldOnDemandLimit();
+    if (old !== null) return old > 0 ? clampOldLimit(old) : null;
+    return this.phonesWereSwitchedOn ? OLD_ON_DEMAND_DEFAULT : null;
+  }
+
+  /// The old number as stored, rounded, or null when absent or unreadable.
+  private oldOnDemandLimit(): number | null {
     const raw = this.storage.getItem(KEYS.onDemandLimit);
-    if (raw === null) return ON_DEMAND_LIMIT_DEFAULT;
+    if (raw === null) return null;
     const parsed = Number(raw);
-    return Number.isFinite(parsed) ? clampOnDemand(parsed) : ON_DEMAND_LIMIT_DEFAULT;
-  }
-  set onDemandFeedLimit(value: number) {
-    this.storage.setItem(KEYS.onDemandLimit, String(clampOnDemand(value)));
+    return Number.isFinite(parsed) ? Math.max(0, Math.round(parsed)) : null;
   }
 
   get inputDeviceId(): string | null {
@@ -498,25 +552,6 @@ export class Settings {
     }
   }
 
-  /// Whether a human interpreter is speaking in the room alongside the console.
-  ///
-  /// Off by default, and it configures ONE thing: a sentence added to the
-  /// session's systemInstruction asking the model not to re-translate what the
-  /// interpreter has already said (INTERPRETER_INSTRUCTION). It changes nothing
-  /// about capture, the gate, or routing, and it is not a fix — the fix is an
-  /// aux send carrying only the speaker's mic, which is what the console tells
-  /// the operator when it sees two languages on the input.
-  ///
-  /// Setup rather than an operating control: it takes effect at the next Go
-  /// Live, because it is part of the session's setup message.
-  get interpreterInRoom(): boolean {
-    return this.storage.getItem(KEYS.interpreterInRoom) === "true";
-  }
-  set interpreterInRoom(value: boolean) {
-    if (value) this.storage.setItem(KEYS.interpreterInRoom, "true");
-    else this.storage.removeItem(KEYS.interpreterInRoom);
-  }
-
   /// The Live translate model saved for this console, or null when nothing
   /// allowlisted is stored.
   ///
@@ -568,18 +603,26 @@ export class Settings {
     }
   }
 
-  /// Whether this console accepts a paired remote at all.
-  ///
-  /// OFF by default, and that is not timidity: a console that quietly listened
-  /// for a control surface would be a console whose transport can be reached
-  /// from a device the church never set up. A church that wants one turns it on
-  /// and pairs a device, which is two deliberate acts.
+  /// Whether this console accepts a paired remote. Always, since 2026-12-11
+  /// (Kyler's decision): the switch is gone, and what keeps a stranger out is
+  /// the pairing key, shown only in Settings and blurred until clicked. The
+  /// setter is a no-op; the stored key from the old switch is read once on
+  /// load, as "a device may be paired" (see the constructor), and left alone.
   get remoteEnabled(): boolean {
-    return this.storage.getItem(KEYS.remoteEnabled) === "1";
+    return true;
   }
-  set remoteEnabled(value: boolean) {
-    if (value) this.storage.setItem(KEYS.remoteEnabled, "1");
-    else this.storage.removeItem(KEYS.remoteEnabled);
+  set remoteEnabled(_value: boolean) {
+    // Nothing to save: remote control is always on.
+  }
+
+  /// Whether a device has ever paired with this console (since its last
+  /// Unpair). Until one has, the control room polls slowly.
+  get remotePaired(): boolean {
+    return this.storage.getItem(KEYS.remotePaired) === "1";
+  }
+  set remotePaired(value: boolean) {
+    if (value) this.storage.setItem(KEYS.remotePaired, "1");
+    else this.storage.removeItem(KEYS.remotePaired);
   }
 
   /// The rendezvous code the remote surface finds this console on.
@@ -639,44 +682,118 @@ export class Settings {
     return room;
   }
 
-  /// The simultaneous translation feeds. Always returns exactly SLOT_COUNT
-  /// slots with slot 0 forced enabled, so malformed/partial stored data can
-  /// never leave the console with nothing to run.
-  get channelSlots(): ChannelSlot[] {
-    const raw = this.storage.getItem(KEYS.channelSlots);
-    const slots = defaultSlots();
-    if (raw) {
+  /// The languages the desk runs, in order. May be empty — a church that
+  /// removed every language gets a line in the log at Go Live rather than a
+  /// language it did not choose.
+  ///
+  /// Read from `feeds`, or — on a console that has never stored one, or whose
+  /// church row was written by an older build — from the old two-slot
+  /// `channelSlots` (its enabled slots). An older console changing
+  /// `channelSlots` after this build wrote both is detected the way the
+  /// volume pair is (defaultVolume): the slots no longer match the first two
+  /// feeds this build wrote, so they were written since, and win for those
+  /// first two places; any feeds past them are kept.
+  get feeds(): Feed[] {
+    const legacy = this.legacyFeeds();
+    const raw = this.storage.getItem(KEYS.feeds);
+    let stored: Feed[] | null = null;
+    if (raw !== null) {
       try {
         const parsed = JSON.parse(raw) as unknown;
         if (Array.isArray(parsed)) {
-          parsed.slice(0, SLOT_COUNT).forEach((entry, i) => {
-            if (typeof entry !== "object" || entry === null) return;
-            const e = entry as Partial<ChannelSlot>;
-            const slot = slots[i]!;
-            if (typeof e.enabled === "boolean") slot.enabled = e.enabled;
-            if (typeof e.targetLanguage === "string" && e.targetLanguage) {
-              slot.targetLanguage = e.targetLanguage;
-            }
-            if (typeof e.output === "string" && e.output) slot.output = e.output;
+          stored = parsed.flatMap((entry) => {
+            if (typeof entry !== "object" || entry === null) return [];
+            const e = entry as { language?: unknown; output?: unknown };
+            if (typeof e.language !== "string" || !e.language) return [];
+            return [
+              {
+                targetLanguage: e.language,
+                output: typeof e.output === "string" && e.output ? e.output : "device",
+              },
+            ];
           });
         }
       } catch {
-        // Corrupt JSON → defaults.
+        // Corrupt JSON: as if nothing were stored.
       }
     }
+    if (stored === null) return legacy === null ? defaultFeeds() : dedupe(legacy);
+    // Not for an empty list, which leaves the old slots as they were (see the
+    // setter): there is nothing of this build's for them to disagree with.
+    if (legacy !== null && stored.length > 0 && !sameFeeds(legacy, stored.slice(0, LEGACY_SLOTS))) {
+      // An older build changed the slots after this one wrote them: its two
+      // places are the newer word.
+      return dedupe([...legacy, ...stored.slice(LEGACY_SLOTS)]);
+    }
+    return dedupe(stored);
+  }
+  set feeds(feeds: Feed[]) {
+    // Written field by field, not spread: an object carrying extra properties
+    // must not be stored with them and outlive the code that dropped them.
+    const list = dedupe(feeds).map(({ targetLanguage, output }) => ({ targetLanguage, output }));
+    this.storage.setItem(
+      KEYS.feeds,
+      JSON.stringify(list.map(({ targetLanguage, output }) => ({ language: targetLanguage, output }))),
+    );
+    // The first two again, in the old shape, for older consoles. Left alone
+    // with no feeds at all: an older build forces slot 1 on, and the slots it
+    // last had are as true as any it could be handed.
+    if (list.length === 0) return;
+    const previous = this.legacySlots();
+    const slots: LegacySlot[] = [0, 1].map((i) => {
+      const feed = list[i];
+      if (feed) return { enabled: true, targetLanguage: feed.targetLanguage, output: feed.output };
+      const kept = previous?.[i];
+      return {
+        enabled: false,
+        targetLanguage: kept?.targetLanguage ?? "ru",
+        output: kept?.output ?? "device",
+      };
+    });
+    this.storage.setItem(KEYS.channelSlots, JSON.stringify(slots));
+  }
+
+  /// The old `channelSlots` as stored, normalised as an older build read it
+  /// (slot 1 forced on), or null when there is none.
+  private legacySlots(): LegacySlot[] | null {
+    const raw = this.storage.getItem(KEYS.channelSlots);
+    if (!raw) return null;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+    if (!Array.isArray(parsed)) return null;
+    const slots: LegacySlot[] = [
+      { enabled: true, targetLanguage: "en", output: "device" },
+      { enabled: false, targetLanguage: "ru", output: "device" },
+    ];
+    parsed.slice(0, LEGACY_SLOTS).forEach((entry, i) => {
+      if (typeof entry !== "object" || entry === null) return;
+      const e = entry as Partial<LegacySlot>;
+      const slot = slots[i]!;
+      if (typeof e.enabled === "boolean") slot.enabled = e.enabled;
+      if (typeof e.targetLanguage === "string" && e.targetLanguage) slot.targetLanguage = e.targetLanguage;
+      if (typeof e.output === "string" && e.output) slot.output = e.output;
+    });
     slots[0]!.enabled = true;
     return slots;
   }
-  set channelSlots(slots: ChannelSlot[]) {
-    // Written field by field, not spread: a slot object that arrived carrying
-    // extra properties (a `voiceId` from an older build, say) would otherwise
-    // be stored with them and outlive the code that dropped them.
-    const normalized = slots.slice(0, SLOT_COUNT).map(({ enabled, targetLanguage, output }) => ({
-      enabled,
-      targetLanguage,
-      output,
-    }));
-    if (normalized[0]) normalized[0].enabled = true;
-    this.storage.setItem(KEYS.channelSlots, JSON.stringify(normalized));
+
+  /// The enabled old slots as feeds, or null when none are stored.
+  private legacyFeeds(): Feed[] | null {
+    const slots = this.legacySlots();
+    return slots === null
+      ? null
+      : slots.filter((s) => s.enabled).map(({ targetLanguage, output }) => ({ targetLanguage, output }));
   }
+}
+
+/// One feed per language: a second session in the same language would bill
+/// twice for one sermon, and the phones' menu could only offer it once. The
+/// first wins, which is the one the operator listed first.
+function dedupe(feeds: Feed[]): Feed[] {
+  const seen = new Set<string>();
+  return feeds.filter((f) => (seen.has(f.targetLanguage) ? false : (seen.add(f.targetLanguage), true)));
 }

@@ -4,8 +4,8 @@ Live translation for churches and events.
 
 A laptop at the sound position takes an aux send from the mixing desk. The
 speaker's words come back as translated speech on the house channels, as live
-captions, and — when the operator turns it on — as audio on listeners'
-phones. Two languages can run at once, each on its own output channel.
+captions, and as audio on listeners' phones. Several languages can run at
+once, each on its own output channel.
 
 It is free and open source ([AGPL-3.0](LICENSE)). Translation runs on your own
 Google AI key, which Google bills directly. You can use the hosted site or run
@@ -29,7 +29,7 @@ The model the included-time path locks to, when a console has not chosen one, is
 `models/gemini-4-live-translate` (`server/web/src/lib/geminiModels.ts`).
 `models/gemini-3.5-live-translate-preview` stays selectable in Settings.
 A church or an event uses a Google AI Studio key of its own, saved in the browser
-(Settings → API key). That key goes from the console to Google. It is not an
+(Settings → Account & key). That key goes from the console to Google. It is not an
 environment variable.
 
 Billing is off by default. A deployment that sets `VITE_BILLING_ENABLED=true`
@@ -235,7 +235,8 @@ plans; this repo does not record those rates.
   shows a meter, a gate, spoken-utterance counts, and an event log. Setup
   refuses to call an input working until the meter has seen signal.
 - **A booth that also runs slides on this laptop should pair a remote**
-  (Settings → Preferences → Remote control), so the console is not hidden
+  (Settings → Remote control, always on; click the blurred code to show it),
+  so the console is not hidden
   behind the presentation for the whole session.
 
 ## Contributing

@@ -33,7 +33,14 @@ import type { FeedView, OutputTelemetry } from "./consoleView";
 /// that does not know the version it is offered refuses to render anything and
 /// says which side is behind — a surface that half-understands the console is
 /// worse than one that admits it cannot read it.
-export const REMOTE_PROTOCOL_VERSION = 1;
+///
+/// 2 (2026-12-11): `setup.slots` is the desk's list of languages, every entry
+/// enabled, and a `feed` command's `slot` indexes that list — `enabled: false`
+/// with `lang` removes that feed if it still speaks `lang`, an edit carries
+/// `cur` (the language it expects there) and is refused on a mismatch, and
+/// the index one past the end adds one. A version-1 page
+/// would read a list of three as two slots and toggle the wrong thing.
+export const REMOTE_PROTOCOL_VERSION = 2;
 
 /// The data channel a remote opens. The REMOTE opens it, never the console: an
 /// answerer cannot add a data section the offer did not carry, so a
@@ -209,6 +216,8 @@ export interface RemoteSetup {
   inputChannel: number | null;
   inputChannelCount: number;
   outputChannelCount: number;
+  /// The desk's languages, in order (every one `enabled: true`; the field is
+  /// kept from version 1's two fixed slots).
   slots: { enabled: boolean; language: string; output: string }[];
   /// Whether the device lists above are a real listing. "refused" is the
   /// microphone prompt not granted; "pending" is no listing yet. In either, an
@@ -273,7 +282,10 @@ export type RemoteCommand =
   | { do: "inputDevice"; id: string | null }
   | { do: "inputChannel"; ch: number | null }
   | { do: "outputDevice"; id: string | null }
-  | { do: "feed"; slot: number; enabled?: boolean; lang?: string; output?: string }
+  /// `cur` is the language the remote last saw in that place: an edit is
+  /// refused if the place now holds another (positions shift on every
+  /// removal). Required for an edit of an existing feed, absent on an add.
+  | { do: "feed"; slot: number; enabled?: boolean; lang?: string; output?: string; cur?: string }
   | { do: "refreshDevices" };
 
 export interface CommandMessage {
@@ -334,9 +346,11 @@ const OUTPUT_PATTERN = /^(device|[ms]\d{1,3})$/;
 /// so it only refuses garbage; the store checks the real count.
 const CHANNEL_MAX = 255;
 
-/// Configured feed slots, paired with SLOT_COUNT in lib/settings.ts. Not
-/// imported, for the reason GATE_MIN_DB is not.
-const SLOT_MAX = 1;
+/// Highest feed index a command may name. The desk's languages are a list
+/// with no fixed length since 2026-12-11 (version 2), and an index one past
+/// the end adds a feed; this only refuses garbage — the store checks the real
+/// list. Far above the number of languages the engine speaks.
+const SLOT_MAX = 63;
 
 function deviceId(value: unknown): string | null | undefined {
   if (value === null) return null;
@@ -410,7 +424,11 @@ export function parseCommand(raw: unknown): RemoteCommand | null {
       const slot = bounded(body["slot"], 0, SLOT_MAX);
       if (slot === null || !Number.isInteger(slot)) return null;
       const cmd: Extract<RemoteCommand, { do: "feed" }> = { do: "feed", slot };
-      const { enabled, lang, output } = body;
+      const { enabled, lang, output, cur } = body;
+      if (cur !== undefined) {
+        if (typeof cur !== "string" || !LANG_PATTERN.test(cur)) return null;
+        cmd.cur = cur;
+      }
       if (enabled !== undefined) {
         if (typeof enabled !== "boolean") return null;
         cmd.enabled = enabled;

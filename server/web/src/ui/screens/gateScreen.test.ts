@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Settings, type KeyValueStorage } from "../../lib/settings";
+import { offlineSignal } from "../testing/fakes";
 import { AppStore } from "../store";
 import { GateScreen } from "./gateScreen";
 import type { AccountState } from "../../lib/account";
@@ -18,6 +19,7 @@ const fakeStorage = (): KeyValueStorage => {
 /// that state directly — no Supabase, no network, no auth events.
 const mount = (state: AccountState) => {
   const store = new AppStore({
+    signal: offlineSignal(),
     settings: new Settings(fakeStorage()),
     audioElement: document.createElement("audio"),
   });

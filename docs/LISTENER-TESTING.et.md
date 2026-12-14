@@ -27,21 +27,19 @@ kas see töötab **teie** telefonides. Just selleks need testid on.
 
 ## Puldi käivitamine
 
-Käivita see nagu tavaliselt, ühe lisasammuga — kuulajate voogedastus on välja
-lülitatud, kuni selle sisse lülitad, ja see seade jäetakse meelde arvuti kaupa,
-seega tuleb see linnuke teha just selles sülearvutis, mida kasutad.
+Käivita see nagu tavaliselt. Kuulajate voogedastus on alati sees, seega pole
+midagi sisse lülitada.
 
 1. Ava konsool (`/console` selle paigalduse aadressil)
-2. **Settings** → Preferences → tee linnuke **Listeners on their phones**
-3. Kontrolli samas ka sisendseadet ja sihtkeelt. Testiks sobib sülearvuti enda
-   mikrofon — võid lihtsalt sinna rääkida.
-4. Mine tagasi **Live** vaatesse → **Go Live**
+2. Kontrolli **Settings** all sisendseadet ja sihtkeelt. Testiks sobib
+   sülearvuti enda mikrofon — võid lihtsalt sinna rääkida.
+3. Mine tagasi **Live** vaatesse → **Go Live**
 
 Nüüd näitab **Listeners** kaart kuuemärgilist koodi ja QR-koodi. **Show big**
 teeb QR-koodi üle terve ekraani, mis on mugav, kui liitub mitu inimest.
 
 Kood on iga kord uus, seega ära kirjuta seda järgmiseks korraks üles — välja
-arvatud siis, kui puldis on Settings → Preferences all määratud **Permanent room
+arvatud siis, kui puldis on Settings → Phones & QR code all määratud **Permanent room
 code**. Siis on kood iga nädal sama ja QR-koodi saab välja printida.
 
 ## Liitumine

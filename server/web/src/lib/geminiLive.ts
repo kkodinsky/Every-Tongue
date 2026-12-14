@@ -60,8 +60,9 @@ export function geminiTokenWsUrl(token: string): string {
 export const GEMINI_INPUT_RATE = 16000;
 export const GEMINI_OUTPUT_RATE = 24000;
 
-/// Every language this console can speak. The model advertises 70+; this is the
-/// subset the LISTENER PAGE can also write itself in (lib/listenerStrings.ts),
+/// Every language this console can speak: Gemini 4 Live Translate's supported
+/// list (76 languages since 2026-12-13), each one also a language the LISTENER
+/// PAGE can write itself in (lib/listenerStrings.ts),
 /// and that is the boundary on purpose — a translation delivered inside a page
 /// the listener cannot read fails the one person the product exists for.
 /// listenerStrings.test.ts holds the two sets together in both directions, so
@@ -102,6 +103,65 @@ export const GEMINI_TARGETS: readonly Language[] = [
   { code: "hi", name: "Hindi" },
   { code: "id", name: "Indonesian" },
   { code: "vi", name: "Vietnamese" },
+  // Added 2026-12-13: the rest of Gemini 4 Live Translate's supported list,
+  // alphabetical by English name. Chinese (Traditional) and Portuguese
+  // (Portugal) are not separate entries yet: the listener page keys its text
+  // by base language, so they would share zh and pt.
+  { code: "af", name: "Afrikaans" },
+  { code: "ak", name: "Akan" },
+  { code: "sq", name: "Albanian" },
+  { code: "am", name: "Amharic" },
+  { code: "ar", name: "Arabic" },
+  { code: "hy", name: "Armenian" },
+  { code: "az", name: "Azerbaijani" },
+  { code: "eu", name: "Basque" },
+  { code: "be", name: "Belarusian" },
+  { code: "bn", name: "Bengali" },
+  { code: "bg", name: "Bulgarian" },
+  { code: "my", name: "Burmese" },
+  { code: "ca", name: "Catalan" },
+  { code: "hr", name: "Croatian" },
+  { code: "cs", name: "Czech" },
+  { code: "nl", name: "Dutch" },
+  { code: "fil", name: "Filipino" },
+  { code: "gl", name: "Galician" },
+  { code: "ka", name: "Georgian" },
+  { code: "el", name: "Greek" },
+  { code: "gu", name: "Gujarati" },
+  { code: "ha", name: "Hausa" },
+  { code: "he", name: "Hebrew" },
+  { code: "hu", name: "Hungarian" },
+  { code: "is", name: "Icelandic" },
+  { code: "jv", name: "Javanese" },
+  { code: "kn", name: "Kannada" },
+  { code: "kk", name: "Kazakh" },
+  { code: "km", name: "Khmer" },
+  { code: "rw", name: "Kinyarwanda" },
+  { code: "lo", name: "Lao" },
+  { code: "mk", name: "Macedonian" },
+  { code: "ms", name: "Malay" },
+  { code: "ml", name: "Malayalam" },
+  { code: "mr", name: "Marathi" },
+  { code: "mn", name: "Mongolian" },
+  { code: "ne", name: "Nepali" },
+  { code: "fa", name: "Persian" },
+  { code: "pl", name: "Polish" },
+  { code: "pa", name: "Punjabi" },
+  { code: "ro", name: "Romanian" },
+  { code: "sr", name: "Serbian" },
+  { code: "sd", name: "Sindhi" },
+  { code: "si", name: "Sinhala" },
+  { code: "sk", name: "Slovak" },
+  { code: "sl", name: "Slovenian" },
+  { code: "su", name: "Sundanese" },
+  { code: "sw", name: "Swahili" },
+  { code: "ta", name: "Tamil" },
+  { code: "te", name: "Telugu" },
+  { code: "th", name: "Thai" },
+  { code: "tr", name: "Turkish" },
+  { code: "ur", name: "Urdu" },
+  { code: "uz", name: "Uzbek" },
+  { code: "zu", name: "Zulu" },
 ];
 
 export function geminiTargetName(code: string): string {
@@ -115,45 +175,16 @@ export function isGeminiTarget(code: string): boolean {
   return GEMINI_TARGETS.some((l) => l.code === code);
 }
 
-/// Asks the model, in words, for the thing `echoTargetLanguage: false` asks for
-/// as a flag: leave alone what the room has already said in the target language.
+/// The session's systemInstruction: the operator's glossary, or null when
+/// there is none, so the baseline setup stays the exact field-verified shape.
 ///
-/// This is a SECOND, INDEPENDENT ATTEMPT at the same behaviour, not a
-/// replacement. `echoTargetLanguage: false` is already on every session and was
-/// field-observed to FAIL on this church's code-switched audio in the preview
-/// model — the 2026-08-30 service, where the interpreter's mic was summed into
-/// the console's send and got translated right alongside the speaker. The flag
-/// is cheap and stays; so is a sentence of prose, and they fail independently.
-///
-/// Worth nothing if it does not work, and the console cannot tell whether it
-/// did: there is no acknowledgement for an instruction being obeyed, only for
-/// the setup being accepted. The routing fix at the desk is the real remedy,
-/// which is why the operator gets told about the desk send rather than about
-/// this switch (see lib/interpreterBleed.ts).
-///
-/// No new setup FIELD, deliberately. It composes into `systemInstruction`,
-/// which was probed on 2026-08-09 and accepted; an unknown field would close
-/// the socket 1007 in front of a congregation.
-export const INTERPRETER_INSTRUCTION =
-  "A human interpreter is speaking in the room, taking turns with the speaker, and their " +
-  "voice may reach this input. Translate only the original speaker. Do not translate a " +
-  "passage that has already been delivered in the target language, and never repeat a " +
-  "rendering you have already produced.";
-
-/// The session's systemInstruction: the operator's glossary, the interpreter
-/// note, or both — or null when there is neither, so the baseline setup stays
-/// the exact field-verified shape.
-///
-/// The interpreter note goes LAST. A church glossary is a document, sometimes a
-/// long one, and a behavioural rule buried in the middle of a terminology list
-/// reads as one more entry; the rule about what to translate at all belongs
-/// after the rules about how to translate it.
-export function composeSystemInstruction(
-  glossary: string | null,
-  interpreterInRoom: boolean,
-): string | null {
-  const parts = [glossary?.trim(), interpreterInRoom ? INTERPRETER_INSTRUCTION : null];
-  const text = parts.filter((p): p is string => !!p).join("\n\n");
+/// There used to be a second part, a prose note asking the model to skip what
+/// a human interpreter in the room had already said, behind a Settings switch.
+/// It was retired 2026-12-11 (Kyler's decision): the console cannot tell
+/// whether the model obeyed it, and proper echo protection is planned instead.
+/// `echoTargetLanguage: false` still asks for the same thing as a flag.
+export function composeSystemInstruction(glossary: string | null): string | null {
+  const text = glossary?.trim() ?? "";
   return text === "" ? null : text;
 }
 
@@ -168,8 +199,6 @@ export function composeSystemInstruction(
 /// (setupComplete arrives; unknown fields close 1007, so acceptance is
 /// meaningful). Sent only when non-empty so the baseline setup stays the
 /// field-verified shape.
-/// `interpreterInRoom` composes INTERPRETER_INSTRUCTION into that same
-/// systemInstruction rather than adding a field — see composeSystemInstruction.
 /// `liftSessionCap` adds `contextWindowCompression`, which removes the session
 /// duration limit that otherwise hangs the socket up every ~10 minutes (1008
 /// "GoAway … session duration expired" — what killed the room's translation on
@@ -185,12 +214,9 @@ export function buildGeminiSetup(
   targetLanguageCode: string,
   model = GEMINI_LIVE_MODEL,
   glossary: string | null = null,
-  {
-    liftSessionCap = false,
-    interpreterInRoom = false,
-  }: { liftSessionCap?: boolean; interpreterInRoom?: boolean } = {},
+  { liftSessionCap = false }: { liftSessionCap?: boolean } = {},
 ): object {
-  const instruction = composeSystemInstruction(glossary, interpreterInRoom);
+  const instruction = composeSystemInstruction(glossary);
   return {
     setup: {
       model,

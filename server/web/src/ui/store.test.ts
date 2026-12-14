@@ -5,13 +5,16 @@ import { hasStringsFor } from "../lib/listenerStrings";
 import { ON_DEMAND_GRACE_MS } from "../lib/onDemand";
 import type { ChannelHandle } from "./store";
 import { AppStore } from "./store";
-import { fakeStorage, offlineSignal, silentRouter } from "./testing/fakes";
+import { fakeStorage, offlineSignal, silentRouter, stopStoresAfterEach } from "./testing/fakes";
 import { LOG_TAIL } from "../lib/remoteProtocol";
 import { SignalClient } from "../lib/signaling";
 import { encodeOutputSpec, formatOutputSpec, type OutputSpec } from "../lib/outputChannels";
 import { TEST_TONE_SECONDS } from "../lib/testTone";
 import { Account } from "../lib/account";
 import { storedEvents, type HeldEvent } from "../lib/eventOutbox";
+
+// No session or control room outlives the test that opened it.
+stopStoresAfterEach();
 
 // A hand-drivable channel: the store only reads these fields and calls these
 // methods, so this stands in for TranslationChannel without a peer connection.
@@ -96,6 +99,7 @@ describe("AppStore", () => {
     settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
     channel = new FakeChannel();
     store = new AppStore({
+      signal: offlineSignal(),
       settings,
       audioElement: document.createElement("audio"),
       now: () => (ticks += 1000),
@@ -185,9 +189,9 @@ describe("AppStore", () => {
   /// A synced slot from a newer build may name a language this build cannot
   /// speak. It is skipped and named, never started and never rewritten.
   it("skips a slot whose language this build does not speak, and says so", () => {
-    store.settings.channelSlots = [
-      { enabled: true, targetLanguage: "en", output: "device" },
-      { enabled: true, targetLanguage: "xx", output: "device" },
+    store.settings.feeds = [
+      { targetLanguage: "en", output: "device" },
+      { targetLanguage: "xx", output: "device" },
     ];
     store.goLive();
     expect(store.channels.map((c) => c.targetLanguage)).toEqual(["en"]);
@@ -195,8 +199,28 @@ describe("AppStore", () => {
       expect.stringContaining('feed skipped: "xx"'),
     );
     // The setting itself is untouched: it belongs to the church, not this build.
-    expect(store.settings.channelSlots[1]?.targetLanguage).toBe("xx");
+    expect(store.settings.feeds[1]?.targetLanguage).toBe("xx");
   });
+  it("says why when there are no languages to start", () => {
+    store.settings.feeds = [];
+    store.goLive();
+    expect(store.channels).toHaveLength(0);
+    expect(store.errorLog.entries.map((e) => e.message)).toContainEqual(
+      expect.stringContaining("no languages are listed"),
+    );
+  });
+
+  // The tile used to take its route from Settings' list by position, so a
+  // skipped language gave every feed after it its neighbour's output.
+  it("names each running feed's own output when an earlier one was skipped", () => {
+    store.settings.feeds = [
+      { targetLanguage: "xx", output: "m0" },
+      { targetLanguage: "ru", output: "m1" },
+    ];
+    store.goLive();
+    expect(store.feedFacts()[0]).toMatchObject({ language: "ru", route: "ch 2 mono" });
+  });
+
   it("stopLive stops the channel and clears it", () => {
     store.goLive();
     store.stopLive();
@@ -369,13 +393,17 @@ describe("on-demand feeds", () => {
     extras = [];
     const settings = new Settings(fakeStorage());
     settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
-    if (limit !== undefined) settings.onDemandFeedLimit = limit;
+    // The ceiling is what the computer can carry less the desk's one language.
+    const budget = 1 + (limit ?? 2);
+    settings.phonesChooseLanguages = true;
     const slot = new FakeChannel();
     slot.feed = { id: "slot" } as unknown as MediaStream;
     store = new AppStore({
+      signal: offlineSignal(),
       settings,
       audioElement: document.createElement("audio"),
       now: () => clock,
+      sessionBudget: () => budget,
       createChannel: (s, onChange) => {
         slot.targetLanguage = s.targetLanguage;
         slot.onChange = onChange;
@@ -391,6 +419,9 @@ describe("on-demand feeds", () => {
       },
     });
     store.goLive();
+    // Go Live opens the phone room (always on since 2026-12-11), and its poll
+    // sweeps on a real timer. These tests drive the sweep by hand.
+    store.stopListeners();
   };
 
   beforeEach(() => build());
@@ -773,11 +804,12 @@ describe("AppStore with two feeds", () => {
     feeds = [];
     const settings = new Settings(fakeStorage());
     settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
-    settings.channelSlots = [
-      { enabled: true, targetLanguage: "en", output: "m0" },
-      { enabled: true, targetLanguage: "ru", output: "m1" },
+    settings.feeds = [
+      { targetLanguage: "en", output: "m0" },
+      { targetLanguage: "ru", output: "m1" },
     ];
     store = new AppStore({
+      signal: offlineSignal(),
       settings,
       audioElement: document.createElement("audio"),
       createRouter: silentRouter,
@@ -902,11 +934,12 @@ describe("the test tone", () => {
     beepedAt = [];
     const settings = new Settings(fakeStorage());
     settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
-    settings.channelSlots = [
-      { enabled: true, targetLanguage: "et", output: "m0" },
-      { enabled: true, targetLanguage: "ru", output: "m2" },
+    settings.feeds = [
+      { targetLanguage: "et", output: "m0" },
+      { targetLanguage: "ru", output: "m2" },
     ];
     store = new AppStore({
+      signal: offlineSignal(),
       settings,
       audioElement: document.createElement("audio"),
       createRouter: () => {
@@ -1014,9 +1047,9 @@ describe("the test tone", () => {
 
   it("un-ticks the output step when a feed moves to an untested channel", async () => {
     await runTest();
-    store.settings.channelSlots = [
-      { enabled: true, targetLanguage: "et", output: "m0" },
-      { enabled: true, targetLanguage: "ru", output: "m4" },
+    store.settings.feeds = [
+      { targetLanguage: "et", output: "m0" },
+      { targetLanguage: "ru", output: "m4" },
     ];
     expect(store.setupSnapshot.outputTest).toBeNull();
     expect(store.setupSnapshot.untestedOutputs).toEqual(["ch 5 mono"]);
@@ -1031,6 +1064,8 @@ describe("AppStore — the paired remote", () => {
   beforeEach(() => {
     let ticks = 1000;
     settings = new Settings(fakeStorage());
+    // Off by default; these tests are about what phones may start.
+    settings.phonesChooseLanguages = true;
     settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
     channel = new FakeChannel();
     store = new AppStore({
@@ -1039,6 +1074,7 @@ describe("AppStore — the paired remote", () => {
       now: () => (ticks += 1000),
       signal: offlineSignal(),
       createRouter: silentRouter,
+      sessionBudget: () => 3,
       createChannel: (slot, onChange) => {
         channel.targetLanguage = slot.targetLanguage;
         channel.onChange = onChange;
@@ -1102,7 +1138,7 @@ describe("AppStore — the paired remote", () => {
       // Every enabled slot naming a language this build cannot speak: goLive
       // logs each one and starts none, and the remote must not be told it
       // worked.
-      settings.channelSlots = [{ enabled: true, targetLanguage: "xx", output: "device" }];
+      settings.feeds = [{ targetLanguage: "xx", output: "device" }];
       expect(store.applyRemoteCommand({ do: "arm" })).toBe(
         "no feed could be started — see the log",
       );
@@ -1154,19 +1190,66 @@ describe("AppStore — the paired remote", () => {
       expect(settings.inputFloorDb).toBeNull();
     });
 
-    it("opens and closes the listener room, and remembers which", () => {
+    it("closes and reopens the listener room for this session only", () => {
+      // Phones are always on (2026-12-11): Go Live opens the room, and a
+      // close from the remote is not saved anywhere.
       store.goLive();
-      expect(store.applyRemoteCommand({ do: "listeners", on: true })).toBeNull();
-      expect(settings.listenersEnabled).toBe(true);
       expect(store.listenerRoom).not.toBeNull();
       expect(store.applyRemoteCommand({ do: "listeners", on: true })).toBe(
         "the room is already open",
       );
       expect(store.applyRemoteCommand({ do: "listeners", on: false })).toBeNull();
-      expect(settings.listenersEnabled).toBe(false);
+      expect(store.listenerRoom).toBeNull();
+      expect(store.remoteSnapshot().listeners.enabled).toBe(false);
       expect(store.applyRemoteCommand({ do: "listeners", on: false })).toBe(
         "the room is not open",
       );
+      expect(store.applyRemoteCommand({ do: "listeners", on: true })).toBeNull();
+      expect(store.listenerRoom).not.toBeNull();
+      expect(store.applyRemoteCommand({ do: "listeners", on: false })).toBeNull();
+
+      // The next session opens it again.
+      store.stopLive();
+      store.goLive();
+      expect(store.listenerRoom).not.toBeNull();
+      expect(store.remoteSnapshot().listeners.enabled).toBe(true);
+      expect(settings.storage.getItem("listenersEnabled")).toBeNull();
+      store.stopLive();
+    });
+
+    it("says a refused phone room once, quietly, however many sessions run", async () => {
+      const refusing = new SignalClient("/api/signal", async (_url, init) => {
+        const body = JSON.parse(String(init?.body)) as { action: string };
+        if (body.action === "claim-room") {
+          return {
+            ok: false,
+            status: 402,
+            headers: new Headers(),
+            json: async () => ({ error: "no_plan" }),
+          } as unknown as Response;
+        }
+        return { ok: true, status: 200, json: async () => ({ offers: [] }) } as unknown as Response;
+      });
+      const quiet = new AppStore({
+        settings,
+        audioElement: null,
+        signal: refusing,
+        createRouter: silentRouter,
+        createChannel: (_slot, onChange) => {
+          const c = new FakeChannel();
+          c.onChange = onChange;
+          return c;
+        },
+      });
+      for (let i = 0; i < 2; i++) {
+        quiet.goLive();
+        await vi.waitFor(() => expect(quiet.listenerRoom).toBeNull());
+        expect(quiet.phoneRoomRefused).not.toBeNull();
+        quiet.stopLive();
+      }
+      const lines = quiet.errorLog.entries.filter((e) => /plan|cannot open/.test(e.message));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]?.kind).toBe("state");
     });
 
     it("refuses a language this build cannot speak", () => {
@@ -1187,8 +1270,17 @@ describe("AppStore — the paired remote", () => {
       );
     });
 
-    it("refuses a language past the church's own ceiling", () => {
-      settings.onDemandFeedLimit = 0;
+    it("never lets phones start more than a number the church set on an older build", () => {
+      store.goLive(); // budget 3, one desk language: room for 2
+      expect(store.onDemandLimit).toBe(2);
+      settings.storage.setItem("onDemandFeedLimit", "1");
+      expect(store.onDemandLimit).toBe(1);
+      settings.storage.setItem("onDemandFeedLimit", "5");
+      expect(store.onDemandLimit).toBe(2);
+    });
+
+    it("refuses a language when the church does not let phones choose", () => {
+      settings.phonesChooseLanguages = false;
       store.goLive();
       store.startListeners();
       expect(store.applyRemoteCommand({ do: "startFeed", lang: "ko" })).toBe(
@@ -1198,10 +1290,11 @@ describe("AppStore — the paired remote", () => {
 
     // An extra feed plays to phones only, and only the room's own tick ever
     // reaps one. Started with the room closed it billed until End Session.
-    it("refuses an extra language while phones are off", () => {
+    it("refuses an extra language while the phone room is closed", () => {
       store.goLive();
+      store.closeRoom();
       expect(store.applyRemoteCommand({ do: "startFeed", lang: "ko" })).toBe(
-        "phones are off — turn listeners on first",
+        "the phone room is closed — open it first",
       );
       expect(store.remoteSnapshot().startable).toEqual([]);
     });
@@ -1233,24 +1326,49 @@ describe("AppStore — the paired remote", () => {
     });
 
     // The church's tech team: re-patch from the remote when the laptop is busy.
-    it("re-patches a feed's language and output from the remote", () => {
+    it("re-patches, adds and removes feeds from the remote", () => {
       store.outputChannelCount = 4;
+      // One past the end adds.
       expect(store.applyRemoteCommand({ do: "feed", slot: 1, enabled: true, lang: "ko" })).toBeNull();
-      expect(store.applyRemoteCommand({ do: "feed", slot: 0, output: "m3" })).toBeNull();
-      expect(settings.channelSlots[1]).toMatchObject({ enabled: true, targetLanguage: "ko" });
-      expect(settings.channelSlots[0]!.output).toBe("m3");
-      expect(store.remoteSnapshot().setup?.slots[1]).toMatchObject({ enabled: true, language: "ko" });
+      expect(store.applyRemoteCommand({ do: "feed", slot: 2, enabled: true, lang: "ja" })).toBeNull();
+      expect(store.applyRemoteCommand({ do: "feed", slot: 0, output: "m3", cur: "en" })).toBeNull();
+      expect(settings.feeds.map((f) => f.targetLanguage)).toEqual(["en", "ko", "ja"]);
+      expect(settings.feeds[0]!.output).toBe("m3");
+      expect(store.remoteSnapshot().setup?.slots[2]).toMatchObject({ enabled: true, language: "ja" });
+      // Never the same language twice.
+      expect(store.applyRemoteCommand({ do: "feed", slot: 2, lang: "ko", cur: "ja" })).toBe(
+        "that language is already a feed",
+      );
+      expect(store.applyRemoteCommand({ do: "feed", slot: 3, enabled: true, lang: "en" })).toBe(
+        "that language is already a feed",
+      );
+      // Off removes — the feed it names, and only while it still speaks it, so
+      // a double tap on Remove cannot take the next feed too.
+      expect(store.applyRemoteCommand({ do: "feed", slot: 1, enabled: false })).toBe(
+        "say which language to remove",
+      );
+      expect(store.applyRemoteCommand({ do: "feed", slot: 1, enabled: false, lang: "ko" })).toBeNull();
+      expect(store.applyRemoteCommand({ do: "feed", slot: 1, enabled: false, lang: "ko" })).toBe(
+        "that feed has changed — look again and retry",
+      );
+      expect(settings.feeds.map((f) => f.targetLanguage)).toEqual(["en", "ja"]);
+      expect(store.applyRemoteCommand({ do: "feed", slot: 5, lang: "ru" })).toBe("no such feed");
+      // An edit names the language it expects there, like a removal.
+      expect(store.applyRemoteCommand({ do: "feed", slot: 1, output: "m2" })).toBe(
+        "say which feed to change",
+      );
+      expect(store.applyRemoteCommand({ do: "feed", slot: 1, output: "m2", cur: "ko" })).toBe(
+        "that feed has changed — look again and retry",
+      );
+      expect(store.applyRemoteCommand({ do: "feed", slot: 1, output: "m2", cur: "ja" })).toBeNull();
     });
 
     it("refuses setup it cannot honour, in the operator's words", () => {
       store.outputChannelCount = 2;
-      expect(store.applyRemoteCommand({ do: "feed", slot: 0, enabled: false })).toBe(
-        "feed 1 is always on",
-      );
-      expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "xx" })).toBe(
+      expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "xx", cur: "en" })).toBe(
         "this build does not speak that language",
       );
-      expect(store.applyRemoteCommand({ do: "feed", slot: 0, output: "m5" })).toBe(
+      expect(store.applyRemoteCommand({ do: "feed", slot: 0, output: "m5", cur: "en" })).toBe(
         "the output device has no such channel",
       );
       expect(store.applyRemoteCommand({ do: "inputDevice", id: "gone" })).toBe(
@@ -1263,10 +1381,10 @@ describe("AppStore — the paired remote", () => {
 
     it("refuses setup while live, as the console's own Settings does", () => {
       store.goLive();
-      expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru" })).toBe(
+      expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru", cur: "en" })).toBe(
         "end the session first — setup applies at the next Go Live",
       );
-      expect(settings.channelSlots[0]!.targetLanguage).toBe("en");
+      expect(settings.feeds[0]!.targetLanguage).toBe("en");
       // Refresh too: it re-opens the devices the service is running on.
       expect(store.applyRemoteCommand({ do: "refreshDevices" })).toBe(
         "end the session first — setup applies at the next Go Live",
@@ -1276,13 +1394,13 @@ describe("AppStore — the paired remote", () => {
     it("holds further setup until a device change has finished re-counting channels", async () => {
       expect(store.applyRemoteCommand({ do: "refreshDevices" })).toBeNull();
       // Checked against the previous device's channels otherwise.
-      expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru" })).toBe(
+      expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru", cur: "en" })).toBe(
         "the console is still checking the last change — try again in a moment",
       );
       await vi.waitFor(() =>
-        expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru" })).toBeNull(),
+        expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru", cur: "en" })).toBeNull(),
       );
-      expect(settings.channelSlots[0]!.targetLanguage).toBe("ru");
+      expect(settings.feeds[0]!.targetLanguage).toBe("ru");
     });
 
     it("does not go live from the remote on a device still being counted, and never waits for good", () => {
@@ -1297,7 +1415,7 @@ describe("AppStore — the paired remote", () => {
           "the console is still checking its audio devices — try again in a moment",
         );
         vi.advanceTimersByTime(10_001);
-        expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru" })).toBeNull();
+        expect(store.applyRemoteCommand({ do: "feed", slot: 0, lang: "ru", cur: "en" })).toBeNull();
       } finally {
         vi.useRealTimers();
       }
@@ -1408,17 +1526,26 @@ describe("AppStore — the paired remote", () => {
   });
 
   describe("remote control lifecycle", () => {
-    it("stays off until the church turns it on", () => {
+    it("is always on, with nothing to turn on first", () => {
+      // The switch went 2026-12-11: the pairing key is what keeps a device out.
+      settings.remoteEnabled = false;
+      expect(settings.remoteEnabled).toBe(true);
       store.startRemote();
-      expect(store.remoteRoom).toBeNull();
+      expect(store.remoteRoom).toBe(settings.remoteRoom);
       expect(store.remoteCount).toBe(0);
+      store.stopRemote();
+    });
+
+    it("forgets that a device paired when the devices are unpaired", () => {
+      settings.remotePaired = true;
+      store.unpairRemotes();
+      expect(settings.remotePaired).toBe(false);
     });
 
     it("opens a control room of its own, not the listener room", () => {
       // The decision the whole design follows from: the first thing a remote
       // has to be able to do is go live, and the listener room does not exist
       // until the console already is.
-      settings.remoteEnabled = true;
       store.startRemote();
       expect(store.remoteRoom).toBe(settings.remoteRoom);
       expect(store.listenerRoom).toBeNull();
@@ -1448,7 +1575,6 @@ describe("AppStore — the paired remote", () => {
         } as unknown as Response;
       });
       const remoteSettings = new Settings(fakeStorage());
-      remoteSettings.remoteEnabled = true;
       const firstRoom = remoteSettings.remoteRoom;
       const firstKey = remoteSettings.remoteKey;
       const remoteStore = new AppStore({
@@ -1469,7 +1595,6 @@ describe("AppStore — the paired remote", () => {
     });
 
     it("unpairing rotates the key and writes it in the log", () => {
-      settings.remoteEnabled = true;
       store.startRemote();
       const before = settings.remoteKey;
       store.unpairRemotes();
@@ -1478,8 +1603,88 @@ describe("AppStore — the paired remote", () => {
       store.stopRemote();
     });
 
+    it("waits for the sign-in before opening the control room, then opens it", async () => {
+      // Found 2026-12-11: on a deployment with accounts the room was opened at
+      // boot while the sign-in was still loading, its first request carried no
+      // token, the server said "signed out", the room stopped itself — and
+      // nothing opened it again once the sign-in arrived.
+      const actions: string[] = [];
+      const signal = new SignalClient("/api/signal", async (_url, init) => {
+        actions.push((JSON.parse(String(init?.body)) as { action: string }).action);
+        return { ok: true, status: 200, json: async () => ({ offers: [] }) } as unknown as Response;
+      });
+      const storage = fakeStorage();
+      const remoteSettings = new Settings(storage);
+      const account = new Account({ storage, client: null });
+      account.state = { kind: "loading" };
+      const remoteStore = new AppStore({
+        settings: remoteSettings,
+        audioElement: document.createElement("audio"),
+        signal,
+        account,
+        createRouter: silentRouter,
+      });
+      remoteStore.startRemote();
+      expect(remoteStore.remoteRoom).toBeNull();
+      expect(actions).toEqual([]);
+
+      account.state = { kind: "signed-in", church: { id: "c1", name: "Grace" }, email: "a@b.c" };
+      account.onChange?.();
+      expect(remoteStore.remoteRoom).toBe(remoteSettings.remoteRoom);
+      await vi.waitFor(() => expect(actions).toContain("claim-room"));
+
+      // A token refresh is an account change too, and must not open a second
+      // room or restart the first.
+      const room = remoteStore.remoteRoom;
+      account.onChange?.();
+      expect(remoteStore.remoteRoom).toBe(room);
+      remoteStore.stopRemote();
+    });
+
+    it("opens the room again on a later sign-in after the server refused it", async () => {
+      let refuse = true;
+      let claims = 0;
+      const signal = new SignalClient("/api/signal", async (_url, init) => {
+        const body = JSON.parse(String(init?.body)) as { action: string };
+        if (body.action === "claim-room") {
+          claims += 1;
+          if (refuse) {
+            return {
+              ok: false,
+              status: 401,
+              headers: new Headers(),
+              json: async () => ({ error: "not_signed_in" }),
+            } as unknown as Response;
+          }
+        }
+        return { ok: true, status: 200, json: async () => ({ offers: [] }) } as unknown as Response;
+      });
+      const storage = fakeStorage();
+      const remoteSettings = new Settings(storage);
+      const account = new Account({ storage, client: null });
+      account.state = { kind: "signed-in", church: { id: "c1", name: "Grace" }, email: "a@b.c" };
+      const remoteStore = new AppStore({
+        settings: remoteSettings,
+        audioElement: document.createElement("audio"),
+        signal,
+        account,
+        createRouter: silentRouter,
+      });
+      remoteStore.startRemote();
+      await vi.waitFor(() => expect(remoteStore.remoteRoom).toBeNull());
+      expect(claims).toBe(1);
+
+      account.state = { kind: "signed-out" };
+      account.onChange?.();
+      refuse = false;
+      account.state = { kind: "signed-in", church: { id: "c1", name: "Grace" }, email: "a@b.c" };
+      account.onChange?.();
+      expect(remoteStore.remoteRoom).toBe(remoteSettings.remoteRoom);
+      await vi.waitFor(() => expect(claims).toBe(2));
+      remoteStore.stopRemote();
+    });
+
     it("is safe to start twice and stop twice", () => {
-      settings.remoteEnabled = true;
       store.startRemote();
       store.startRemote();
       store.stopRemote();
@@ -1511,6 +1716,7 @@ describe("AppStore — the stored event log", () => {
     const channel = new FakeChannel();
     let ticks = 1000;
     const store = new AppStore({
+      signal: offlineSignal(),
       settings,
       account,
       audioElement: document.createElement("audio"),
@@ -1679,7 +1885,12 @@ describe("AppStore — the stored event log", () => {
       sent.push(...batch);
       return "stored";
     };
-    const reloaded = new AppStore({ settings, account, audioElement: document.createElement("audio") });
+    const reloaded = new AppStore({
+      signal: offlineSignal(),
+      settings,
+      account,
+      audioElement: document.createElement("audio"),
+    });
     account.state = { kind: "signed-in", church: { id: "c1", name: "Example Church" }, email: "operator@example.org" };
     account.onChange?.();
     await settled();
