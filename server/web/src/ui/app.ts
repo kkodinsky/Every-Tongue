@@ -142,9 +142,13 @@ class App {
     });
     // A session started from the remote, while the panel sat open at the
     // desk, must not leave the Live screen inert behind it: nobody at the
-    // desk may be there to click it away.
+    // desk may be there to click it away. Only at the moment the session
+    // opens: an operator who opens the notes mid-service keeps them.
+    let wasOpen = this.store.sessionOpen;
     this.store.subscribe(() => {
-      if (this.store.sessionOpen) this.closeNotes?.();
+      const open = this.store.sessionOpen;
+      if (open && !wasOpen) this.closeNotes?.();
+      wasOpen = open;
     });
     this.maybeAutoShowNotes();
     // Devices are what the Setup checklist reports on, so they load as soon as
