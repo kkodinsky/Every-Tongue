@@ -1,848 +1,1686 @@
 <!doctype html>
-<!--
-THESIS: the product sells itself by being seen working — and what's working
-is language, alive. "The Living Word", Ember temperature (2026-08-11).
-OWN-WORLD: the threshold. Warm sanctuary paper on the light side (copy,
-Piazzolla headlines), the lamplit console on the dark side, and a real
-demonstration becoming other languages across the seam. The live
-state is candlelight (gold lamp), the accent is flame; spoken language is
-serif, UI is Golos Text, telemetry is JetBrains Mono.
-STORY: an event's AV lead (a conference, an all-hands, a church) watches one
-speaker become three languages in real time, believes it because nothing on the page decorates or invents,
-and writes to us.
-FIRST VIEWPORT: paper masthead; a serif headline at poster scale beside the
-running console — ON AIR lamp, ticking tabular clock, typing trilingual
-captions from a short demonstration, labeled Demo.
--->
-
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Every Tongue — live translation for conferences, events and churches</title>
+    <title>Every Tongue: live translation for churches, conferences and events</title>
     <meta
       name="description"
-      content="Real-time speech translation for any live event, run from your own sound desk: translated audio on your house channels and on every listener's phone, in their own language."
+      content="Real-time speech translation run from your own sound desk: translated audio on your house channels and on every listener's phone, in their own language."
     />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <meta name="theme-color" content="#fbf7ee" />
+    <meta name="theme-color" content="#0a0b0d" />
     <link rel="stylesheet" href="/fonts/fonts.css" />
+    <script>document.documentElement.classList.add("js");</script>
     <style>
-      /* The Living Word, Ember temperature. The landing page is the
-         threshold: warm sanctuary paper on the light side, the lamplit
-         console on the dark side, and the product carrying language across
-         the seam. Spoken language is Piazzolla; prose and UI are Golos Text;
-         JetBrains Mono is telemetry only. Nothing here is a stock photo —
-         the hero object is the console itself, running a short demonstration. */
+      /* Every Tongue landing — 2026-12-13.
+         Sleek, technical dark instrument aesthetic in the console's world:
+         neutral graphite ground, architectural hairlines, specular top edges,
+         Golos Text for crisp product typography, JetBrains Mono for telemetry,
+         and Piazzolla exclusively for spoken language. Signal colors carry
+         meaning only: --lamp (#ffc875) strictly for live state, --flame-strong
+         (#c9451f) for primary actions, --flame (#e4572e) for the ember caret
+         and focus rings, --danger (#e0654e / #bb342f) for silence faults. */
       :root {
-        color-scheme: light;
-        --paper: #fbf7ee;
-        --paper-deep: #f3ebd9;
-        --surface: #fffdf6;
-        --ink: #201c16;
-        --muted: #7a7263;
-        /* For prose set straight on the body gradient rather than on a card.
-           --muted is the surface tone's reading ink (4.67:1 on --surface) but
-           the gradient runs darker than the surface — 4.45:1 at its top,
-           4.01:1 at --paper-deep — so bare-paper text takes a step down:
-           5.16:1 / 4.64:1 across the gradient, 5.42:1 on the surface. */
-        --muted-paper: #706858;
-        --dim: #a39a87;
-        --hairline: #e6dcc7;
-        --hairline-strong: #d5c9ae;
-
+        color-scheme: dark;
+        --bg: #0a0b0d;
+        --bg-2: #0e1013;
+        --card: #121417;
+        --card-2: #181b1f;
+        --well: #060708;
+        --phone-bg: #121317;
+        --phone-card: #1a1c20;
+        --line: rgba(255, 255, 255, 0.08);
+        --line-2: rgba(255, 255, 255, 0.14);
+        --line-3: rgba(255, 255, 255, 0.24);
+        --ink: #f0efe9;
+        --ink-2: #d2cfc7;
+        --muted: #a4a198;
+        --dim-text: #8f8c83;
+        --dim-rule: #66635c;
         --flame: #e4572e;
-        /* Filled buttons carrying white text take a deeper flame: the accent
-           itself is 3.68:1 under white. Rings and rules keep the bright hue. */
         --flame-strong: #c9451f;
+        --flame-hover: #b73a16;
         --lamp: #ffc875;
         --lamp-ink: #2a1d07;
-
-        /* The dark half: the console's own world — neutral graphite, so the
-           candlelight (lamp, clock glow) is the only warm thing on it. */
-        --booth: #0e0f11;
-        --booth-panel: #16181b;
-        --booth-hairline: #262a2f;
-        --booth-ink: #f0efe9;
-        --booth-muted: #97948b;
-        --booth-dim: #686459;
-
-        --radius: 12px;
-        --radius-lg: 18px;
-
+        --warn: #f0b429;
+        --danger: #e0654e;
+        --danger-fill: #bb342f;
+        --radius: 14px;
+        --sans: "Golos Text", ui-sans-serif, system-ui, sans-serif;
         --serif: "Piazzolla", Georgia, serif;
-        --sans: "Golos Text", system-ui, sans-serif;
-        --mono: "JetBrains Mono", ui-monospace, monospace;
-
-        --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-        --t-press: 70ms;
+        --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        --ease: cubic-bezier(0.22, 1, 0.36, 1);
+        --wrap: 1180px;
       }
 
-      * {
-        box-sizing: border-box;
-      }
-
-      html {
-        scroll-behavior: smooth;
-      }
-
+      *, *::before, *::after { box-sizing: border-box; }
+      html, body { overflow-x: clip; }
+      html { scroll-behavior: smooth; scroll-padding-top: 80px; }
       body {
         margin: 0;
-        background: linear-gradient(180deg, var(--paper) 0%, var(--paper-deep) 100%) fixed;
+        background: var(--bg);
         color: var(--ink);
-        font-family: var(--sans);
-        font-size: 16.5px;
-        line-height: 1.65;
+        font: 16px/1.6 var(--sans);
         -webkit-font-smoothing: antialiased;
       }
-
-      .rack {
-        max-width: 1080px;
-        margin: 0 auto;
-        padding: 0 24px 96px;
+      a { color: inherit; }
+      img, svg { display: block; }
+      p { margin: 0; text-wrap: pretty; }
+      h1, h2, h3 {
+        margin: 0;
+        font-weight: 600;
+        text-wrap: balance;
+        overflow-wrap: break-word;
+        min-width: 0;
       }
+      ul, ol { margin: 0; padding: 0; list-style: none; }
+      button { font: inherit; color: inherit; }
+      :focus-visible { outline: 2px solid var(--flame); outline-offset: 3px; border-radius: 6px; }
+      .wrap { width: 100%; max-width: calc(var(--wrap) + 48px); margin: 0 auto; padding: 0 24px; }
+      .hero, .section, .cta { overflow-x: clip; }
+      .skip {
+        position: absolute;
+        left: 16px;
+        top: -80px;
+        z-index: 100;
+        padding: 8px 14px;
+        background: var(--ink);
+        color: var(--bg);
+        border-radius: 8px;
+        text-decoration: none;
+        font-weight: 600;
+      }
+      .skip:focus { top: 12px; }
 
-      a {
+      /* Buttons */
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-height: 44px;
+        padding: 0 20px;
+        border-radius: 10px;
+        font: 600 15px/1 var(--sans);
+        text-decoration: none;
+        white-space: nowrap;
+        border: 1px solid transparent;
+        transition: background-color 160ms var(--ease), border-color 160ms var(--ease), transform 70ms var(--ease);
+        cursor: pointer;
+      }
+      .btn:active { transform: scale(0.98); }
+      .btn-primary {
+        background: var(--flame-strong);
+        color: #fff;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 10px 28px -10px rgba(228, 87, 46, 0.6);
+      }
+      .btn-primary:hover { background: var(--flame-hover); transform: translateY(-1px); }
+      .btn-ghost {
         color: var(--ink);
+        background: rgba(255, 255, 255, 0.04);
+        border-color: var(--line-2);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+      }
+      .btn-ghost:hover { background: rgba(255, 255, 255, 0.08); border-color: var(--line-3); }
+      .btn svg { width: 16px; height: 16px; flex: none; }
+
+      /* Nav */
+      .nav {
+        position: sticky;
+        top: 0;
+        z-index: 50;
+        transition: background-color 200ms var(--ease), border-color 200ms var(--ease);
+        border-bottom: 1px solid transparent;
+      }
+      .nav-progress {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: -1px;
+        height: 1.5px;
+        transform-origin: 0 50%;
+        transform: scaleX(0);
+        opacity: 0;
+        background: linear-gradient(90deg, rgba(228, 87, 46, 0.55), rgba(255, 200, 117, 0.9));
+        pointer-events: none;
+        transition: opacity 200ms var(--ease);
+      }
+      .nav.scrolled {
+        background: rgba(10, 11, 13, 0.82);
+        border-bottom-color: var(--line);
+        backdrop-filter: blur(14px) saturate(140%);
+        -webkit-backdrop-filter: blur(14px) saturate(140%);
+      }
+      .nav.scrolled .nav-progress { opacity: 1; }
+      .nav-inner { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 64px; }
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        text-decoration: none;
+        font-weight: 600;
+        font-size: 16px;
+        letter-spacing: -0.02em;
+        white-space: nowrap;
+      }
+      .brand svg { width: 18px; height: 25px; color: var(--flame); }
+      .nav-links { display: flex; align-items: center; gap: 4px; }
+      .nav-links a {
+        color: var(--muted);
+        font-size: 14px;
+        font-weight: 500;
+        text-decoration: none;
+        padding: 8px 11px;
+        border-radius: 8px;
+        white-space: nowrap;
+        transition: color 160ms var(--ease), background-color 160ms var(--ease);
+      }
+      .nav-links a:hover { color: var(--ink); background: rgba(255, 255, 255, 0.03); }
+      .nav-links a.gh { display: inline-flex; align-items: center; gap: 6px; }
+      .nav-links a.gh svg { width: 15px; height: 15px; }
+      .nav-links .nav-console {
+        display: inline-flex;
+        align-items: center;
+        min-height: 36px;
+        padding: 0 14px;
+        font-size: 14px;
+        font-weight: 600;
+        margin-left: 6px;
+        color: var(--ink);
+        background: rgba(255, 255, 255, 0.05);
+        border: 1px solid var(--line-2);
+        border-radius: 9px;
+      }
+      .nav-links .nav-console:hover { background: rgba(255, 255, 255, 0.09); border-color: var(--line-3); }
+
+      /* Hero — spacious studio framing with the glowing stage peeking into the fold */
+      .hero { position: relative; padding: clamp(64px, 8.5vh, 96px) 0 0; text-align: center; isolation: isolate; }
+      .hero-wave {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 120px;
+        height: 260px;
+        z-index: -1;
+        pointer-events: none;
+        overflow: hidden;
+        mask-image: radial-gradient(76% 62% at 50% 50%, #000 35%, transparent 100%);
+        -webkit-mask-image: radial-gradient(76% 62% at 50% 50%, #000 35%, transparent 100%);
+      }
+      .hero-wave svg {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 200%;
+        height: 100%;
+        will-change: transform;
+      }
+      .hero-wave .w1 { animation: wave-drift 22s linear infinite; }
+      .hero-wave .w2 { animation: wave-drift 16s linear infinite reverse; }
+      .hero-wave .w3 { animation: wave-drift 26s linear infinite; }
+      @keyframes wave-drift {
+        from { transform: translate3d(0, 0, 0); }
+        to { transform: translate3d(-50%, 0, 0); }
+      }
+      .hero-glow {
+        position: absolute;
+        left: 50%;
+        top: 460px;
+        width: min(1240px, 120vw);
+        height: 680px;
+        transform: translateX(-50%);
+        z-index: -1;
+        pointer-events: none;
+        background: radial-gradient(52% 48% at 50% 50%, rgba(228, 87, 46, 0.16), rgba(228, 87, 46, 0.045) 48%, transparent 72%);
       }
 
-      .mono {
-        font-family: var(--mono);
-        font-variant-numeric: tabular-nums;
-      }
+      /* Hero entrance choreography */
+      html.js .hero-in { animation: hero-rise 560ms var(--ease) var(--hd, 0ms) both; }
+      @keyframes hero-rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
 
-      .microlabel {
-        font: 500 11.5px/1.4 var(--sans);
-        letter-spacing: 0.09em;
-        text-transform: uppercase;
+      h1 {
+        margin: 18px auto 14px;
+        max-width: 13.5ch;
+        font-size: clamp(38px, 5.6vw, 76px);
+        line-height: 0.99;
+        letter-spacing: -0.044em;
+      }
+      .lede {
+        max-width: 580px;
+        margin: 0 auto;
+        font-size: clamp(16px, 1.45vw, 18.5px);
+        line-height: 1.52;
         color: var(--muted);
       }
+      .actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+      .sublinks { margin-top: 14px; font-size: 14px; color: var(--dim-text); }
+      .sublinks a { color: var(--ink-2); text-underline-offset: 3px; text-decoration-color: var(--line-3); }
+      .sublinks a:hover { text-decoration-color: var(--flame); }
 
-      /* MARK: Masthead */
+      /* Hero Interactive Stage: ET-1 Console + Synced Listener Phone */
+      .stage { position: relative; margin: clamp(44px, 6.2vh, 68px) auto 0; width: min(1180px, calc(100% - 32px)); perspective: 1800px; }
+      .stage-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 272px;
+        gap: 16px;
+        align-items: stretch;
+        text-align: left;
+        transform-origin: 50% 0%;
+        will-change: transform;
+      }
+      .frame, .app, .phone-frame, .phone-screen, .tile, .card, .node, .viz, .glos-list, .kv-row { min-width: 0; }
+      .glos-list div, .term, .kv-row b { overflow-wrap: anywhere; }
 
-      .masthead {
+      .frame {
+        position: relative;
+        margin: 0;
+        padding: 5px;
+        border-radius: 17px;
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.04) 38%, rgba(255, 255, 255, 0.02));
+        box-shadow: 0 40px 100px -30px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.04);
+        display: flex;
+        flex-direction: column;
+      }
+
+      .app {
+        background: var(--bg-2);
+        border: 1px solid var(--line);
+        border-radius: 13px;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+      }
+      .app-top {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 16px;
         flex-wrap: wrap;
-        padding: 22px 0 0;
+        gap: 10px 14px;
+        min-height: 48px;
+        padding: 8px 16px;
+        border-bottom: 1px solid var(--line);
+        background: rgba(255, 255, 255, 0.015);
       }
-
-      .masthead-nav {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        flex-wrap: wrap;
-      }
-
-      .masthead a.nav-listen {
-        font: 500 13.5px/1 var(--sans);
-        color: var(--muted-paper);
-        text-decoration: none;
+      .app-top .mast {
         display: inline-flex;
         align-items: center;
-        min-height: 44px;
-        padding: 10px 12px;
-        transition: color 140ms var(--ease-out);
+        gap: 8px;
+        font: 600 11px/1 var(--mono);
+        letter-spacing: 0.12em;
+        color: var(--dim-text);
+        text-transform: uppercase;
+        white-space: nowrap;
       }
-
-      .masthead a.nav-listen:hover {
-        color: var(--ink);
-      }
-
-      .masthead a.nav-console {
-        font: 500 13.5px/1 var(--sans);
-        color: var(--ink);
-        text-decoration: none;
-        display: inline-flex;
-        align-items: center;
-        min-height: 44px;
-        border: 1.5px solid var(--hairline-strong);
-        border-radius: 999px;
-        padding: 10px 18px;
-        transition:
-          border-color 140ms var(--ease-out),
-          color 140ms var(--ease-out);
-      }
-
-      .masthead a.nav-console:hover {
-        border-color: var(--ink);
-      }
-
-      .masthead a:focus-visible,
-      .listen-entry a:focus-visible,
-      .button:focus-visible {
-        outline: 2.5px solid var(--flame);
-        outline-offset: 2px;
-      }
-
-      .listen-entry {
-        font-size: 14.5px;
-        color: var(--muted-paper);
-        margin: 12px 0 0;
-      }
-
-      .listen-entry a {
-        color: var(--ink);
-        font-weight: 500;
-        display: inline-flex;
-        align-items: center;
-        min-height: 44px;
-        text-underline-offset: 3px;
-        transition: color 140ms var(--ease-out);
-      }
-
-      .listen-entry a:hover {
-        color: var(--flame-strong);
-      }
-
-      /* MARK: Hero — the threshold */
-
-      .hero {
-        display: grid;
-        grid-template-columns: 5fr 6fr;
-        gap: 40px;
-        align-items: center;
-        margin-top: 64px;
-      }
-
-      .hero-copy > .microlabel {
-        color: #a3491f;
-      }
-
-      h1 {
-        font: 700 clamp(40px, 5.6vw, 62px)/1.04 var(--serif);
-        font-optical-sizing: auto;
-        letter-spacing: -0.018em;
-        margin: 18px 0 20px;
-      }
-
-      .lede {
-        font-size: 17px;
-        line-height: 1.65;
-        color: var(--muted-paper);
-        margin: 0 0 30px;
-      }
-
-      .lede b {
-        color: var(--ink);
+      .app-top .mast b {
         font-weight: 600;
+        color: var(--ink-2);
+        border: 1px solid var(--line-2);
+        background: var(--card);
+        border-radius: 4px;
+        padding: 3px 6px;
+        letter-spacing: 0.08em;
+      }
+      .app-top .mast .spec-hz {
+        color: var(--dim-text);
+        letter-spacing: 0.06em;
+        font-weight: 400;
       }
 
-      /* MARK: The demo console (the dark half) */
-
-      .console {
-        background: linear-gradient(180deg, #1b1e21 0%, var(--booth) 70%);
-        border: 1px solid var(--booth-hairline);
-        border-radius: var(--radius-lg);
-        overflow: hidden;
-        color: var(--booth-ink);
-        box-shadow:
-          0 2px 6px rgba(32, 28, 22, 0.14),
-          0 32px 80px rgba(32, 28, 22, 0.28);
+      .pair-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+      .pair-btn {
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--muted);
+        font: 600 11px/1 var(--mono);
+        letter-spacing: 0.06em;
+        padding: 6px 10px;
+        border-radius: 999px;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: color 140ms var(--ease), background-color 140ms var(--ease), border-color 140ms var(--ease);
       }
+      .pair-btn:hover { color: var(--ink); background: rgba(255, 255, 255, 0.04); }
+      .pair-btn.is-active {
+        color: var(--ink);
+        background: var(--card-2);
+        border-color: var(--line-2);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      }
+      html:not(.js) .pair-tabs { display: none; }
 
-      .statusband {
+      .app-top .right { display: flex; align-items: center; gap: 8px; }
+      .demo-label {
+        font: 500 10.5px/1 var(--mono);
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--dim-text);
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        padding: 5px 7px;
+      }
+      .toggle {
+        display: inline-grid;
+        min-height: 28px;
+        padding: 0 12px;
+        border-radius: 999px;
+        border: 1px solid var(--line-2);
+        background: rgba(255, 255, 255, 0.03);
+        color: var(--ink-2);
+        font: 500 12px/1 var(--sans);
+        cursor: pointer;
+        transition: border-color 150ms var(--ease), background-color 150ms var(--ease);
+      }
+      .toggle:hover { border-color: var(--line-3); background: rgba(255, 255, 255, 0.06); }
+      .toggle > span { grid-area: 1 / 1; align-self: center; }
+      .toggle .when-held, .toggle.is-held .when-running { visibility: hidden; }
+      .toggle.is-held .when-held { visibility: visible; }
+      html:not(.js) .toggle { display: none; }
+
+      /* Console Status Band */
+      .band {
         display: flex;
         align-items: center;
-        gap: 20px;
+        gap: 18px;
         flex-wrap: wrap;
-        padding: 18px 22px;
-        border-bottom: 1px solid var(--booth-hairline);
+        padding: 15px 20px;
+        border-bottom: 1px solid var(--line);
+        background: var(--card);
       }
-
-      /* The lamp: live is candlelight, never broadcast green. */
       .tally {
-        font: 600 12px/1 var(--sans);
+        font: 600 11.5px/1 var(--sans);
         letter-spacing: 0.09em;
         text-transform: uppercase;
-        padding: 9px 14px;
+        padding: 9px 12px;
         border-radius: 6px;
         background: var(--lamp);
         color: var(--lamp-ink);
-        box-shadow:
-          0 0 22px rgba(255, 200, 117, 0.3),
-          0 0 3px rgba(255, 200, 117, 0.55);
+        box-shadow: 0 0 22px rgba(255, 200, 117, 0.28), 0 0 3px rgba(255, 200, 117, 0.6);
         white-space: nowrap;
       }
-
-      .elapsed {
-        font: 600 30px/1 var(--mono);
+      .clock {
+        font: 600 36px/1 var(--mono);
         font-variant-numeric: tabular-nums;
         letter-spacing: -0.02em;
-        text-shadow: 0 0 16px rgba(255, 220, 170, 0.3);
+        text-shadow: 0 0 18px rgba(255, 220, 170, 0.28);
       }
-
-      .routes {
-        font: 400 11px/1.55 var(--mono);
-        color: var(--booth-dim);
+      .health { flex: 1 1 220px; min-width: 0; }
+      .health p { font-size: 16px; font-weight: 500; line-height: 1.3; color: var(--ink); }
+      .health small { display: block; margin-top: 3px; font: 400 11.5px/1.45 var(--mono); color: var(--dim-text); }
+      .transport-deco { display: flex; align-items: center; gap: 6px; flex: none; }
+      .tbtn {
+        font: 500 11.5px/1 var(--sans);
+        padding: 7px 11px;
+        border-radius: 6px;
+        border: 1px solid var(--line-2);
+        background: rgba(255, 255, 255, 0.02);
+        color: var(--muted);
+        white-space: nowrap;
       }
+      .tbtn.end { border-color: rgba(224, 101, 78, 0.4); color: var(--danger); }
 
-      .routes b {
-        color: var(--booth-muted);
-        font-weight: 400;
+      /* Console Body: Loom + Rail */
+      .app-body {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 264px;
+        flex: 1;
       }
-
-      .demo-note {
-        margin-left: auto;
-        color: var(--booth-dim);
-      }
-
-      /* The captions: the words are the product. Serif, alive. */
-      .captions {
-        padding: 20px 22px 22px;
+      .loom {
+        background: var(--well);
+        padding: 20px 22px 16px;
         display: flex;
         flex-direction: column;
         gap: 16px;
-        min-height: 240px;
       }
-
-      .cap-row .tag {
+      .cap .tag {
         display: block;
-        font: 600 9.5px/1 var(--mono);
-        letter-spacing: 0.14em;
+        margin-bottom: 5px;
+        font: 600 10px/1 var(--mono);
+        letter-spacing: 0.13em;
         text-transform: uppercase;
-        color: var(--booth-dim);
-        margin-bottom: 6px;
+        color: var(--dim-text);
       }
-
-      .cap-row .text {
-        font: 500 19px/1.5 var(--serif);
-        font-optical-sizing: auto;
-        color: var(--booth-ink);
-        min-height: 1.5em;
+      .cap .text {
         display: block;
-      }
-
-      .cap-row.render .text {
-        font-weight: 400;
+        font: 400 clamp(17px, 1.65vw, 21px)/1.38 var(--serif);
+        font-optical-sizing: auto;
         color: #d8d0bf;
       }
-
-      /* MARK: CTAs — the primary is a lit flame. */
-
-      .actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 12px;
-      }
-
-      .button {
+      .cap.source .text { color: var(--ink); font-weight: 500; }
+      .open::after {
+        content: "";
         display: inline-block;
-        font: 600 15px/1 var(--sans);
-        letter-spacing: 0.01em;
-        text-decoration: none;
-        text-align: center;
-        padding: 16px 26px;
-        border-radius: var(--radius);
-        touch-action: manipulation;
-        -webkit-tap-highlight-color: transparent;
-        transition:
-          border-color 140ms var(--ease-out),
-          background-color 140ms var(--ease-out),
-          color 140ms var(--ease-out),
-          transform 180ms var(--ease-out);
+        width: 3px;
+        height: 0.95em;
+        margin-left: 4px;
+        vertical-align: -0.12em;
+        border-radius: 2px;
+        background: var(--flame);
+        box-shadow: 0 0 10px rgba(228, 87, 46, 0.85);
+        animation: caret-breathe 1.1s var(--ease) infinite;
       }
+      @keyframes caret-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 
-      .button:active {
-        transform: scale(0.98);
-        transition-duration: var(--t-press);
-      }
-
-      .button.primary {
-        background: var(--flame-strong);
-        border: 1.5px solid var(--flame-strong);
-        color: #fff;
-        flex: 1 1 220px;
-        box-shadow:
-          0 2px 6px rgba(228, 87, 46, 0.25),
-          0 12px 30px rgba(228, 87, 46, 0.22);
-      }
-
-      .button.primary:hover {
-        background: #b73a16;
-      }
-
-      .button.quiet {
-        color: var(--ink);
-        border: 1.5px solid var(--hairline-strong);
-        background: transparent;
-      }
-
-      .button.quiet:hover {
-        border-color: var(--ink);
-      }
-
-      /* MARK: Sections */
-
-      section {
-        margin-top: 110px;
-      }
-
-      section > .microlabel {
+      .loom-log {
+        margin-top: auto;
+        padding-top: 12px;
+        border-top: 1px solid rgba(255, 255, 255, 0.06);
         display: flex;
         align-items: center;
-        gap: 14px;
-        margin-bottom: 14px;
+        gap: 10px;
+        flex-wrap: wrap;
+        font: 400 11px/1.4 var(--mono);
+        color: var(--dim-text);
       }
+      .loom-log .log-ts { color: var(--muted); font-variant-numeric: tabular-nums; }
+      .loom-log .log-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--lamp); flex: none; }
 
-      section > .microlabel::after {
-        content: "";
-        flex: 1;
-        height: 1px;
-        background: var(--hairline);
-      }
-
-      h2 {
-        font: 600 clamp(28px, 3.4vw, 38px)/1.12 var(--serif);
-        font-optical-sizing: auto;
-        letter-spacing: -0.014em;
-        margin: 0 0 14px;
-        max-width: 640px;
-      }
-
-      .body {
-        max-width: 620px;
-        color: var(--muted-paper);
-        margin: 0 0 30px;
-      }
-
-      /* MARK: Route table */
-
-      /* The route IS the console's signal path — the same in / engine / out
-         the operator reads on the Live rail. Describing it on paper cards told
-         a visitor about the instrument in a language the instrument does not
-         speak, and left the dark world a one-off in the hero. Here the section
-         is the instrument: booth panel, silkscreen keys, hairline divisions. */
-      .routetable {
-        border: 1px solid var(--booth-hairline);
-        border-radius: var(--radius-lg);
-        background: linear-gradient(180deg, #1b1e21 0%, var(--booth) 60%);
-        color: var(--booth-ink);
-        overflow: hidden;
-        box-shadow:
-          inset 0 1px 0 rgba(255, 255, 255, 0.05),
-          0 2px 6px rgba(32, 28, 22, 0.14),
-          0 24px 60px rgba(32, 28, 22, 0.22);
-      }
-
-      .routetable .r {
+      .rail {
+        border-left: 1px solid var(--line);
+        padding: 18px;
         display: grid;
-        grid-template-columns: 150px 1fr;
+        align-content: start;
         gap: 18px;
-        padding: 20px 24px;
+        background: var(--bg-2);
       }
-
-      .routetable .r + .r {
-        border-top: 1px solid var(--booth-hairline);
-      }
-
-      .routetable .k {
-        font: 600 11px/1.6 var(--mono);
-        letter-spacing: 0.1em;
-        text-transform: uppercase;
-        color: var(--booth-dim);
-      }
-
-      .routetable .v {
-        font-weight: 600;
-      }
-
-      .routetable .v small {
+      .stamp-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+      .stamp {
         display: block;
-        font-size: 14.5px;
-        font-weight: 400;
-        color: var(--booth-muted);
-        margin-top: 3px;
-        line-height: 1.6;
+        font: 600 10px/1 var(--mono);
+        letter-spacing: 0.13em;
+        text-transform: uppercase;
+        color: var(--dim-text);
       }
-
-      /* MARK: Evidence + language tiles */
-
-      .evidence {
+      .db-readout { font: 500 10.5px/1 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+      .meter { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 3px; height: 10px; }
+      .meter i { border-radius: 1px; background: #1c1f23; transition: background-color 80ms linear; }
+      .meter i.lit { background: var(--lamp); }
+      .meter i.lit.hot { background: var(--warn); }
+      .meter i.lit.peak { background: var(--danger); }
+      .ruler { display: flex; justify-content: space-between; margin-top: 5px; font: 400 9px/1 var(--mono); color: var(--dim-rule); }
+      .feed {
         display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        border: 1px solid var(--hairline);
-        border-radius: var(--radius-lg);
-        background: var(--surface);
-        overflow: hidden;
-        box-shadow: 0 12px 32px rgba(32, 28, 22, 0.06);
+        grid-template-columns: 1fr auto;
+        gap: 7px 10px;
+        align-items: center;
+        padding: 9px 11px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--card);
+        font-size: 13px;
+        font-weight: 500;
       }
-
-      .evidence .tile + .tile {
-        border-left: 1px solid var(--hairline);
-      }
-
-      .tile {
-        padding: 24px;
-      }
-
-      .tile h3 {
-        font: 600 19px/1.3 var(--serif);
-        margin: 10px 0 8px;
-      }
-
-      .tile p {
-        font-size: 14.5px;
-        line-height: 1.65;
-        color: var(--muted);
-        margin: 0;
-      }
-
-      .state {
+      .feed + .feed { margin-top: 6px; }
+      .feed .st {
         display: inline-flex;
         align-items: center;
-        gap: 7px;
-        font: 600 11px/1 var(--sans);
-        letter-spacing: 0.08em;
+        gap: 5px;
+        font: 600 10px/1 var(--mono);
+        letter-spacing: 0.09em;
         text-transform: uppercase;
+        color: var(--lamp);
       }
-
-      .state.ok {
-        color: #8a5a10;
-      }
-
-      .state .dot {
-        width: 7px;
-        height: 7px;
+      .feed .st::before {
+        content: "";
+        width: 5px;
+        height: 5px;
         border-radius: 50%;
         background: var(--lamp);
-        box-shadow: 0 0 8px rgba(255, 200, 117, 0.8);
+        box-shadow: 0 0 8px rgba(255, 200, 117, 0.85);
       }
+      .trace {
+        grid-column: 1 / -1;
+        display: grid;
+        grid-template-columns: repeat(32, minmax(0, 1fr));
+        gap: 2px;
+        align-items: end;
+        height: 14px;
+      }
+      .trace i { background: rgba(255, 200, 117, 0.72); border-radius: 1px; transition: height 180ms var(--ease); }
+      .trace i.low { background: rgba(255, 200, 117, 0.22); }
+      .listeners { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+      .listeners b { font: 600 26px/1 var(--mono); font-variant-numeric: tabular-nums; }
+      .listeners .code { font: 600 14px/1 var(--mono); letter-spacing: 0.14em; color: var(--lamp); }
+      .listeners small { display: block; margin-top: 3px; color: var(--dim-text); font-size: 11.5px; }
 
-      .langs {
+      /* Docked Listener Phone in Hero */
+      .phone-frame {
+        padding: 6px;
+        border-radius: 26px;
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.04) 45%, rgba(255, 255, 255, 0.02));
+        box-shadow: 0 40px 90px -28px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.04);
+        display: flex;
+        flex-direction: column;
+      }
+      .phone-screen {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 14px 15px;
+        border-radius: 20px;
+        border: 1px solid var(--line);
+        background: linear-gradient(180deg, var(--phone-bg), #0c0d10);
+      }
+      .phone-url {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font: 500 10px/1 var(--mono);
+        color: var(--dim-text);
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--line);
+      }
+      .phone-url .pill-url {
+        padding: 4px 8px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid var(--line);
+        color: var(--muted);
+      }
+      .phone-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      .phone-tally {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 5px 10px;
+        border-radius: 999px;
+        background: var(--lamp);
+        color: var(--lamp-ink);
+        font: 600 10px/1 var(--sans);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+      .phone-room { font: 600 11px/1 var(--mono); letter-spacing: 0.12em; color: var(--muted); }
+      .phone-switch {
         display: grid;
         grid-template-columns: 1fr 1fr;
-        border: 1px solid var(--hairline);
-        border-radius: var(--radius-lg);
-        background: var(--surface);
-        overflow: hidden;
-        box-shadow: 0 12px 32px rgba(32, 28, 22, 0.06);
+        gap: 4px;
+        padding: 3px;
+        border-radius: 9px;
+        background: var(--well);
+        border: 1px solid var(--line);
       }
-
-      .langs .tile + .tile {
-        border-left: 1px solid var(--hairline);
-      }
-
-      .langs .list {
-        font: 500 18px/1.6 var(--serif);
-        margin: 10px 0 6px;
-      }
-
-      .langs .note {
-        font-size: 13.5px;
+      .phone-opt {
+        border: 0;
+        background: transparent;
         color: var(--muted);
-        margin: 0;
+        font: 500 12px/1.2 var(--sans);
+        padding: 6px 8px;
+        border-radius: 6px;
+        cursor: pointer;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        transition: background-color 140ms var(--ease), color 140ms var(--ease);
+      }
+      .phone-opt:hover { color: var(--ink); }
+      .phone-opt.is-active {
+        background: var(--phone-card);
+        color: var(--ink);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      }
+      html:not(.js) .phone-switch { display: none; }
+
+      .phone-title {
+        font: 500 20px/1.2 var(--serif);
+        font-optical-sizing: auto;
+        color: var(--ink);
+        margin-top: 2px;
+      }
+      .phone-cap-box {
+        flex: 1;
+        padding: 13px;
+        border-radius: 12px;
+        background: var(--phone-card);
+        border: 1px solid var(--line);
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
+        gap: 8px;
+      }
+      .phone-cap-tag { font: 600 9.5px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim-text); }
+      .phone-cap-text { font: 400 16.5px/1.42 var(--serif); font-optical-sizing: auto; color: var(--ink-2); }
+      .phone-audio {
+        margin-top: auto;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 9px 11px;
+        border-radius: 10px;
+        border: 1px solid rgba(255, 200, 117, 0.25);
+        background: rgba(255, 200, 117, 0.06);
+      }
+      .phone-audio-left { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; color: var(--lamp); }
+      .phone-audio-left svg { width: 15px; height: 15px; flex: none; }
+      .phone-waves { display: flex; align-items: flex-end; gap: 2.5px; height: 14px; }
+      .phone-waves i { width: 2.5px; height: 4px; border-radius: 1px; background: var(--lamp); opacity: 0.45; transition: height 110ms linear, opacity 110ms linear; }
+      .phone-waves.active i { opacity: 1; }
+      .phone-foot { font: 400 11px/1.3 var(--sans); color: var(--dim-text); text-align: center; }
+
+      /* Section heads — calibrated so each section sits cleanly inside a 14" viewport */
+      .section { padding: clamp(72px, 8.5vh, 96px) 0 0; }
+      .head { max-width: 780px; margin-bottom: 20px; }
+      .head h2 { font-size: clamp(28px, 3.2vw, 40px); letter-spacing: -0.036em; line-height: 1.05; }
+      .head p { margin-top: 8px; font-size: 15.5px; color: var(--muted); max-width: 68ch; }
+      .head.center { margin-left: auto; margin-right: auto; text-align: center; }
+      .head.center p { margin-left: auto; margin-right: auto; }
+
+      /* Single-shot scroll reveal */
+      html.js [data-reveal] {
+        opacity: 0;
+        transform: translateY(18px);
+        transition: opacity 520ms var(--ease) var(--stagger, 0ms), transform 580ms var(--ease) var(--stagger, 0ms);
+      }
+      html.js [data-reveal].is-in {
+        opacity: 1;
+        transform: none;
       }
 
-      /* MARK: Close */
 
-      /* The last thing before the console, so it is already the console's
-         world: click "Set up your event" from warm paper and you land on a
-         black sign-in, and that jolt is the seam a visitor feels as two
-         different products. Ending in the dark prepares the handover. */
-      .close {
-        margin-top: 120px;
-        text-align: center;
+      /* Section 2: Technical Signal Path */
+      .signal-flow {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 118px minmax(0, 1fr) 118px minmax(0, 1fr);
+        align-items: stretch;
+      }
+      .node {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 20px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        background: linear-gradient(180deg, var(--card), var(--bg-2));
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      }
+      .node-step { font: 600 10.5px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim-text); }
+      .node h3 { font-size: 18.5px; letter-spacing: -0.02em; line-height: 1.2; }
+      .node p { font-size: 14px; color: var(--muted); line-height: 1.5; }
+      .node-viz {
+        margin-top: auto;
+        padding: 11px 12px;
+        border-radius: 9px;
+        border: 1px solid var(--line);
+        background: var(--well);
+        font: 500 11.5px/1.45 var(--mono);
+        color: var(--ink-2);
+        display: grid;
+        gap: 5px;
+      }
+      .node-viz .sub-mono { color: var(--dim-text); font-size: 10.5px; font-weight: 400; }
+      .node-viz .split-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+      .node-viz .chip-tag {
+        padding: 2px 7px;
+        border-radius: 4px;
+        background: var(--card-2);
+        border: 1px solid var(--line-2);
+        font-size: 10.5px;
+        color: var(--ink);
+        white-space: nowrap;
+      }
+
+      /* Illuminated socket-to-socket patch bus */
+      .bus {
         display: flex;
         flex-direction: column;
         align-items: center;
+        justify-content: center;
         gap: 6px;
-        background: linear-gradient(180deg, #1b1e21 0%, var(--booth) 60%);
-        color: var(--booth-ink);
-        border: 1px solid var(--booth-hairline);
-        border-radius: var(--radius-lg);
-        padding: 56px 32px 48px;
-        box-shadow:
-          inset 0 1px 0 rgba(255, 255, 255, 0.05),
-          0 24px 60px rgba(32, 28, 22, 0.22);
+        padding: 0;
+        text-align: center;
+      }
+      .bus-rail {
+        width: calc(100% + 2px);
+        margin: 0 -1px;
+        display: flex;
+        align-items: center;
+        gap: 0;
+      }
+      .bus .port {
+        width: 7px;
+        height: 7px;
+        flex: none;
+        border-radius: 50%;
+        background: var(--card-2);
+        border: 1.5px solid var(--line-3);
+        box-shadow: 0 0 0 2px var(--bg);
+        position: relative;
+      }
+      .bus .port::after {
+        content: "";
+        position: absolute;
+        inset: 1.5px;
+        border-radius: 50%;
+        background: rgba(255, 200, 117, 0.72);
+      }
+      .bus svg { flex: 1; height: 20px; overflow: visible; min-width: 0; }
+      .bus-pulse {
+        filter: drop-shadow(0 0 5px rgba(255, 200, 117, 0.7));
+        animation: bus-flow 2.1s linear infinite;
+      }
+      .bus-2 .bus-pulse { animation-delay: 0.9s; }
+      @keyframes bus-flow { from { stroke-dashoffset: 112; } to { stroke-dashoffset: 0; } }
+      .bus-pill {
+        display: inline-block;
+        padding: 4px 9px;
+        border-radius: 999px;
+        background: #0c0e11;
+        border: 1px solid var(--line-2);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+        font: 500 9.5px/1 var(--mono);
+        color: var(--ink-2);
+        letter-spacing: 0.04em;
+        white-space: nowrap;
       }
 
-      .close .microlabel {
-        color: var(--booth-dim);
+
+      /* Section 3: every listener language, as a compact list */
+      .lang-preview {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 16px 24px;
+        padding: 16px 22px;
+        margin-bottom: 12px;
+        border: 1px solid var(--line-2);
+        border-radius: var(--radius);
+        background: linear-gradient(180deg, var(--card-2), var(--card));
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      }
+      .lp-left { display: grid; gap: 6px; min-width: 0; }
+      .lp-meta { display: inline-flex; align-items: center; gap: 8px; font: 500 12px/1 var(--mono); color: var(--dim-text); }
+      .lp-meta b {
+        padding: 3px 6px;
+        border-radius: 4px;
+        background: var(--well);
+        border: 1px solid var(--line);
+        color: var(--ink-2);
+        text-transform: uppercase;
+      }
+      .lp-greeting { font: 500 clamp(26px, 3vw, 34px)/1.12 var(--serif); font-optical-sizing: auto; color: var(--ink); }
+      .lp-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+      .lp-tally {
+        padding: 7px 12px;
+        border-radius: 999px;
+        background: var(--lamp);
+        color: var(--lamp-ink);
+        font: 600 11.5px/1 var(--sans);
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+      }
+      .lp-cta {
+        padding: 10px 18px;
+        border-radius: 9px;
+        background: var(--flame-strong);
+        color: #fff;
+        font: 600 14px/1 var(--sans);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
       }
 
-      /* Footnotes are still read. --booth-dim is a rule colour (3.25:1 on the
-         booth ground); the muted ink is the quietest that clears 4.5:1. The
-         link inside then steps up to ink so it is visibly a link. */
-      .close .fine {
-        color: var(--booth-muted);
+      .lang-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+      }
+      .lang-btn {
+        padding: 7px 12px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--card);
+        color: var(--ink-2);
+        font: 500 15px/1.2 var(--serif);
+        font-optical-sizing: auto;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: border-color 140ms var(--ease), background-color 140ms var(--ease), color 140ms var(--ease), transform 70ms var(--ease);
+      }
+      .lang-more { display: none; }
+      @media (max-width: 640px) {
+        /* About four rows on a phone; the rest behind one tap. Hidden chips are
+           display:none, so they are out of the tab order too. A pressed chip
+           past the cut stays visible at the end, in DOM order (no reordering,
+           so a tap never moves the row under the finger). */
+        .lang-grid:not(.is-open) .lang-btn:nth-child(n+15):not([aria-pressed="true"]) { display: none; }
+        .lang-more {
+          display: block;
+          margin: 10px auto 0;
+          padding: 9px 16px;
+          border: 1px solid var(--line-2);
+          border-radius: 999px;
+          background: var(--card);
+          color: var(--ink);
+          font: 600 14px/1 var(--sans);
+          cursor: pointer;
+        }
+      }
+      .lang-btn:hover { border-color: var(--line-3); background: var(--card-2); color: var(--ink); }
+      .lang-btn:active { transform: scale(0.97); }
+      .lang-btn[aria-pressed="true"] {
+        border-color: rgba(228, 87, 46, 0.65);
+        background: linear-gradient(180deg, rgba(228, 87, 46, 0.1), var(--card));
+        color: var(--ink);
       }
 
-      .close .fine a {
-        color: var(--booth-ink);
+      /* Section 4: Bento */
+      .bento { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+      .tile {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: 11px;
+        padding: 16px 18px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        background: linear-gradient(180deg, var(--card), var(--bg-2));
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+        overflow: hidden;
+      }
+      .tile h3 { font-size: 18px; letter-spacing: -0.02em; line-height: 1.2; }
+      .tile p { margin-top: 5px; color: var(--muted); font-size: 13.5px; line-height: 1.48; }
+      .t-wide { grid-column: span 4; }
+      .t-tall { grid-column: span 2; }
+      .t-third { grid-column: span 2; }
+      .viz {
+        margin-top: auto;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--well);
+        padding: 12px;
       }
 
-      .close h2 {
-        max-width: 560px;
+      /* Silence viz */
+      .sentence {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 7px 10px;
+        margin-bottom: 8px;
+        border: 1px solid rgba(224, 101, 78, 0.35);
+        border-radius: 8px;
+        background: rgba(224, 101, 78, 0.08);
+        font-size: 12.5px;
+        font-weight: 500;
+      }
+      .sentence .pill {
+        flex: none;
+        font: 600 10px/1 var(--sans);
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+        padding: 5px 8px;
+        border-radius: 4px;
+        background: var(--danger-fill);
+        color: #fff;
+      }
+      .rows { display: grid; gap: 6px; }
+      .row { display: grid; grid-template-columns: 74px minmax(0, 1fr) 58px; gap: 10px; align-items: center; font-size: 12px; color: var(--muted); }
+      .row .who { font-weight: 500; color: var(--ink-2); }
+      .row .bars { display: grid; grid-template-columns: repeat(48, minmax(0, 1fr)); gap: 2px; align-items: end; height: 16px; }
+      .row .bars i { border-radius: 1px; background: rgba(240, 239, 233, 0.35); }
+      .row.feedrow .bars i { background: rgba(255, 200, 117, 0.78); }
+      .row .bars i.gap {
+        background: repeating-linear-gradient(135deg, rgba(224, 101, 78, 0.7) 0 2px, transparent 2px 5px);
+        height: 100% !important;
+      }
+      .row .age { text-align: right; font: 500 11px/1 var(--mono); color: var(--dim-text); }
+      .row .age.bad { color: var(--danger); }
+
+      /* Phones QR */
+      .qr-wrap { display: flex; align-items: center; gap: 12px; }
+      .qr { width: 80px; height: 80px; flex: none; padding: 6px; border-radius: 8px; background: #fff; }
+      .qr svg { width: 100%; height: 100%; }
+      .steps-mini { display: grid; gap: 5px; font-size: 12.5px; color: var(--ink-2); }
+      .steps-mini li { display: flex; gap: 8px; align-items: baseline; }
+      .steps-mini b { font: 600 11px/1 var(--mono); color: var(--dim-text); }
+      .qr-note {
+        margin-top: 8px;
+        padding-top: 7px;
+        border-top: 1px solid var(--line);
+        font: 400 11px/1.35 var(--mono);
+        color: var(--dim-text);
       }
 
-      .close .button {
-        margin-top: 14px;
-        /* The primary button carries `flex: 1 1 220px` for the hero's ROW of
-           actions. This close is a flex column, where that basis becomes a
-           220px minimum height and the button inflates into a slab. */
-        flex: 0 0 auto;
+      /* Multi-feed routing */
+      .route { display: grid; gap: 5px; }
+      .route li {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 14px auto;
+        gap: 8px;
+        align-items: center;
+        padding: 6px 10px;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        background: var(--card);
+        font-size: 12.5px;
+      }
+      .route li span:first-child { font-weight: 500; color: var(--ink); }
+      .route li span:last-child { color: var(--muted); font: 500 11px/1.3 var(--mono); white-space: nowrap; }
+      .route li svg { width: 13px; height: 13px; color: var(--dim-text); }
+      .route li.add-row {
+        border-style: dashed;
+        border-color: var(--line-2);
+        background: transparent;
+        grid-template-columns: minmax(0, 1fr) auto;
+        color: var(--dim-text);
+        font: 500 11px/1.3 var(--mono);
       }
 
-      /* 13px prose in --dim was 2.61:1 on paper — a footnote nobody could
-         read is a footnote that was not published. And --muted only reads
-         4.5:1 on a card: the hero footnote sits on the bare body gradient,
-         which is fixed to the viewport and darkens towards the bottom, where
-         --muted drops to 4.01:1. The paper ink clears 4.5 along the whole run. */
-      .fine {
-        font-size: 13px;
-        color: var(--muted-paper);
-        margin-top: 22px;
+      /* Glossary interactive tabs */
+      .glos-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 8px;
+        padding-bottom: 7px;
+        border-bottom: 1px solid var(--line);
+      }
+      .glos-tabs { display: flex; gap: 4px; }
+      .glos-tab {
+        padding: 4px 8px;
+        border-radius: 5px;
+        border: 1px solid transparent;
+        background: transparent;
+        font: 500 11px/1 var(--mono);
+        color: var(--dim-text);
+        cursor: pointer;
+      }
+      .glos-tab[aria-selected="true"] {
+        background: var(--card-2);
+        border-color: var(--line-2);
+        color: var(--ink);
+      }
+      .glos-note { font: 400 10.5px/1 var(--mono); color: var(--dim-text); white-space: nowrap; }
+      .glos-list { display: grid; gap: 4.5px; font: 400 11.5px/1.45 var(--mono); color: var(--muted); }
+      .glos-list[hidden] { display: none; }
+      .glos-list b { color: var(--ink); font-weight: 500; }
+
+      /* Remote iPad mini viz */
+      .remote-viz { display: grid; gap: 8px; }
+      .remote-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      .remote-top .tally { padding: 5px 8px; font-size: 10px; }
+      .remote-top .mini-clock { font: 600 17px/1 var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; }
+      .remote-link { font: 600 10px/1 var(--mono); color: var(--lamp); letter-spacing: 0.08em; }
+      .remote-level {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font: 500 10px/1 var(--mono);
+        color: var(--dim-text);
+      }
+      .remote-meter { flex: 1; display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 2.5px; height: 6px; }
+      .remote-meter i { border-radius: 1px; background: #1c1f23; }
+      .remote-meter i.lit { background: var(--lamp); }
+      .remote-cap {
+        padding: 8px 10px;
+        border-radius: 7px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        display: grid;
+        gap: 3px;
+      }
+      .remote-cap small { font: 600 9px/1 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim-text); }
+      .remote-cap span { font: 400 13.5px/1.35 var(--serif); color: var(--ink-2); }
+      .remote-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+      .remote-btns { display: flex; gap: 6px; }
+      .rbtn {
+        padding: 5px 10px;
+        border-radius: 6px;
+        border: 1px solid var(--line-2);
+        background: var(--card);
+        font-size: 11.5px;
+        font-weight: 500;
+        color: var(--ink-2);
+      }
+      .rbtn.end { border-color: rgba(224, 101, 78, 0.45); color: var(--danger); }
+      .remote-meta { font: 500 10.5px/1 var(--mono); color: var(--dim-text); }
+
+      /* Section 5: Run it your way (3 balanced cards) */
+      .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
+      .card {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 20px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        background: linear-gradient(180deg, var(--card), var(--bg-2));
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      }
+      .card h3 { font-size: 19px; letter-spacing: -0.02em; }
+      .card p { color: var(--muted); font-size: 14.5px; line-height: 1.55; }
+      .kv { display: grid; gap: 8px; font: 400 12.5px/1.45 var(--mono); }
+      .kv-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+      .kv-row span { color: var(--dim-text); }
+      .kv-row b { color: var(--ink); font-weight: 500; text-align: right; }
+      .kv-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        margin-top: 2px;
+        color: var(--ink);
+        font: 600 12.5px/1.3 var(--sans);
+        text-decoration: none;
+        border-top: 1px solid var(--line);
+        padding-top: 9px;
+      }
+      .kv-link:hover { color: var(--flame); }
+      .term { font: 400 12.5px/1.7 var(--mono); color: var(--ink-2); }
+      .term .p { color: var(--dim-text); user-select: none; }
+      .term .c { color: var(--dim-text); }
+
+      .privacy-note {
+        margin: 18px auto 0;
+        text-align: center;
+        font-size: 13.5px;
+        color: var(--dim-text);
+        max-width: 68ch;
       }
 
-      /* MARK: Responsive */
+      /* Close CTA */
+      .cta { position: relative; text-align: center; padding: clamp(88px, 11vh, 116px) 0 clamp(80px, 10vh, 104px); isolation: isolate; }
+      .cta::before {
+        content: "";
+        position: absolute;
+        left: 50%;
+        top: 30px;
+        width: min(900px, 110vw);
+        height: 440px;
+        transform: translateX(-50%);
+        z-index: -1;
+        background: radial-gradient(50% 50% at 50% 50%, rgba(228, 87, 46, 0.15), transparent 70%);
+      }
+      .cta h2 { font-size: clamp(34px, 5vw, 62px); letter-spacing: -0.042em; line-height: 1.02; max-width: 14ch; margin: 0 auto; }
+      .cta p { margin: 16px auto 0; max-width: 500px; color: var(--muted); font-size: 17px; }
 
+      footer { border-top: 1px solid var(--line); padding: 26px 0 40px; color: var(--dim-text); font-size: 14px; }
+      footer .wrap { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+      footer nav { display: flex; gap: 20px; flex-wrap: wrap; }
+      footer a { color: var(--muted); text-decoration: none; }
+      footer a:hover { color: var(--ink); }
+
+      /* Responsive */
+      @media (max-width: 1020px) {
+        .stage-grid { grid-template-columns: minmax(0, 1fr); }
+        .phone-frame { max-width: 360px; width: 100%; margin: 0 auto; }
+      }
       @media (max-width: 900px) {
-        .hero {
-          grid-template-columns: 1fr;
-          gap: 30px;
-          margin-top: 40px;
-        }
-
-        .evidence {
-          grid-template-columns: 1fr;
-        }
-
-        .evidence .tile + .tile {
-          border-left: none;
-          border-top: 1px solid var(--hairline);
-        }
-
-        .langs {
-          grid-template-columns: 1fr;
-        }
-
-        .langs .tile + .tile {
-          border-left: none;
-          border-top: 1px solid var(--hairline);
-        }
-
-        .routetable .r {
-          grid-template-columns: 1fr;
-          gap: 4px;
-        }
-
-        .demo-note {
-          margin-left: 0;
-          flex-basis: 100%;
+        .nav-links a.sec-link { display: none; }
+        .hero { padding-top: 64px; }
+        .stage { margin-top: 52px; }
+        .app-body { grid-template-columns: minmax(0, 1fr); }
+        .rail { border-left: 0; border-top: 1px solid var(--line); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .rail > :last-child { grid-column: 1 / -1; }
+        .signal-flow { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+        .bus { flex-direction: row; justify-content: center; gap: 10px; padding: 4px 0; }
+        .bus-rail { width: 34px; height: 28px; justify-content: center; }
+        .bus .port { display: none; }
+        .bus svg { width: 28px; height: 18px; transform: rotate(90deg); flex: none; }
+        .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .t-wide { grid-column: 1 / -1; }
+        .t-tall, .t-third { grid-column: span 1; }
+        .three { grid-template-columns: minmax(0, 1fr); }
+        .section { padding-top: 72px; }
+      }
+      @media (max-width: 760px) {
+        .pair-tabs {
+          order: 3;
+          flex: 1 0 100%;
+          border-top: 1px solid var(--line);
+          padding-top: 8px;
+          margin-top: 2px;
         }
       }
-
-      /* Reduced motion: the demo goes static via JS; this removes the rest. */
+      @media (max-width: 640px) {
+        .wrap { padding: 0 16px; }
+        .hero { padding-top: 42px; }
+        .stage { margin-top: 40px; width: calc(100% - 24px); }
+        .nav-links a.gh, .nav-links a.nav-console { display: none; }
+        .nav-links a.nav-join {
+          display: inline-flex;
+          align-items: center;
+          min-height: 36px;
+          padding: 0 13px;
+          font-size: 14px;
+          font-weight: 600;
+          color: var(--ink);
+          background: rgba(255, 255, 255, 0.05);
+          border: 1px solid var(--line-2);
+          border-radius: 9px;
+        }
+        .actions .btn { flex: 1 1 100%; }
+        .app-top .mast .spec-hz { display: none; }
+        .band { padding: 14px 16px; gap: 12px 16px; }
+        .loom { padding: 16px; }
+        .rail { padding: 16px; grid-template-columns: minmax(0, 1fr); }
+        .transport-deco { display: none; }
+        .clock { font-size: 28px; }
+        .bento { grid-template-columns: minmax(0, 1fr); }
+        .t-tall, .t-third { grid-column: 1 / -1; }
+        .row { grid-template-columns: 56px minmax(0, 1fr) 46px; gap: 6px; }
+        .row .bars { gap: 1px; }
+        .trace { gap: 1px; }
+        .qr-wrap { flex-direction: column; align-items: flex-start; }
+      }
       @media (prefers-reduced-motion: reduce) {
-        html {
-          scroll-behavior: auto;
-        }
-        *,
-        *::before,
-        *::after {
-          animation-duration: 0.01ms !important;
-          transition-duration: 0.01ms !important;
-        }
+        html { scroll-behavior: auto; }
+        *, *::before, *::after { animation: none !important; transition-duration: 0.01ms !important; }
+        html.js [data-reveal] { opacity: 1 !important; transform: none !important; }
+        .bus-pulse { display: none; }
+        .toggle { display: none; }
       }
     </style>
   </head>
   <body>
-    <div class="rack">
-      <header class="masthead">
-        <span class="microlabel">Every Tongue</span>
-        <nav class="masthead-nav" aria-label="Primary">
-          <a class="nav-listen" href="/listen">Join a room</a>
+    <a class="skip" href="#main">Skip to content</a>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="mark" viewBox="-40 -56 80 112"><path fill="currentColor" d="M 0 52 C -24 52 -36 36 -34 16 C -32 -6 -20 -28 -12 -52 C -4 -36 2 -24 2 -10 C 6 -24 12 -34 20 -44 C 30 -24 36 -4 34 18 C 32 38 20 52 0 52 Z" /></symbol>
+      <symbol id="gh" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 007.86 10.93c.58.1.79-.25.79-.56v-2c-3.2.69-3.88-1.37-3.88-1.37-.52-1.33-1.27-1.69-1.27-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.02 1.76 2.68 1.25 3.33.96.1-.75.4-1.25.72-1.54-2.55-.29-5.24-1.27-5.24-5.67 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.45.11-3.02 0 0 .96-.31 3.15 1.18a10.96 10.96 0 015.74 0c2.19-1.49 3.15-1.18 3.15-1.18.62 1.57.23 2.73.11 3.02.74.8 1.18 1.83 1.18 3.08 0 4.41-2.7 5.38-5.27 5.66.41.36.78 1.06.78 2.13v3.16c0 .31.21.67.8.56A11.5 11.5 0 0023.5 12C23.5 5.65 18.35.5 12 .5z" /></symbol>
+      <symbol id="arrow" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M13 6l6 6-6 6" /></symbol>
+      <symbol id="speaker" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14" /></symbol>
+    </svg>
+
+    <header class="nav" id="nav">
+      <div class="wrap nav-inner">
+        <a class="brand" href="/" aria-label="Every Tongue home"><svg aria-hidden="true"><use href="#mark" /></svg>Every Tongue</a>
+        <nav class="nav-links" aria-label="Primary">
+          <a class="sec-link" href="#how">How it works</a>
+          <a class="sec-link" href="#languages">Languages</a>
+          <a class="sec-link" href="#run">Pricing</a>
+          <a class="gh" href="https://github.com/kkodinsky/Every-Tongue" rel="noopener"><svg aria-hidden="true"><use href="#gh" /></svg>GitHub</a>
+          <a class="nav-join" href="/listen">Join a room</a>
           <a class="nav-console" href="/console">Open the console</a>
         </nav>
-      </header>
-
-      <!-- The threshold: warm paper copy on the left, the lamplit console on
-           the right, the product carrying language across the seam. -->
-      <div class="hero">
-        <div class="hero-copy">
-          <span class="microlabel">Live translation console · Conferences · Corporate events · Churches</span>
-          <h1>One speaker, in every listener&rsquo;s language.</h1>
-          <p class="lede">
-            Live translation that runs from <b>your own sound desk</b>: the speaker&rsquo;s words
-            become translated audio on your house channels and on listeners&rsquo; own phones —
-            each language on its own feed, while the event simply carries on. Keynotes, all-hands,
-            trainings, panels, Sunday services: if someone is talking into a microphone, it works.
-          </p>
-          <div class="actions">
-            <a class="button primary" href="/console">Set up your event</a>
-            <a class="button quiet" href="#route">How it works</a>
-          </div>
-          <p class="listen-entry">
-            Listening to a live event? <a href="/listen">Enter your room code &rarr;</a>
-          </p>
-          <!-- The first question an organizer asks, answered before they have
-               to write and wait for a reply. Stated plainly because it is
-               plainly true: the translation is billed by the provider, to them. -->
-          <p class="fine">
-            Free to use. You bring your own Google API key, so the translation bills to your
-            account and nobody stands between you and it.
-          </p>
-        </div>
-
-        <!-- The hero object is the product: the console's own status band and
-             caption surface, running a short demonstration. The
-             clock and typing captions are the page's one orchestrated motion —
-             they report the (labeled) demo's state, matching the console's
-             rule that nothing moves decoratively. -->
-        <div class="console" aria-label="The operator console showing a short demonstration">
-          <div class="statusband">
-            <span class="tally">On air</span>
-            <span class="elapsed" id="clock">47:12</span>
-            <span class="routes">
-              source <b>Estonian</b><br />
-              targets <b id="targets">English + Русский</b>
-            </span>
-            <span class="microlabel demo-note">Demo</span>
-          </div>
-          <div class="captions">
-            <div class="cap-row source">
-              <span class="tag">Eesti</span>
-              <span class="text" id="cap-et"></span>
-            </div>
-            <div class="cap-row render">
-              <span class="tag" id="tag-1">English · ch 1</span>
-              <span class="text" id="cap-1"></span>
-            </div>
-            <div class="cap-row render">
-              <span class="tag" id="tag-2">Русский · ch 2</span>
-              <span class="text" id="cap-2"></span>
-            </div>
-          </div>
-        </div>
       </div>
+      <div class="nav-progress" id="nav-progress" aria-hidden="true"></div>
+    </header>
 
-      <section id="route">
-        <span class="microlabel">01 · Route</span>
-        <h2>It sits at the sound desk, next to everything you already run.</h2>
-        <p class="body">
-          No new stage gear and no app your audience must download. A laptop at the sound
-          position takes a feed from the board and gives you back translated audio, routed
-          wherever your room needs it.
-        </p>
-        <div class="routetable">
-          <div class="r">
-            <span class="k">In</span>
-            <span class="v">Speaker microphone
-              <small>The same mic and board you already run — an aux send feeds the console.</small>
-            </span>
+    <main id="main">
+      <section class="hero">
+        <div class="hero-wave" aria-hidden="true">
+          <svg class="w1" viewBox="0 0 2880 220" preserveAspectRatio="none"><path fill="none" stroke="rgba(255, 255, 255, 0.055)" stroke-width="1.2" d="M 0 110 Q 180 48, 360 110 T 720 110 T 1080 110 T 1440 110 T 1800 110 T 2160 110 T 2520 110 T 2880 110" /></svg>
+          <svg class="w2" viewBox="0 0 2880 220" preserveAspectRatio="none"><path fill="none" stroke="rgba(228, 87, 46, 0.14)" stroke-width="1.35" d="M 0 110 Q 120 162, 240 110 T 480 110 T 720 110 T 960 110 T 1200 110 T 1440 110 T 1680 110 T 1920 110 T 2160 110 T 2400 110 T 2640 110 T 2880 110" /></svg>
+          <svg class="w3" viewBox="0 0 2880 220" preserveAspectRatio="none"><path fill="none" stroke="rgba(255, 200, 117, 0.09)" stroke-width="1.1" d="M 0 110 Q 90 74, 180 110 T 360 110 T 540 110 T 720 110 T 900 110 T 1080 110 T 1260 110 T 1440 110 T 1620 110 T 1800 110 T 1980 110 T 2160 110 T 2340 110 T 2520 110 T 2700 110 T 2880 110" /></svg>
+        </div>
+        <div class="hero-glow" aria-hidden="true"></div>
+
+        <div class="wrap">
+          <h1 class="hero-in" style="--hd: 0ms">One speaker. Every language in the room.</h1>
+          <p class="lede hero-in" style="--hd: 80ms">Live translation from your sound desk to headsets and phones.</p>
+          <div class="actions hero-in" style="--hd: 140ms">
+            <a class="btn btn-primary" href="/console">Set up your event</a>
+            <a class="btn btn-ghost" href="#how">See the signal path</a>
           </div>
-          <div class="r">
-            <span class="k">Engine</span>
-            <span class="v">Real-time translation
-              <small>A laptop in the booth transcribes and translates as the speaker talks, with a
-              meter, an input gate, and an event log so the operator always knows it&rsquo;s working.</small>
-            </span>
-          </div>
-          <div class="r">
-            <span class="k">Out · ch 1</span>
-            <span class="v">First language
-              <small>To headset transmitters, a stream mix, or the hall — any channel of your interface.</small>
-            </span>
-          </div>
-          <div class="r">
-            <span class="k">Out · phones</span>
-            <span class="v">Listeners&rsquo; own phones
-              <small>On the venue wifi, they scan a QR code and hear their language in their own
-              earbuds &mdash; no app, no account, no headsets to hand out.</small>
-            </span>
-          </div>
-          <div class="r">
-            <span class="k">Out · ch 2</span>
-            <span class="v">Second language, simultaneously
-              <small>Two feeds run at once, each on its own output channel. The voice follows the
-              speaker&rsquo;s own &mdash; there is nothing to choose.</small>
-            </span>
+          <p class="sublinks hero-in" style="--hd: 190ms">Here to listen? <a href="/listen">Enter your room code</a></p>
+        </div>
+
+        <div class="stage">
+          <div class="stage-grid">
+            <figure class="frame" data-loop aria-label="Interactive operator console demonstration">
+              <div class="app">
+                <div class="app-top">
+                  <span class="mast">Every Tongue <b>ET-1</b> <span class="spec-hz">48 kHz</span></span>
+                  <div class="pair-tabs" id="pair-tabs" role="group" aria-label="Demo language rotation">
+                    <button class="pair-btn is-active" type="button" data-idx="0">EN → ES · RU</button>
+                    <button class="pair-btn" type="button" data-idx="1">ET → EN · RU</button>
+                    <button class="pair-btn" type="button" data-idx="2">DE → EN · UK</button>
+                    <button class="pair-btn" type="button" data-idx="3">KO → EN · JA</button>
+                  </div>
+                  <span class="right">
+                    <span class="demo-label">Demo</span>
+                    <button class="toggle" type="button" data-loop-toggle aria-label="Pause the demo"><span class="when-running" aria-hidden="true">Pause</span><span class="when-held" aria-hidden="true">Play</span></button>
+                  </span>
+                </div>
+
+                <div class="band">
+                  <span class="tally">On air</span>
+                  <span class="clock" id="clock">47:14</span>
+                  <div class="health">
+                    <p id="health">Español and Русский are being spoken.</p>
+                    <small>Auto-detected · <span id="targets">Español + Русский</span> · WebRTC room</small>
+                  </div>
+                  <div class="transport-deco" aria-hidden="true">
+                    <span class="tbtn">Hold</span>
+                    <span class="tbtn end">End session</span>
+                  </div>
+                </div>
+
+                <div class="app-body">
+                  <div class="loom">
+                    <div class="cap source"><span class="tag" id="tag-src">English · speaker</span><span class="text" id="cap-src" lang="en">Welcome. Today you will hear this in your own language.</span></div>
+                    <div class="cap"><span class="tag" id="tag-1">Español · ch 1</span><span class="text" id="cap-1" lang="es">Bienvenido. Hoy lo oirás en tu propio idioma.</span></div>
+                    <div class="cap"><span class="tag" id="tag-2">Русский · ch 2</span><span class="text" id="cap-2" lang="ru">Добро пожаловать. Сегодня вы услышите это на своём языке.</span></div>
+                    <div class="loom-log" aria-hidden="true">
+                      <span class="log-dot"></span>
+                      <span class="log-ts" id="log-ts">10:47:14</span>
+                      <span id="log-msg">ch1+ch2 active · 24 WebRTC peers · 0 dropped</span>
+                    </div>
+                  </div>
+                  <div class="rail" aria-hidden="true">
+                    <div>
+                      <div class="stamp-row"><span class="stamp">Input</span><span class="db-readout" id="db">-18 dBFS</span></div>
+                      <div class="meter" id="meter"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                      <div class="ruler"><span>-60</span><span>-40</span><span>-20</span><span>-12</span><span>-6</span><span>0</span></div>
+                    </div>
+                    <div>
+                      <div class="stamp-row"><span class="stamp">Translation</span></div>
+                      <div class="feed"><span id="feed-1">Español</span><span class="st">On air</span><span class="trace" data-trace></span></div>
+                      <div class="feed"><span id="feed-2">Русский</span><span class="st">On air</span><span class="trace" data-trace></span></div>
+                    </div>
+                    <div>
+                      <div class="stamp-row"><span class="stamp">Listeners</span></div>
+                      <div class="listeners"><div><b>24</b><small>on their phones</small></div><span class="code">KX7P4M</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </figure>
+
+            <aside class="phone-frame" aria-label="Synced listener phone preview">
+              <div class="phone-screen">
+                <div class="phone-url" aria-hidden="true">
+                  <span id="phone-time">10:47</span>
+                  <span class="pill-url">every-tongue.com/listen</span>
+                </div>
+                <div class="phone-head">
+                  <span class="phone-tally" id="phone-pill">Подключено</span>
+                  <span class="phone-room">KX7P4M</span>
+                </div>
+                <div class="phone-switch" role="group" aria-label="Listener phone feed preview">
+                  <button class="phone-opt" type="button" id="phone-opt-1" data-slot="0">Español</button>
+                  <button class="phone-opt is-active" type="button" id="phone-opt-2" data-slot="1">Русский</button>
+                </div>
+                <div class="phone-title" id="phone-greeting" lang="ru">Добро пожаловать</div>
+                <div class="phone-cap-box">
+                  <span class="phone-cap-tag" id="phone-cap-tag">Live captions · Русский</span>
+                  <span class="phone-cap-text" id="phone-cap" lang="ru">Добро пожаловать. Сегодня вы услышите это на своём языке.</span>
+                </div>
+                <div class="phone-audio" aria-hidden="true">
+                  <span class="phone-audio-left"><svg><use href="#speaker" /></svg>Sound on</span>
+                  <span class="phone-waves" id="phone-waves"><i></i><i></i><i></i><i></i><i></i></span>
+                </div>
+              </div>
+            </aside>
           </div>
         </div>
       </section>
 
-      <section>
-        <span class="microlabel">02 · Tested in real rooms</span>
-        <h2>Built for how live rooms actually sound.</h2>
-        <div class="evidence">
-          <div class="tile">
-            <!-- Truth rule: the console does not "handle" a second voice on its
-                 input — it notices, and says so. The fix is at the desk (an aux
-                 send carrying only the speaker's mic), and pretending otherwise
-                 would send an organizer into their first event expecting a thing the
-                 software does not do. See src/lib/interpreterBleed.ts. -->
-            <span class="state ok"><span class="dot"></span>Noticed</span>
-            <h3>Two voices on one send</h3>
-            <p>
-              Plenty of events already interpret in the room, speaker and interpreter taking
-              turns. If the interpreter&rsquo;s microphone ends up in the feed the console is given,
-              it translates both &mdash; so the console listens to what is arriving and says so on
-              the Live screen once the speech keeps switching alphabets. The fix is one aux send
-              at the desk, and now you find out within the first minutes, not from the audience.
-            </p>
+      <section class="section" id="how" aria-labelledby="how-title">
+        <div class="wrap">
+          <div class="head" data-reveal>
+            <h2 id="how-title">One laptop at the desk does the translating.</h2>
+            <p>A laptop at the desk takes an aux send. Each language comes back on its own channel and goes out to phones.</p>
           </div>
-          <div class="tile">
-            <span class="state ok"><span class="dot"></span>Watched</span>
-            <h3>Silence gets noticed</h3>
-            <p>
-              The console&rsquo;s job is to make an unnoticed failure impossible: output telemetry,
-              per-feed state, and an event log answer &ldquo;is it still working?&rdquo; at a
-              glance, before anyone in the room wonders.
-            </p>
-          </div>
-          <div class="tile">
-            <span class="state ok"><span class="dot"></span>Yours</span>
-            <h3>Your room, your routing</h3>
-            <p>
-              Every feed goes to the channel you choose on your own interface. The operator sets an
-              input gate against a live meter, runs a test tone, and confirms routing before the
-              first word.
-            </p>
+
+          <div class="signal-flow">
+            <article class="node" data-reveal style="--stagger: 0ms">
+              <span class="node-step">01 Desk</span>
+              <h3>Aux send in</h3>
+              <p>Any USB interface, Dante Virtual Soundcard or line input.</p>
+              <div class="node-viz" aria-hidden="true">
+                <div class="split-row"><span>Speaker bus</span><span class="chip-tag">48 kHz · Mono/Ch</span></div>
+                <span class="sub-mono">A gate keeps room noise out</span>
+              </div>
+            </article>
+
+            <div class="bus bus-1" data-reveal style="--stagger: 50ms" aria-hidden="true">
+              <div class="bus-rail">
+                <span class="port"></span>
+                <svg viewBox="0 0 112 20">
+                  <defs>
+                    <linearGradient id="pulse-grad-1" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop offset="0%" stop-color="rgba(228, 87, 46, 0)" />
+                      <stop offset="45%" stop-color="rgba(228, 87, 46, 0.85)" />
+                      <stop offset="100%" stop-color="#ffc875" />
+                    </linearGradient>
+                  </defs>
+                  <line x1="2" y1="5" x2="100" y2="5" stroke="rgba(255, 255, 255, 0.05)" stroke-width="1" />
+                  <line x1="2" y1="15" x2="100" y2="15" stroke="rgba(255, 255, 255, 0.05)" stroke-width="1" />
+                  <line x1="2" y1="10" x2="102" y2="10" stroke="rgba(255, 255, 255, 0.16)" stroke-width="1.5" stroke-dasharray="2 3" />
+                  <line class="bus-pulse" x1="2" y1="10" x2="102" y2="10" stroke="url(#pulse-grad-1)" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="28 84" />
+                  <path d="M97 5.5 106 10l-9 4.5" fill="none" stroke="rgba(255, 200, 117, 0.72)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span class="port"></span>
+              </div>
+              <span class="bus-pill">Web Audio · Gate</span>
+            </div>
+
+            <article class="node" data-reveal style="--stagger: 90ms">
+              <span class="node-step">02 Every Tongue</span>
+              <h3>One stream per language</h3>
+              <p>Chrome or Edge opens a live translation session for each language, on the model you choose. One monitor watches them all for silence.</p>
+              <div class="node-viz" aria-hidden="true">
+                <div class="split-row"><span>1 in → N feeds</span><span class="chip-tag">Silence · Glossary</span></div>
+                <span class="sub-mono">Your glossary applies to every feed</span>
+              </div>
+            </article>
+
+            <div class="bus bus-2" data-reveal style="--stagger: 130ms" aria-hidden="true">
+              <div class="bus-rail">
+                <span class="port"></span>
+                <svg viewBox="0 0 112 20">
+                  <defs>
+                    <linearGradient id="pulse-grad-2" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop offset="0%" stop-color="rgba(228, 87, 46, 0)" />
+                      <stop offset="45%" stop-color="rgba(228, 87, 46, 0.85)" />
+                      <stop offset="100%" stop-color="#ffc875" />
+                    </linearGradient>
+                  </defs>
+                  <line x1="2" y1="5" x2="100" y2="5" stroke="rgba(255, 255, 255, 0.05)" stroke-width="1" />
+                  <line x1="2" y1="15" x2="100" y2="15" stroke="rgba(255, 255, 255, 0.05)" stroke-width="1" />
+                  <line x1="2" y1="10" x2="102" y2="10" stroke="rgba(255, 255, 255, 0.16)" stroke-width="1.5" stroke-dasharray="2 3" />
+                  <line class="bus-pulse" x1="2" y1="10" x2="102" y2="10" stroke="url(#pulse-grad-2)" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="28 84" />
+                  <path d="M97 5.5 106 10l-9 4.5" fill="none" stroke="rgba(255, 200, 117, 0.72)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span class="port"></span>
+              </div>
+              <span class="bus-pill">Outputs · WebRTC</span>
+            </div>
+
+            <article class="node" data-reveal style="--stagger: 170ms">
+              <span class="node-step">03 Room</span>
+              <h3>Back to the desk, out to phones</h3>
+              <p>Feeds return to the desk for headset transmitters or a stream mix. Listeners scan a QR code.</p>
+              <div class="node-viz" aria-hidden="true">
+                <div class="split-row"><span>House ch 1…N</span><span class="chip-tag">P2P + TURN relay</span></div>
+                <span class="sub-mono">Phones off the Wi-Fi go through a relay</span>
+              </div>
+            </article>
           </div>
         </div>
       </section>
 
-      <section>
-        <span class="microlabel">03 · Languages</span>
-        <h2>Whatever your audience speaks.</h2>
-        <div class="langs">
-          <div class="tile">
-            <span class="microlabel">The speaker speaks</span>
-            <p class="list">Eesti · Русский · Українська · English · Latviešu · Lietuvių</p>
-            <!-- There is no source-language setting anywhere in the console: the
-                 engine identifies the speaker as they talk. "Or let it detect"
-                 implied a choice that does not exist. -->
-            <p class="note">Detected as the speaker talks &mdash; there is no source language to set.</p>
+      <section class="section" id="languages" aria-labelledby="langs-title">
+        <div class="wrap">
+          <div class="head" data-reveal>
+            <h2 id="langs-title">76 languages, each with its own listener page.</h2>
+            <p>Tap one to see what a listener gets. You choose which ones run, and phones can ask for the rest if you allow it.</p>
           </div>
-          <div class="tile">
-            <span class="microlabel">Listeners hear</span>
-            <p class="list">English · Русский · Українська · Eesti · Deutsch · Suomi · Svenska · Español · Français · and more</p>
-            <p class="note">Two simultaneous languages, each on its own output channel.</p>
+
+          <div class="lang-preview" id="lang-preview" data-reveal aria-live="polite">
+            <div class="lp-left">
+              <div class="lp-meta"><b id="lp-code">en</b><span id="lp-name">English</span></div>
+              <div class="lp-greeting" id="lp-greeting" lang="en">Welcome</div>
+            </div>
+            <div class="lp-controls" aria-hidden="true">
+              <span class="lp-tally" id="lp-tally">Connected</span>
+              <span class="lp-cta" id="lp-cta">Start listening</span>
+            </div>
+          </div>
+
+          <div class="lang-grid" id="lang-grid" data-reveal style="--stagger: 60ms">
+            <button class="lang-btn" type="button" data-code="af" aria-pressed="false" title="Afrikaans" lang="af">Afrikaans</button>
+            <button class="lang-btn" type="button" data-code="ak" aria-pressed="false" title="Akan" lang="ak">Akan</button>
+            <button class="lang-btn" type="button" data-code="sq" aria-pressed="false" title="Albanian" lang="sq">Shqip</button>
+            <button class="lang-btn" type="button" data-code="am" aria-pressed="false" title="Amharic" lang="am">አማርኛ</button>
+            <button class="lang-btn" type="button" data-code="ar" aria-pressed="false" title="Arabic" lang="ar" dir="rtl">العربية</button>
+            <button class="lang-btn" type="button" data-code="hy" aria-pressed="false" title="Armenian" lang="hy">Հայերեն</button>
+            <button class="lang-btn" type="button" data-code="az" aria-pressed="false" title="Azerbaijani" lang="az">Azərbaycanca</button>
+            <button class="lang-btn" type="button" data-code="eu" aria-pressed="false" title="Basque" lang="eu">Euskara</button>
+            <button class="lang-btn" type="button" data-code="be" aria-pressed="false" title="Belarusian" lang="be">Беларуская</button>
+            <button class="lang-btn" type="button" data-code="bn" aria-pressed="false" title="Bengali" lang="bn">বাংলা</button>
+            <button class="lang-btn" type="button" data-code="bg" aria-pressed="false" title="Bulgarian" lang="bg">Български</button>
+            <button class="lang-btn" type="button" data-code="my" aria-pressed="false" title="Burmese" lang="my">မြန်မာ</button>
+            <button class="lang-btn" type="button" data-code="ca" aria-pressed="false" title="Catalan" lang="ca">Català</button>
+            <button class="lang-btn" type="button" data-code="zh" aria-pressed="false" title="Chinese" lang="zh">中文</button>
+            <button class="lang-btn" type="button" data-code="hr" aria-pressed="false" title="Croatian" lang="hr">Hrvatski</button>
+            <button class="lang-btn" type="button" data-code="cs" aria-pressed="false" title="Czech" lang="cs">Čeština</button>
+            <button class="lang-btn" type="button" data-code="da" aria-pressed="false" title="Danish" lang="da">Dansk</button>
+            <button class="lang-btn" type="button" data-code="nl" aria-pressed="false" title="Dutch" lang="nl">Nederlands</button>
+            <button class="lang-btn" type="button" data-code="en" aria-pressed="true" title="English" lang="en">English</button>
+            <button class="lang-btn" type="button" data-code="et" aria-pressed="false" title="Estonian" lang="et">Eesti keel</button>
+            <button class="lang-btn" type="button" data-code="fil" aria-pressed="false" title="Filipino" lang="fil">Filipino</button>
+            <button class="lang-btn" type="button" data-code="fi" aria-pressed="false" title="Finnish" lang="fi">Suomi</button>
+            <button class="lang-btn" type="button" data-code="fr" aria-pressed="false" title="French" lang="fr">Français</button>
+            <button class="lang-btn" type="button" data-code="gl" aria-pressed="false" title="Galician" lang="gl">Galego</button>
+            <button class="lang-btn" type="button" data-code="ka" aria-pressed="false" title="Georgian" lang="ka">ქართული</button>
+            <button class="lang-btn" type="button" data-code="de" aria-pressed="false" title="German" lang="de">Deutsch</button>
+            <button class="lang-btn" type="button" data-code="el" aria-pressed="false" title="Greek" lang="el">Ελληνικά</button>
+            <button class="lang-btn" type="button" data-code="gu" aria-pressed="false" title="Gujarati" lang="gu">ગુજરાતી</button>
+            <button class="lang-btn" type="button" data-code="ha" aria-pressed="false" title="Hausa" lang="ha">Hausa</button>
+            <button class="lang-btn" type="button" data-code="he" aria-pressed="false" title="Hebrew" lang="he" dir="rtl">עברית</button>
+            <button class="lang-btn" type="button" data-code="hi" aria-pressed="false" title="Hindi" lang="hi">हिन्दी</button>
+            <button class="lang-btn" type="button" data-code="hu" aria-pressed="false" title="Hungarian" lang="hu">Magyar</button>
+            <button class="lang-btn" type="button" data-code="is" aria-pressed="false" title="Icelandic" lang="is">Íslenska</button>
+            <button class="lang-btn" type="button" data-code="id" aria-pressed="false" title="Indonesian" lang="id">Bahasa Indonesia</button>
+            <button class="lang-btn" type="button" data-code="it" aria-pressed="false" title="Italian" lang="it">Italiano</button>
+            <button class="lang-btn" type="button" data-code="ja" aria-pressed="false" title="Japanese" lang="ja">日本語</button>
+            <button class="lang-btn" type="button" data-code="jv" aria-pressed="false" title="Javanese" lang="jv">Basa Jawa</button>
+            <button class="lang-btn" type="button" data-code="kn" aria-pressed="false" title="Kannada" lang="kn">ಕನ್ನಡ</button>
+            <button class="lang-btn" type="button" data-code="kk" aria-pressed="false" title="Kazakh" lang="kk">Қазақ тілі</button>
+            <button class="lang-btn" type="button" data-code="km" aria-pressed="false" title="Khmer" lang="km">ខ្មែរ</button>
+            <button class="lang-btn" type="button" data-code="rw" aria-pressed="false" title="Kinyarwanda" lang="rw">Ikinyarwanda</button>
+            <button class="lang-btn" type="button" data-code="ko" aria-pressed="false" title="Korean" lang="ko">한국어</button>
+            <button class="lang-btn" type="button" data-code="lo" aria-pressed="false" title="Lao" lang="lo">ລາວ</button>
+            <button class="lang-btn" type="button" data-code="lv" aria-pressed="false" title="Latvian" lang="lv">Latviešu</button>
+            <button class="lang-btn" type="button" data-code="lt" aria-pressed="false" title="Lithuanian" lang="lt">Lietuvių</button>
+            <button class="lang-btn" type="button" data-code="mk" aria-pressed="false" title="Macedonian" lang="mk">Македонски</button>
+            <button class="lang-btn" type="button" data-code="ms" aria-pressed="false" title="Malay" lang="ms">Bahasa Melayu</button>
+            <button class="lang-btn" type="button" data-code="ml" aria-pressed="false" title="Malayalam" lang="ml">മലയാളം</button>
+            <button class="lang-btn" type="button" data-code="mr" aria-pressed="false" title="Marathi" lang="mr">मराठी</button>
+            <button class="lang-btn" type="button" data-code="mn" aria-pressed="false" title="Mongolian" lang="mn">Монгол</button>
+            <button class="lang-btn" type="button" data-code="ne" aria-pressed="false" title="Nepali" lang="ne">नेपाली</button>
+            <button class="lang-btn" type="button" data-code="no" aria-pressed="false" title="Norwegian" lang="no">Norsk</button>
+            <button class="lang-btn" type="button" data-code="fa" aria-pressed="false" title="Persian" lang="fa" dir="rtl">فارسی</button>
+            <button class="lang-btn" type="button" data-code="pl" aria-pressed="false" title="Polish" lang="pl">Polski</button>
+            <button class="lang-btn" type="button" data-code="pt" aria-pressed="false" title="Portuguese" lang="pt">Português</button>
+            <button class="lang-btn" type="button" data-code="pa" aria-pressed="false" title="Punjabi" lang="pa">ਪੰਜਾਬੀ</button>
+            <button class="lang-btn" type="button" data-code="ro" aria-pressed="false" title="Romanian" lang="ro">Română</button>
+            <button class="lang-btn" type="button" data-code="ru" aria-pressed="false" title="Russian" lang="ru">Русский</button>
+            <button class="lang-btn" type="button" data-code="sr" aria-pressed="false" title="Serbian" lang="sr">Српски</button>
+            <button class="lang-btn" type="button" data-code="sd" aria-pressed="false" title="Sindhi" lang="sd" dir="rtl">سنڌي</button>
+            <button class="lang-btn" type="button" data-code="si" aria-pressed="false" title="Sinhala" lang="si">සිංහල</button>
+            <button class="lang-btn" type="button" data-code="sk" aria-pressed="false" title="Slovak" lang="sk">Slovenčina</button>
+            <button class="lang-btn" type="button" data-code="sl" aria-pressed="false" title="Slovenian" lang="sl">Slovenščina</button>
+            <button class="lang-btn" type="button" data-code="es" aria-pressed="false" title="Spanish" lang="es">Español</button>
+            <button class="lang-btn" type="button" data-code="su" aria-pressed="false" title="Sundanese" lang="su">Basa Sunda</button>
+            <button class="lang-btn" type="button" data-code="sw" aria-pressed="false" title="Swahili" lang="sw">Kiswahili</button>
+            <button class="lang-btn" type="button" data-code="sv" aria-pressed="false" title="Swedish" lang="sv">Svenska</button>
+            <button class="lang-btn" type="button" data-code="ta" aria-pressed="false" title="Tamil" lang="ta">தமிழ்</button>
+            <button class="lang-btn" type="button" data-code="te" aria-pressed="false" title="Telugu" lang="te">తెలుగు</button>
+            <button class="lang-btn" type="button" data-code="th" aria-pressed="false" title="Thai" lang="th">ไทย</button>
+            <button class="lang-btn" type="button" data-code="tr" aria-pressed="false" title="Turkish" lang="tr">Türkçe</button>
+            <button class="lang-btn" type="button" data-code="uk" aria-pressed="false" title="Ukrainian" lang="uk">Українська</button>
+            <button class="lang-btn" type="button" data-code="ur" aria-pressed="false" title="Urdu" lang="ur" dir="rtl">اردو</button>
+            <button class="lang-btn" type="button" data-code="uz" aria-pressed="false" title="Uzbek" lang="uz">Oʻzbekcha</button>
+            <button class="lang-btn" type="button" data-code="vi" aria-pressed="false" title="Vietnamese" lang="vi">Tiếng Việt</button>
+            <button class="lang-btn" type="button" data-code="zu" aria-pressed="false" title="Zulu" lang="zu">isiZulu</button>
+          </div>
+          <button class="lang-more" type="button" id="lang-more" aria-controls="lang-grid" aria-expanded="false">Show all 76</button>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="bento-title">
+        <div class="wrap">
+          <div class="head" data-reveal>
+            <h2 id="bento-title">Made for the person at the sound desk.</h2>
+          </div>
+          <div class="bento">
+            <article class="tile t-wide" data-reveal style="--stagger: 0ms">
+              <div>
+                <h3>It says when a language goes silent.</h3>
+                <p>Every feed runs on the speaker’s clock. If one goes quiet while the speaker is still talking, the console says which.</p>
+              </div>
+              <div class="viz" aria-hidden="true">
+                <div class="sentence"><span class="pill">Silent</span>Русский is translating, but no audio is coming out.</div>
+                <div class="rows">
+                  <div class="row"><span class="who">Speaker</span><span class="bars" data-bars="speaker"></span><span class="age">now</span></div>
+                  <div class="row feedrow"><span class="who">English</span><span class="bars" data-bars="ok"></span><span class="age">now</span></div>
+                  <div class="row feedrow"><span class="who">Русский</span><span class="bars" data-bars="gap"></span><span class="age bad">31s ago</span></div>
+                </div>
+              </div>
+            </article>
+
+            <article class="tile t-tall" data-reveal style="--stagger: 70ms">
+              <div>
+                <h3>Phones need no app.</h3>
+                <p>Listeners scan the code or type six characters, then pick a language to hear and read.</p>
+              </div>
+              <div class="viz" aria-hidden="true">
+                <div class="qr-wrap">
+                  <div class="qr"><svg viewBox="0 0 31 31"><path fill="#08090b" d="M1 1h1v1h-1zM2 1h1v1h-1zM3 1h1v1h-1zM4 1h1v1h-1zM5 1h1v1h-1zM6 1h1v1h-1zM7 1h1v1h-1zM9 1h1v1h-1zM10 1h1v1h-1zM12 1h1v1h-1zM13 1h1v1h-1zM14 1h1v1h-1zM15 1h1v1h-1zM17 1h1v1h-1zM18 1h1v1h-1zM19 1h1v1h-1zM23 1h1v1h-1zM24 1h1v1h-1zM25 1h1v1h-1zM26 1h1v1h-1zM27 1h1v1h-1zM28 1h1v1h-1zM29 1h1v1h-1zM1 2h1v1h-1zM7 2h1v1h-1zM11 2h1v1h-1zM12 2h1v1h-1zM13 2h1v1h-1zM14 2h1v1h-1zM15 2h1v1h-1zM16 2h1v1h-1zM18 2h1v1h-1zM20 2h1v1h-1zM23 2h1v1h-1zM29 2h1v1h-1zM1 3h1v1h-1zM3 3h1v1h-1zM4 3h1v1h-1zM5 3h1v1h-1zM7 3h1v1h-1zM10 3h1v1h-1zM11 3h1v1h-1zM12 3h1v1h-1zM13 3h1v1h-1zM15 3h1v1h-1zM18 3h1v1h-1zM19 3h1v1h-1zM20 3h1v1h-1zM23 3h1v1h-1zM25 3h1v1h-1zM26 3h1v1h-1zM27 3h1v1h-1zM29 3h1v1h-1zM1 4h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM5 4h1v1h-1zM7 4h1v1h-1zM9 4h1v1h-1zM10 4h1v1h-1zM11 4h1v1h-1zM19 4h1v1h-1zM23 4h1v1h-1zM25 4h1v1h-1zM26 4h1v1h-1zM27 4h1v1h-1zM29 4h1v1h-1zM1 5h1v1h-1zM3 5h1v1h-1zM4 5h1v1h-1zM5 5h1v1h-1zM7 5h1v1h-1zM9 5h1v1h-1zM10 5h1v1h-1zM12 5h1v1h-1zM13 5h1v1h-1zM18 5h1v1h-1zM19 5h1v1h-1zM23 5h1v1h-1zM25 5h1v1h-1zM26 5h1v1h-1zM27 5h1v1h-1zM29 5h1v1h-1zM1 6h1v1h-1zM7 6h1v1h-1zM9 6h1v1h-1zM12 6h1v1h-1zM13 6h1v1h-1zM17 6h1v1h-1zM20 6h1v1h-1zM21 6h1v1h-1zM23 6h1v1h-1zM29 6h1v1h-1zM1 7h1v1h-1zM2 7h1v1h-1zM3 7h1v1h-1zM4 7h1v1h-1zM5 7h1v1h-1zM6 7h1v1h-1zM7 7h1v1h-1zM9 7h1v1h-1zM11 7h1v1h-1zM13 7h1v1h-1zM15 7h1v1h-1zM17 7h1v1h-1zM19 7h1v1h-1zM21 7h1v1h-1zM23 7h1v1h-1zM24 7h1v1h-1zM25 7h1v1h-1zM26 7h1v1h-1zM27 7h1v1h-1zM28 7h1v1h-1zM29 7h1v1h-1zM9 8h1v1h-1zM10 8h1v1h-1zM11 8h1v1h-1zM14 8h1v1h-1zM16 8h1v1h-1zM17 8h1v1h-1zM18 8h1v1h-1zM19 8h1v1h-1zM20 8h1v1h-1zM21 8h1v1h-1zM1 9h1v1h-1zM5 9h1v1h-1zM7 9h1v1h-1zM8 9h1v1h-1zM9 9h1v1h-1zM10 9h1v1h-1zM11 9h1v1h-1zM14 9h1v1h-1zM18 9h1v1h-1zM19 9h1v1h-1zM21 9h1v1h-1zM22 9h1v1h-1zM23 9h1v1h-1zM24 9h1v1h-1zM25 9h1v1h-1zM26 9h1v1h-1zM29 9h1v1h-1zM4 10h1v1h-1zM10 10h1v1h-1zM12 10h1v1h-1zM13 10h1v1h-1zM14 10h1v1h-1zM15 10h1v1h-1zM17 10h1v1h-1zM18 10h1v1h-1zM19 10h1v1h-1zM21 10h1v1h-1zM22 10h1v1h-1zM23 10h1v1h-1zM24 10h1v1h-1zM25 10h1v1h-1zM26 10h1v1h-1zM27 10h1v1h-1zM28 10h1v1h-1zM29 10h1v1h-1zM2 11h1v1h-1zM3 11h1v1h-1zM4 11h1v1h-1zM5 11h1v1h-1zM6 11h1v1h-1zM7 11h1v1h-1zM13 11h1v1h-1zM17 11h1v1h-1zM19 11h1v1h-1zM21 11h1v1h-1zM22 11h1v1h-1zM24 11h1v1h-1zM25 11h1v1h-1zM29 11h1v1h-1zM1 12h1v1h-1zM2 12h1v1h-1zM3 12h1v1h-1zM4 12h1v1h-1zM6 12h1v1h-1zM12 12h1v1h-1zM15 12h1v1h-1zM18 12h1v1h-1zM19 12h1v1h-1zM21 12h1v1h-1zM23 12h1v1h-1zM24 12h1v1h-1zM26 12h1v1h-1zM28 12h1v1h-1zM29 12h1v1h-1zM1 13h1v1h-1zM2 13h1v1h-1zM4 13h1v1h-1zM7 13h1v1h-1zM8 13h1v1h-1zM9 13h1v1h-1zM11 13h1v1h-1zM14 13h1v1h-1zM15 13h1v1h-1zM16 13h1v1h-1zM17 13h1v1h-1zM18 13h1v1h-1zM20 13h1v1h-1zM21 13h1v1h-1zM24 13h1v1h-1zM28 13h1v1h-1zM1 14h1v1h-1zM2 14h1v1h-1zM4 14h1v1h-1zM5 14h1v1h-1zM10 14h1v1h-1zM13 14h1v1h-1zM18 14h1v1h-1zM19 14h1v1h-1zM23 14h1v1h-1zM24 14h1v1h-1zM25 14h1v1h-1zM26 14h1v1h-1zM27 14h1v1h-1zM28 14h1v1h-1zM29 14h1v1h-1zM3 15h1v1h-1zM4 15h1v1h-1zM5 15h1v1h-1zM7 15h1v1h-1zM10 15h1v1h-1zM14 15h1v1h-1zM15 15h1v1h-1zM16 15h1v1h-1zM18 15h1v1h-1zM19 15h1v1h-1zM21 15h1v1h-1zM26 15h1v1h-1zM27 15h1v1h-1zM29 15h1v1h-1zM2 16h1v1h-1zM4 16h1v1h-1zM10 16h1v1h-1zM11 16h1v1h-1zM12 16h1v1h-1zM13 16h1v1h-1zM14 16h1v1h-1zM16 16h1v1h-1zM17 16h1v1h-1zM18 16h1v1h-1zM21 16h1v1h-1zM23 16h1v1h-1zM28 16h1v1h-1zM29 16h1v1h-1zM2 17h1v1h-1zM4 17h1v1h-1zM6 17h1v1h-1zM7 17h1v1h-1zM8 17h1v1h-1zM11 17h1v1h-1zM14 17h1v1h-1zM18 17h1v1h-1zM20 17h1v1h-1zM22 17h1v1h-1zM28 17h1v1h-1zM1 18h1v1h-1zM3 18h1v1h-1zM5 18h1v1h-1zM8 18h1v1h-1zM9 18h1v1h-1zM10 18h1v1h-1zM14 18h1v1h-1zM15 18h1v1h-1zM17 18h1v1h-1zM18 18h1v1h-1zM19 18h1v1h-1zM22 18h1v1h-1zM23 18h1v1h-1zM24 18h1v1h-1zM25 18h1v1h-1zM26 18h1v1h-1zM28 18h1v1h-1zM29 18h1v1h-1zM3 19h1v1h-1zM5 19h1v1h-1zM7 19h1v1h-1zM9 19h1v1h-1zM10 19h1v1h-1zM11 19h1v1h-1zM12 19h1v1h-1zM13 19h1v1h-1zM17 19h1v1h-1zM18 19h1v1h-1zM21 19h1v1h-1zM23 19h1v1h-1zM24 19h1v1h-1zM25 19h1v1h-1zM27 19h1v1h-1zM29 19h1v1h-1zM4 20h1v1h-1zM5 20h1v1h-1zM6 20h1v1h-1zM8 20h1v1h-1zM9 20h1v1h-1zM12 20h1v1h-1zM15 20h1v1h-1zM18 20h1v1h-1zM19 20h1v1h-1zM20 20h1v1h-1zM21 20h1v1h-1zM22 20h1v1h-1zM23 20h1v1h-1zM28 20h1v1h-1zM29 20h1v1h-1zM1 21h1v1h-1zM2 21h1v1h-1zM3 21h1v1h-1zM7 21h1v1h-1zM9 21h1v1h-1zM11 21h1v1h-1zM13 21h1v1h-1zM14 21h1v1h-1zM15 21h1v1h-1zM16 21h1v1h-1zM18 21h1v1h-1zM20 21h1v1h-1zM21 21h1v1h-1zM22 21h1v1h-1zM23 21h1v1h-1zM24 21h1v1h-1zM25 21h1v1h-1zM26 21h1v1h-1zM29 21h1v1h-1zM9 22h1v1h-1zM10 22h1v1h-1zM13 22h1v1h-1zM20 22h1v1h-1zM21 22h1v1h-1zM25 22h1v1h-1zM29 22h1v1h-1zM1 23h1v1h-1zM2 23h1v1h-1zM3 23h1v1h-1zM4 23h1v1h-1zM5 23h1v1h-1zM6 23h1v1h-1zM7 23h1v1h-1zM9 23h1v1h-1zM10 23h1v1h-1zM14 23h1v1h-1zM15 23h1v1h-1zM16 23h1v1h-1zM17 23h1v1h-1zM20 23h1v1h-1zM21 23h1v1h-1zM23 23h1v1h-1zM25 23h1v1h-1zM26 23h1v1h-1zM27 23h1v1h-1zM29 23h1v1h-1zM1 24h1v1h-1zM7 24h1v1h-1zM11 24h1v1h-1zM13 24h1v1h-1zM14 24h1v1h-1zM18 24h1v1h-1zM19 24h1v1h-1zM20 24h1v1h-1zM21 24h1v1h-1zM25 24h1v1h-1zM1 25h1v1h-1zM3 25h1v1h-1zM4 25h1v1h-1zM5 25h1v1h-1zM7 25h1v1h-1zM9 25h1v1h-1zM10 25h1v1h-1zM11 25h1v1h-1zM12 25h1v1h-1zM14 25h1v1h-1zM16 25h1v1h-1zM18 25h1v1h-1zM20 25h1v1h-1zM21 25h1v1h-1zM22 25h1v1h-1zM23 25h1v1h-1zM24 25h1v1h-1zM25 25h1v1h-1zM26 25h1v1h-1zM28 25h1v1h-1zM29 25h1v1h-1zM1 26h1v1h-1zM3 26h1v1h-1zM4 26h1v1h-1zM5 26h1v1h-1zM7 26h1v1h-1zM13 26h1v1h-1zM14 26h1v1h-1zM15 26h1v1h-1zM16 26h1v1h-1zM17 26h1v1h-1zM20 26h1v1h-1zM22 26h1v1h-1zM24 26h1v1h-1zM28 26h1v1h-1zM1 27h1v1h-1zM3 27h1v1h-1zM4 27h1v1h-1zM5 27h1v1h-1zM7 27h1v1h-1zM11 27h1v1h-1zM13 27h1v1h-1zM14 27h1v1h-1zM15 27h1v1h-1zM16 27h1v1h-1zM18 27h1v1h-1zM19 27h1v1h-1zM20 27h1v1h-1zM21 27h1v1h-1zM22 27h1v1h-1zM26 27h1v1h-1zM27 27h1v1h-1zM28 27h1v1h-1zM29 27h1v1h-1zM1 28h1v1h-1zM7 28h1v1h-1zM15 28h1v1h-1zM16 28h1v1h-1zM18 28h1v1h-1zM21 28h1v1h-1zM26 28h1v1h-1zM28 28h1v1h-1zM29 28h1v1h-1zM1 29h1v1h-1zM2 29h1v1h-1zM3 29h1v1h-1zM4 29h1v1h-1zM5 29h1v1h-1zM6 29h1v1h-1zM7 29h1v1h-1zM9 29h1v1h-1zM10 29h1v1h-1zM11 29h1v1h-1zM14 29h1v1h-1zM18 29h1v1h-1zM21 29h1v1h-1zM22 29h1v1h-1zM23 29h1v1h-1zM24 29h1v1h-1zM25 29h1v1h-1zM26 29h1v1h-1zM28 29h1v1h-1z" /></svg></div>
+                  <ol class="steps-mini">
+                    <li><b>1</b>Scan code</li>
+                    <li><b>2</b>Pick language</li>
+                    <li><b>3</b>Start listening</li>
+                  </ol>
+                </div>
+                <div class="qr-note">Keeps playing with the screen locked</div>
+              </div>
+            </article>
+
+            <article class="tile t-third" data-reveal style="--stagger: 0ms">
+              <div>
+                <h3>As many languages as you need.</h3>
+                <p>Give each language its own output: headsets, a stream mix, an overflow room.</p>
+              </div>
+              <ul class="viz route" aria-hidden="true">
+                <li><span>English</span><svg><use href="#arrow" /></svg><span>Output ch 1</span></li>
+                <li><span>Русский</span><svg><use href="#arrow" /></svg><span>Output ch 2</span></li>
+                <li><span>Suomi</span><svg><use href="#arrow" /></svg><span>Output ch 3</span></li>
+                <li class="add-row"><span>+ Add language</span><span>Phones · optional</span></li>
+              </ul>
+            </article>
+
+            <article class="tile t-third" data-reveal style="--stagger: 70ms">
+              <div>
+                <h3>Names and terms come out right.</h3>
+                <p>Load a glossary before you go live: speaker names, product terms, scripture wording.</p>
+              </div>
+              <div class="viz">
+                <div class="glos-head">
+                  <div class="glos-tabs" role="tablist" aria-label="Glossary examples">
+                    <button class="glos-tab" type="button" role="tab" aria-selected="true" aria-controls="glos-event" id="tab-event" data-glossary-tab="event">event.md</button>
+                    <button class="glos-tab" type="button" role="tab" aria-selected="false" aria-controls="glos-church" id="tab-church" data-glossary-tab="church">church.md</button>
+                  </div>
+                  <span class="glos-note">Loaded at Go Live</span>
+                </div>
+                <div class="glos-list" id="glos-event" role="tabpanel" aria-labelledby="tab-event" data-glossary-panel="event">
+                  <div><b>keynote</b> → peaettekanne · доклад</div>
+                  <div><b>founder</b> → asutaja · основатель</div>
+                  <div><b>panel</b> → vestlusring · панель</div>
+                  <div><b>Q&amp;A</b> → küsimused · вопросы</div>
+                </div>
+                <div class="glos-list" id="glos-church" role="tabpanel" aria-labelledby="tab-church" data-glossary-panel="church" hidden>
+                  <div><b>grace</b> → arm · благодать</div>
+                  <div><b>gospel</b> → evangeelium · Евангелие</div>
+                  <div><b>prayer</b> → palve · молитва</div>
+                  <div><b>covenant</b> → leping · завет</div>
+                </div>
+              </div>
+            </article>
+
+            <article class="tile t-third" data-reveal style="--stagger: 140ms">
+              <div>
+                <h3>Run the booth from an iPad.</h3>
+                <p>Pair a phone or tablet as a remote when the laptop is busy showing slides.</p>
+              </div>
+              <div class="viz remote-viz" aria-hidden="true">
+                <div class="remote-top">
+                  <span class="tally">On air</span>
+                  <span class="mini-clock">47:12</span>
+                  <span class="remote-link">LINK OK</span>
+                </div>
+                <div class="remote-level">
+                  <span>INPUT</span>
+                  <span class="remote-meter"><i class="lit"></i><i class="lit"></i><i class="lit"></i><i class="lit"></i><i class="lit"></i><i class="lit"></i><i class="lit"></i><i></i><i></i><i></i></span>
+                  <span>-18 dBFS</span>
+                </div>
+                <div class="remote-cap">
+                  <small>Live caption</small>
+                  <span class="open">Добро пожаловать. Сегодня вы</span>
+                </div>
+                <div class="remote-actions">
+                  <div class="remote-btns">
+                    <span class="rbtn">Hold</span>
+                    <span class="rbtn end">End</span>
+                  </div>
+                  <span class="remote-meta">24 listeners · + Language</span>
+                </div>
+              </div>
+            </article>
           </div>
         </div>
       </section>
 
-      <footer class="close">
-        <span class="microlabel">Ready when you are</span>
-        <h2>Bring every listener into the same room.</h2>
-        <a class="button primary" href="/console">Set up your event</a>
-        <p class="fine">
-          Runs in Chrome or Edge alongside your existing AV setup · audio is never recorded or
-          stored. Questions first?
-          <a href="mailto:__CONTACT_EMAIL__?subject=Every%20Tongue">Write to us</a>.
-        </p>
-      </footer>
-    </div>
+      <section class="section" id="run" aria-labelledby="run-title">
+        <div class="wrap">
+          <div class="head center" data-reveal>
+            <h2 id="run-title">Free to run yourself. Or we run it for you.</h2>
+            <p>Free and open source. Use your own API key, your own server, or let us cover it.</p>
+          </div>
+          <div class="three">
+            <article class="card" data-reveal style="--stagger: 0ms">
+              <div>
+                <h3>Your key, our site</h3>
+                <p>Open the console here with your own Google AI Studio key and pick the translation model in Settings. Gemini today, more providers coming. We charge nothing; Google bills you for what you use.</p>
+              </div>
+              <div class="viz kv">
+                <div class="kv-row"><span>Platform</span><b>Free</b></div>
+                <div class="kv-row"><span>API billing</span><b>Direct via Google</b></div>
+                <div class="kv-row"><span>Key storage</span><b>Browser + encrypted backup</b></div>
+              </div>
+            </article>
+
+            <article class="card" data-reveal style="--stagger: 70ms">
+              <div>
+                <h3>Your own server</h3>
+                <p>The code is AGPL-3.0. Run the console and signalling server on the booth laptop or your own host with one command.</p>
+              </div>
+              <div class="viz term" aria-hidden="true"><span class="p">$ </span>npm run selfhost<br /><span class="c"># or</span><br /><span class="p">$ </span>docker compose up -d</div>
+            </article>
+
+            <article class="card" data-reveal style="--stagger: 140ms">
+              <div>
+                <h3>We handle it</h3>
+                <p>Running a service or a corporate event and don’t want to deal with API keys or billing? We set up the room and cover the API.</p>
+              </div>
+              <div class="viz kv">
+                <div class="kv-row"><span>API &amp; hosting</span><b>Included</b></div>
+                <div class="kv-row"><span>Billing</span><b>Per event or monthly</b></div>
+                <a class="kv-link" href="mailto:__CONTACT_EMAIL__?subject=Every%20Tongue%20managed%20plan">Ask about pricing</a>
+              </div>
+            </article>
+          </div>
+          <p class="privacy-note" data-reveal>Every Tongue never records or stores your audio or captions. Live audio goes only to the model you choose (today Google’s Gemini), under your key.</p>
+        </div>
+      </section>
+
+      <section class="cta" aria-labelledby="cta-title">
+        <div class="wrap" data-reveal>
+          <h2 id="cta-title">Ready at the desk before the first word.</h2>
+          <p>Set up in minutes, check your send with a test tone, and go live.</p>
+          <div class="actions">
+            <a class="btn btn-primary" href="/console">Set up your event</a>
+            <a class="btn btn-ghost" href="mailto:__CONTACT_EMAIL__?subject=Every%20Tongue">Write to us</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wrap">
+        <a class="brand" href="/"><svg aria-hidden="true"><use href="#mark" /></svg>Every Tongue</a>
+        <nav aria-label="Footer">
+          <a href="/listen">Join a room</a>
+          <a href="/console">Open the console</a>
+          <a href="https://github.com/kkodinsky/Every-Tongue" rel="noopener">GitHub</a>
+          <a href="https://github.com/kkodinsky/Every-Tongue/blob/main/LICENSE" rel="noopener">AGPL-3.0</a>
+        </nav>
+      </div>
+    </footer>
 
     <script>
-      // The one orchestrated moment: the console types a short demonstration,
-      // not a recording. Clock ticks, the Estonian source types in, and the
-      // two output feeds rotate through the language roster each pass — tags,
-      // routing line, and renderings swap together, as if the operator
-      // reconfigured the feeds.
+      // Interactive demonstration: starts the speaker in the visitor's browser
+      // language (or ?lang=), translates into two output feeds + synced phone,
+      // and rotates cleanly across source/target scenarios.
       const LINES = [
         {
           et: "Tere tulemast. Täna kuulete seda oma keeles.",
@@ -854,34 +1692,121 @@ captions from a short demonstration, labeled Demo.
           sv: "Välkommen. Idag hör du det här på ditt eget språk.",
           es: "Bienvenido. Hoy lo oirás en tu propio idioma.",
           fr: "Bienvenue. Aujourd'hui, vous l'entendrez dans votre langue.",
+          ko: "환영합니다. 오늘은 여러분의 언어로 들으실 수 있습니다.",
+          ja: "ようこそ。今日はご自身の言語でお聞きいただけます。",
         },
         {
-          et: "Igal keelel on oma kanal.",
-          en: "Each language has its own channel.",
-          ru: "У каждого языка свой канал.",
-          uk: "Кожна мова має свій канал.",
-          de: "Jede Sprache hat ihren eigenen Kanal.",
-          fi: "Jokaisella kielellä on oma kanava.",
-          sv: "Varje språk har sin egen kanal.",
-          es: "Cada idioma tiene su propio canal.",
-          fr: "Chaque langue a son propre canal.",
+          et: "Igal keelel on oma väljundkanal ja telefonikuulajate ruum.",
+          en: "Each language routes to its own output channel and phone room.",
+          ru: "Каждый язык идёт на свой выходной канал и в комнату телефонов.",
+          uk: "Кожна мова прямує на свій вихідний канал і в кімнату слухачів.",
+          de: "Jede Sprache erhält ihren eigenen Ausgangskanal und Hörerraum.",
+          fi: "Jokaisella kielellä on oma lähtökanava ja puhelinkuunteluhuone.",
+          sv: "Varje språk går till sin egen utgångskanal och telefonlyssning.",
+          es: "Cada idioma va a su propio canal de salida y sala para teléfonos.",
+          fr: "Chaque langue dispose de son canal de sortie et de sa salle mobile.",
+          ko: "각 언어는 전용 출력 채널과 모바일 청취 방으로 전달됩니다.",
+          ja: "各言語は専用の出力チャンネルとスマホ向けルームへ送られます。",
         },
         {
-          et: "Heli ei salvestata ega säilitata.",
-          en: "The audio is not recorded or stored.",
-          ru: "Звук не записывается и не хранится.",
-          uk: "Звук не записується і не зберігається.",
-          de: "Der Ton wird weder aufgenommen noch gespeichert.",
-          fi: "Ääntä ei tallenneta eikä säilytetä.",
-          sv: "Ljudet spelas inte in och sparas inte.",
-          es: "El audio no se graba ni se guarda.",
-          fr: "Le son n'est ni enregistré ni conservé.",
+          et: "Aitäh, et olete täna hommikul siin. Alustame.",
+          en: "Thank you for being here this morning. Let's begin.",
+          ru: "Спасибо, что пришли сегодня утром. Давайте начнём.",
+          uk: "Дякуємо, що прийшли сьогодні вранці. Почнімо.",
+          de: "Danke, dass Sie heute Morgen hier sind. Fangen wir an.",
+          fi: "Kiitos, että olette täällä tänä aamuna. Aloitetaan.",
+          sv: "Tack för att ni är här i dag. Nu börjar vi.",
+          es: "Gracias por estar aquí esta mañana. Comencemos.",
+          fr: "Merci d'être là ce matin. Commençons.",
+          ko: "오늘 아침 함께해 주셔서 감사합니다. 시작하겠습니다.",
+          ja: "今朝はお越しいただきありがとうございます。始めましょう。",
         },
       ];
 
-      // Native names, like a listener would pick them.
-      const LANGS = {
+      // Exact localized strings from server/web/src/lib/listenerStrings.ts and
+      // listenerStringsMore.ts (every language the console can broadcast).
+      const LISTENER_LOCALE = {
+        af: { name: "Afrikaans", greeting: "Welkom", join: "Begin luister", conn: "Gekoppel" },
+        ak: { name: "Akan", greeting: "Akwaaba", join: "Fi ase tie", conn: "Aka abom" },
+        sq: { name: "Shqip", greeting: "Mirë se vini", join: "Fillo dëgjimin", conn: "I lidhur" },
+        am: { name: "አማርኛ", greeting: "እንኳን ደህና መጡ", join: "ማዳመጥ ይጀምሩ", conn: "ተገናኝቷል" },
+        ar: { name: "العربية", greeting: "أهلاً بكم", join: "ابدأ الاستماع", conn: "متصل", rtl: true },
+        hy: { name: "Հայերեն", greeting: "Բարի գալուստ", join: "Սկսել լսել", conn: "Միացված է" },
+        az: { name: "Azərbaycanca", greeting: "Xoş gəlmisiniz", join: "Dinləməyə başla", conn: "Qoşulub" },
+        eu: { name: "Euskara", greeting: "Ongi etorri", join: "Hasi entzuten", conn: "Konektatuta" },
+        be: { name: "Беларуская", greeting: "Вітаем", join: "Пачаць слухаць", conn: "Падключана" },
+        bn: { name: "বাংলা", greeting: "স্বাগতম", join: "শোনা শুরু করুন", conn: "সংযুক্ত" },
+        bg: { name: "Български", greeting: "Добре дошли", join: "Започни слушане", conn: "Свързано" },
+        my: { name: "မြန်မာ", greeting: "ကြိုဆိုပါတယ်", join: "စတင်နားထောင်ရန်", conn: "ချိတ်ဆက်ပြီး" },
+        ca: { name: "Català", greeting: "Benvinguts", join: "Comença a escoltar", conn: "Connectat" },
+        zh: { name: "中文", greeting: "欢迎", join: "开始收听", conn: "已连接" },
+        hr: { name: "Hrvatski", greeting: "Dobro došli", join: "Počni slušati", conn: "Povezano" },
+        cs: { name: "Čeština", greeting: "Vítejte", join: "Začít poslouchat", conn: "Připojeno" },
+        da: { name: "Dansk", greeting: "Velkommen", join: "Begynd at lytte", conn: "Forbundet" },
+        nl: { name: "Nederlands", greeting: "Welkom", join: "Begin met luisteren", conn: "Verbonden" },
+        en: { name: "English", greeting: "Welcome", join: "Start listening", conn: "Connected" },
+        et: { name: "Eesti keel", greeting: "Tere tulemast", join: "Alusta kuulamist", conn: "Ühendatud" },
+        fil: { name: "Filipino", greeting: "Maligayang pagdating", join: "Simulang makinig", conn: "Nakakonekta" },
+        fi: { name: "Suomi", greeting: "Tervetuloa", join: "Aloita kuuntelu", conn: "Yhdistetty" },
+        fr: { name: "Français", greeting: "Bienvenue", join: "Commencer à écouter", conn: "Connecté" },
+        gl: { name: "Galego", greeting: "Benvidos", join: "Comezar a escoitar", conn: "Conectado" },
+        ka: { name: "ქართული", greeting: "კეთილი იყოს თქვენი მობრძანება", join: "მოსმენის დაწყება", conn: "დაკავშირებულია" },
+        de: { name: "Deutsch", greeting: "Willkommen", join: "Zuhören starten", conn: "Verbunden" },
+        el: { name: "Ελληνικά", greeting: "Καλώς ήρθατε", join: "Έναρξη ακρόασης", conn: "Συνδέθηκε" },
+        gu: { name: "ગુજરાતી", greeting: "સ્વાગત છે", join: "સાંભળવાનું શરૂ કરો", conn: "કનેક્ટેડ" },
+        ha: { name: "Hausa", greeting: "Barka da zuwa", join: "Fara sauraro", conn: "An haɗa" },
+        he: { name: "עברית", greeting: "ברוכים הבאים", join: "התחלת האזנה", conn: "מחובר", rtl: true },
+        hi: { name: "हिन्दी", greeting: "स्वागत है", join: "सुनना शुरू करें", conn: "जुड़ा हुआ" },
+        hu: { name: "Magyar", greeting: "Üdvözöljük", join: "Hallgatás indítása", conn: "Csatlakozva" },
+        "is": { name: "Íslenska", greeting: "Velkomin", join: "Byrja að hlusta", conn: "Tengt" },
+        id: { name: "Bahasa Indonesia", greeting: "Selamat datang", join: "Mulai mendengarkan", conn: "Terhubung" },
+        it: { name: "Italiano", greeting: "Benvenuto", join: "Inizia ad ascoltare", conn: "Connesso" },
+        ja: { name: "日本語", greeting: "ようこそ", join: "聴き始める", conn: "接続済み" },
+        jv: { name: "Basa Jawa", greeting: "Sugeng rawuh", join: "Wiwit mirengaken", conn: "Kasambung" },
+        kn: { name: "ಕನ್ನಡ", greeting: "ಸ್ವಾಗತ", join: "ಕೇಳಲು ಪ್ರಾರಂಭಿಸಿ", conn: "ಸಂಪರ್ಕಗೊಂಡಿದೆ" },
+        kk: { name: "Қазақ тілі", greeting: "Қош келдіңіз", join: "Тыңдауды бастау", conn: "Қосылды" },
+        km: { name: "ខ្មែរ", greeting: "សូមស្វាគមន៍", join: "ចាប់ផ្ដើមស្ដាប់", conn: "បានភ្ជាប់" },
+        rw: { name: "Ikinyarwanda", greeting: "Murakaza neza", join: "Tangira kumva", conn: "Byahujwe" },
+        ko: { name: "한국어", greeting: "환영합니다", join: "듣기 시작", conn: "연결됨" },
+        lo: { name: "ລາວ", greeting: "ຍິນດີຕ້ອນຮັບ", join: "ເລີ່ມຟັງ", conn: "ເຊື່ອມຕໍ່ແລ້ວ" },
+        lv: { name: "Latviešu", greeting: "Laipni lūdzam", join: "Sākt klausīties", conn: "Savienots" },
+        lt: { name: "Lietuvių", greeting: "Sveiki atvykę", join: "Pradėti klausytis", conn: "Prisijungta" },
+        mk: { name: "Македонски", greeting: "Добредојдовте", join: "Почни со слушање", conn: "Поврзано" },
+        ms: { name: "Bahasa Melayu", greeting: "Selamat datang", join: "Mula mendengar", conn: "Disambungkan" },
+        ml: { name: "മലയാളം", greeting: "സ്വാഗതം", join: "കേൾക്കാൻ തുടങ്ങുക", conn: "കണക്റ്റ് ചെയ്തു" },
+        mr: { name: "मराठी", greeting: "स्वागत आहे", join: "ऐकायला सुरुवात करा", conn: "जोडलेले" },
+        mn: { name: "Монгол", greeting: "Тавтай морил", join: "Сонсож эхлэх", conn: "Холбогдсон" },
+        ne: { name: "नेपाली", greeting: "स्वागत छ", join: "सुन्न सुरु गर्नुहोस्", conn: "जोडिएको" },
+        no: { name: "Norsk", greeting: "Velkommen", join: "Begynn å lytte", conn: "Tilkoblet" },
+        fa: { name: "فارسی", greeting: "خوش آمدید", join: "شروع گوش دادن", conn: "متصل", rtl: true },
+        pl: { name: "Polski", greeting: "Witamy", join: "Zacznij słuchać", conn: "Połączono" },
+        pt: { name: "Português", greeting: "Bem-vindo", join: "Começar a ouvir", conn: "Conectado" },
+        pa: { name: "ਪੰਜਾਬੀ", greeting: "ਜੀ ਆਇਆਂ ਨੂੰ", join: "ਸੁਣਨਾ ਸ਼ੁਰੂ ਕਰੋ", conn: "ਜੁੜਿਆ ਹੋਇਆ" },
+        ro: { name: "Română", greeting: "Bun venit", join: "Începeți ascultarea", conn: "Conectat" },
+        ru: { name: "Русский", greeting: "Добро пожаловать", join: "Начать слушать", conn: "Подключено" },
+        sr: { name: "Српски", greeting: "Добро дошли", join: "Почни слушање", conn: "Повезано" },
+        sd: { name: "سنڌي", greeting: "ڀلي ڪري آيا", join: "ٻڌڻ شروع ڪريو", conn: "ڳنڍيل", rtl: true },
+        si: { name: "සිංහල", greeting: "සාදරයෙන් පිළිගනිමු", join: "සවන් දීම අරඹන්න", conn: "සම්බන්ධයි" },
+        sk: { name: "Slovenčina", greeting: "Vitajte", join: "Začať počúvať", conn: "Pripojené" },
+        sl: { name: "Slovenščina", greeting: "Dobrodošli", join: "Začni poslušati", conn: "Povezano" },
+        es: { name: "Español", greeting: "Bienvenido", join: "Empezar a escuchar", conn: "Conectado" },
+        su: { name: "Basa Sunda", greeting: "Wilujeng sumping", join: "Mimitian ngadangukeun", conn: "Nyambung" },
+        sw: { name: "Kiswahili", greeting: "Karibu", join: "Anza kusikiliza", conn: "Imeunganishwa" },
+        sv: { name: "Svenska", greeting: "Välkommen", join: "Börja lyssna", conn: "Ansluten" },
+        ta: { name: "தமிழ்", greeting: "வரவேற்கிறோம்", join: "கேட்கத் தொடங்குங்கள்", conn: "இணைக்கப்பட்டது" },
+        te: { name: "తెలుగు", greeting: "స్వాగతం", join: "వినడం ప్రారంభించండి", conn: "కనెక్ట్ అయింది" },
+        th: { name: "ไทย", greeting: "ยินดีต้อนรับ", join: "เริ่มฟัง", conn: "เชื่อมต่อแล้ว" },
+        tr: { name: "Türkçe", greeting: "Hoş geldiniz", join: "Dinlemeye başla", conn: "Bağlı" },
+        uk: { name: "Українська", greeting: "Ласкаво просимо", join: "Почати слухати", conn: "Підключено" },
+        ur: { name: "اردو", greeting: "خوش آمدید", join: "سننا شروع کریں", conn: "جڑا ہوا", rtl: true },
+        uz: { name: "Oʻzbekcha", greeting: "Xush kelibsiz", join: "Tinglashni boshlash", conn: "Ulangan" },
+        vi: { name: "Tiếng Việt", greeting: "Chào mừng", join: "Bắt đầu nghe", conn: "Đã kết nối" },
+        zu: { name: "isiZulu", greeting: "Siyakwamukela", join: "Qala ukulalela", conn: "Kuxhunyiwe" },
+      };
+
+      const DEMO_LANGS = {
         en: "English",
+        et: "Eesti keel",
         ru: "Русский",
         uk: "Українська",
         de: "Deutsch",
@@ -889,106 +1814,532 @@ captions from a short demonstration, labeled Demo.
         sv: "Svenska",
         es: "Español",
         fr: "Français",
+        ko: "한국어",
+        ja: "日本語",
       };
-      // The roster the feeds cycle through, in the order an operator might
-      // have configured them.
-      const ROSTER = [
-        ["en", "ru"],
-        ["de", "fi"],
-        ["uk", "sv"],
-        ["es", "fr"],
+      const BASE_SCENARIOS = [
+        ["en", "es", "ru"],
+        ["et", "en", "ru"],
+        ["de", "en", "uk"],
+        ["ko", "en", "ja"],
       ];
+      const PARTNER_FOR = {
+        ru: "et",
+        uk: "de",
+        fi: "sv",
+        sv: "fi",
+        es: "fr",
+        fr: "es",
+        ja: "ko",
+      };
 
-      // Whatever language the visitor arrives in leads the rotation: a German
-      // organizer should find Deutsch in the first frame, not seven seconds and
-      // one pass later, having already concluded this does English and
-      // Russian. `?lang=de` is the deterministic form, for a link sent to a
-      // particular organizer; the browser's own preference is the fallback, and
-      // it is a preference rather than a location — plenty of German speakers
-      // browse in English. So this only ever *reorders* the roster. Every
-      // language still comes round, and a wrong guess costs the visitor one
-      // pass instead of hiding their language behind three.
       const baseLanguage = (code) => code.toLowerCase().split(/[-_]/)[0];
-      const leadLanguage = () => {
+      const browserLanguage = () => {
         const asked = new URLSearchParams(location.search).get("lang");
         const wanted = [asked, ...(navigator.languages ?? [navigator.language])];
         for (const code of wanted) {
           if (!code) continue;
           const base = baseLanguage(code);
-          // English already leads the default roster; anything we can't speak
-          // falls through to the next preference the browser offered.
-          if (base === "en") return null;
-          // Own properties only: `in` walks the prototype, so `?lang=constructor`
-          // resolved to Object's constructor and the demo threw on first paint.
-          // The long form rather than Object.hasOwn, which is ES2022 and throws
-          // on Safari before 15.4 — a visitor's older iPhone opening the
-          // landing page would lose the whole demo to the fix for a hostile URL.
-          if (Object.prototype.hasOwnProperty.call(LANGS, base)) return base;
+          if (Object.prototype.hasOwnProperty.call(DEMO_LANGS, base)) return base;
         }
-        return null;
+        return "en";
       };
 
-      const lead = leadLanguage();
-      const PAIRS = lead ? [[lead, "en"], ...ROSTER] : ROSTER;
+      const $ = (id) => document.getElementById(id);
+      const reducedMq = matchMedia("(prefers-reduced-motion: reduce)");
+      const isReduced = () => reducedMq.matches;
+      const reduced = isReduced();
 
-      const et = document.getElementById("cap-et");
-      const out1 = document.getElementById("cap-1");
-      const out2 = document.getElementById("cap-2");
-      const tag1 = document.getElementById("tag-1");
-      const tag2 = document.getElementById("tag-2");
-      const targets = document.getElementById("targets");
-      const clock = document.getElementById("clock");
-      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      // Scroll progress hairline + desktop 3D stage perspective settle
+      const nav = $("nav");
+      const navProgress = $("nav-progress");
+      const stageEl = document.querySelector(".stage");
+      const stageGrid = document.querySelector(".stage-grid");
+      let scrollFrame = 0;
 
-      const setPair = ([a, b]) => {
-        tag1.textContent = `${LANGS[a]} · ch 1`;
-        tag2.textContent = `${LANGS[b]} · ch 2`;
-        targets.textContent = `${LANGS[a]} + ${LANGS[b]}`;
+      const updateScrollMotion = () => {
+        scrollFrame = 0;
+        const scrolled = scrollY > 8;
+        nav.classList.toggle("scrolled", scrolled);
+        if (navProgress) {
+          const maxScroll = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+          const prog = Math.min(1, Math.max(0, scrollY / maxScroll));
+          navProgress.style.transform = `scaleX(${prog.toFixed(4)})`;
+        }
+        if (stageEl && stageGrid) {
+          if (isReduced() || innerWidth < 900) {
+            stageGrid.style.transform = "";
+          } else {
+            const rect = stageEl.getBoundingClientRect();
+            const vh = innerHeight || 900;
+            const p = Math.min(1, Math.max(0, (vh * 0.92 - rect.top) / (vh * 0.64)));
+            const e = 1 - Math.pow(1 - p, 3);
+            stageGrid.style.transform =
+              e >= 0.999
+                ? "rotateX(0deg) translateY(0px) scale(1)"
+                : `rotateX(${((1 - e) * 9).toFixed(2)}deg) translateY(${((1 - e) * 22).toFixed(1)}px) scale(${(0.965 + e * 0.035).toFixed(4)})`;
+          }
+        }
+      };
+
+      const scheduleScrollMotion = () => {
+        if (!scrollFrame) scrollFrame = requestAnimationFrame(updateScrollMotion);
+      };
+      addEventListener("scroll", scheduleScrollMotion, { passive: true });
+      addEventListener("resize", scheduleScrollMotion, { passive: true });
+      updateScrollMotion();
+
+      // Single-shot critically-damped scroll reveals
+      const revealEls = [...document.querySelectorAll("[data-reveal]")];
+      if (isReduced() || !("IntersectionObserver" in window)) {
+        revealEls.forEach((el) => el.classList.add("is-in"));
+      } else {
+        const revealObserver = new IntersectionObserver(
+          (entries) => {
+            entries.forEach((entry) => {
+              if (entry.isIntersecting || entry.boundingClientRect.top < innerHeight) {
+                entry.target.classList.add("is-in");
+                revealObserver.unobserve(entry.target);
+              }
+            });
+          },
+          { threshold: 0.08, rootMargin: "0px 0px -36px 0px" }
+        );
+        revealEls.forEach((el) => {
+          if (el.getBoundingClientRect().top < innerHeight * 0.95) {
+            el.classList.add("is-in");
+          } else {
+            revealObserver.observe(el);
+          }
+        });
+      }
+
+      reducedMq.addEventListener?.("change", () => {
+        if (isReduced()) {
+          revealEls.forEach((el) => el.classList.add("is-in"));
+        }
+        updateScrollMotion();
+      });
+
+      // Build 4 clickable source+target scenarios starting in the visitor's browser language
+      const lead = browserLanguage();
+      const buildScenarios = (src) => {
+        const match = BASE_SCENARIOS.findIndex((s) => s[0] === src);
+        if (match === 0) return [...BASE_SCENARIOS];
+        if (match > 0) return [BASE_SCENARIOS[match], ...BASE_SCENARIOS.slice(0, match), ...BASE_SCENARIOS.slice(match + 1)];
+        const partner = PARTNER_FOR[src] || "ru";
+        return [[src, "en", partner], ...BASE_SCENARIOS.slice(0, 3)];
+      };
+      const SCENARIOS = buildScenarios(lead);
+      const pairTabsWrap = $("pair-tabs");
+      pairTabsWrap.innerHTML = "";
+      const pairButtons = SCENARIOS.map(([s, a, b], idx) => {
+        const btn = document.createElement("button");
+        btn.className = idx === 0 ? "pair-btn is-active" : "pair-btn";
+        btn.type = "button";
+        btn.dataset.idx = String(idx);
+        btn.textContent = `${s.toUpperCase()} → ${a.toUpperCase()} · ${b.toUpperCase()}`;
+        pairTabsWrap.appendChild(btn);
+        return btn;
+      });
+      let activeIdx = 0;
+
+      // Deterministic bento bar heights
+      const pattern = (i, seed) => 30 + ((Math.sin(i * 1.7 + seed) + Math.sin(i * 0.53 + seed * 2)) * 0.25 + 0.5) * 70;
+      document.querySelectorAll("[data-bars]").forEach((row, r) => {
+        const kind = row.dataset.bars;
+        for (let i = 0; i < 48; i++) {
+          const bar = document.createElement("i");
+          const pause = i >= 14 && i <= 16;
+          if (kind === "gap" && i >= 30) bar.className = "gap";
+          bar.style.height = pause ? "6%" : `${pattern(i, r + 1)}%`;
+          row.appendChild(bar);
+        }
+      });
+
+      // Live trace bars (32 segments per feed)
+      const traceRows = [...document.querySelectorAll("[data-trace]")];
+      const traceData = traceRows.map((_, r) =>
+        Array.from({ length: 32 }, (_, i) => (i >= 11 && i <= 13 ? 14 : Math.round(pattern(i, r + 4) * 0.88)))
+      );
+      const renderTraces = () => {
+        traceRows.forEach((row, r) => {
+          if (!row.children.length) {
+            for (let i = 0; i < 32; i++) row.appendChild(document.createElement("i"));
+          }
+          const vals = traceData[r];
+          [...row.children].forEach((bar, i) => {
+            const h = vals[i];
+            bar.style.height = `${h}%`;
+            bar.classList.toggle("low", h < 24);
+          });
+        });
+      };
+      renderTraces();
+
+      // Interactive language selector
+      const langButtons = [...document.querySelectorAll("#lang-grid [data-code]")];
+      const setPreviewLang = (code) => {
+        const entry = LISTENER_LOCALE[code];
+        if (!entry) return;
+        $("lp-code").textContent = code;
+        $("lp-name").textContent = entry.name;
+        $("lp-name").lang = code;
+        const g = $("lp-greeting");
+        g.textContent = entry.greeting;
+        g.lang = code;
+        $("lp-tally").textContent = entry.conn;
+        $("lp-cta").textContent = entry.join;
+        $("lang-preview").dir = entry.rtl ? "rtl" : "ltr";
+        langButtons.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.code === code)));
+      };
+      langButtons.forEach((btn) => btn.addEventListener("click", () => setPreviewLang(btn.dataset.code)));
+      $("lang-more").addEventListener("click", (e) => {
+        const open = $("lang-grid").classList.toggle("is-open");
+        e.currentTarget.textContent = open ? "Show fewer" : "Show all 76";
+        e.currentTarget.setAttribute("aria-expanded", String(open));
+      });
+      const previewLang = (() => {
+        const asked = new URLSearchParams(location.search).get("lang");
+        for (const code of [asked, ...(navigator.languages ?? [navigator.language])]) {
+          if (!code) continue;
+          const raw = baseLanguage(code);
+          const base = { nb: "no", tl: "fil", iw: "he", jw: "jv", in: "id" }[raw] ?? raw;
+          if (Object.prototype.hasOwnProperty.call(LISTENER_LOCALE, base)) return base;
+        }
+        return "en";
+      })();
+      if (previewLang !== "en") setPreviewLang(previewLang);
+
+      // Interactive glossary tabs
+      const glosTabs = [...document.querySelectorAll("[data-glossary-tab]")];
+      const glosPanels = [...document.querySelectorAll("[data-glossary-panel]")];
+      glosTabs.forEach((tab) => {
+        tab.addEventListener("click", () => {
+          const target = tab.dataset.glossaryTab;
+          glosTabs.forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
+          glosPanels.forEach((p) => { p.hidden = p.dataset.glossaryPanel !== target; });
+        });
+      });
+
+      // Console + Phone sync state
+      const capSrc = $("cap-src");
+      const out1 = $("cap-1");
+      const out2 = $("cap-2");
+      const phoneCap = $("phone-cap");
+      const phoneOpt1 = $("phone-opt-1");
+      const phoneOpt2 = $("phone-opt-2");
+      let phoneSlot = 1; // 0 = ch 1, 1 = ch 2 (defaults to second target language)
+      let typingSlot = -1; // -1 none, 0 ch1, 1 ch2
+
+      const syncPhoneMetadata = () => {
+        const [, a, b] = SCENARIOS[activeIdx];
+        const targets = [a, b];
+        const code = targets[phoneSlot];
+        const loc = LISTENER_LOCALE[code] || LISTENER_LOCALE.en;
+        phoneOpt1.textContent = DEMO_LANGS[a];
+        phoneOpt2.textContent = DEMO_LANGS[b];
+        phoneOpt1.classList.toggle("is-active", phoneSlot === 0);
+        phoneOpt2.classList.toggle("is-active", phoneSlot === 1);
+        $("phone-pill").textContent = loc.conn;
+        const pg = $("phone-greeting");
+        pg.textContent = loc.greeting;
+        pg.lang = code;
+        $("phone-cap-tag").textContent = `Live captions · ${DEMO_LANGS[code]}`;
+        phoneCap.lang = code;
+      };
+
+      const syncPhoneCaptionFromConsole = () => {
+        const src = phoneSlot === 0 ? out1 : out2;
+        phoneCap.textContent = src.textContent;
+        phoneCap.classList.toggle("open", src.classList.contains("open"));
+      };
+
+      const setScenario = (idx) => {
+        activeIdx = idx;
+        const [src, a, b] = SCENARIOS[idx];
+        pairButtons.forEach((btn, k) => btn.classList.toggle("is-active", k === idx));
+        $("tag-src").textContent = `${DEMO_LANGS[src]} · speaker`;
+        capSrc.lang = src;
+        $("tag-1").textContent = `${DEMO_LANGS[a]} · ch 1`;
+        $("tag-2").textContent = `${DEMO_LANGS[b]} · ch 2`;
+        $("targets").textContent = `${DEMO_LANGS[a]} + ${DEMO_LANGS[b]}`;
+        $("feed-1").textContent = DEMO_LANGS[a];
+        $("feed-2").textContent = DEMO_LANGS[b];
+        $("health").textContent = `${DEMO_LANGS[a]} and ${DEMO_LANGS[b]} are being spoken.`;
+        out1.lang = a;
+        out2.lang = b;
+        syncPhoneMetadata();
+      };
+
+      // Reserve tallest line heights across all 11 languages so neither console nor phone shifts height
+      const reserve = () => {
+        const fit = (node, texts) => {
+          const keep = node.textContent;
+          node.style.minHeight = "";
+          let tallest = 0;
+          for (const t of texts) {
+            node.textContent = t;
+            tallest = Math.max(tallest, node.getBoundingClientRect().height);
+          }
+          node.textContent = keep;
+          node.style.minHeight = `${Math.ceil(tallest)}px`;
+        };
+        const codes = Object.keys(DEMO_LANGS);
+        const allLines = LINES.flatMap((l) => codes.map((c) => l[c]));
+        fit(capSrc, allLines);
+        fit(out1, allLines);
+        fit(out2, allLines);
+        fit(phoneCap, allLines);
+        fit($("phone-greeting"), codes.map((c) => LISTENER_LOCALE[c].greeting));
+        fit($("lp-greeting"), Object.values(LISTENER_LOCALE).map((v) => v.greeting));
+        fit($("health"), SCENARIOS.map(([, a, b]) => `${DEMO_LANGS[a]} and ${DEMO_LANGS[b]} are being spoken.`));
+        const targets = $("targets");
+        const via = targets.parentElement;
+        const keepTargets = targets.textContent;
+        via.style.minHeight = "";
+        let tallest = 0;
+        for (const [, x, y] of SCENARIOS) {
+          targets.textContent = `${DEMO_LANGS[x]} + ${DEMO_LANGS[y]}`;
+          tallest = Math.max(tallest, via.getBoundingClientRect().height);
+        }
+        targets.textContent = keepTargets;
+        via.style.minHeight = `${Math.ceil(tallest)}px`;
+      };
+
+      const renderStaticFrame = (lineIdx = 0) => {
+        const line = LINES[lineIdx % LINES.length];
+        const [src, a, b] = SCENARIOS[activeIdx];
+        capSrc.classList.remove("open");
+        out1.classList.remove("open");
+        out2.classList.remove("open");
+        capSrc.textContent = line[src];
+        out1.textContent = line[a];
+        out2.textContent = line[b];
+        syncPhoneCaptionFromConsole();
+      };
+
+      setScenario(0);
+      renderStaticFrame(0);
+      reserve();
+      let resizeFrame = 0;
+      let lastWidth = innerWidth;
+      addEventListener("resize", () => {
+        if (innerWidth === lastWidth) return;
+        lastWidth = innerWidth;
+        cancelAnimationFrame(resizeFrame);
+        resizeFrame = requestAnimationFrame(reserve);
+      });
+      document.fonts?.ready.then(() => {
+        reserve();
+        updateScrollMotion();
+      });
+
+      const demo = document.querySelector("[data-loop]");
+      const toggle = demo.querySelector("[data-loop-toggle]");
+      const state = { seen: false, hover: false, focus: false, played: false, held: reduced };
+      const running = () => state.seen && !state.held && (state.played || (!state.hover && !state.focus));
+
+      const bars = [...$("meter").children];
+      const phoneWavesWrap = $("phone-waves");
+      const phoneWaves = [...phoneWavesWrap.children];
+
+      const setStaticMeter = () => {
+        bars.forEach((el, k) => {
+          el.classList.toggle("lit", k < 9);
+          el.classList.remove("hot", "peak");
+        });
       };
 
       if (reduced) {
-        // Reads the lead pair like everyone else: a visitor who asked for less
-        // motion still gets their own language, not the roster's first entry.
-        const [a, b] = PAIRS[0];
-        setPair(PAIRS[0]);
-        et.textContent = LINES[0].et;
-        out1.textContent = LINES[0][a];
-        out2.textContent = LINES[0][b];
+        setStaticMeter();
+        pairButtons.forEach((btn, idx) =>
+          btn.addEventListener("click", () => {
+            setScenario(idx);
+            renderStaticFrame(0);
+          })
+        );
+        [phoneOpt1, phoneOpt2].forEach((btn) =>
+          btn.addEventListener("click", () => {
+            phoneSlot = Number(btn.dataset.slot);
+            syncPhoneMetadata();
+            syncPhoneCaptionFromConsole();
+          })
+        );
       } else {
-        // Elapsed clock, like the console's: tabular digits, no jitter.
-        let seconds = 47 * 60 + 12;
+        let seconds = 47 * 60 + 14;
+        let lineIdx = 0;
+        let lastScenarioIdx = 0;
+        let firstRun = true;
+        let queue = [];
+        let timer = null;
+        let speaking = false;
+
+        const clearTimer = () => {
+          if (timer !== null) { clearTimeout(timer); timer = null; }
+        };
+
+        const typeSteps = (node, text, slotIdx) => {
+          const steps = [[0, () => {
+            node.textContent = "";
+            node.classList.add("open");
+            typingSlot = slotIdx;
+            if (slotIdx === phoneSlot) syncPhoneCaptionFromConsole();
+          }]];
+          for (let n = 2; n < text.length + 2; n += 2) {
+            steps.push([26, () => {
+              node.textContent = text.slice(0, n);
+              if (slotIdx === phoneSlot) syncPhoneCaptionFromConsole();
+            }]);
+          }
+          steps.push([0, () => {
+            node.classList.remove("open");
+            if (typingSlot === slotIdx) typingSlot = -1;
+            if (slotIdx === phoneSlot) syncPhoneCaptionFromConsole();
+          }]);
+          return steps;
+        };
+
+        const plan = (advanceLine, immediateTranslate) => {
+          const line = LINES[lineIdx % LINES.length];
+          const [src, a, b] = SCENARIOS[activeIdx];
+          const switched = activeIdx !== lastScenarioIdx;
+          lastScenarioIdx = activeIdx;
+          if (advanceLine) lineIdx += 1;
+          if (immediateTranslate) {
+            return [
+              [0, () => {
+                setScenario(activeIdx);
+                capSrc.classList.remove("open");
+                capSrc.textContent = line[src];
+                out2.textContent = "";
+                out2.classList.remove("open");
+                speaking = false;
+                syncPhoneCaptionFromConsole();
+              }],
+              ...typeSteps(out1, line[a], 0),
+              [180, () => {}],
+              ...typeSteps(out2, line[b], 1),
+              [3000, () => {}],
+            ];
+          }
+          return [
+            [0, () => {
+              setScenario(activeIdx);
+              if (switched) {
+                out1.textContent = "";
+                out2.textContent = "";
+                out1.classList.remove("open");
+                out2.classList.remove("open");
+                syncPhoneCaptionFromConsole();
+              }
+              speaking = true;
+            }],
+            ...typeSteps(capSrc, line[src], -1),
+            ...typeSteps(out1, line[a], 0),
+            [180, () => { speaking = false; }],
+            ...typeSteps(out2, line[b], 1),
+            [3000, () => {}],
+          ];
+        };
+
+        const step = () => {
+          timer = null;
+          if (!running()) return;
+          if (!queue.length) {
+            if (!firstRun) activeIdx = (activeIdx + 1) % SCENARIOS.length;
+            firstRun = false;
+            queue = plan(true, false);
+          }
+          const [delay, fn] = queue.shift();
+          fn();
+          timer = setTimeout(step, delay);
+        };
+
         setInterval(() => {
+          if (!running()) return;
           seconds += 1;
           const m = String(Math.floor(seconds / 60)).padStart(2, "0");
           const s = String(seconds % 60).padStart(2, "0");
-          clock.textContent = `${m}:${s}`;
+          const clockStr = `${m}:${s}`;
+          $("clock").textContent = clockStr;
+          $("log-ts").textContent = `10:${clockStr}`;
+          // Advance trace bars cleanly once per second
+          traceData.forEach((arr, r) => {
+            arr.shift();
+            const active = speaking || typingSlot === r;
+            arr.push(active ? 44 + Math.floor(Math.random() * 48) : 12 + Math.floor(Math.random() * 12));
+          });
+          renderTraces();
         }, 1000);
 
-        let i = 0;
-        const type = (node, text, done) => {
-          let n = 0;
-          node.textContent = "";
-          const tick = () => {
-            n += 2;
-            node.textContent = text.slice(0, n);
-            if (n < text.length) setTimeout(tick, 34);
-            else done && done();
-          };
-          tick();
-        };
-        const cycle = () => {
-          const line = LINES[i % LINES.length];
-          const pair = PAIRS[i % PAIRS.length];
-          i += 1;
-          setPair(pair);
-          out1.textContent = "";
-          out2.textContent = "";
-          type(et, line.et, () => {
-            setTimeout(() => type(out1, line[pair[0]]), 420);
-            setTimeout(() => type(out2, line[pair[1]], () => setTimeout(cycle, 4200)), 980);
+        setInterval(() => {
+          if (!running()) {
+            phoneWavesWrap.classList.remove("active");
+            return;
+          }
+          const n = speaking ? 8 + Math.floor(Math.random() * 5) : 2 + Math.floor(Math.random() * 2);
+          bars.forEach((el, k) => {
+            el.classList.toggle("lit", k < n);
+            el.classList.toggle("hot", k >= 10 && k < 12 && k < n);
+            el.classList.toggle("peak", k >= 12 && k < n);
           });
+          $("db").textContent = speaking ? `${-16 - Math.floor(Math.random() * 5)} dBFS` : `${-42 - Math.floor(Math.random() * 4)} dBFS`;
+
+          const phoneActive = typingSlot === phoneSlot;
+          phoneWavesWrap.classList.toggle("active", phoneActive);
+          phoneWaves.forEach((bar) => {
+            bar.style.height = phoneActive ? `${4 + Math.floor(Math.random() * 10)}px` : "4px";
+          });
+        }, 115);
+
+        const sync = () => {
+          const on = running();
+          toggle.classList.toggle("is-held", !on);
+          toggle.setAttribute("aria-label", on ? "Pause the demo" : "Play the demo");
+          if (on && timer === null) step();
         };
-        cycle();
+
+        toggle.addEventListener("click", () => {
+          const on = running();
+          state.held = on;
+          state.played = !on;
+          sync();
+        });
+
+        pairButtons.forEach((btn, idx) => {
+          btn.addEventListener("click", () => {
+            activeIdx = idx;
+            firstRun = false;
+            setScenario(idx);
+            clearTimer();
+            queue = plan(false, true);
+            if (!state.held && state.seen) state.played = true;
+            sync();
+            if (!running()) {
+              renderStaticFrame(lineIdx);
+              setStaticMeter();
+            }
+          });
+        });
+
+        [phoneOpt1, phoneOpt2].forEach((btn) => {
+          btn.addEventListener("click", () => {
+            phoneSlot = Number(btn.dataset.slot);
+            syncPhoneMetadata();
+            syncPhoneCaptionFromConsole();
+          });
+        });
+
+        [["pointerenter", "hover", true], ["pointerleave", "hover", false], ["focusin", "focus", true], ["focusout", "focus", false]].forEach(([t, k, v]) =>
+          demo.addEventListener(t, (e) => {
+            if (k === "focus" && !v && demo.contains(e.relatedTarget)) return;
+            state[k] = v;
+            if (!state.hover && !state.focus) state.played = false;
+            sync();
+          })
+        );
+        new IntersectionObserver(([e]) => { state.seen = e.isIntersecting; sync(); }).observe(demo);
       }
     </script>
   </body>

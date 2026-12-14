@@ -45,7 +45,7 @@ but appear on no congregant- or operator-facing surface.)
 
 Two grounds, one world. Ember is the temperature of *light*, never of walls.
 
-**Paper (listener page + landing light side):** ground `#fbf7ee→#f3ebd9`,
+**Paper (the listener page in light mode):** ground `#fbf7ee→#f3ebd9`,
 surface `#fffdf6`, ink `#201c16`, muted `#7a7263`, muted-paper `#706858` for
 prose set straight on the ground (the gradient's bottom end is darker than the
 surface tone, and muted only reaches 4.01:1 there), hairlines
@@ -74,7 +74,7 @@ the accent: `#e4572e` under white is 3.68:1, below the 4.5 this document
 promises, on the one control a congregant must press. The bright accent stays
 wherever it carries no text — focus rings, the ember caret, rules.
 
-**Graphite (console + landing dark side):** ground `#0e0f11`, panels
+**Graphite (console, remote and the landing page):** ground `#0e0f11`, panels
 `#16181b`/`#1d2024`, hairlines `#262a2f`/`#363b42`, ink `#f0efe9`, muted
 `#97948b`, dim `#686459`, dim-text `#8c887f` (the quietest ink that still
 clears 4.5:1 on both panels — `dim` is 3.01:1 and 2.77:1 there, so it is for
@@ -112,6 +112,13 @@ while the engine is mid-phrase; the empty state (`.placeholder`) never
 carries it. `prefers-reduced-motion` collapses every duration to instant
 (state still lands through color, words, light); `prefers-reduced-transparency`
 solidifies the console masthead.
+
+*(The public landing page at `/` is the single intentional exception to
+strictly zero ambient motion: it uses a whisper-quiet hero wave, a scroll-linked
+3D stage settle, travelling signal-path packets and single-shot scroll reveals,
+all grounded in the same curve and frozen or
+disabled under `prefers-reduced-motion`. The operating surfaces — console,
+remote, and listener — stay strictly zero-decoration-motion.)*
 
 ## The gate (`src/ui/screens/gateScreen.ts`, Enter)
 
@@ -593,18 +600,40 @@ internal rigs). Mobile-first, controls ≥56px:
 
 ## Landing page (`server/web/index.html`, Persuade)
 
-**The threshold:** self-contained single file, warm paper ground; the hero
-is a 5/6 grid — serif headline at poster scale + flame CTA on the light
-side, and on the dark side the console itself (graphite panel, gold ON AIR
-lamp, ticking tabular clock) typing a short demonstration into rotating
-language pairs. Copy and truth rules unchanged: the demo lines are written
-for the page and labeled `Demo`; no invented customers, prices, or claims.
+**Dark studio instrument, in the console's world** (updated 2026-12-13,
+pending Kyler's OK). Keeps the neutral dark graphite aesthetic (`#0a0b0d`,
+`#121417` cards, faint 48px coordinate grid, specular top hairlines) and
+pairs a spacious studio hero (`clamp(40px, 6.1vw, 82px)` Golos display
+headline over a faint drifting acoustic wave) with the interactive product
+stage peeking into the bottom of the first viewport and settling flat under
+scroll (`perspective: 1800px`). The stage pairs the `ET-1` operator console
+(starting its speaker language in the visitor's browser language and rotating
+across clickable source/target scenarios, live-advancing trace bars, input
+meter + dBFS readout, transport cues, Pause/Play toggle) with a **synced live
+listener phone** in dark mode (`/listen`, localized `CONNECTED` tally,
+channel selector, Piazzolla greeting and synchronized captions with the
+breathing ember caret). Floating hero greeting cards and the looping welcome
+marquee are gone. Below the fold: single-shot scroll reveals (`[data-reveal]`)
+introduce a 3-node technical **signal path**
+schematic connected by illuminated socket-to-socket patch buses with inline
+protocol pills and gradient signal pulses (`Aux send in → One stream per
+language → Back to the desk, out to phones`); an **interactive list of all 76 listener languages** (compact native-name chips, four rows plus "Show all 76" on phones, right-to-left preview for Arabic, Hebrew, Persian, Urdu and Sindhi) previewing exact localized `/listen`
+strings (`listenerStrings.ts`); a 5-tile room bento (shared-clock `SILENT`
+fault, scannable `/listen` QR, expandable multi-channel feed routing, dual
+`event.md` / `church.md` glossary tabs, and an authentic iPad remote card);
+and three balanced hosting/pricing cards clarifying free BYO-key hosted
+use, AGPL-3.0 self-hosting, and managed per-event/monthly rooms. A
+hairline scroll-progress trace sits along the sticky nav's bottom edge,
+and mobile nav (`≤ 640px`) highlights `Join a room` (`/listen`). Lamp gold
+marks only live state; `--flame-strong` fills the primary action alone;
+no section eyebrows, no hero pill badge, no background grid, no icon tiles
+on the pricing cards, and about 400 visible words (de-slop pass 2026-12-13);
+Piazzolla carries spoken words only (upright weights only); all ambient and
+scroll motion collapses under `prefers-reduced-motion`.
 
-Sections keep the datasheet register (numbered microlabels, hairline
-carrying across) on paper cards with shared edges: `01 · Route` table,
-`02 · Tested on real services` evidence tiles, `03 · Languages`, and a
-centered close. Serif carries every heading; the primary CTA is the page's
-only flame; `prefers-reduced-motion` gets the static demo set.
+**The mark** is provisional until Kyler picks one: a flame parting into two
+tongues (Acts 2:3), flat flame. It is the favicon (`public/favicon.svg`) and
+sits in the nav.
 
 ## Accessibility
 
@@ -662,3 +691,5 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-12-11 | Remote control is always on; the pairing code is blurred until clicked (Kyler's decision) | A switch in front of a feature nobody can use without pairing anyway was one more thing to find. The pairing key is the protection, so it is shown only in Settings, blurred, revealed by a click for five seconds and then hidden again. Always-on costs a poll per open console, so an idle console nothing has paired with polls every 15 s (under 6,000 requests a day, inside the remote page's 20 s answer window) and quickens while the code is shown or a session is live; one that had the old switch on counts as paired. The remote opens its room once the sign-in has settled (it used to ask while it was loading, was refused, and never reopened) |
 | 2026-12-11 | Phones are always on; Close room is on Live (Kyler's decision) | A switch in Settings that a new church had to find before its congregation could listen was the most common reason phones heard nothing. Every Go Live now opens the room, and a quiet Close room on the Listeners card shuts it for that session only, asking twice with phones listening; the remote's Phones switch does the same, saved nowhere. A refused room (no plan, signed out) is said once, quietly. The house path is unchanged: a single whole-device feed stays off the output router unless the church had switched phones on before (it was on the router then and stays there); phones tap the feed's own playback graph, the tap on-request feeds already use. Not yet heard on real hardware |
 | 2026-12-11 | Languages are a list, with cost and a per-machine suggestion instead of a cap (Kyler's decision) | Two fixed slots, the second a dashed empty tile, made the room's third language a second console. Now any number of feeds, one per language, each a tile with Remove, a line saying each is its own billed session, and a suggested number of sessions for this computer (half its cores, fewer with little memory, at most 8) that warns but never blocks. Stored as `feeds`, with the first two still written as the old `channelSlots` for older consoles. On-request languages became a switch, "Let phones choose any language": off by default (Kyler's decision), its cost said beside it before it is turned on; a church that had phones switched on and had not set the old number to 0 starts with it on. How many phones may start is now a safety ceiling, the suggestion less the desk's languages, never above what a church allowed before (its old number, clamped to the old maximum of 6, or the old default of 2 for a church that had phones on and never set one), which is kept through turning the switch off and on. The remote's Setup lists every feed (protocol version 2) |
+| 2026-12-11 | Landing moves to the console's dark ground, rebuilt with Hallmark, then restyled after t3.codes at Kyler's request | Kyler: the page should feel modern and need not stay on cream, and asked to try the Hallmark skill. Its linter put the old page at 49 Floor failures (literal colours, off-scale spacing, tracked-caps labels, eyebrows, dot-joined strings) and a first dark draft modelled on t3.codes added more (eyebrows, a coloured headline word, a drawn browser bar). The redesign keeps every link, script hook and fact, keeps Piazzolla, Golos, flame and lamp as the brand, and shows the product: the console demo in the hero and a real capture of the listener page. Adds a GitHub link. Pending Kyler's OK |
+| 2026-12-13 | Landing de-slop pass | Kyler asked for a review of anything that read as AI-made. Copy cut to about 400 words with each fact said once; section eyebrows, hero pill badge, background grid, card cursor sheen, spec strip and pricing icon tiles removed. The "as many languages" tile assumes the uncapped language list from the Settings PR (#5) |
