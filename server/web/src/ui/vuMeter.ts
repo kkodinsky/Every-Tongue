@@ -6,10 +6,10 @@ import { DBFS_FLOOR, dbfsToFraction, litSegments, rmsToDbfs } from "../lib/audio
 const PEAK_DECAY_DB_PER_FRAME = 0.4;
 const SEGMENTS = 10;
 /// The top of the scale is where clipping lives, so the last four segments
-/// warn before they bite: six green, two amber, two red.
+/// warn before they bite: six gold, two amber, two red.
 /* Ember scale: healthy level is candlelight, hot is amber, clipping is red.
    Same semantics as before — only the temperature of the light changed. */
-const segmentColor = (i: number) => (i >= 8 ? "#d9553f" : i >= 6 ? "#f0b429" : "#ffc875");
+const segmentColor = (i: number) => (i >= 8 ? "#e0654e" : i >= 6 ? "#f0b429" : "#ffc875");
 const segmentUnlit = (i: number) => (i >= 8 ? "#261b18" : i >= 6 ? "#262218" : "#232119");
 
 export class VuMeter {
@@ -145,7 +145,7 @@ export class VuMeter {
     this.drawFloorMarker(ctx, width, barHeight);
     if (height >= barHeight + 12) {
       ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
-      ctx.fillStyle = "#6e6552";
+      ctx.fillStyle = "#8f8c83";
       ctx.textAlign = "right";
       ctx.fillText("no signal", width, height - 1);
       ctx.textAlign = "left";
@@ -185,7 +185,7 @@ export class VuMeter {
 
     // Peak-hold line, drawn over the segments.
     const peakX = Math.min(width - 2, width * dbfsToFraction(peak));
-    ctx.fillStyle = "#f2ede3";
+    ctx.fillStyle = "#f0efe9";
     ctx.fillRect(peakX, 0, 2, barHeight);
 
     // Numeric readout, right-aligned under the bar. Gridline labels are gone:
@@ -193,7 +193,7 @@ export class VuMeter {
     // noise at this height.
     if (hasText) {
       ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
-      ctx.fillStyle = dbfs >= -6 ? "#f0b429" : "#9a9078";
+      ctx.fillStyle = dbfs >= -6 ? "#f0b429" : "#a4a198";
       ctx.textAlign = "right";
       const readout = dbfs <= DBFS_FLOOR ? "—" : `${dbfs.toFixed(1)} dBFS`;
       ctx.fillText(readout, width, height - 1);

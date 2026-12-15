@@ -1,0 +1,53 @@
+/* Shared by the landing page, console, remote and listener. Keep the phone
+   preview and the actual dark listener on the same pair of surfaces. */
+:root {
+  --bg: #0a0b0d;
+  --bg-2: #0e1013;
+  --card: #121417;
+  --card-2: #181b1f;
+  --well: #060708;
+  --phone-bg: #121317;
+  --phone-deep: #0c0d10;
+  --phone-card: #1a1c20;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-2: rgba(255, 255, 255, 0.14);
+  --line-3: rgba(255, 255, 255, 0.24);
+  --ink: #f0efe9;
+  --ink-2: #d2cfc7;
+  --muted: #a4a198;
+  --dim-text: #8f8c83;
+  --dim-rule: #66635c;
+
+  /* Bright flame for focus and the caption caret. White labels need the
+     deeper fill. Gold is reserved for live state and the brand mark. */
+  --flame: #e4572e;
+  --flame-strong: #c9451f;
+  --flame-hover: #b73a16;
+  --flame-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 10px 28px -10px rgba(228, 87, 46, 0.6);
+  --lamp: #ffc875;
+  --lamp-ink: #2a1d07;
+  --warn: #f0b429;
+  --danger: #e0654e;
+  --danger-fill: #bb342f;
+}
+
+/* Static nameplate on the operating surfaces. Keep the English name and
+   the two strokes together, including on a right-to-left listener page. */
+.app-wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  direction: ltr;
+  white-space: nowrap;
+  font: 600 15px/1.2 "Golos Text", system-ui, sans-serif;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.app-wordmark::before {
+  content: "";
+  width: 22px;
+  height: 22px;
+  background: url("/favicon.svg") center / contain no-repeat;
+}

@@ -32,9 +32,7 @@
 
 body {
   margin: 0;
-  background:
-    radial-gradient(1200px 600px at 50% -14%, #191b1e 0%, rgba(25, 27, 30, 0) 60%),
-    var(--bg);
+  background: var(--bg);
   color: var(--text);
   min-height: 100vh;
   /* The safe-area inset, so the band is not under an iPad's rounded corner and
@@ -59,9 +57,8 @@ body {
 }
 
 .pair h1 {
-  font-family: var(--font-serif);
-  font-optical-sizing: auto;
-  font-size: 40px;
+  font-family: var(--font-sans);
+  font-size: 36px;
   font-weight: 600;
   letter-spacing: -0.016em;
   margin: 4px 0 8px;
@@ -92,9 +89,14 @@ body {
   font-size: 16px;
   font-weight: 600;
   color: #fff;
-  background: var(--accent);
+  background: var(--flame-strong);
   border: none;
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
+  box-shadow: var(--flame-shadow);
+}
+
+.pair-go:enabled:hover {
+  background: var(--flame-hover);
 }
 
 .pair-error:empty {
@@ -150,7 +152,7 @@ body {
   align-items: center;
   gap: 4px 12px;
   padding: 12px 14px;
-  background: linear-gradient(180deg, #1b1e21 0%, var(--panel) 60%);
+  background: var(--panel-face);
   border: 1px solid var(--hairline);
   border-top-color: var(--edge-light);
   border-radius: var(--radius-card);
@@ -201,7 +203,7 @@ body {
   font-size: 40px;
   font-weight: 600;
   text-align: right;
-  color: var(--dim);
+  color: var(--dim-text);
   transition: color var(--t-state) var(--ease-out);
 }
 
@@ -310,7 +312,7 @@ body {
    printed on the machine face, wells recessed for anything displayed. */
 
 .block {
-  background: linear-gradient(180deg, #1b1e21 0%, var(--panel) 60%);
+  background: var(--panel-face);
   border: 1px solid var(--hairline);
   border-top-color: var(--edge-light);
   border-radius: var(--radius-card);
@@ -333,7 +335,7 @@ body {
   font-size: 10px;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: var(--dim);
+  color: var(--dim-text);
 }
 
 .well {
@@ -464,7 +466,7 @@ body {
   transform: translateX(-50%);
   font-family: var(--font-mono);
   font-size: 9px;
-  color: var(--dim);
+  color: var(--dim-text);
 }
 
 .gate-row {
@@ -617,7 +619,7 @@ body {
 .setup > summary::before {
   content: "▸";
   margin-right: 8px;
-  color: var(--dim);
+  color: var(--dim-text);
 }
 
 .setup[open] > summary::before {
@@ -716,7 +718,7 @@ body {
 }
 
 .listener-code-idle {
-  color: var(--dim);
+  color: var(--dim-text);
 }
 
 .listener-count {
@@ -728,7 +730,7 @@ body {
 }
 
 .listener-count-idle {
-  color: var(--dim);
+  color: var(--dim-text);
 }
 
 /* The whole row is the control, and ON is lit in the lamp's gold — the same
@@ -829,12 +831,12 @@ body {
 }
 
 .log-time {
-  color: var(--dim);
+  color: var(--dim-text);
   flex: none;
 }
 
 .log-empty {
-  color: var(--dim);
+  color: var(--dim-text);
   font-family: var(--font-mono);
   font-size: 11px;
 }
@@ -849,12 +851,12 @@ body {
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgba(8, 9, 11, 0.82);
+  background: rgba(6, 7, 8, 0.82);
 }
 
 .confirm-inner {
   max-width: 420px;
-  background: linear-gradient(180deg, #1b1e21 0%, var(--panel) 60%);
+  background: var(--panel-face);
   border: 1px solid var(--hairline-strong);
   border-radius: var(--radius-card);
   padding: 20px;

@@ -100,7 +100,11 @@ export class GateScreen {
         if ((e as KeyboardEvent).key === "Enter") void this.run("signIn");
       },
     });
-    this.signInButton = el("button", { onclick: () => void this.run("signIn") }, ["Sign in"]);
+    this.signInButton = el(
+      "button",
+      { class: "gate-primary", onclick: () => void this.run("signIn") },
+      ["Sign in"],
+    );
     this.signUpButton = el("button", { class: "subtle", onclick: () => void this.run("signUp") }, [
       "Create an account",
     ]);
@@ -117,7 +121,11 @@ export class GateScreen {
         if ((e as KeyboardEvent).key === "Enter") void this.createChurch();
       },
     });
-    this.nameButton = el("button", { onclick: () => void this.createChurch() }, ["Create organization"]);
+    this.nameButton = el(
+      "button",
+      { class: "gate-primary", onclick: () => void this.createChurch() },
+      ["Create organization"],
+    );
     this.nameForm = el("div", {}, [
       el("div", { class: "field" }, [
         el("label", {}, ["Organization name"]),
@@ -152,7 +160,11 @@ export class GateScreen {
         if ((e as KeyboardEvent).key === "Enter") void this.sendReset();
       },
     });
-    this.resetButton = el("button", { onclick: () => void this.sendReset() }, ["Send the link"]);
+    this.resetButton = el(
+      "button",
+      { class: "gate-primary", onclick: () => void this.sendReset() },
+      ["Send the link"],
+    );
     this.resetForm = el("div", {}, [
       el("div", { class: "field" }, [
         el("label", {}, ["Email"]),
@@ -184,7 +196,7 @@ export class GateScreen {
         if ((e as KeyboardEvent).key === "Enter") void this.setNewPassword();
       },
     });
-    this.newPasswordButton = el("button", { onclick: () => void this.setNewPassword() }, [
+    this.newPasswordButton = el("button", { class: "gate-primary", onclick: () => void this.setNewPassword() }, [
       "Set password",
     ]);
     this.newPasswordForm = el("div", {}, [
@@ -235,7 +247,7 @@ export class GateScreen {
     this.shell = el("div", { class: "gate" }, [
       el("div", { class: "chassis gate-card" }, [
         el("div", { class: "chassis-section" }, [
-          el("span", { class: "silkscreen" }, ["Every Tongue"]),
+          el("span", { class: "app-wordmark" }, ["Every Tongue"]),
           this.title,
           this.blurb,
           this.error,

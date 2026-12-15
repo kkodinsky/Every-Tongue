@@ -46,19 +46,17 @@ but appear on no congregant- or operator-facing surface.)
 Two grounds, one world. Ember is the temperature of *light*, never of walls.
 
 **Paper (the listener page in light mode):** ground `#fbf7ee→#f3ebd9`,
-surface `#fffdf6`, ink `#201c16`, muted `#7a7263`, muted-paper `#706858` for
-prose set straight on the ground (the gradient's bottom end is darker than the
-surface tone, and muted only reaches 4.01:1 there), hairlines
+surface `#fffdf6`, ink `#201c16`, secondary text `#706858` so notes stay
+legible even over the deeper end of the gradient, hairlines
 `#e6dcc7`/`#d5c9ae`.
 
 **The listener page follows the phone.** It is the only surface read in
 lighting we do not control, so it carries both grounds and switches on
 `prefers-color-scheme` — no toggle to hunt for mid-service. Dark ground
-`#121317→#0e0f11`, surface `#1a1c20`, ink `#eae7de` (softened off the
+`#121317→#0c0d10`, surface `#1a1c20`, ink `#eae7de` (softened off the
 console's `#f0efe9`: long serif lines halo against pure white on black).
-Signals become the console's own — lamp `#ffc875`, amber `#f0b429` — because
-one world means the light means the same thing wherever it lands; failure
-lifts to `#e0654e`, since the console's `#d9553f` only reaches 4.32:1 here.
+The listener shares the console's lamp `#ffc875`, amber `#f0b429` and
+failure red `#e0654e`.
 The failure pill's ink follows it (`--danger-ink`): white on `#e0654e` is 3.42:1,
 so in the dark the pill carries a warm near-black `#1a0c09` (5.58:1) — the pill
 is lit red on both grounds; only the ink changes.
@@ -69,28 +67,27 @@ suit** — its whole state language is light against neutral (lit lamps, glow,
 unlit dots), and on a white ground lamp gold reads at about 1.5:1 and stops
 meaning "lit" at all.
 
-**Filled controls carrying white text use `--flame-strong` `#c9451f`**, not
-the accent: `#e4572e` under white is 3.68:1, below the 4.5 this document
-promises, on the one control a congregant must press. The bright accent stays
-wherever it carries no text — focus rings, the ember caret, rules.
+**Primary entry actions** use the landing page’s `--flame-strong` `#c9451f`
+with white text (4.82:1). This includes sign-in, pairing and Start listening.
+Use bright `--flame` for focus rings and the caption caret. Keep the operating
+controls in their state colors, including gold for Go Live.
 
-**Graphite (console, remote and the landing page):** ground `#0e0f11`, panels
-`#16181b`/`#1d2024`, hairlines `#262a2f`/`#363b42`, ink `#f0efe9`, muted
-`#97948b`, dim `#686459`, dim-text `#8c887f` (the quietest ink that still
-clears 4.5:1 on both panels — `dim` is 3.01:1 and 2.77:1 there, so it is for
-rules, unlit dots and stamps, never for a sentence), wells `#08090b`.
-Deliberately neutral — an early warm-brown ground read as sepia; the
-candlelight only works as the sole warm thing against neutral.
+**Graphite (console, remote and landing page)** comes from
+`server/web/src/palette.css`. The ground is `#0a0b0d`, panels are
+`#121417` and `#181b1f`, and wells are `#060708`. Hairlines use white at
+8% and 14%. Ink is `#f0efe9`, secondary ink `#d2cfc7`, muted `#a4a198`
+and dim text `#8f8c83` (5.14:1 on the lighter panel). Reserve dim rules
+for unlit indicators. The landing demo and listener share phone surface
+colors. The console and remote share panel shading in `src/tokens.css`.
 
 **Signals (encode state, never decoration):**
 
 - **Lamp `#ffc875`** — the live state is candlelight, not broadcast green:
   LIVE tally, armed transport, ok-dots, meter's healthy range, room code.
-- **Flame `#e4572e`** — interaction: focus rings, the caption caret, the
-  listener/landing primary action, checkbox accent.
-- Caution `#f0b429` (amber), failure `#d9553f` (paper, and as the console
-  tally's fill under white text: `--danger-fill` `#bb342f` — the bright red is
-  3.95:1 under white). Every state color is always paired with a word.
+- **Flame `#e4572e`** — focus rings, the caption caret and checkbox accent.
+- Caution is amber `#f0b429`. Failure text on dark backgrounds is `#e0654e`.
+  Use `--danger-fill` `#bb342f` for a red tally with white text.
+  Every state color is paired with a word.
 
 Radii: 6px controls / 10px cards on the console; 12/16–18px on the paper
 surfaces. Depth: console keeps edge-light + inset wells; paper surfaces may
@@ -630,6 +627,11 @@ no section eyebrows, no hero pill badge, no background grid, no icon tiles
 on the pricing cards, and about 400 visible words (de-slop pass 2026-12-13);
 Piazzolla carries spoken words only (upright weights only); all ambient and
 scroll motion collapses under `prefers-reduced-motion`.
+
+The console masthead and sign-in card, listener greeting and remote pairing
+screen use the Antiphon mark beside the English name in Golos Text. Keep the
+wordmark left to right inside localized pages. It is a static label so a tap
+cannot take someone out of a session.
 
 **The mark is Antiphon** (Kyler's pick, 2026-12-14): an opening quotation
 mark whose two strokes are tongues of fire, the left in an ember gradient
