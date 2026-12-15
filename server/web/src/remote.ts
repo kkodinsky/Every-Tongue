@@ -1162,11 +1162,11 @@ function drawMeter(db: number): void {
     const on = at <= lit;
     context.fillStyle = on
       ? atDb >= -6
-        ? "#d9553f"
+        ? "#e0654e"
         : atDb >= -12
           ? "#f0b429"
           : "#ffc875"
-      : "#1d2024";
+      : "#181b1f";
     context.fillRect(i * (segment + gap), 0, segment, height);
   }
   // The gate's mark, so the fader can be set against the signal it is holding

@@ -88,11 +88,7 @@ class App {
 
   init(): void {
     const header = el("header", { class: "console" }, [
-      // Hardware has a nameplate: wordmark plus model number. Pressing the
-      // model number gives the revision history, the way a piece of equipment
-      // tells you its firmware — no new place in the navigation, and nothing
-      // added to a screen the operator reads under time pressure.
-      el("h1", {}, ["Every Tongue", this.modelTag]),
+      el("h1", {}, [el("span", { class: "app-wordmark" }, ["Every Tongue"]), this.modelTag]),
       el(
         "nav",
         { class: "nav" },
