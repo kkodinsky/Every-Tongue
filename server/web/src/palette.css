@@ -19,12 +19,13 @@
   --dim-rule: #66635c;
 
   /* Bright flame for focus and the caption caret. White labels need the
-     deeper fill. Gold is reserved for live state and the brand mark. */
+     deeper fill. The logo’s mid-gold marks the next action inside the app. */
   --flame: #e4572e;
   --flame-strong: #c9451f;
   --flame-hover: #b73a16;
   --flame-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16),
     0 10px 28px -10px rgba(228, 87, 46, 0.6);
+  --action-gold: #f8b94d;
   --lamp: #ffc875;
   --lamp-ink: #2a1d07;
   --warn: #f0b429;

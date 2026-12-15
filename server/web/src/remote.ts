@@ -101,6 +101,7 @@ const holdButton = need<HTMLButtonElement>("hold");
 const endButton = need<HTMLButtonElement>("end");
 const captionFeed = need<HTMLSelectElement>("captionFeed");
 const captionsEl = need("captions");
+const inputLevel = need("inputLevel");
 const vu = need<HTMLCanvasElement>("vu");
 const ruler = need("ruler");
 const gate = need<HTMLInputElement>("gate");
@@ -126,6 +127,7 @@ const gateHeld = pointerHeld(gate);
 let gatePending: { v: number; until: number } | null = null;
 const volumeRow = need("volumeRow");
 const listenerBlock = need("listenerBlock");
+const roomSummary = need("roomSummary");
 const listenerCount = need("listenerCount");
 const listenerCode = need("listenerCode");
 const listenerExtra = need("listenerExtra");
@@ -590,6 +592,36 @@ gate.addEventListener("change", () => {
   gatePending = { v, until: Date.now() + VOLUME_PENDING_MS };
   send({ do: "gate", db: v <= GATE_FLOOR_MIN_DB ? null : v });
 });
+
+// A tap uses the slider’s own min/max/step and goes through the same single
+// release, pending-value protection and acknowledgement as a drag.
+function stepControls(slider: HTMLInputElement, held: () => boolean): () => void {
+  const lower = need<HTMLButtonElement>(slider.id + "Down");
+  const raise = need<HTMLButtonElement>(slider.id + "Up");
+  function sync() {
+    const offline = !authenticated || Date.now() - lastMessageMs > STALE_MS;
+    slider.disabled = offline;
+    lower.disabled = offline || slider.valueAsNumber <= Number(slider.min);
+    raise.disabled = offline || slider.valueAsNumber >= Number(slider.max);
+    slider.setAttribute("aria-valuetext", (slider === gate ? gateReadout : volumeReadout).textContent ?? "");
+  }
+  function step(up: boolean) {
+    sync();
+    if (held() || (up ? raise : lower).disabled) return;
+    if (up) slider.stepUp();
+    else slider.stepDown();
+    slider.dispatchEvent(new Event("input"));
+    slider.dispatchEvent(new Event("change"));
+  }
+  lower.addEventListener("click", () => step(false));
+  raise.addEventListener("click", () => step(true));
+  slider.addEventListener("input", sync);
+  return sync;
+}
+
+const syncGate = stepControls(gate, gateHeld);
+const syncVolume = stepControls(volume, volumeHeld);
+
 // Setup. Every pick names the value it wants; the console checks it, refuses
 // while live, and the next snapshot shows what it actually took.
 //
@@ -749,6 +781,8 @@ function render(snapshot: RemoteSnapshot): void {
   // the two surfaces must not disagree about which controls a standby console
   // has.
   volumeRow.hidden = !snapshot.transport.live;
+  syncGate();
+  syncVolume();
   // OUTPUT says the band's verdict in the band's own words, so the device
   // cannot show one word over a sentence that means another. "Flowing" is
   // only ever said when audio flowed (the console's wall-clock reading), and
@@ -1007,6 +1041,7 @@ function renderListeners(snapshot: RemoteSnapshot): void {
   // An honest gap: a dash for a room that was never opened, never a zero that
   // reads as "nobody is listening".
   const open = snapshot.transport.live && enabled;
+  roomSummary.textContent = open && room ? `${room} · ${count} listening` : "";
   listenerCount.textContent = open ? String(count) : "—";
   listenerCount.className = `listener-count${open ? "" : " listener-count-idle"}`;
   listenerExtra.textContent = extra === null ? "" : `On request: ${extra}`;
@@ -1080,6 +1115,7 @@ function paintCaptions(lines: CaptionLine[], live: boolean): void {
     let node = captionNodes.get(line.id);
     if (!node) {
       node = document.createElement("div");
+      node.dir = "auto";
       captionNodes.set(line.id, node);
       captionsEl.append(node);
     }
@@ -1149,6 +1185,7 @@ function renderLog(entries: LogEntry[]): void {
 /// signal, which is the one thing this surface must never do.
 const SEGMENTS = 40;
 function drawMeter(db: number): void {
+  inputLevel.textContent = db > DBFS_FLOOR ? `${Math.round(db)} dBFS` : "— dBFS";
   const context = vu.getContext("2d");
   if (!context) return;
   const { width, height } = vu;
@@ -1208,7 +1245,10 @@ window.setInterval(() => {
   // on a link that has gone says the service is going on, which this device
   // no longer knows.
   const linked = authenticated && Date.now() - lastMessageMs <= STALE_MS;
+  syncGate();
+  syncVolume();
   if (!linked) {
+    drawMeter(DBFS_FLOOR);
     /* the last time shown stands, dimmed with the rest of the surface */
   } else if (latest.transport.live) {
     const since = latest.transport.elapsedMs + (Date.now() - latest.atMs);

@@ -90,6 +90,53 @@ describe("LiveScreen render stability", () => {
     expect(button().textContent).toBe("Hold");
   });
 
+  it("compares the speaker and every live feed, then follows the chosen history by identity", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    Object.assign(channel, { speakerLine: { id: 0, text: "Tere.", isFinal: true } });
+    channel.captions.lines = [{ id: 0, text: "Hello.", isFinal: true }];
+    const other = new FakeChannel();
+    other.targetLanguage = "es";
+    other.captions.lines = [{ id: 0, text: "Hola", isFinal: false }];
+    store.channels.push(other);
+    screen.update();
+    const overview = host.querySelector<HTMLElement>(".caption-overview")!;
+    expect(overview.children.length).toBe(3);
+    expect(overview.textContent).toMatch(/SpeakerTere.*EnglishHello.*SpanishHola/);
+    expect(JSON.stringify(store.remoteSnapshot())).not.toContain("Tere.");
+    const choose = host.querySelector<HTMLSelectElement>(".caption-select")!;
+    choose.selectedIndex = 2;
+    choose.dispatchEvent(new Event("change"));
+    expect(overview.hidden).toBe(true);
+    expect(host.querySelector(".captions")?.textContent).toBe("Hola");
+    store.channels.pop();
+    screen.update();
+    expect(overview.hidden).toBe(false);
+    expect(overview.textContent).not.toContain("Hola");
+    expect(host.querySelector(".captions")?.textContent).toBe("Hello.");
+    store.stopLive();
+    screen.update();
+    expect(host.textContent).not.toContain("Tere.");
+    screen.unmount();
+  });
+
+  it("keeps setup checks actionable and refuses a test tone during live translation", async () => {
+    const { SetupScreen } = await import("./setupScreen");
+    const { store } = makeStore();
+    const screen = new SetupScreen(store);
+    screen.mount(host);
+    expect(host.querySelectorAll(".setup-row")).toHaveLength(5);
+    expect(host.querySelector(".setup-row.optional")?.textContent).toContain("Phones");
+    const tone = [...host.querySelectorAll("button")].find((b) => b.textContent === "Send test tone")!;
+    expect(tone.disabled).toBe(false);
+    store.goLive();
+    screen.update();
+    expect(tone.disabled).toBe(true);
+    screen.unmount();
+  });
+
   it("appends caption lines incrementally without rebuilding earlier nodes", () => {
     const { store, channel } = makeStore();
     const screen = new LiveScreen(store);

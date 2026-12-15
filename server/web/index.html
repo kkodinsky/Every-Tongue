@@ -184,20 +184,21 @@
         z-index: -1;
         pointer-events: none;
         overflow: hidden;
-        mask-image: radial-gradient(76% 62% at 50% 50%, #000 35%, transparent 100%);
-        -webkit-mask-image: radial-gradient(76% 62% at 50% 50%, #000 35%, transparent 100%);
+        mask-image: linear-gradient(90deg, #000 5%, transparent 36% 64%, #000 95%);
+        -webkit-mask-image: linear-gradient(90deg, #000 5%, transparent 36% 64%, #000 95%);
       }
-      .hero-wave svg {
+      .hero-wave::before {
+        content: "";
         position: absolute;
-        left: 0;
-        top: 0;
+        inset: 0;
         width: 200%;
-        height: 100%;
-        will-change: transform;
+        background: url("/ember-wave.svg") repeat-x 0 50% / 50% 100%;
+        opacity: .65;
+        animation: wave-drift 48s linear infinite;
       }
-      .hero-wave .w1 { animation: wave-drift 22s linear infinite; }
-      .hero-wave .w2 { animation: wave-drift 16s linear infinite reverse; }
-      .hero-wave .w3 { animation: wave-drift 26s linear infinite; }
+      @media (prefers-reduced-motion: reduce) {
+        .hero-wave::before { animation: none; }
+      }
       @keyframes wave-drift {
         from { transform: translate3d(0, 0, 0); }
         to { transform: translate3d(-50%, 0, 0); }
@@ -422,7 +423,7 @@
       }
       .cap .text {
         display: block;
-        font: 400 clamp(17px, 1.65vw, 21px)/1.38 var(--serif);
+        font: 400 clamp(17px, 1.65vw, 21px)/1.38 var(--sans);
         font-optical-sizing: auto;
         color: #d8d0bf;
       }
@@ -621,7 +622,7 @@
         gap: 8px;
       }
       .phone-cap-tag { font: 600 9.5px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim-text); }
-      .phone-cap-text { font: 400 16.5px/1.42 var(--serif); font-optical-sizing: auto; color: var(--ink-2); }
+      .phone-cap-text { font: 400 16.5px/1.42 var(--sans); font-optical-sizing: auto; color: var(--ink-2); }
       .phone-audio {
         margin-top: auto;
         display: flex;
@@ -1004,7 +1005,7 @@
         gap: 3px;
       }
       .remote-cap small { font: 600 9px/1 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim-text); }
-      .remote-cap span { font: 400 13.5px/1.35 var(--serif); color: var(--ink-2); }
+      .remote-cap span { font: 400 13.5px/1.35 var(--sans); color: var(--ink-2); }
       .remote-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
       .remote-btns { display: flex; gap: 6px; }
       .rbtn {
@@ -1183,11 +1184,7 @@
 
     <main id="main">
       <section class="hero">
-        <div class="hero-wave" aria-hidden="true">
-          <svg class="w1" viewBox="0 0 2880 220" preserveAspectRatio="none"><path fill="none" stroke="rgba(255, 255, 255, 0.055)" stroke-width="1.2" d="M 0 110 Q 180 48, 360 110 T 720 110 T 1080 110 T 1440 110 T 1800 110 T 2160 110 T 2520 110 T 2880 110" /></svg>
-          <svg class="w2" viewBox="0 0 2880 220" preserveAspectRatio="none"><path fill="none" stroke="rgba(228, 87, 46, 0.14)" stroke-width="1.35" d="M 0 110 Q 120 162, 240 110 T 480 110 T 720 110 T 960 110 T 1200 110 T 1440 110 T 1680 110 T 1920 110 T 2160 110 T 2400 110 T 2640 110 T 2880 110" /></svg>
-          <svg class="w3" viewBox="0 0 2880 220" preserveAspectRatio="none"><path fill="none" stroke="rgba(255, 200, 117, 0.09)" stroke-width="1.1" d="M 0 110 Q 90 74, 180 110 T 360 110 T 540 110 T 720 110 T 900 110 T 1080 110 T 1260 110 T 1440 110 T 1620 110 T 1800 110 T 1980 110 T 2160 110 T 2340 110 T 2520 110 T 2700 110 T 2880 110" /></svg>
-        </div>
+        <div class="hero-wave" aria-hidden="true"></div>
         <div class="hero-glow" aria-hidden="true"></div>
 
         <div class="wrap">

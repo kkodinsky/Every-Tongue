@@ -46,3 +46,12 @@ From JetBrains Mono `OFL.txt` (https://github.com/JetBrains/JetBrainsMono):
 ```
 Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
 ```
+
+## Onest
+
+Listener only, self-hosted variable WOFF2 subsets from
+`@fontsource-variable/onest` 5.3.2, under the same SIL OFL 1.1.
+
+```
+Copyright 2021 The Onest Project Authors (https://github.com/simpals/onest)
+```

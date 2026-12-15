@@ -83,6 +83,8 @@ describe("listener strings", () => {
       }
       if (code === "en") continue;
       // ...and answered in that language, not passed through from English.
+      expect(strings.largeCaptions, code).not.toBe("Large captions");
+      expect(strings.cancel, code).not.toBe("Cancel");
       expect(strings.joinButton, code).not.toBe("Start listening");
       expect(strings.tallyConnected, code).not.toBe("Connected");
       expect(strings.recentRoomsLabel, code).not.toBe("Recent rooms");

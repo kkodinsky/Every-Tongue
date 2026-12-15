@@ -37,6 +37,7 @@ export class GateScreen {
   private error!: HTMLElement;
   private credentials!: HTMLElement;
   private emailInput!: HTMLInputElement;
+  private reveal!: HTMLButtonElement;
   private passwordInput!: HTMLInputElement;
   private signInButton!: HTMLButtonElement;
   private signUpButton!: HTMLButtonElement;
@@ -87,6 +88,34 @@ export class GateScreen {
 
   private shell!: HTMLElement;
 
+  private poster(): HTMLElement {
+    const samples = [
+      ["en", "English", "One speaker. Every language in the room.", "Live translation for your event."],
+      ["es", "Español", "Una voz. Todos los idiomas de la sala.", "Traducción en directo para tu evento."],
+      ["et", "Eesti", "Üks kõneleja. Kõik keeled saalis.", "Sinu ürituse reaalajas tõlge."],
+    ] as const;
+    const headline = el("p", { class: "poster-title" });
+    const detail = el("p", { class: "poster-detail" });
+    const copy = el("div", { "aria-live": "polite" }, [headline, detail]);
+    const choose = (index: number) => {
+      const [language, , title, note] = samples[index]!;
+      copy.lang = language;
+      headline.textContent = title;
+      detail.textContent = note;
+      buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(index === i)));
+    };
+    const buttons = samples.map(([lang, label], i) =>
+      el("button", { class: "subtle", lang, onclick: () => choose(i) }, [label]),
+    );
+    choose(0);
+    return el("div", { class: "gate-poster" }, [
+      el("span", { class: "app-wordmark" }, ["Every Tongue"]),
+      copy,
+      el("div", { class: "poster-wave", "aria-hidden": "true" }),
+      el("div", { class: "row", role: "group", "aria-label": "Sample headline language" }, buttons),
+    ]);
+  }
+
   private build(): void {
     this.emailInput = el("input", {
       type: "email",
@@ -108,9 +137,19 @@ export class GateScreen {
     this.signUpButton = el("button", { class: "subtle", onclick: () => void this.run("signUp") }, [
       "Create an account",
     ]);
-    this.credentials = el("div", {}, [
+    this.reveal = el("button", {
+      type: "button",
+      class: "subtle gate-reveal",
+      "aria-label": "Show password",
+      "aria-pressed": "false",
+      onclick: () => this.showPassword(this.passwordInput.type === "password"),
+    }, ["Show"]);
+    this.credentials = el("div", { class: "gate-credentials" }, [
       el("div", { class: "field" }, [el("label", {}, ["Email"]), this.emailInput]),
-      el("div", { class: "field" }, [el("label", {}, ["Password"]), this.passwordInput]),
+      el("div", { class: "field" }, [
+        el("label", {}, ["Password"]),
+        el("div", { class: "gate-secret" }, [this.passwordInput, this.reveal]),
+      ]),
       el("div", { class: "row" }, [this.signInButton, this.signUpButton]),
     ]);
 
@@ -246,22 +285,30 @@ export class GateScreen {
 
     this.shell = el("div", { class: "gate" }, [
       el("div", { class: "chassis gate-card" }, [
-        el("div", { class: "chassis-section" }, [
-          el("span", { class: "app-wordmark" }, ["Every Tongue"]),
-          this.title,
-          this.blurb,
-          this.error,
-          this.credentials,
-          this.forgotRow,
-          this.resetForm,
-          this.newPasswordForm,
-          this.nameForm,
-          this.backRow,
-          this.signOutRow,
+        this.poster(),
+        el("div", { class: "gate-fields" }, [
+          el("div", { class: "chassis-section" }, [
+            this.title,
+            this.blurb,
+            this.error,
+            this.credentials,
+            this.forgotRow,
+            this.resetForm,
+            this.newPasswordForm,
+            this.nameForm,
+            this.backRow,
+            this.signOutRow,
+          ]),
+          this.footSection,
         ]),
-        this.footSection,
       ]),
     ]);
+  }
+
+  private showPassword(show: boolean): void {
+    this.passwordInput.type = show ? "text" : "password";
+    this.reveal.textContent = show ? "Hide" : "Show";
+    this.reveal.setAttribute("aria-pressed", String(show));
   }
 
   private async sendReset(): Promise<void> {
@@ -351,6 +398,9 @@ export class GateScreen {
     const forgetting = this.forgetting && !recovering && !sent && !confirming && !naming;
 
     const signingIn = !naming && !busy && !recovering && !sent && !confirming && !forgetting;
+    if (!signingIn && this.passwordInput.type === "text") {
+      this.showPassword(false);
+    }
     this.credentials.style.display = signingIn ? "" : "none";
     this.forgotRow.style.display = signingIn ? "" : "none";
     this.resetForm.style.display = forgetting && !busy ? "" : "none";
@@ -384,7 +434,7 @@ export class GateScreen {
             ? "This is the last step. Your current settings become the organization's saved setup."
             : busy
               ? ""
-              : "Sign in to run the console. Your organization's setup follows the account, so any laptop at the desk picks up where the last one left off. New here? Enter an email and a password, then press Create an account.";
+              : "Your sound desk settings follow you. New here? Enter your email and a password, then choose Create an account.";
 
     const message =
       (signingIn || recovering) && this.formError
@@ -399,6 +449,9 @@ export class GateScreen {
   }
 
   unmount(): void {
+    this.showPassword(false);
+    this.passwordInput.value = "";
+    this.newPasswordInput.value = "";
     this.root.replaceChildren();
   }
 }

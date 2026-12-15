@@ -5,8 +5,7 @@
    The booth console reads a 1600px instrument at arm's length across a desk.
    This is read one-handed, often standing, sometimes while doing something
    else, and every control on it is a thumb target. So the anatomy is the
-   console's, in the console's signal order — status band, the words, input,
-   engine, output, listeners, log — stacked in one column at listener-page
+   console's, with levels directly under the transport, stacked at listener-page
    touch sizes (≥56px on anything that can be pressed).
 
    It does NOT follow the phone's colour scheme, unlike the listener page. This
@@ -212,12 +211,16 @@ body {
   text-shadow: 0 0 22px rgba(255, 200, 117, 0.22);
 }
 
+#roomSummary { font-size: 13px; color: var(--ink-2); }
+#roomSummary:empty { display: none; }
+.stale #roomSummary { visibility: hidden; }
 .band-meta {
   grid-area: meta;
+  flex-wrap: wrap;
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  gap: 12px;
+  gap: 4px 8px;
 }
 
 .console-name {
@@ -289,7 +292,7 @@ body {
 }
 
 .transport.arm {
-  background: var(--signal);
+  background: var(--action-gold);
   color: var(--tally-text);
   border-color: transparent;
 }
@@ -379,12 +382,12 @@ body {
    height, exactly as it does on the console. */
 
 .loom .captions {
-  min-height: 150px;
+  min-height: 80px;
   max-height: 40vh;
   overflow-y: auto;
-  font-family: var(--font-serif);
-  font-optical-sizing: auto;
-  font-size: 19px;
+  font-family: var(--font-sans);
+  overflow-wrap: anywhere;
+  font-size: 20px;
   line-height: 1.45;
   display: flex;
   flex-direction: column;
@@ -415,7 +418,7 @@ body {
   display: inline-block;
   width: 0.44em;
   height: 1.02em;
-  margin-left: 0.12em;
+  margin-inline-start: 0.12em;
   vertical-align: -0.16em;
   background: var(--accent);
   animation: ember 1.4s ease-in-out infinite;
@@ -446,13 +449,13 @@ body {
 
 .meter-well {
   position: relative;
-  padding: 10px 12px 20px;
+  padding: 10px 12px 12px;
 }
 
 .vu {
   display: block;
   width: 100%;
-  height: 40px;
+  height: 20px;
 }
 
 .db-ruler {
@@ -469,34 +472,40 @@ body {
   color: var(--dim-text);
 }
 
-.gate-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-/* Faders are the controls that get moved mid-service, so they get the height a
-   thumb needs rather than the height a mouse needs. */
+.levels { gap: 8px; overflow-wrap: anywhere; }
+.level-control { display: grid; gap: 4px; }
+.level-control .microlabel { color: var(--ink-2); letter-spacing: .09em; font-size: 12px; }
+.gate-row { display: flex; align-items: center; gap: 10px; }
 .gate-row input[type="range"] {
   flex: 1;
-  height: 44px;
-  accent-color: var(--accent);
+  min-width: 0;
+  height: 56px;
+  margin: 0;
+  accent-color: var(--action-gold);
 }
-
-.gate-readout {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  min-width: 68px;
-  text-align: right;
-  color: var(--dim-text);
+.gate-row button {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  box-shadow: inset 0 1px var(--edge-light), 0 2px 4px #0003;
+  color: var(--text);
+  font: 400 24px var(--font-sans);
+  border: 1px solid var(--hairline-strong);
+  touch-action: manipulation;
 }
-
-.gate-readout.engaged {
-  color: var(--signal);
+.gate-row button:disabled { color: var(--dim-rule); box-shadow: none; }
+.gate-row button:enabled:active { background: var(--action-gold); color: var(--lamp-ink); }
+.gate-readout { font: 500 15px var(--font-mono); color: var(--text); }
+.input-info { font: 14px/1.5 var(--font-sans); color: var(--muted); }
+.input-info summary { padding: 10px 0; cursor: pointer; }
+.input-info p { margin: 4px 0; }
+.feed-select { min-width: 0; max-width: 100%; }
+@media (max-width: 359px) {
+  .db-tick:nth-last-child(2) { visibility: hidden; }
+  .elapsed { font-size: 30px; }
 }
-
-/* MARK: - Feeds */
 
 .feed-list {
   display: flex;

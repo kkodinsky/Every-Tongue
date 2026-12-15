@@ -39,9 +39,7 @@
       <p id="pairError" class="pair-error"></p>
     </section>
 
-    <!-- THE SURFACE. The console's own anatomy in the console's own order —
-         status band, the words, the rail, the log — laid out in one column for
-         a device held in one hand. -->
+    <!-- Keep transport, meter and both faders above variable-length content. -->
     <main id="surface" class="surface awaiting" hidden>
       <div id="band" class="statusband state-idle">
         <!-- "No data" until a snapshot lands, never "Standby": that word is a
@@ -49,7 +47,8 @@
         <div id="tally" class="tally idle">No data</div>
         <div id="elapsed" class="elapsed">--:--</div>
         <div class="band-meta">
-          <div id="consoleName" class="console-name">Console</div>
+          <div class="console-name">Desk <span id="consoleName">—</span></div>
+          <div id="roomSummary"></div>
           <div id="link" class="link-state">connecting…</div>
         </div>
         <div id="bandError" class="band-error"></div>
@@ -64,32 +63,56 @@
         <button id="end" class="transport end" hidden>End Session</button>
       </div>
 
-      <!-- THE LOOM. The words are the interface here too, and on a held device
-           they are the single most useful thing on screen: an operator can
-           confirm the machine is working from across the room by watching them
-           arrive. -->
+      <section class="block levels">
+        <div class="block-head">
+          <span class="silkscreen">Input level</span>
+          <span id="inputLevel" class="gate-readout">—</span>
+        </div>
+        <div class="well meter-well">
+          <canvas id="vu" class="vu" width="600" height="40" aria-hidden="true"></canvas>
+          <div id="ruler" class="db-ruler" aria-hidden="true"></div>
+        </div>
+        <div class="level-control">
+          <div class="block-head">
+            <label for="gate" class="microlabel">Noise gate</label>
+            <span id="gateReadout" class="gate-readout">off</span>
+          </div>
+          <div class="gate-row">
+            <button type="button" id="gateDown" aria-label="Lower gate floor">−</button>
+            <input id="gate" type="range" aria-label="Gate floor" />
+            <button type="button" id="gateUp" aria-label="Raise gate floor">+</button>
+          </div>
+        </div>
+        <div id="volumeRow" class="level-control" hidden>
+          <div class="block-head">
+            <label for="volume" class="microlabel">Output volume</label>
+            <span id="volumeReadout" class="gate-readout">—</span>
+          </div>
+          <div class="gate-row">
+            <button type="button" id="volumeDown" aria-label="Lower output volume">−</button>
+            <input id="volume" type="range" min="0" max="1" step="0.05" />
+            <button type="button" id="volumeUp" aria-label="Raise output volume">+</button>
+          </div>
+        </div>
+        <div id="inputWarning" class="hint hint-warn"></div>
+        <div id="bleedWarning" class="hint hint-warn"></div>
+        <div id="outState" class="outstate"><span class="dot"></span><span id="outWord">—</span></div>
+        <div id="outDetail" class="outdetail"></div>
+        <details class="input-info">
+          <summary>Input &amp; echo help</summary>
+          <div id="inputDevice" class="mono-line"></div>
+          <p>Adjust mic gain at the mixer. Send only the speaker’s mic to this input.
+            Keep the interpreter and translated audio out of the send. Set the gate
+            below the speaker’s quietest words.</p>
+        </details>
+      </section>
+
       <section class="block loom">
         <div class="block-head">
           <span class="silkscreen">Captions</span>
           <select id="captionFeed" class="feed-select" aria-label="Caption language"></select>
         </div>
         <div id="captions" class="well captions"></div>
-      </section>
-
-      <section class="block">
-        <span class="silkscreen">Input</span>
-        <div class="well meter-well">
-          <canvas id="vu" class="vu" width="600" height="40"></canvas>
-          <div id="ruler" class="db-ruler"></div>
-        </div>
-        <div class="gate-row">
-          <span class="microlabel">Gate</span>
-          <input id="gate" type="range" aria-label="Gate floor" />
-          <span id="gateReadout" class="gate-readout">off</span>
-        </div>
-        <div id="inputDevice" class="mono-line"></div>
-        <div id="inputWarning" class="hint hint-warn"></div>
-        <div id="bleedWarning" class="hint hint-warn"></div>
       </section>
 
       <section class="block">
@@ -104,19 +127,6 @@
             <select id="startFeed" class="feed-select"></select>
             <button id="startFeedGo" class="subtle">Start</button>
           </div>
-        </div>
-      </section>
-
-      <section class="block">
-        <span class="silkscreen">Output</span>
-        <div id="outState" class="outstate"><span class="dot"></span><span id="outWord">—</span></div>
-        <div id="outDetail" class="outdetail"></div>
-        <!-- Live-only, like the console's own volume fader: an operating
-             control, not a setting. -->
-        <div id="volumeRow" class="gate-row" hidden>
-          <span class="microlabel">Volume</span>
-          <input id="volume" type="range" min="0" max="1" step="0.05" aria-label="Output volume" />
-          <span id="volumeReadout" class="gate-readout">—</span>
         </div>
       </section>
 

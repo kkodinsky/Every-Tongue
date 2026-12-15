@@ -1302,7 +1302,7 @@ label.hint,
 /* Narrower, the clock keeps its width: INPUT beside TRANSLATION, and
    LISTENERS under both. A three-minute scale squeezed into a third of a
    laptop screen stops showing a twenty-second gap. */
-@media (max-width: 1360px) {
+@media (max-width: 1180px) {
   .signal-chain {
     grid-template-columns: 1fr 1.7fr;
   }
@@ -1633,16 +1633,18 @@ button.feed-restart:disabled {
 
 .trace {
   position: relative;
-  height: 12px;
-  background: var(--well);
+  height: 14px;
+  background: repeating-linear-gradient(to right, var(--hairline-strong) 0 1px,
+    transparent 1px 16.6667%), var(--well);
   border-radius: 2px;
   overflow: hidden;
 }
 
 .trace i {
   position: absolute;
-  top: 0;
-  bottom: 0;
+  top: 3px;
+  bottom: 3px;
+  border-radius: 2px;
   min-width: 2px;
   background: var(--signal);
 }
@@ -1943,8 +1945,8 @@ input[type="checkbox"] {
   display: flex;
   flex-direction: column;
   gap: var(--caption-gap);
-  font-family: var(--font-serif);
-  font-optical-sizing: auto;
+  font-family: var(--font-sans);
+  overflow-wrap: anywhere;
   font-size: 22px;
   line-height: 1.55;
   overflow-y: auto;
@@ -1957,8 +1959,77 @@ input[type="checkbox"] {
   margin-top: auto;
 }
 
-.loom-block .captions-well {
-  padding: 18px 22px 20px;
+.loom-block .captions-well { padding: 0 18px; }
+.captions { margin-block: 12px; }
+.captions[hidden], .caption-head select[hidden] { display: none; }
+.caption-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.caption-head .silkscreen { margin-bottom: 0; }
+.caption-select {
+  width: auto;
+  min-width: 0;
+  max-width: 68%;
+  color: var(--ink);
+  background: var(--panel-2);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius);
+  font: 500 14px var(--font-sans);
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.caption-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.caption-overview {
+  max-height: clamp(232px, 30vh, 336px);
+  overflow: auto;
+}
+.caption-lane {
+  display: grid;
+  grid-template-columns: clamp(96px, 13vw, 172px) minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  min-height: 76px;
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+.caption-lane + .caption-lane { border-top: 1px solid var(--hairline); }
+.caption-lane strong { font-size: 15px; font-weight: 600; }
+.caption-lane strong::before {
+  content: "";
+  display: inline-block;
+  margin-right: 9px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--signal);
+}
+.caption-lane:first-child strong::before, .caption-lane:not(.running) strong::before { background: var(--muted); }
+.caption-lane > div { font: 500 22px/1.35 var(--font-sans); max-height: 2.7em; overflow-y: auto; }
+.caption-lane:first-child > div { font-size: 19px; font-weight: 400; color: var(--ink-2); }
+.caption-lane > div.placeholder { color: var(--muted); font-size: 16px; }
+.echo-help { font-size: 14px; color: var(--muted); line-height: 1.5; margin-top: 8px; }
+.echo-help summary { cursor: pointer; color: var(--ink-2); }
+.echo-help p { margin: 4px 0; }
+.sec-input .gate-row .microlabel { min-width: 55px; }
+.sec-input .gate-readout { font-size: 13px; min-width: 70px; color: var(--ink-2); }
+.sec-input .fader-row { margin-block: 10px; }
+.sec-input .hint { font-size: 13px; }
+.sec-input .gate-row input { height: 28px; }
+.sec-input .gate-row input::-webkit-slider-thumb { background: var(--ink-2); border-color: var(--text); }
+@media (min-width: 960px) and (max-width: 1360px) {
+  .statusband { gap: 12px; padding: 12px 14px; }
+  .statusband .elapsed { font-size: 46px; }
+  .band-say { min-width: 200px; }
+  .band-sentence { font-size: 17px; }
+  .band-controls button { padding: 12px 14px; }
+}
+@media (max-width: 760px) {
+  .caption-lane { grid-template-columns: 1fr; gap: 4px; }
+  .caption-lane > div { font-size: 19px; }
 }
 
 /* Older lines recede so the eye lands on the newest without hunting. */
@@ -1977,10 +2048,6 @@ input[type="checkbox"] {
 /* The open (still-arriving) phrase carries the ember: a breathing caret at
    the leading edge. It is driven by real transcript state — the caret exists
    only while the engine is mid-phrase — so it reports, never decorates. */
-.captions .open,
-.captions .placeholder {
-  font-style: italic;
-}
 
 /* Outranks the recede/last-child ink rules: a placeholder is not a caption —
    but it is a sentence about why the well is empty, so it must be readable
@@ -1989,13 +2056,14 @@ input[type="checkbox"] {
   color: var(--dim-text);
 }
 
-.captions .open::after {
+.captions .open::after,
+.caption-lane .open::after {
   content: "";
   display: inline-block;
   width: 3px;
   height: 1em;
   vertical-align: -0.12em;
-  margin-left: 3px;
+  margin-inline-start: 3px;
   border-radius: 1px;
   background: var(--accent);
   box-shadow: 0 0 10px rgba(228, 87, 46, 0.8);
@@ -2239,102 +2307,65 @@ button.log-session:hover {
    the same instrument seen from the back, and tabbing between them should not
    relayout the window. (It briefly did: the band ran full width while the
    chassis under it stopped at 980, which read as a mis-set page.) */
-.setup-list {
-  display: grid;
-  gap: 8px;
-}
-
-/* Wide enough for the rail treatment, the steps sit side by side the way
-   INPUT · ENGINE · OUTPUT do on the Live screen — still signal order, read
-   left to right and wrapping, rather than one column of tiles stretched
-   across 1400px with a dead gap in the middle of every row. */
-@media (min-width: 1100px) {
-  .setup-list {
-    grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
-    align-items: start;
-  }
-}
-
-/* The count sits where the Live band's clock sits, and lights the same way
-   when the state it reports is good. */
-.setup-count {
-  font-size: 38px;
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: -0.02em;
-  color: var(--dim-text);
-  transition:
-    color var(--t-state) var(--ease-out),
-    text-shadow var(--t-surface) var(--ease-out);
-}
-
-.statusband:not(.state-idle) .setup-count {
-  color: var(--text);
-  text-shadow: 0 0 16px rgba(255, 220, 170, 0.28);
-}
-
-.setup-band-note {
-  flex: 1;
-  /* Wide enough that the summary stays on one line beside the transport —
-     a band that breaks mid-phrase reads as a layout accident. */
-  min-width: 240px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 1.6;
-  letter-spacing: 0.06em;
+.setup-chassis, .setup-band { max-width: 1100px; margin-inline: auto; }
+.setup-heading { flex: 1; min-width: 180px; }
+.setup-heading h1 { font-size: 26px; letter-spacing: -.035em; margin: 0 0 4px; }
+.setup-count { font-size: 25px; letter-spacing: -.04em; }
+.setup-band-note, .step-value, .setup-fix, .step-state {
   color: var(--muted);
-}
-
-.statusband:not(.state-idle) .setup-band-note {
-  color: var(--signal);
-}
-
-/* A step is a Live feed tile: value in ink, stamp in silkscreen, state as a
-   lit dot and a word. */
-.setup-row .feed-name {
   font-size: 14px;
-}
-
-/* A step that is not done is UNLIT, not amber — the same way standby reads as
-   absence of signal rather than as a dim warning. Lamp gold and caution amber
-   sit a few degrees apart, and side by side down a list they were impossible
-   to tell apart at a glance, which defeats the one thing this list is for:
-   seeing what is left without reading it. Filled-and-glowing versus a hollow
-   ring separates them instantly, and the word still carries the meaning. */
-.setup-row.warn .feed-state {
-  color: var(--muted);
-}
-
-.setup-row.warn .feed-state .dot {
-  background: transparent;
-  border: 1.5px solid var(--hairline-strong);
-  box-shadow: none;
-}
-
-/* The instruction exists only while something is wrong, so the screen empties
-   as the console gets ready and what is left is what still needs a hand. */
-.setup-fix {
-  margin-top: 7px;
-  padding-top: 7px;
-  border-top: 1px solid var(--hairline);
-  font-size: 12.5px;
   line-height: 1.5;
+}
+
+.setup-row {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 16px;
+  padding: 14px 0;
+  overflow-wrap: anywhere;
+}
+.setup-row + .setup-row { border-top: 1px solid var(--hairline); }
+.setup-row h2 { margin: 0 0 3px; font-size: 17px; font-weight: 600; letter-spacing: -.015em; }
+.step-number {
+  display: grid;
+  place-items: center;
+  height: 36px;
+  font: 500 13px var(--font-mono);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 50%;
   color: var(--muted);
+  transition: background-color var(--t-state), border-color var(--t-state);
 }
-
-/* The control that satisfies the step, under the sentence that asks for it. */
-.setup-act {
-  display: block;
-  margin-top: 8px;
+.setup-row.done .step-number {
+  color: transparent;
+  background: #ffc8750e;
+  position: relative;
+  border-color: #ffc87544;
 }
-
-/* What the step was passed on. Telemetry, so the Meter. */
-.setup-proof {
-  margin-top: 5px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  color: var(--dim-text);
+.setup-row.done .step-number::after {
+  content: "";
+  position: absolute;
+  width: 12px;
+  height: 6px;
+  border: solid var(--signal);
+  border-width: 0 0 2px 2px;
+  transform: translateY(-2px) rotate(-45deg);
+}
+.setup-row.done .step-state, .setup-proof { color: var(--signal); }
+.setup-row.todo:not(.todo ~ .todo) .step-number { border-color: var(--signal); color: var(--text); }
+.setup-fix { margin-top: 4px; max-width: 76ch; }
+.setup-proof { margin-top: 4px; font: 12px var(--font-mono); }
+.setup-act { min-height: 40px; }
+.setup-row.todo:not(.todo ~ .todo) .setup-act:enabled,
+.setup-band .setup-next {
+  background: var(--action-gold);
+  color: var(--lamp-ink);
+  border-color: transparent;
+}
+@media (max-width: 760px) {
+  .setup-row { grid-template-columns: 36px minmax(0,1fr) auto; gap: 10px; }
+  .setup-act { grid-column: 2 / -1; justify-self: start; }
 }
 
 /* MARK: - The walkthrough
@@ -2469,11 +2500,66 @@ button.log-session:hover {
 
 .gate-card {
   width: 100%;
-  max-width: 460px;
+  max-width: 960px;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  background: var(--bg-2);
 }
 
-.gate-card .chassis-section {
-  padding: 20px 22px;
+.gate-poster {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  --poster-inset: clamp(24px, 4vw, 48px);
+  padding: var(--poster-inset);
+  background: radial-gradient(ellipse at 2% 110%, #c9451f22, transparent 56%), var(--panel-face);
+  border-inline-end: 1px solid var(--hairline);
+}
+
+.gate-poster .app-wordmark { font-size: 19px; margin-bottom: 48px; }
+.poster-wave {
+  align-self: stretch;
+  height: 110px;
+  margin-inline: calc(-1 * var(--poster-inset));
+  background: url("/ember-wave.svg") 12% 50% / 212% 100% no-repeat;
+  opacity: .68;
+}
+.gate-poster .app-wordmark::before { width: 30px; height: 30px; }
+
+.poster-title {
+  max-width: 14ch;
+  font: 500 clamp(36px, 4vw, 52px)/1.13 var(--font-serif);
+  letter-spacing: -.035em;
+  text-wrap: balance;
+  margin: 0;
+}
+
+.poster-detail { margin: 16px 0 0; color: var(--muted); font-size: 16px; }
+.gate-poster .row { gap: 8px; flex-wrap: wrap; }
+.gate-poster button[aria-pressed="true"] { color: var(--signal); box-shadow: 0 1px var(--signal); }
+.gate-fields { align-self: center; }
+.gate-card .chassis-section { padding: 26px clamp(22px, 4vw, 46px); }
+.gate-secret { position: relative; }
+.field .gate-secret input[type="text"], .field .gate-secret input[type="password"] { width: 100%; padding-inline-end: 68px; }
+.gate-secret .gate-reveal { position: absolute; inset: 1px 3px 1px auto; font-size: 13px; }
+.gate-credentials .row { display: grid; grid-template-columns: 1fr; gap: 6px; }
+.gate-card .gate-primary, .gate-card input { min-height: 44px; }
+.gate-credentials .gate-primary { width: 100%; }
+.gate-card .gate-forgot { text-align: center; }
+@media (max-width: 760px) {
+  .gate { padding-top: 0; }
+  .gate-card { grid-template-columns: minmax(0, 1fr); max-width: 470px; }
+  .gate-poster {
+    --poster-inset: 20px;
+    border: 0;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .gate-poster .app-wordmark { margin-bottom: 16px; }
+  .poster-wave { height: 40px; }
+  .poster-detail { display: none; }
+  .poster-title { font-size: 26px; }
 }
 
 .gate-card .row {
@@ -2498,10 +2584,11 @@ button.log-session:hover {
 }
 
 .gate-title {
-  font-size: 23px;
+  font-size: clamp(24px, 2.5vw, 30px);
+  line-height: 1.12;
   font-weight: 600;
-  letter-spacing: -0.025em;
-  margin: 20px 0 8px;
+  letter-spacing: -0.035em;
+  margin: 0 0 8px;
 }
 
 .gate-blurb {

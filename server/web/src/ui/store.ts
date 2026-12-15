@@ -93,6 +93,7 @@ import { initialScreen, resolveScreen, type ScreenId } from "./router";
 /// so tests can substitute a hand-drivable fake with no peer connection.
 export interface ChannelHandle {
   readonly state: TranslationState;
+  readonly speakerLine?: CaptionLine | undefined;
   readonly captions: Pick<CaptionBuffer, "lines"> & Partial<Pick<CaptionBuffer, "history" | "sessionId">>;
   readonly lastError: string | null;
   readonly isActive: boolean;

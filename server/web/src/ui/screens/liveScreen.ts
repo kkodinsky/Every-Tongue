@@ -10,7 +10,7 @@ import type { TranslationState } from "../../lib/stateMachine";
 import { clockTime, el, formatElapsed, holdInert, pointerHeld } from "../dom";
 import type { PastSession } from "../../lib/account";
 import { sessionCounts, sessionDay, sessionSpan } from "../../lib/pastSessions";
-import type { AppStore } from "../store";
+import type { AppStore, ChannelHandle } from "../store";
 import { VuMeter } from "../vuMeter";
 import type { Screen } from "./screen";
 
@@ -52,6 +52,10 @@ export class LiveScreen implements Screen {
   private bandError!: HTMLElement;
   private canvas!: HTMLCanvasElement;
   private captions!: HTMLElement;
+  private overview!: HTMLElement;
+  private captionView!: HTMLSelectElement;
+  private captionFeeds: ChannelHandle[] = [];
+  private historyFeed: ChannelHandle | undefined;
   private holdButton!: HTMLButtonElement;
   private volume!: HTMLInputElement;
   private volumeReadout!: HTMLElement;
@@ -241,7 +245,7 @@ export class LiveScreen implements Screen {
       this.gateReadout,
     ]);
     const gateHint = el("span", { class: "hint" }, [
-      "Sound below the mark isn't translated. Set it just under the speaker's quietest level.",
+      "Quieter sounds are cut. Set the gate just below the speaker’s quietest words.",
     ]);
     // The meter reads PRE-gate, so a signal the gate is holding back looks
     // identical to one going through. This is the sentence that tells them
@@ -267,7 +271,7 @@ export class LiveScreen implements Screen {
     this.volumeReadout = el("span", { class: "gate-readout" }, [faderLabel(this.store.volume)]);
     // Same row grammar as the gate fader: label · fader · readout. Live-only.
     this.liveControls = el("div", { class: "gate-row fader-row" }, [
-      el("span", { class: "microlabel" }, ["Volume"]),
+      el("span", { class: "microlabel" }, ["Output"]),
       this.volume,
       this.volumeReadout,
     ]);
@@ -434,8 +438,15 @@ export class LiveScreen implements Screen {
       el("div", { class: "well meter-well" }, [this.canvas, ruler]),
       gateRow,
       gateHint,
+      this.liveControls,
       this.inputWarning,
       this.bleedWarning,
+      el("details", { class: "echo-help" }, [
+        el("summary", {}, ["Hearing an echo?"]),
+        el("p", {}, [
+          "Check the mixer send first. Send only the speaker’s mic. Keep the interpreter and translated audio out of the send. Adjust mic gain at the mixer.",
+        ]),
+      ]),
     ]);
 
     // TRANSLATION — the speaker and every language on one three-minute clock.
@@ -453,13 +464,12 @@ export class LiveScreen implements Screen {
     ]);
     const engineSection = el("div", { class: "chassis-section sec-feeds" }, [
       el("div", { class: "trace-head" }, [
-        el("span", { class: "silkscreen" }, ["Translation · last 3 minutes"]),
+        el("span", { class: "silkscreen" }, ["Audio activity"]),
         el("div", { class: "trace-engine" }, [this.engineLine, this.keyLine]),
       ]),
       speakerRow,
       this.feedList,
       this.traceAxis,
-      this.liveControls,
     ]);
 
     const listenerSection = el("div", { class: "chassis-section sec-listeners" }, [
@@ -485,9 +495,18 @@ export class LiveScreen implements Screen {
     // headline.
     // The well is recessed into a chassis panel, same anatomy as the meter in
     // INPUT — the stamp is printed on the machine face, never on bare ground.
+    this.overview = el("div", { class: "caption-overview" });
+    this.captionView = el("select", {
+      class: "caption-select",
+      "aria-label": "Caption view",
+      onchange: () => this.reconcileCaptions(),
+    });
     const captionsBlock = el("div", { class: "chassis chassis-section display-block loom-block" }, [
-      el("span", { class: "silkscreen" }, ["Captions"]),
-      el("div", { class: "well captions-well" }, [this.captions]),
+      el("div", { class: "caption-head" }, [
+        el("span", { class: "silkscreen" }, ["Captions"]),
+        this.captionView,
+      ]),
+      el("div", { class: "well captions-well" }, [this.overview, this.captions]),
     ]);
 
     const logBlock = el("div", { class: "chassis chassis-section display-block" }, [
@@ -687,7 +706,7 @@ export class LiveScreen implements Screen {
     this.goLiveButton.style.display = active ? "none" : "";
     this.holdButton.style.display = active ? "" : "none";
     this.stopButton.style.display = active ? "" : "none";
-    this.liveControls.style.display = active ? "" : "none";
+    this.liveControls.style.display = this.store.sessionOpen ? "" : "none";
 
     this.listenerCantHear.textContent = this.store.listenersCantHear ?? "";
 
@@ -1186,6 +1205,62 @@ export class LiveScreen implements Screen {
     });
   }
 
+  // Keep the overview in desk order. An on-request feed can disappear
+  // between updates, so preserve the history selection by channel identity.
+  private captionSelection(): ChannelHandle | undefined {
+    const feeds = [...this.store.channels, ...this.store.onDemandChannels];
+    if (feeds.length !== this.captionFeeds.length || feeds.some((f, i) => f !== this.captionFeeds[i])) {
+      const current = this.captionFeeds[this.captionView.selectedIndex - 1];
+      this.captionFeeds = feeds;
+      this.captionView.replaceChildren(
+        el("option", {}, ["All languages"]),
+        ...feeds.map((feed) => el("option", {}, [geminiTargetName(feed.targetLanguage) + " · recent lines"])),
+      );
+      this.captionView.selectedIndex = current ? feeds.indexOf(current) + 1 : 0;
+      this.overview.replaceChildren();
+    }
+    const selected = feeds[this.captionView.selectedIndex - 1];
+    this.captionView.hidden = feeds.length === 0;
+    this.overview.hidden = feeds.length === 0 || !!selected;
+    const showingHistory = this.captions.hidden && this.overview.hidden;
+    this.captions.hidden = !this.overview.hidden;
+    if (showingHistory) this.captions.scrollTop = this.captions.scrollHeight;
+    if (!this.overview.hidden) {
+      const source = feeds.find((f) => f.state.kind === "live" && f.speakerLine) ?? feeds[0];
+      this.captionRow(0, "Speaker", source?.speakerLine, source?.state.kind);
+      feeds.forEach((feed, i) => {
+        this.captionRow(i + 1, geminiTargetName(feed.targetLanguage), feed.captions.lines.at(-1), feed.state.kind);
+      });
+    }
+    return selected;
+  }
+
+  private captionRow(
+    index: number,
+    label: string,
+    line: ChannelHandle["speakerLine"],
+    state: TranslationState["kind"] | undefined,
+  ): void {
+    let row = this.overview.children[index];
+    if (!row) {
+      row = el("div", { class: "caption-lane" }, [
+        el("strong", {}, [label]),
+        el("div", { dir: "auto" }),
+      ]);
+      this.overview.append(row);
+    }
+    const text = row.lastElementChild!;
+    const live = state === "live";
+    row.classList.toggle("running", live);
+    const value = line?.text || (live ? "Waiting for speech…" : "—");
+    const style = !line ? "placeholder" : live && !line.isFinal ? "open" : "final";
+    if (text.className !== style || text.textContent !== value) {
+      text.className = style;
+      text.textContent = value;
+      text.scrollTop = text.scrollHeight;
+    }
+  }
+
   private reconcileCaptions(): void {
     // The well is as many rows tall as Settings' "Caption lines on screen" —
     // the one number the console already had for this. A height of its own
@@ -1196,11 +1271,18 @@ export class LiveScreen implements Screen {
     if (this.captions.style.getPropertyValue("--caption-rows") !== rows) {
       this.captions.style.setProperty("--caption-rows", rows);
     }
-    const lines = this.store.channel?.captions.lines ?? [];
+    const selected = this.captionSelection();
+    const feed = selected ?? this.store.channel ?? undefined;
+    if (feed !== this.historyFeed) {
+      this.historyFeed = feed;
+      this.captions.replaceChildren();
+      this.lineNodes.clear();
+    }
+    const lines = feed?.captions.lines ?? [];
     if (lines.length === 0) {
       // "Waiting for speech" is only true once a session is running; while
       // idle it read as a stall. Say what's actually true in each state.
-      const placeholderText = this.store.channel?.isActive
+      const placeholderText = feed?.isActive
         ? "Waiting for speech…"
         : "Captions appear here once you go live.";
       const existing = this.lineNodes.get(-1);
@@ -1209,6 +1291,7 @@ export class LiveScreen implements Screen {
         return;
       }
       this.captions.replaceChildren();
+      this.lineNodes.clear();
       // Placeholder, not an open phrase: the ember caret is reserved for
       // words actually arriving, so the empty state must not carry it.
       const placeholder = el("div", { class: "placeholder" }, [placeholderText]);
@@ -1228,12 +1311,12 @@ export class LiveScreen implements Screen {
       seen.add(line.id);
       let node = this.lineNodes.get(line.id);
       if (!node) {
-        node = el("div", {});
+        node = el("div", { dir: "auto" });
         this.lineNodes.set(line.id, node);
         this.captions.append(node);
       }
       if (node.textContent !== line.text) node.textContent = line.text;
-      node.className = line.isFinal ? "final" : "open";
+      node.className = line.isFinal || feed?.state.kind !== "live" ? "final" : "open";
     }
     for (const [id, node] of this.lineNodes) {
       if (!seen.has(id)) {
@@ -1263,6 +1346,8 @@ export class LiveScreen implements Screen {
     // already exist and skip rebuilding them — the feed tiles and the event
     // log come back empty after a trip to Settings and back.
     this.lineNodes.clear();
+    this.captionFeeds = [];
+    this.historyFeed = undefined;
     this.feedRows.length = 0;
     this.emptyRow = null;
     this.lastRenderedSeq = -1;

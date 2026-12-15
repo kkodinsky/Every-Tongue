@@ -68,6 +68,19 @@ describe("forgetting a password", () => {
     host = mount({ kind: "signed-out" }).host;
   });
 
+  it("keeps the form in place while sampling a language and hides a revealed password on reset", () => {
+    const password = inputs(host)[1]!;
+    button(host, /^Show$/)!.click();
+    expect(password.type).toBe("text");
+    button(host, /Español/)!.click();
+    expect(host.querySelector(".poster-title")?.textContent).toContain("Una voz");
+    expect(inputs(host)[1]).toBe(password);
+    button(host, /forgot/i)!.click();
+    expect(password.type).toBe("password");
+    button(host, /back|cancel/i)!.click();
+    expect(button(host, /^Show$/)?.getAttribute("aria-pressed")).toBe("false");
+  });
+
   /// Without this there is no way in at all: the console has no other route to a
   /// reset, and the email templates it would trigger were unreachable.
   it("offers a way out of a forgotten password from the sign-in door", () => {
