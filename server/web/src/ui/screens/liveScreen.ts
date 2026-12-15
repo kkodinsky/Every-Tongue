@@ -1,6 +1,6 @@
 import { resolveDevice } from "../../channel/audioDevices";
 import { geminiTargetName } from "../../lib/geminiLive";
-import { TRACE_SECONDS, type TraceSpan } from "../../lib/activityTrace";
+import { TRACE_SECONDS } from "../../lib/activityTrace";
 import { feedViews, spokenAge, tallyFor, type SessionHealth } from "../../lib/consoleView";
 import { joinBase, joinHost, joinUrl, LISTEN_PATH, qrElement } from "../../lib/joinQr";
 import { DBFS_FLOOR, faderLabel } from "../../lib/audioMath";
@@ -53,8 +53,9 @@ export class LiveScreen implements Screen {
   private canvas!: HTMLCanvasElement;
   private captions!: HTMLElement;
   private overview!: HTMLElement;
-  private captionView!: HTMLSelectElement;
+  private captionPills!: HTMLElement;
   private captionFeeds: ChannelHandle[] = [];
+  private selectedCaptionLanguage: string | null = null;
   private historyFeed: ChannelHandle | undefined;
   private holdButton!: HTMLButtonElement;
   private volume!: HTMLInputElement;
@@ -210,14 +211,10 @@ export class LiveScreen implements Screen {
     this.speakerTrace = el("div", { class: "trace trace-in" });
     this.speakerAge = el("span", { class: "trace-age" }, ["—"]);
     this.traceAxis = el("div", { class: "trace-axis" }, [
-      el("span", {}),
-      el("div", {}, [
-        el("span", {}, ["3 min"]),
-        el("span", {}, ["2"]),
-        el("span", {}, ["1"]),
-        el("span", {}, ["now"]),
-      ]),
-      el("span", {}),
+      el("span", {}, ["3 min"]),
+      el("span", {}, ["2"]),
+      el("span", {}, ["1"]),
+      el("span", {}, ["now"]),
     ]);
 
     // Gate floor: an operating control like volume, so it lives on the Live
@@ -232,7 +229,9 @@ export class LiveScreen implements Screen {
       value: this.store.settings.inputFloorDb ?? GATE_FLOOR_MIN_DB,
       "aria-label": "Gate floor",
       oninput: (e) => {
-        const v = Number((e.target as HTMLInputElement).value);
+        const input = e.target as HTMLInputElement;
+        const v = Number(input.value);
+        this.syncFaderPct(input);
         this.store.setInputFloorDb(v <= GATE_FLOOR_MIN_DB ? null : v);
       },
     });
@@ -265,7 +264,11 @@ export class LiveScreen implements Screen {
       step: 0.05,
       value: this.store.volume,
       "aria-label": "Output volume",
-      oninput: (e) => this.store.setVolume(Number((e.target as HTMLInputElement).value)),
+      oninput: (e) => {
+        const input = e.target as HTMLInputElement;
+        this.syncFaderPct(input);
+        this.store.setVolume(Number(input.value));
+      },
     });
     this.volumeHeld = pointerHeld(this.volume);
     this.volumeReadout = el("span", { class: "gate-readout" }, [faderLabel(this.store.volume)]);
@@ -332,14 +335,16 @@ export class LiveScreen implements Screen {
         this.listenerCount,
       ]),
       el("div", { class: "listener-body" }, [
-        el("div", {}, [
+        el("div", { class: "listener-info" }, [
           this.listenerCode,
           this.listenerHint,
           this.listenerCantHear,
-          this.listenerReopen,
-          this.listenerClose,
           this.listenerExtra,
-          this.listenerEnlarge,
+          el("div", { class: "listener-actions" }, [
+            this.listenerEnlarge,
+            this.listenerClose,
+            this.listenerReopen,
+          ]),
         ]),
         this.listenerQr,
       ]),
@@ -448,17 +453,15 @@ export class LiveScreen implements Screen {
     ]);
 
     // TRANSLATION — the speaker and every language on one three-minute clock.
-    // It replaced ENGINE and OUTPUT (DESIGN.md, 2026-11-13): those were two
-    // sections describing one thing, a feed and whether it is speaking, and
-    // "is it speaking" was a word in a corner. On a shared clock a pause is a
-    // gap in every row and a fault is a gap in one.
     const speakerRow = el("div", { class: "trace-row trace-speaker" }, [
-      el("div", { class: "feed-head" }, [
-        el("span", { class: "feed-name" }, ["Speaker"]),
-        el("span", { class: "feed-chan" }, ["input"]),
+      el("div", { class: "trace-row-head" }, [
+        el("div", { class: "feed-head" }, [
+          el("span", { class: "feed-name" }, ["Speaker"]),
+          el("span", { class: "feed-chan" }, ["input"]),
+        ]),
+        this.speakerAge,
       ]),
       this.speakerTrace,
-      el("div", { class: "feed-foot" }, [this.speakerAge]),
     ]);
     const engineSection = el("div", { class: "chassis-section sec-feeds" }, [
       el("div", { class: "trace-head" }, [
@@ -474,7 +477,7 @@ export class LiveScreen implements Screen {
       this.listenerCard,
     ]);
 
-    const signalChain = el("div", { class: "chassis chassis-row signal-chain" }, [
+    const signalRail = el("div", { class: "console-rail" }, [
       inputSection,
       engineSection,
       listenerSection,
@@ -487,24 +490,30 @@ export class LiveScreen implements Screen {
       el("div", { class: "routing-body" }, [this.inputLine, this.routeTable]),
     ]);
 
-    // THE LOOM — the words are the interface. Full width directly under the
-    // status band, the largest region on the screen. The operator's job is
-    // confirmed by watching the words flow — meters support, they don't
-    // headline.
-    // The well is recessed into a chassis panel, same anatomy as the meter in
-    // INPUT — the stamp is printed on the machine face, never on bare ground.
+    // THE LOOM — the words are the interface, occupying the left stage of the
+    // unified ET-1 chassis beside the Signal Rail.
     this.overview = el("div", { class: "caption-overview" });
-    this.captionView = el("select", {
-      class: "caption-select",
+    this.captionPills = el("div", {
+      class: "caption-pills",
+      role: "group",
       "aria-label": "Caption view",
-      onchange: () => this.reconcileCaptions(),
     });
-    const captionsBlock = el("div", { class: "chassis chassis-section display-block loom-block" }, [
+    const captionsBlock = el("div", { class: "display-block loom-block" }, [
       el("div", { class: "caption-head" }, [
         el("span", { class: "silkscreen" }, ["Captions"]),
-        this.captionView,
+        this.captionPills,
       ]),
       el("div", { class: "well captions-well" }, [this.overview, this.captions]),
+    ]);
+
+    const consoleWorkspace = el("div", { class: "console-workspace" }, [
+      captionsBlock,
+      signalRail,
+    ]);
+
+    const consoleInstrument = el("div", { class: "chassis console-instrument" }, [
+      this.band,
+      consoleWorkspace,
     ]);
 
     const logBlock = el("div", { class: "chassis chassis-section display-block" }, [
@@ -536,9 +545,7 @@ export class LiveScreen implements Screen {
     ]);
 
     this.configuredView = el("div", {}, [
-      this.band,
-      captionsBlock,
-      signalChain,
+      consoleInstrument,
       routingDetails,
       logBlock,
     ]);
@@ -788,9 +795,11 @@ export class LiveScreen implements Screen {
     if (document.activeElement !== this.gateSlider) {
       this.gateSlider.value = String(floor ?? GATE_FLOOR_MIN_DB);
     }
+    this.syncFaderPct(this.gateSlider);
     // Volume the same way: the remote or the Settings fader may have moved it.
     this.volumeReadout.textContent = faderLabel(this.store.volume);
     if (!this.volumeHeld()) this.volume.value = String(this.store.volume);
+    this.syncFaderPct(this.volume);
     // Clears itself the moment the input rises past the floor, so it reports a
     // live condition rather than a verdict passed at Go Live.
     this.inputWarning.textContent = this.store.inputSilenceRisk ?? "";
@@ -997,20 +1006,31 @@ export class LiveScreen implements Screen {
     this.tally.textContent = label;
   }
 
-  /// One row's runs of sound, as bars on the three-minute scale. `gapFrom` adds
-  /// the hatched stretch a stalled feed has been quiet for, so the eye lands on
-  /// WHERE it stopped rather than on the absence of something.
+  private syncFaderPct(input: HTMLInputElement): void {
+    const min = Number(input.min || 0);
+    const max = Number(input.max || 1);
+    const val = Number(input.value);
+    const pct = max > min ? Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100)) : 0;
+    input.style.setProperty("--pct", `${pct.toFixed(1)}%`);
+  }
+
+  /// One row's 36-bar speech-density trace on the three-minute scale. `gapFrom`
+  /// adds the hatched stretch a stalled feed has been quiet for, so the eye
+  /// lands on WHERE it stopped rather than on the absence of something.
   private paintTrace(
     host: HTMLElement,
-    spans: TraceSpan[],
+    buckets: number[],
     gapFrom: number | null,
     gapClass = "gap",
   ): void {
-    const bars = spans.map((span) =>
-      el("i", {
-        style: `left: ${(span.from * 100).toFixed(2)}%; width: ${((span.to - span.from) * 100).toFixed(2)}%`,
-      }),
-    );
+    const bars = buckets.map((density) => {
+      const lit = density > 0;
+      const pct = lit ? Math.max(22, Math.round(density * 100)) : 14;
+      return el("i", {
+        class: lit ? "bar lit" : "bar",
+        style: `--h: ${pct}%`,
+      });
+    });
     if (gapFrom !== null) {
       const from = Math.max(0, Math.min(1, gapFrom));
       bars.push(
@@ -1080,7 +1100,7 @@ export class LiveScreen implements Screen {
     this.traceAxis.style.display = open ? "" : "none";
     this.speakerTrace.parentElement!.style.display = open ? "" : "none";
     if (open) {
-      this.paintTrace(this.speakerTrace, rows.speaker, null);
+      this.paintTrace(this.speakerTrace, rows.speakerBuckets, null);
       const quiet = this.store.speakerQuietS;
       this.speakerAge.textContent =
         quiet === null ? "—" : quiet < 2 ? "now" : `${Math.round(quiet)}s ago`;
@@ -1092,19 +1112,12 @@ export class LiveScreen implements Screen {
       const state = el("span", { class: "feed-state" }, [el("span", { class: "dot" }), ""]);
       const count = el("span", { class: "trace-age" }, [""]);
       const trace = el("div", { class: "trace" });
-      // One feed, restarted on its own: Korean stopped in a service while
-      // English carried on, and the only restart on this screen was End
-      // Session for both (2026-11-22). Rows are positional and only ever
-      // pushed and popped, so the index a row is built with stays its own.
       const index = this.feedRows.length;
       const restart = el(
         "button",
         {
           class: "subtle feed-restart",
           onclick: () => this.pressRestart(index),
-          // Enter held down clicks a button again on every repeat, and the
-          // repeats outlast the double-click floor: one long press would be
-          // both the question and the answer.
           onkeydown: (event: Event) => {
             if ((event as KeyboardEvent).repeat) event.preventDefault();
           },
@@ -1112,12 +1125,14 @@ export class LiveScreen implements Screen {
         ["Restart"],
       );
       const row = el("div", { class: "feed-row trace-row" }, [
-        el("div", { class: "feed-head" }, [name, channel]),
-        trace,
-        el("div", { class: "feed-foot" }, [
-          state,
-          el("div", { class: "feed-meta" }, [restart, count]),
+        el("div", { class: "trace-row-head" }, [
+          el("div", { class: "feed-head" }, [name, channel]),
+          el("div", { class: "feed-foot" }, [
+            state,
+            el("div", { class: "feed-meta" }, [restart, count]),
+          ]),
         ]),
+        trace,
       ]);
       this.feedRows.push({ row, name, channel, state, count, trace, restart, language: "", armedAtMs: 0 });
       this.feedList.append(row);
@@ -1136,13 +1151,8 @@ export class LiveScreen implements Screen {
       const fact = facts[i]!;
       const age = open ? spokenAge(fact, nowMs) : "";
       if (refs.count.textContent !== age) refs.count.textContent = age;
-      // Absent in standby (there is nothing to restart); present but disabled
-      // while the feed is already on its way up, so the tile does not reflow
-      // and a second press cannot make a reconnect later.
       refs.restart.style.display = open ? "" : "none";
       const can = this.store.canRestartFeed(i);
-      // The question is about one language, for a few seconds, while a press
-      // would still cost something. Anything else and it is withdrawn.
       if (
         refs.armedAtMs !== 0 &&
         (!open ||
@@ -1156,9 +1166,6 @@ export class LiveScreen implements Screen {
       const armed = refs.armedAtMs !== 0;
       refs.language = fact.language;
       refs.restart.disabled = !can;
-      // What it would cost, read each redraw: the balance moves under a
-      // question that is already up when another feed renews.
-      // Restartable and not translating: failed, or stuck on its way up.
       const connecting = fact.kind === "connecting" || fact.kind === "reconnecting";
       const cost = restartCost(this.store.included, fact.kind === "failed" || connecting);
       const restartWord = armed ? cost.word : "Restart";
@@ -1170,7 +1177,6 @@ export class LiveScreen implements Screen {
       if (refs.restart.getAttribute("aria-label") !== restartLabel) {
         refs.restart.setAttribute("aria-label", restartLabel);
       }
-      // A greyed button says why, in the one place a button can.
       const restartTitle = armed
         ? `Press again to restart ${feed.name}. ${cost.detail}`
         : can
@@ -1180,13 +1186,10 @@ export class LiveScreen implements Screen {
           : `Nobody is listening to ${feed.name}.`;
       if (refs.restart.title !== restartTitle) refs.restart.title = restartTitle;
       refs.row.className = `feed-row trace-row ${feed.cls}`.trim();
-      // A phone-only feed has no row on the clock: it is not held to the
-      // speaker (store.feedFacts), so its well stays empty.
-      const spans = rows.feeds[i];
-      refs.trace.style.visibility = open && spans ? "" : "hidden";
-      if (open && spans) {
-        // Hatched from where the feed stopped: red for a feed losing its
-        // audio, amber for one that is only unexplainedly quiet.
+      const buckets = rows.feedBuckets[i];
+      refs.trace.style.display = open ? "" : "none";
+      refs.trace.style.visibility = open && !buckets ? "hidden" : "";
+      if (open && buckets) {
         const off = feed.stateWord === "silent" || feed.stateWord === "quiet";
         const since = !off
           ? null
@@ -1195,12 +1198,22 @@ export class LiveScreen implements Screen {
             : 0;
         this.paintTrace(
           refs.trace,
-          spans,
+          buckets,
           since,
           feed.stateWord === "quiet" ? "gap gap-warn" : "gap",
         );
+      } else {
+        refs.trace.replaceChildren();
       }
     });
+  }
+
+  private syncCaptionPills(): void {
+    for (const btn of this.captionPills.children) {
+      const elBtn = btn as HTMLButtonElement;
+      const lang = elBtn.dataset["lang"] || null;
+      elBtn.setAttribute("aria-pressed", String(lang === this.selectedCaptionLanguage));
+    }
   }
 
   // Keep the overview in desk order. An on-request feed can disappear
@@ -1208,26 +1221,69 @@ export class LiveScreen implements Screen {
   private captionSelection(): ChannelHandle | undefined {
     const feeds = [...this.store.channels, ...this.store.onDemandChannels];
     if (feeds.length !== this.captionFeeds.length || feeds.some((f, i) => f !== this.captionFeeds[i])) {
-      const current = this.captionFeeds[this.captionView.selectedIndex - 1];
       this.captionFeeds = feeds;
-      this.captionView.replaceChildren(
-        el("option", {}, ["All languages"]),
-        ...feeds.map((feed) => el("option", {}, [geminiTargetName(feed.targetLanguage) + " · recent lines"])),
+      if (
+        this.selectedCaptionLanguage !== null &&
+        !feeds.some((f) => f.targetLanguage === this.selectedCaptionLanguage)
+      ) {
+        this.selectedCaptionLanguage = null;
+      }
+      const selectView = (lang: string | null) => {
+        this.selectedCaptionLanguage = lang;
+        this.syncCaptionPills();
+        this.reconcileCaptions();
+      };
+      this.captionPills.replaceChildren(
+        el(
+          "button",
+          {
+            type: "button",
+            class: "caption-pill",
+            "data-lang": "",
+            "aria-pressed": String(this.selectedCaptionLanguage === null),
+            onclick: () => selectView(null),
+          },
+          ["All"],
+        ),
+        ...feeds.map((feed) =>
+          el(
+            "button",
+            {
+              type: "button",
+              class: "caption-pill",
+              "data-lang": feed.targetLanguage,
+              "aria-pressed": String(this.selectedCaptionLanguage === feed.targetLanguage),
+              onclick: () => selectView(feed.targetLanguage),
+            },
+            [geminiTargetName(feed.targetLanguage)],
+          ),
+        ),
       );
-      this.captionView.selectedIndex = current ? feeds.indexOf(current) + 1 : 0;
       this.overview.replaceChildren();
+    } else {
+      this.syncCaptionPills();
     }
-    const selected = feeds[this.captionView.selectedIndex - 1];
-    this.captionView.hidden = feeds.length === 0;
+    const selected = this.selectedCaptionLanguage
+      ? feeds.find((f) => f.targetLanguage === this.selectedCaptionLanguage)
+      : undefined;
+    this.captionPills.hidden = feeds.length === 0;
     this.overview.hidden = feeds.length === 0 || !!selected;
     const showingHistory = this.captions.hidden && this.overview.hidden;
     this.captions.hidden = !this.overview.hidden;
     if (showingHistory) this.captions.scrollTop = this.captions.scrollHeight;
     if (!this.overview.hidden) {
       const source = feeds.find((f) => f.state.kind === "live" && f.speakerLine) ?? feeds[0];
-      this.captionRow(0, "Speaker", source?.speakerLine, source?.state.kind);
+      const views = feedViews(this.store.feedFacts());
+      this.captionRow(0, "Speaker", "Auto-detected", source?.speakerLine, source?.state.kind);
       feeds.forEach((feed, i) => {
-        this.captionRow(i + 1, geminiTargetName(feed.targetLanguage), feed.captions.lines.at(-1), feed.state.kind);
+        const route = views[i]?.route ?? "on request · phones";
+        this.captionRow(
+          i + 1,
+          geminiTargetName(feed.targetLanguage),
+          route,
+          feed.captions.lines.at(-1),
+          feed.state.kind,
+        );
       });
     }
     return selected;
@@ -1236,16 +1292,23 @@ export class LiveScreen implements Screen {
   private captionRow(
     index: number,
     label: string,
+    route: string,
     line: ChannelHandle["speakerLine"],
     state: TranslationState["kind"] | undefined,
   ): void {
     let row = this.overview.children[index];
     if (!row) {
       row = el("div", { class: "caption-lane" }, [
-        el("strong", {}, [label]),
+        el("div", { class: "caption-lane-head" }, [
+          el("strong", {}, [label]),
+          el("span", { class: "caption-lane-meta" }, [route]),
+        ]),
         el("div", { dir: "auto" }),
       ]);
       this.overview.append(row);
+    } else {
+      const meta = row.querySelector(".caption-lane-meta");
+      if (meta && meta.textContent !== route) meta.textContent = route;
     }
     const text = row.lastElementChild!;
     const live = state === "live";
@@ -1345,6 +1408,7 @@ export class LiveScreen implements Screen {
     // log come back empty after a trip to Settings and back.
     this.lineNodes.clear();
     this.captionFeeds = [];
+    this.selectedCaptionLanguage = null;
     this.historyFeed = undefined;
     this.feedRows.length = 0;
     this.emptyRow = null;

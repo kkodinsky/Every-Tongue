@@ -114,11 +114,12 @@
     </section>
 
     <dialog id="languageDialog" aria-labelledby="switchLabel">
-      <label id="switchLabel" for="switchLanguage" class="silkscreen">Language</label>
-      <select id="switchLanguage" class="lang-select"></select>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <span id="switchLabel" class="silkscreen">Language</span>
+      <div id="switchList" class="switch-list" role="listbox" aria-labelledby="switchLabel"></div>
       <p class="note" id="switchNote" role="status"></p>
-      <button id="switchGo" class="transport">Start listening</button>
-      <button id="switchCancel">Cancel</button>
+      <button id="switchGo" class="transport" hidden>Start listening</button>
+      <button id="switchCancel" class="sheet-cancel">Cancel</button>
     </dialog>
 
     <script type="module" src="/src/listen.ts"></script>

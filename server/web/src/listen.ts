@@ -110,7 +110,7 @@ const langNote = document.getElementById("langNote") as HTMLElement;
 const captionSize = document.getElementById("captionSize") as HTMLButtonElement;
 const languagePicker = document.getElementById("languagePicker") as HTMLButtonElement;
 const languageDialog = document.getElementById("languageDialog") as HTMLDialogElement;
-const switchLanguage = document.getElementById("switchLanguage") as HTMLSelectElement;
+const switchList = document.getElementById("switchList") as HTMLElement;
 const switchGo = document.getElementById("switchGo") as HTMLButtonElement;
 const switchCancel = document.getElementById("switchCancel") as HTMLButtonElement;
 const switchNote = document.getElementById("switchNote") as HTMLElement;
@@ -668,6 +668,12 @@ const captionNodes = new Map<number, HTMLElement>();
 /// scroll up to re-read earlier lines, resumed when they scroll back or tap
 /// "Jump to latest".
 let autoScroll = true;
+let autoScrollGuardUntil = 0;
+
+function scrollCaptionsToBottom(): void {
+  autoScrollGuardUntil = performance.now() + 80;
+  captionsEl.scrollTop = captionsEl.scrollHeight;
+}
 
 const SIZE_KEY = "every-tongue.large-captions";
 function setCaptionSize(large: boolean): void {
@@ -679,7 +685,7 @@ function setCaptionSize(large: boolean): void {
   const before = anchor?.getBoundingClientRect().top ?? top;
   captionSize.setAttribute("aria-pressed", String(large));
   captionsEl.classList.toggle("large", large);
-  if (autoScroll) captionsEl.scrollTop = captionsEl.scrollHeight;
+  if (autoScroll) scrollCaptionsToBottom();
   else if (anchor) captionsEl.scrollTop += anchor.getBoundingClientRect().top - before;
 }
 
@@ -698,7 +704,7 @@ captionSize.addEventListener("click", () => {
 // Sound controls, the keyboard and orientation changes can all resize the well.
 if (typeof ResizeObserver !== "undefined") {
   new ResizeObserver(() => {
-    if (autoScroll) captionsEl.scrollTop = captionsEl.scrollHeight;
+    if (autoScroll) scrollCaptionsToBottom();
   }).observe(captionsEl);
 }
 
@@ -708,13 +714,15 @@ function updateJumpLatest(): void {
 }
 
 captionsEl.addEventListener("scroll", () => {
-  autoScroll = isNearBottom(captionsEl);
+  const near = isNearBottom(captionsEl);
+  if (!near && performance.now() < autoScrollGuardUntil) return;
+  autoScroll = near;
   updateJumpLatest();
 });
 
 jumpLatestBtn.addEventListener("click", () => {
   autoScroll = true;
-  captionsEl.scrollTop = captionsEl.scrollHeight;
+  scrollCaptionsToBottom();
   updateJumpLatest();
 });
 
@@ -809,15 +817,25 @@ function applyCaptions(data: unknown): void {
     }, 0);
   }
 
-  // Only a new sentence moves the stack. Word edits and history catch-up
-  // stay immediate. Measure the previous tail before the new row pushes it up.
-  const tail = captionsEl.lastElementChild;
-  const advance = tail && shouldFollow && !bulkHydration &&
-    result.changed.some((line) => line.id > Number(tail.getAttribute("data-id"))) &&
+  // Smoothly glide existing lines upward when a new sentence arrives or an open
+  // phrase wraps, keeping the incoming line rising cleanly into the focal plane.
+  const animateAllowed =
+    shouldFollow &&
+    !bulkHydration &&
     !captionsEl.classList.contains("large") &&
     !captionsEl.matches(":focus-visible") &&
     window.matchMedia("(prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference)").matches;
-  const previousTop = advance ? tail.getBoundingClientRect().top : 0;
+  const prevMaxId = Number((captionsEl.lastElementChild as HTMLElement | null)?.dataset["id"] ?? -Infinity);
+  const beforeTops = new Map<HTMLElement, number>();
+  if (animateAllowed) {
+    const viewTop = captionsEl.getBoundingClientRect().top - 40;
+    for (const child of captionsEl.children) {
+      const node = child as HTMLElement;
+      if (node.dataset["id"] === undefined) continue;
+      const rect = node.getBoundingClientRect();
+      if (rect.bottom >= viewTop) beforeTops.set(node, rect.top);
+    }
+  }
 
   for (const id of result.removed) {
     const node = captionNodes.get(id);
@@ -839,25 +857,48 @@ function applyCaptions(data: unknown): void {
     }
   }
 
-  if (shouldFollow) captionsEl.scrollTop = captionsEl.scrollHeight;
+  if (shouldFollow) scrollCaptionsToBottom();
   updateJumpLatest();
-  if (advance && tail.isConnected && typeof tail.animate === "function") {
-    // Move the visible lines together, keeping the incoming phrase opaque,
-    // in the viewport and separate from the line above it.
-    const delta = previousTop - tail.getBoundingClientRect().top;
-    if (delta <= 0 || delta > captionsEl.clientHeight / 2) return;
-    const top = captionsEl.getBoundingClientRect().top;
-    const lift = Math.min(delta, 28);
-    const moving: Element[] = [];
-    for (let node: Element | null = captionsEl.lastElementChild; node; node = node.previousElementSibling) {
-      if (node.getBoundingClientRect().bottom + lift < top) break;
-      moving.push(node);
+
+  if (animateAllowed && !result.reset && beforeTops.size > 0) {
+    const newNodes = result.changed
+      .filter((line) => line.id > prevMaxId)
+      .map((line) => captionNodes.get(line.id))
+      .filter((n): n is HTMLElement => Boolean(n && n.isConnected));
+    let maxDy = 0;
+    const gliding: { node: HTMLElement; dy: number }[] = [];
+    for (const [node, beforeTop] of beforeTops) {
+      if (!node.isConnected) continue;
+      if (typeof node.getAnimations === "function") {
+        for (const anim of node.getAnimations()) {
+          if (anim.id === "et-glide") anim.cancel();
+        }
+      }
+      const dy = beforeTop - node.getBoundingClientRect().top;
+      if (dy > 0.5 && dy < captionsEl.clientHeight * 0.75) {
+        gliding.push({ node, dy });
+        if (dy > maxDy) maxDy = dy;
+      }
     }
-    for (const node of moving) {
-      node.animate(
-        [{ translate: `0 ${lift}px` }, { translate: "0 0" }],
-        { duration: 200, easing: "cubic-bezier(.22, 1, .36, 1)" },
+    const duration = newNodes.length > 0 ? 520 : 380;
+    for (const { node, dy } of gliding) {
+      if (typeof node.animate !== "function") continue;
+      const anim = node.animate(
+        [{ translate: `0 ${dy}px` }, { translate: "0 0" }],
+        { duration, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
       );
+      anim.id = "et-glide";
+    }
+    if (newNodes.length > 0) {
+      const rise = Math.min(Math.max(maxDy || 18, 14), 26);
+      for (const node of newNodes) {
+        if (typeof node.animate !== "function") continue;
+        const anim = node.animate(
+          [{ translate: `0 ${rise}px`, opacity: 0.12 }, { translate: "0 0", opacity: 1 }],
+          { duration: 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+        );
+        anim.id = "et-glide";
+      }
     }
   }
 }
@@ -1630,48 +1671,99 @@ codeEntry.addEventListener("keydown", (e) => {
   if (e.key === "Enter") joinBtn.click();
 });
 
-// Preview a choice without touching the current peer or starting a paid
-// language. Only the explicit Start listening tap runs the normal join path.
-function describeSwitch(): void {
-  switchGo.disabled = !switchLanguage.value || switchLanguage.value === langSelect.value;
-  switchNote.textContent =
-    switchLanguage.selectedOptions[0]?.dataset["onDemand"] === "1" ? strings.langNoteOnDemand : "";
+// 1-tap native-script bottom sheet: live languages switch immediately;
+// unstarted on-request languages highlight first and require an explicit tap
+// on Start listening. Neither disconnects the active peer until verified.
+let switchFeeds: RoomFeed[] = [];
+let selectedSwitchCode: string | null = null;
+let switchRequest = 0;
+
+function renderSwitchOptions(): void {
+  const current = langSelect.value;
+  switchList.replaceChildren(
+    ...switchFeeds.map((feed) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "switch-option";
+      btn.setAttribute("role", "option");
+      const active = selectedSwitchCode ? feed.code === selectedSwitchCode : feed.code === current;
+      btn.setAttribute("aria-selected", String(active));
+
+      const nameSpan = document.createElement("span");
+      nameSpan.textContent = feed.name;
+      btn.append(nameSpan);
+
+      if (feed.code === current) {
+        const meta = document.createElement("span");
+        meta.className = "switch-meta";
+        const check = document.createElement("span");
+        check.className = "switch-check";
+        check.textContent = "✓";
+        meta.append(check);
+        btn.append(meta);
+      }
+
+      btn.addEventListener("click", () => {
+        if (feed.code === langSelect.value && !feed.onDemand) {
+          languageDialog.close();
+          return;
+        }
+        selectedSwitchCode = feed.code;
+        if (feed.onDemand) {
+          renderSwitchOptions();
+          switchNote.textContent = strings.langNoteOnDemand;
+          switchGo.textContent = strings.joinButton;
+          switchGo.hidden = false;
+          switchGo.disabled = feed.code === langSelect.value;
+          return;
+        }
+        unlockPlayback();
+        void checkLanguages(feed.code, false);
+      });
+      return btn;
+    }),
+  );
 }
 
-// The room can fill its last on-demand slot during a service, or even
-// while this dialog is open. Check on open and again on confirmation.
-// Neither request changes the joined language or touches the playing peer.
-let switchRequest = 0;
-async function checkLanguages(requested?: string): Promise<void> {
+async function checkLanguages(requested?: string, allowOnDemand = false): Promise<void> {
   const room = normalizeRoomCode(codeEntry.value);
   if (!room || livePanel.hidden) return;
   const request = ++switchRequest;
   const run = joinRun;
-  const wasOnDemand = switchLanguage.selectedOptions[0]?.dataset["onDemand"] === "1";
-  switchLanguage.disabled = switchGo.disabled = true;
-  switchGo.textContent = strings.joinButton;
-  switchNote.textContent = strings.statusConnecting;
+  switchGo.disabled = true;
+  if (!requested) {
+    switchList.hidden = true;
+    switchGo.hidden = true;
+    switchGo.textContent = strings.joinButton;
+    switchNote.textContent = strings.statusConnecting;
+  }
   const feeds = await signal.roomFeeds(room).catch(() => null);
   if (request !== switchRequest || !languageDialog.open) return;
   if (!feeds || run !== joinRun || room !== normalizeRoomCode(codeEntry.value)) {
     switchNote.textContent = strings.statusFailed;
-    switchLanguage.hidden = true;
+    switchList.hidden = true;
     switchGo.textContent = strings.retry;
+    switchGo.hidden = false;
     switchGo.disabled = false;
     return;
   }
 
-  const next = feeds.find((f) => f.code === requested);
-  // If a running feed became a paid on-demand choice, show its note and
-  // require a new tap before asking the desk to start it.
-  if (!next || next.code === langSelect.value || (next.onDemand && !wasOnDemand)) {
-    switchLanguage.replaceChildren(...feeds.map((f) => el("option", f.code, f.name, f.onDemand)));
-    switchLanguage.hidden = false;
-    const preferred = next?.code ?? langSelect.value;
-    if (feeds.some((feed) => feed.code === preferred)) switchLanguage.value = preferred;
-    switchLanguage.disabled = false;
-    describeSwitch();
-    if (requested && !next) switchNote.textContent = strings.statusNoLanguage;
+  switchFeeds = feeds;
+  const next = requested ? feeds.find((f) => f.code === requested) : undefined;
+  if (!next || next.code === langSelect.value || (next.onDemand && !allowOnDemand)) {
+    switchList.hidden = false;
+    if (next && next.code !== langSelect.value && next.onDemand && !allowOnDemand) {
+      selectedSwitchCode = next.code;
+      switchNote.textContent = strings.langNoteOnDemand;
+      switchGo.textContent = strings.joinButton;
+      switchGo.hidden = false;
+      switchGo.disabled = false;
+    } else {
+      selectedSwitchCode = langSelect.value;
+      switchGo.hidden = true;
+      switchNote.textContent = requested && !next ? strings.statusNoLanguage : "";
+    }
+    renderSwitchOptions();
     return;
   }
   leaveRoom();
@@ -1681,20 +1773,24 @@ async function checkLanguages(requested?: string): Promise<void> {
 }
 
 languagePicker.addEventListener("click", () => {
-  switchLanguage.hidden = true;
-  switchLanguage.replaceChildren();
+  switchFeeds = [];
+  selectedSwitchCode = langSelect.value;
+  switchList.replaceChildren();
   languageDialog.showModal();
   void checkLanguages();
 });
-switchLanguage.addEventListener("change", describeSwitch);
 switchCancel.addEventListener("click", () => languageDialog.close());
+languageDialog.addEventListener("click", (e) => {
+  if (e.target === languageDialog) languageDialog.close();
+});
 switchGo.addEventListener("click", () => {
-  if (switchLanguage.hidden) {
+  if (switchList.hidden) {
     void checkLanguages();
     return;
   }
+  if (!selectedSwitchCode) return;
   unlockPlayback();
-  void checkLanguages(switchLanguage.value);
+  void checkLanguages(selectedSwitchCode, true);
 });
 
 leaveBtn.addEventListener("click", leaveRoom);

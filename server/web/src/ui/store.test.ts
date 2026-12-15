@@ -1561,6 +1561,24 @@ describe("AppStore — the paired remote", () => {
       expect(store.configuredFeedFacts()).toHaveLength(1);
       expect(store.remoteSnapshot().output.detail).toContain("5 spoken");
     });
+
+    it("includes 24-bucket activity traces while live and omits them in standby", () => {
+      expect(store.remoteSnapshot().activity).toBeUndefined();
+      store.inputStream = {} as MediaStream;
+      const probe = vi.spyOn(store["inputProbe"], "read").mockReturnValue(-18);
+      channel.state = { kind: "live" };
+      store.goLive();
+      channel.lastUtteranceAtMs = store["now"]() + 5000;
+      store.sampleActivity();
+      const snapshot = store.remoteSnapshot();
+      expect(snapshot.activity).toBeDefined();
+      expect(snapshot.activity!.speaker).toHaveLength(24);
+      expect(snapshot.activity!.feeds.en).toHaveLength(24);
+      expect(snapshot.activity!.speaker.some((n) => n > 0)).toBe(true);
+      expect(snapshot.activity!.feeds.en?.some((n) => n > 0)).toBe(true);
+      probe.mockRestore();
+      store.stopLive();
+    });
   });
 
   describe("remote control lifecycle", () => {

@@ -2,6 +2,19 @@ import { billingEnabled, PUBLIC_SITE_HOST } from "../../lib/site";
 import { el } from "../dom";
 import type { AppStore } from "../store";
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function svgEl<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string>,
+  children: SVGElement[] = [],
+): SVGElementTagNameMap[K] {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  node.append(...children);
+  return node;
+}
+
 /// What the auth service requires (supabase/config.toml,
 /// minimum_password_length). Said before the request rather than after it.
 const MIN_PASSWORD = 12;
@@ -38,6 +51,7 @@ export class GateScreen {
   private credentials!: HTMLElement;
   private emailInput!: HTMLInputElement;
   private reveal!: HTMLButtonElement;
+  private revealLabel!: HTMLSpanElement;
   private passwordInput!: HTMLInputElement;
   private signInButton!: HTMLButtonElement;
   private signUpButton!: HTMLButtonElement;
@@ -111,8 +125,64 @@ export class GateScreen {
     return el("div", { class: "gate-poster" }, [
       el("span", { class: "app-wordmark" }, ["Every Tongue"]),
       copy,
-      el("div", { class: "poster-wave", "aria-hidden": "true" }),
+      el("div", { class: "poster-wave", "aria-hidden": "true" }, [GateScreen.posterWave()]),
       el("div", { class: "row", role: "group", "aria-label": "Sample headline language" }, buttons),
+    ]);
+  }
+
+  private static posterWave(): SVGSVGElement {
+    return svgEl("svg", { viewBox: "0 0 720 110", preserveAspectRatio: "none" }, [
+      svgEl("path", {
+        fill: "none",
+        stroke: "rgba(228, 87, 46, 0.12)",
+        "stroke-width": "7",
+        "stroke-linecap": "round",
+        d: "M 0 55 Q 90 18, 180 55 T 360 55 T 540 55 T 720 55",
+      }),
+      svgEl("path", {
+        fill: "none",
+        stroke: "rgba(228, 87, 46, 0.28)",
+        "stroke-width": "1.6",
+        d: "M 0 55 Q 90 18, 180 55 T 360 55 T 540 55 T 720 55",
+      }),
+      svgEl("path", {
+        fill: "none",
+        stroke: "rgba(248, 185, 77, 0.18)",
+        "stroke-width": "1.2",
+        d: "M 0 55 Q 60 88, 120 55 T 240 55 T 360 55 T 480 55 T 600 55 T 720 55",
+      }),
+      svgEl("path", {
+        fill: "none",
+        stroke: "rgba(255, 255, 255, 0.08)",
+        "stroke-width": "1.1",
+        d: "M 0 55 Q 45 33, 90 55 T 180 55 T 270 55 T 360 55 T 450 55 T 540 55 T 630 55 T 720 55",
+      }),
+    ]);
+  }
+
+  private static eyeSvg(open: boolean): SVGSVGElement {
+    const attrs = {
+      viewBox: "0 0 20 20",
+      width: "16",
+      height: "16",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "1.6",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true",
+    };
+    if (open) {
+      return svgEl("svg", attrs, [
+        svgEl("path", { d: "M2 10s3.2-5 8-5 8 5 8 5-3.2 5-8 5-8-5-8-5Z" }),
+        svgEl("circle", { cx: "10", cy: "10", r: "2.3" }),
+      ]);
+    }
+    return svgEl("svg", attrs, [
+      svgEl("path", { d: "M3 3l14 14" }),
+      svgEl("path", { d: "M10.7 5.1A8.3 8.3 0 0 1 18 10a12.8 12.8 0 0 1-2.5 3.1" }),
+      svgEl("path", { d: "M6.3 6.3A12.4 12.4 0 0 0 2 10s3.2 5 8 5a7.8 7.8 0 0 0 3.7-.9" }),
+      svgEl("path", { d: "M8.5 8.5a2.3 2.3 0 0 0 3 3" }),
     ]);
   }
 
@@ -123,6 +193,7 @@ export class GateScreen {
       placeholder: "you@example.org",
     });
     this.passwordInput = el("input", {
+      id: "gate-password",
       type: "password",
       autocomplete: "current-password",
       onkeydown: (e) => {
@@ -137,17 +208,41 @@ export class GateScreen {
     this.signUpButton = el("button", { class: "subtle", onclick: () => void this.run("signUp") }, [
       "Create an account",
     ]);
-    this.reveal = el("button", {
-      type: "button",
-      class: "subtle gate-reveal",
-      "aria-label": "Show password",
-      "aria-pressed": "false",
-      onclick: () => this.showPassword(this.passwordInput.type === "password"),
-    }, ["Show"]);
+    this.revealLabel = el("span", { class: "sr-only" }, ["Show"]);
+    this.reveal = el(
+      "button",
+      {
+        type: "button",
+        class: "subtle gate-reveal",
+        "aria-label": "Show password",
+        "aria-pressed": "false",
+        onclick: () => this.showPassword(this.passwordInput.type === "password"),
+      },
+      [GateScreen.eyeSvg(true), this.revealLabel],
+    );
+    this.forgotRow = el("div", { class: "gate-forgot" }, [
+      el(
+        "button",
+        {
+          class: "linklike",
+          onclick: () => {
+            this.forgetting = true;
+            // Carried across so nobody types their address twice.
+            this.resetEmailInput.value = this.emailInput.value.trim();
+            this.store.emit();
+            this.resetEmailInput.focus();
+          },
+        },
+        ["Forgot your password?"],
+      ),
+    ]);
     this.credentials = el("div", { class: "gate-credentials" }, [
       el("div", { class: "field" }, [el("label", {}, ["Email"]), this.emailInput]),
       el("div", { class: "field" }, [
-        el("label", {}, ["Password"]),
+        el("div", { class: "gate-field-head" }, [
+          el("label", { for: "gate-password" }, ["Password"]),
+          this.forgotRow,
+        ]),
         el("div", { class: "gate-secret" }, [this.passwordInput, this.reveal]),
       ]),
       el("div", { class: "row" }, [this.signInButton, this.signUpButton]),
@@ -172,23 +267,6 @@ export class GateScreen {
         el("label", { class: "hint" }, ["What operators see on the console's Setup screen."]),
       ]),
       el("div", { class: "row" }, [this.nameButton]),
-    ]);
-
-    this.forgotRow = el("div", { class: "gate-forgot" }, [
-      el(
-        "button",
-        {
-          class: "linklike",
-          onclick: () => {
-            this.forgetting = true;
-            // Carried across so nobody types their address twice.
-            this.resetEmailInput.value = this.emailInput.value.trim();
-            this.store.emit();
-            this.resetEmailInput.focus();
-          },
-        },
-        ["Forgot your password?"],
-      ),
     ]);
 
     this.resetEmailInput = el("input", {
@@ -292,7 +370,6 @@ export class GateScreen {
             this.blurb,
             this.error,
             this.credentials,
-            this.forgotRow,
             this.resetForm,
             this.newPasswordForm,
             this.nameForm,
@@ -307,7 +384,8 @@ export class GateScreen {
 
   private showPassword(show: boolean): void {
     this.passwordInput.type = show ? "text" : "password";
-    this.reveal.textContent = show ? "Hide" : "Show";
+    this.revealLabel.textContent = show ? "Hide" : "Show";
+    this.reveal.replaceChildren(GateScreen.eyeSvg(!show), this.revealLabel);
     this.reveal.setAttribute("aria-label", show ? "Hide password" : "Show password");
     this.reveal.setAttribute("aria-pressed", String(show));
   }

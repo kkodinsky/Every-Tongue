@@ -593,6 +593,14 @@ gate.addEventListener("change", () => {
   send({ do: "gate", db: v <= GATE_FLOOR_MIN_DB ? null : v });
 });
 
+function syncSliderPct(input: HTMLInputElement): void {
+  const min = Number(input.min || "0");
+  const max = Number(input.max || "100");
+  const val = Number(input.value || "0");
+  const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+  input.style.setProperty("--pct", `${Math.max(0, Math.min(100, pct)).toFixed(2)}%`);
+}
+
 // A tap uses the slider’s own min/max/step and goes through the same single
 // release, pending-value protection and acknowledgement as a drag.
 function stepControls(slider: HTMLInputElement, held: () => boolean): () => void {
@@ -604,6 +612,7 @@ function stepControls(slider: HTMLInputElement, held: () => boolean): () => void
     lower.disabled = offline || slider.valueAsNumber <= Number(slider.min);
     raise.disabled = offline || slider.valueAsNumber >= Number(slider.max);
     slider.setAttribute("aria-valuetext", (slider === gate ? gateReadout : volumeReadout).textContent ?? "");
+    syncSliderPct(slider);
   }
   function step(up: boolean) {
     sync();
@@ -988,35 +997,69 @@ function renderSetup(snapshot: RemoteSnapshot): void {
   setupAdd.disabled = live || addable.length === 0;
 }
 
+function buildTraceBars(buckets: number[] | undefined): HTMLDivElement | null {
+  if (!buckets || buckets.length === 0) return null;
+  const wrap = document.createElement("div");
+  wrap.className = "trace-bars";
+  wrap.setAttribute("aria-hidden", "true");
+  for (const raw of buckets) {
+    const v = Math.max(0, Math.min(1, raw));
+    const bar = document.createElement("span");
+    bar.className = `trace-bar${v > 0.08 ? " lit" : ""}`;
+    bar.style.setProperty("--h", `${Math.max(14, Math.round(v * 100))}%`);
+    wrap.append(bar);
+  }
+  return wrap;
+}
+
 function renderFeeds(snapshot: RemoteSnapshot): void {
-  feedsEl.replaceChildren(
-    ...snapshot.feeds.map((feed) => {
-      const row = document.createElement("div");
-      row.className = `feed-row ${feed.cls}`.trim();
-      const head = document.createElement("div");
-      head.className = "feed-head";
-      const name = document.createElement("span");
-      name.className = "feed-name";
-      name.textContent = feed.name;
-      const route = document.createElement("span");
-      route.className = "feed-chan";
-      route.textContent = feed.route;
-      head.append(name, route);
-      const foot = document.createElement("div");
-      foot.className = "feed-foot";
-      const state = document.createElement("span");
-      state.className = "feed-state";
-      const dot = document.createElement("span");
-      dot.className = "dot";
-      state.append(dot, document.createTextNode(feed.stateWord));
-      const count = document.createElement("span");
-      count.className = "feed-count";
-      count.textContent = feed.count;
-      foot.append(state, count);
-      row.append(head, foot);
-      return row;
-    }),
-  );
+  const rows: HTMLElement[] = [];
+  if (snapshot.transport.live && snapshot.activity?.speaker?.length) {
+    const speakerRow = document.createElement("div");
+    speakerRow.className = "feed-row feed-speaker";
+    const head = document.createElement("div");
+    head.className = "feed-head";
+    const name = document.createElement("span");
+    name.className = "feed-name";
+    name.textContent = "Speaker";
+    const src = document.createElement("span");
+    src.className = "feed-chan";
+    src.textContent = snapshot.input.device;
+    head.append(name, src);
+    speakerRow.append(head);
+    const bars = buildTraceBars(snapshot.activity.speaker);
+    if (bars) speakerRow.append(bars);
+    rows.push(speakerRow);
+  }
+  for (const feed of snapshot.feeds) {
+    const row = document.createElement("div");
+    row.className = `feed-row ${feed.cls}`.trim();
+    const head = document.createElement("div");
+    head.className = "feed-head";
+    const name = document.createElement("span");
+    name.className = "feed-name";
+    name.textContent = feed.name;
+    const route = document.createElement("span");
+    route.className = "feed-chan";
+    route.textContent = feed.route;
+    head.append(name, route);
+    const foot = document.createElement("div");
+    foot.className = "feed-foot";
+    const state = document.createElement("span");
+    state.className = "feed-state";
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    state.append(dot, document.createTextNode(feed.stateWord));
+    const count = document.createElement("span");
+    count.className = "feed-count";
+    count.textContent = feed.count;
+    foot.append(state, count);
+    const bars = snapshot.transport.live ? buildTraceBars(snapshot.activity?.feeds[feed.language]) : null;
+    if (bars) row.append(head, bars, foot);
+    else row.append(head, foot);
+    rows.push(row);
+  }
+  feedsEl.replaceChildren(...rows);
 
   // The language picker for a feed the console would start on request. Rebuilt
   // only when the menu actually changes, so it does not close under a thumb
@@ -1236,6 +1279,8 @@ for (const db of [-80, -60, -40, -20, -12, -6, 0]) {
 gate.min = String(GATE_FLOOR_MIN_DB);
 gate.max = String(GATE_FLOOR_MAX_DB);
 gate.step = "1";
+syncSliderPct(gate);
+syncSliderPct(volume);
 
 // Drawn once at rest, before any level arrives. An empty well reads as a
 // broken canvas; a meter showing silence reads as an instrument at rest, which

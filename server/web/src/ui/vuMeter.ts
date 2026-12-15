@@ -4,13 +4,20 @@ import { DBFS_FLOOR, dbfsToFraction, litSegments, rmsToDbfs } from "../lib/audio
 /// reads levels: ten segments, a decaying peak-hold, and a numeric readout.
 /// The canvas is passed in (not looked up by id) so it works on any screen.
 const PEAK_DECAY_DB_PER_FRAME = 0.4;
-const SEGMENTS = 10;
-/// The top of the scale is where clipping lives, so the last four segments
-/// warn before they bite: six gold, two amber, two red.
+const SEGMENTS = 36;
+/// The top of the scale is where clipping lives, so the top thresholds
+/// warn before they bite: lamp gold below −12 dB, amber −12…−6, red above −6.
 /* Ember scale: healthy level is candlelight, hot is amber, clipping is red.
-   Same semantics as before — only the temperature of the light changed. */
-const segmentColor = (i: number) => (i >= 8 ? "#e0654e" : i >= 6 ? "#f0b429" : "#ffc875");
-const segmentUnlit = (i: number) => (i >= 8 ? "#261b18" : i >= 6 ? "#262218" : "#232119");
+   Same semantics as before — finer 36-segment resolution for hardware read. */
+const segDb = (i: number) => DBFS_FLOOR + ((i + 1) / SEGMENTS) * -DBFS_FLOOR;
+const segmentColor = (i: number) => {
+  const db = segDb(i);
+  return db >= -6 ? "#e0654e" : db >= -12 ? "#f0b429" : "#ffc875";
+};
+const segmentUnlit = (i: number) => {
+  const db = segDb(i);
+  return db >= -6 ? "#261b18" : db >= -12 ? "#242018" : "#1a1d22";
+};
 
 export class VuMeter {
   /// Reports every measured level to whoever is watching. Setup uses it to

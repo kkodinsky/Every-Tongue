@@ -42,6 +42,10 @@
     <!-- Keep transport, meter and both faders above variable-length content. -->
     <main id="surface" class="surface awaiting" hidden>
       <div id="band" class="statusband state-idle">
+        <div class="band-top">
+          <span class="app-wordmark">Every Tongue</span>
+          <div id="link" class="link-state">connecting…</div>
+        </div>
         <!-- "No data" until a snapshot lands, never "Standby": that word is a
              claim about the console, and this device has not heard from it. -->
         <div id="tally" class="tally idle">No data</div>
@@ -49,7 +53,6 @@
         <div class="band-meta">
           <div class="console-name">Desk <span id="consoleName">—</span></div>
           <div id="roomSummary"></div>
-          <div id="link" class="link-state">connecting…</div>
         </div>
         <div id="bandError" class="band-error"></div>
       </div>
@@ -107,14 +110,6 @@
         </details>
       </section>
 
-      <section class="block loom">
-        <div class="block-head">
-          <span class="silkscreen">Captions</span>
-          <select id="captionFeed" class="feed-select" aria-label="Caption language"></select>
-        </div>
-        <div id="captions" class="well captions"></div>
-      </section>
-
       <section class="block">
         <span class="silkscreen">Engine</span>
         <div id="feeds" class="feed-list"></div>
@@ -128,6 +123,14 @@
             <button id="startFeedGo" class="subtle">Start</button>
           </div>
         </div>
+      </section>
+
+      <section class="block loom">
+        <div class="block-head">
+          <span class="silkscreen">Captions</span>
+          <select id="captionFeed" class="feed-select" aria-label="Caption language"></select>
+        </div>
+        <div id="captions" class="well captions"></div>
       </section>
 
       <section id="listenerBlock" class="block">

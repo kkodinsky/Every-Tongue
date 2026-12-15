@@ -1168,6 +1168,25 @@ label.hint,
 
 /* MARK: - Live: status strip */
 
+/* Unified ET-1 console instrument: status band above, 2-column Loom + Signal Rail below. */
+.console-instrument {
+  margin-bottom: 12px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--bg-2);
+  border: 1px solid var(--hairline-strong);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 24px 60px -28px rgba(0, 0, 0, 0.85);
+}
+
+.console-instrument .statusband {
+  margin-bottom: 0;
+  border: 0;
+  border-bottom: 1px solid var(--hairline);
+  border-radius: 0;
+  padding: 14px 18px;
+  gap: 16px 20px;
+}
+
 .statusband {
   display: flex;
   align-items: center;
@@ -1190,7 +1209,7 @@ label.hint,
 /* The one thing that must read from across the booth. Nothing below competes.
    Large when the clock means something, dim and smaller at standby. */
 .elapsed {
-  font-size: 64px;
+  font-size: 46px;
   font-weight: 600;
   /* Display-size digits want tighter tracking than body mono. */
   letter-spacing: -0.02em;
@@ -1202,7 +1221,7 @@ label.hint,
 
 .state-idle .elapsed {
   color: var(--dim-text);
-  font-size: 38px;
+  font-size: 36px;
 }
 
 /* A running clock is a lit display, not printed ink. */
@@ -1290,35 +1309,37 @@ label.hint,
   flex: 0 0 auto;
 }
 
-/* MARK: - Live: signal chain (IN → ENGINE → OUT) */
+/* MARK: - Live: two-column ET-1 workspace (Loom left · Signal Rail right) */
 
-/* Keep input and output controls, audio activity and listeners together. */
-.signal-chain {
-  grid-template-columns: 1.15fr 2fr 1fr;
-  margin-bottom: 12px;
+.console-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.48fr) minmax(360px, 430px);
+  align-items: stretch;
 }
 
-/* Below laptop width, move listeners to a second row so the three-minute
-   activity scale still has room to show a twenty-second gap. */
-@media (max-width: 1180px) {
-  .signal-chain {
-    grid-template-columns: 1fr 1.7fr;
-  }
-  .signal-chain > .sec-listeners {
-    grid-column: 1 / -1;
-    border-left: none;
-    border-top: 1px solid var(--hairline);
-  }
+.console-rail {
+  border-left: 1px solid var(--hairline);
+  background: var(--bg-2);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
-@media (max-width: 880px) {
-  .signal-chain {
+.console-rail > .chassis-section {
+  padding: 14px 16px;
+}
+
+.console-rail > .chassis-section + .chassis-section {
+  border-left: 0;
+  border-top: 1px solid var(--hairline);
+}
+
+@media (max-width: 1080px) {
+  .console-workspace {
     grid-template-columns: 1fr;
   }
-  .signal-chain > .chassis-section:nth-child(even) {
-    border-left: none;
-  }
-  .signal-chain > .chassis-section + .chassis-section {
+  .console-rail {
+    border-left: 0;
     border-top: 1px solid var(--hairline);
   }
 }
@@ -1547,70 +1568,72 @@ label.hint,
 
 .trace-row {
   display: grid;
-  grid-template-columns: 132px 1fr 132px;
-  gap: 14px;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
 }
 
-.trace-row .feed-head {
-  display: block;
-  margin: 0;
+.trace-row-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
 }
 
+.trace-row .feed-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
 .trace-row .feed-chan {
-  display: block;
-  margin-top: 3px;
+  display: inline;
+  margin-top: 0;
 }
 
 .trace-row .feed-foot {
-  display: block;
-  text-align: right;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
 }
 
 .trace-row .feed-state {
   justify-content: flex-end;
 }
 
-/* The speaker is not a feed: no tile, no lamp. Padded to the tiles' own inset
-   so its bars sit on the same scale as theirs. */
+/* The speaker is not a feed: no card border, matching the trace cards' inset. */
 .trace-speaker {
-  padding: 8px 12px 9px;
+  padding: 6px 10px 8px;
   border: 1px solid transparent;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
-/* Under the state word: this feed's own Restart, then when it last spoke. */
 .feed-meta {
   display: flex;
   justify-content: flex-end;
   align-items: baseline;
-  /* 8px, and nothing in here wraps: "Use 10 min?" beside "188m ago" is the
-     widest pair this holds, and it fits the 132px column by a pixel. */
   gap: 0 8px;
-  margin-top: 3px;
+  margin-top: 0;
 }
 
-/* As wide as the longest age ("188m ago"), so Restart does not slide under
-   the pointer between two presses when "now" becomes "2s ago". */
 .feed-meta .trace-age {
   margin-top: 0;
   white-space: nowrap;
-  min-width: 8ch;
+  min-width: 6ch;
   text-align: right;
 }
 
-/* The quiet button, at the size of the telemetry it sits beside. One per
-   tile, so it restarts that language and no other. */
 button.feed-restart {
-  padding: 0 2px;
-  font-size: 11px;
-  line-height: 1.4;
+  padding: 2px 7px;
+  font-size: 10.5px;
+  line-height: 1.3;
   white-space: nowrap;
 }
 
-/* Waiting for the second press (included time only): the question reads at
-   full strength, like a hovered quiet button, and nothing else changes. */
 button.feed-restart.asking {
   color: var(--text);
 }
@@ -1622,91 +1645,83 @@ button.feed-restart:disabled {
 
 .trace-age {
   display: block;
-  margin-top: 3px;
+  margin-top: 0;
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10.5px;
   font-variant-numeric: tabular-nums;
   color: var(--dim-text);
 }
 
+/* 36-bar real 3-minute density trace (each bar = 5s of measured speech density). */
 .trace {
   position: relative;
-  height: 14px;
-  background: repeating-linear-gradient(to right, var(--hairline-strong) 0 1px,
-    transparent 1px 16.6667%), var(--well);
-  border-radius: 2px;
+  display: grid;
+  grid-template-columns: repeat(36, minmax(0, 1fr));
+  gap: 2px;
+  align-items: end;
+  height: 18px;
+  padding: 2px 3px;
+  background: var(--well);
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
   overflow: hidden;
 }
 
-.trace i {
-  position: absolute;
-  top: 3px;
-  bottom: 3px;
-  border-radius: 2px;
-  min-width: 2px;
-  background: var(--signal);
+.trace .bar {
+  display: block;
+  width: 100%;
+  height: var(--h, 14%);
+  min-height: 2px;
+  border-radius: 1px;
+  background: rgba(255, 200, 117, 0.14);
+  transition: height 180ms var(--ease-out), background-color 180ms var(--ease-out);
 }
 
-/* The speaker's bars are unlit ink: lamp gold is for what is on air. */
-.trace-in i {
-  background: #8f8b80;
+.trace .bar.lit {
+  background: rgba(255, 200, 117, 0.88);
+}
+
+/* The speaker's bars are neutral warm ink: lamp gold is for what is on air. */
+.trace-in .bar {
+  background: rgba(210, 207, 199, 0.14);
+}
+.trace-in .bar.lit {
+  background: rgba(210, 207, 199, 0.7);
 }
 
 /* Where a stalled feed stopped. Hatched so it is a different SHAPE from sound
    and from silence, not only a different colour. */
 .trace i.gap {
+  position: absolute;
+  top: 0;
+  bottom: 0;
   background: repeating-linear-gradient(
-    135deg,
-    rgba(224, 101, 78, 0.7) 0 3px,
-    transparent 3px 6px
+    -45deg,
+    rgba(224, 101, 78, 0.36) 0 4px,
+    rgba(224, 101, 78, 0.08) 4px 8px
   );
-  outline: 1px solid var(--danger);
-  outline-offset: -1px;
+  border-left: 1px solid var(--danger);
+  pointer-events: none;
 }
 
 .trace i.gap-warn {
   background: repeating-linear-gradient(
-    135deg,
-    rgba(240, 180, 41, 0.6) 0 3px,
-    transparent 3px 6px
+    -45deg,
+    rgba(240, 180, 41, 0.34) 0 4px,
+    rgba(240, 180, 41, 0.08) 4px 8px
   );
-  outline-color: var(--warn);
+  border-left-color: var(--warn);
 }
 
 .trace-axis {
-  display: grid;
-  grid-template-columns: 132px 1fr 132px;
-  gap: 14px;
-  padding: 0 12px;
-  margin: 2px 0 8px;
-}
-
-.trace-axis div {
   display: flex;
   justify-content: space-between;
+  padding: 0 4px;
+  margin: 4px 0 2px;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 9.5px;
   letter-spacing: 0.06em;
   color: var(--dim-text);
-}
-
-@media (max-width: 880px) {
-  .trace-row,
-  .trace-axis {
-    grid-template-columns: 96px 1fr 68px;
-    gap: 10px;
-  }
-  /* 68px holds Restart beside a dash but not beside "12s ago": left to wrap,
-     the tile grew the first time its language spoke. Always two lines here. */
-  .feed-meta {
-    flex-direction: column;
-    flex-wrap: nowrap;
-    align-items: flex-end;
-  }
-  /* "Use 10 min?" is 66px of text in a 68px column: no side padding here. */
-  button.feed-restart {
-    padding: 0;
-  }
 }
 
 .feed-row {
@@ -1958,77 +1973,192 @@ input[type="checkbox"] {
   margin-top: auto;
 }
 
-.loom-block .captions-well { padding: 0 18px; }
-.captions { margin-block: 12px; }
-.captions[hidden], .caption-head select[hidden] { display: none; }
+.loom-block {
+  margin-bottom: 0;
+  padding: 16px 18px;
+  background: var(--well);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.loom-block .captions-well {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  flex: 1;
+}
+.captions { margin-block: 6px; }
+.captions[hidden], .caption-head .caption-pills[hidden] { display: none; }
 .caption-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 8px;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
 }
 .caption-head .silkscreen { margin-bottom: 0; }
-.caption-select {
-  width: auto;
-  min-width: 0;
-  max-width: 68%;
-  color: var(--ink);
-  background: var(--panel-2);
-  border: 1px solid var(--hairline-strong);
-  border-radius: var(--radius);
-  font: 500 14px var(--font-sans);
-  padding: 6px 10px;
-  cursor: pointer;
+.caption-pills {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 3px;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--panel);
+  border: 1px solid var(--hairline);
 }
-.caption-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.caption-pill {
+  padding: 6px 11px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font: 500 12.5px/1 var(--font-sans);
+  white-space: nowrap;
+  box-shadow: none;
+}
+button.caption-pill:hover {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.04);
+}
+button.caption-pill[aria-pressed="true"] {
+  background: var(--panel-2);
+  color: var(--ink);
+  border-color: var(--hairline-strong);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
 .caption-overview {
-  max-height: clamp(232px, 30vh, 336px);
-  overflow: auto;
+  display: grid;
+  gap: 10px;
+  max-height: none;
+  overflow: visible;
 }
 .caption-lane {
-  display: grid;
-  grid-template-columns: clamp(96px, 13vw, 172px) minmax(0, 1fr);
-  align-items: center;
-  gap: 14px;
-  min-height: 76px;
-  padding: 8px 0;
+  padding: 12px 14px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.06);
   overflow-wrap: anywhere;
 }
-.caption-lane + .caption-lane { border-top: 1px solid var(--hairline); }
-.caption-lane strong { font-size: 15px; font-weight: 600; }
-.caption-lane strong::before {
+.caption-lane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.caption-lane-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: 600 10.5px/1 var(--font-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.caption-lane-head strong::before {
   content: "";
-  display: inline-block;
-  margin-right: 9px;
   width: 5px;
   height: 5px;
   border-radius: 50%;
   background: var(--signal);
+  box-shadow: 0 0 7px rgba(255, 200, 117, 0.7);
 }
-.caption-lane:first-child strong::before, .caption-lane:not(.running) strong::before { background: var(--muted); }
-.caption-lane > div { font: 500 22px/1.35 var(--font-serif); font-optical-sizing: auto; max-height: 2.7em; overflow-y: auto; }
-.caption-lane:first-child > div { font-size: 19px; font-weight: 400; color: var(--ink-2); }
-.caption-lane > div.placeholder { color: var(--muted); font: 400 16px/1.35 var(--font-sans); }
-.echo-help { font-size: 14px; color: var(--muted); line-height: 1.5; margin-top: 8px; }
+.caption-lane:first-child .caption-lane-head strong::before,
+.caption-lane:not(.running) .caption-lane-head strong::before {
+  background: var(--dim-text);
+  box-shadow: none;
+}
+.caption-lane-meta {
+  font: 500 10px/1 var(--font-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dim-text);
+}
+.caption-lane > div:last-child {
+  font: 430 20px/1.4 var(--font-serif);
+  font-optical-sizing: auto;
+  max-height: 4.2em;
+  overflow-y: auto;
+}
+.caption-lane:first-child > div:last-child {
+  font-size: 18px;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.caption-lane > div.placeholder {
+  color: var(--muted);
+  font: 400 15px/1.4 var(--font-sans);
+}
+.echo-help { font-size: 13px; color: var(--muted); line-height: 1.5; margin-top: 8px; }
 .echo-help summary { cursor: pointer; color: var(--ink-2); }
 .echo-help p { margin: 4px 0; }
-.sec-input .gate-row .microlabel { min-width: 55px; }
-.sec-input .gate-readout { font-size: 13px; min-width: 70px; color: var(--ink-2); }
+.sec-input .gate-row .microlabel { min-width: 52px; }
+.sec-input .gate-readout { font-size: 12px; min-width: 66px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .sec-input .fader-row { margin-block: 10px; }
-.sec-input .hint { font-size: 13px; }
-.sec-input .gate-row input { height: 28px; }
-.sec-input .gate-row input::-webkit-slider-thumb { background: var(--ink-2); border-color: var(--text); }
+.sec-input .hint { font-size: 12.5px; }
+.sec-input .gate-row input[type="range"] { height: 24px; }
+.sec-input .gate-row input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  background: linear-gradient(
+    to right,
+    rgba(255, 200, 117, 0.35) 0%,
+    var(--signal) var(--pct, 0%),
+    var(--well) var(--pct, 0%)
+  );
+}
+.sec-input .gate-row input[type="range"]::-webkit-slider-thumb {
+  width: 14px;
+  height: 20px;
+  margin-top: -8px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #3a3f47, #22262c);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+.sec-input .gate-row input[type="range"]::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  background: linear-gradient(
+    to right,
+    rgba(255, 200, 117, 0.35) 0%,
+    var(--signal) var(--pct, 0%),
+    var(--well) var(--pct, 0%)
+  );
+}
+.sec-input .gate-row input[type="range"]::-moz-range-thumb {
+  width: 14px;
+  height: 20px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #3a3f47, #22262c);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+}
+.listener-info { min-width: 0; }
+.listener-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.listener-actions button.subtle {
+  padding: 5px 10px;
+  font-size: 12px;
+}
 @media (min-width: 960px) and (max-width: 1360px) {
-  .statusband { gap: 12px; padding: 12px 14px; }
-  .statusband .elapsed { font-size: 46px; }
+  .console-instrument .statusband { gap: 12px; padding: 12px 14px; }
+  .statusband .elapsed { font-size: 40px; }
   .band-say { min-width: 200px; }
   .band-sentence { font-size: 17px; }
-  .band-controls button { padding: 12px 14px; }
+  .band-controls button { padding: 10px 14px; }
 }
 @media (max-width: 760px) {
-  .caption-lane { grid-template-columns: 1fr; gap: 4px; }
-  .caption-lane > div { font-size: 19px; }
+  .caption-lane > div:last-child { font-size: 18px; }
 }
 
 /* Older lines recede so the eye lands on the newest without hunting. */
@@ -2318,11 +2448,26 @@ button.log-session:hover {
 
 .setup-row {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) auto auto;
+  grid-template-columns: 36px minmax(0, 1fr) auto minmax(136px, auto);
   align-items: center;
   column-gap: 16px;
   padding: 14px 0;
   overflow-wrap: anywhere;
+}
+.setup-row .step-state {
+  grid-column: 3;
+  justify-self: end;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.setup-row .setup-act {
+  grid-column: 4;
+  justify-self: end;
+  min-height: 40px;
+  white-space: nowrap;
 }
 .setup-row + .setup-row { border-top: 1px solid var(--hairline); }
 .setup-row h2 { margin: 0 0 3px; font-size: 17px; font-weight: 600; letter-spacing: -.015em; }
@@ -2355,7 +2500,6 @@ button.log-session:hover {
 .setup-row.todo:not(.todo ~ .todo) .step-number { border-color: var(--signal); color: var(--text); }
 .setup-fix { margin-top: 4px; max-width: 76ch; }
 .setup-proof { margin-top: 4px; font: 12px var(--font-mono); }
-.setup-act { min-height: 40px; }
 .setup-row.todo:not(.todo ~ .todo) .setup-act:enabled,
 .setup-band .setup-next {
   background: var(--action-gold);
@@ -2364,7 +2508,8 @@ button.log-session:hover {
 }
 @media (max-width: 760px) {
   .setup-row { grid-template-columns: 36px minmax(0,1fr) auto; gap: 10px; }
-  .setup-act { grid-column: 2 / -1; justify-self: start; }
+  .setup-row .step-state { grid-column: 3; justify-self: end; }
+  .setup-row .setup-act { grid-column: 2 / -1; justify-self: start; }
 }
 
 /* MARK: - The walkthrough
@@ -2522,8 +2667,13 @@ button.log-session:hover {
   align-self: stretch;
   height: 110px;
   margin-inline: calc(-1 * var(--poster-inset));
-  background: url("/ember-wave.svg") 12% 50% / 212% 100% no-repeat;
-  opacity: .68;
+  mask-image: linear-gradient(90deg, transparent, #000 12% 88%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 12% 88%, transparent);
+}
+.poster-wave svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 .gate-poster .app-wordmark::before { width: 30px; height: 30px; }
 
@@ -2537,16 +2687,62 @@ button.log-session:hover {
 
 .poster-detail { margin: 16px 0 0; color: var(--muted); font-size: 16px; }
 .gate-poster .row { gap: 8px; flex-wrap: wrap; }
-.gate-poster button[aria-pressed="true"] { color: var(--signal); box-shadow: 0 1px var(--signal); }
+.gate-poster button { position: relative; }
+.gate-poster button[aria-pressed="true"] {
+  color: var(--signal);
+  border-color: transparent;
+  background: rgba(255, 200, 117, 0.08);
+}
+.gate-poster button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--signal);
+}
 .gate-fields { align-self: center; }
 .gate-card .chassis-section { padding: 26px clamp(22px, 4vw, 46px); }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.gate-field-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.gate-field-head .gate-forgot {
+  margin-top: 0;
+  text-align: right;
+}
 .gate-secret { position: relative; }
-.field .gate-secret input[type="text"], .field .gate-secret input[type="password"] { width: 100%; padding-inline-end: 68px; }
-.gate-secret .gate-reveal { position: absolute; inset: 1px 3px 1px auto; font-size: 13px; }
+.field .gate-secret input[type="text"], .field .gate-secret input[type="password"] { width: 100%; padding-inline-end: 46px; }
+.gate-secret .gate-reveal {
+  position: absolute;
+  inset: 1px 3px 1px auto;
+  width: 38px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+}
+.gate-secret .gate-reveal:hover { color: var(--text); }
 .gate-credentials .row { display: grid; grid-template-columns: 1fr; gap: 6px; }
 .gate-card .gate-primary, .gate-card input { min-height: 44px; }
 .gate-credentials .gate-primary { width: 100%; }
-.gate-card .gate-forgot { text-align: center; }
 @media (max-width: 760px) {
   .gate { padding-top: 0; }
   .gate-card { grid-template-columns: minmax(0, 1fr); max-width: 470px; }

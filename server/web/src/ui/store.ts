@@ -67,8 +67,10 @@ import {
   type SetupSnapshot,
 } from "../lib/setup";
 import {
+  TRACE_BUCKETS,
   emptyTrace,
   noteActivity,
+  traceBuckets,
   traceSpans,
   type ActivityTrace,
   type TraceSpan,
@@ -2303,11 +2305,20 @@ export class AppStore {
   }
 
   /// The rail's rows: the speaker, then each configured feed in slot order.
-  activityRows(): { speaker: TraceSpan[]; feeds: TraceSpan[][] } {
+  activityRows(): {
+    speaker: TraceSpan[];
+    feeds: TraceSpan[][];
+    speakerBuckets: number[];
+    feedBuckets: number[][];
+  } {
     const now = this.now();
     return {
       speaker: traceSpans(this.speakerTrace, now),
       feeds: this.channels.map((c) => traceSpans(this.feedTraces.get(c) ?? emptyTrace(), now)),
+      speakerBuckets: traceBuckets(this.speakerTrace, now, TRACE_BUCKETS),
+      feedBuckets: this.channels.map((c) =>
+        traceBuckets(this.feedTraces.get(c) ?? emptyTrace(), now, TRACE_BUCKETS),
+      ),
     };
   }
 
@@ -2526,6 +2537,20 @@ export class AppStore {
     for (const channel of [...this.channels, ...this.onDemandChannels]) {
       captions[channel.targetLanguage] = channel.captions.lines;
     }
+    const now = this.now();
+    const roundBuckets = (vals: number[]) => vals.map((v) => Math.round(v * 100) / 100);
+    const activity =
+      this.channels.length > 0
+        ? {
+            speaker: roundBuckets(traceBuckets(this.speakerTrace, now, 24)),
+            feeds: Object.fromEntries(
+              this.channels.map((c) => [
+                c.targetLanguage,
+                roundBuckets(traceBuckets(this.feedTraces.get(c) ?? emptyTrace(), now, 24)),
+              ]),
+            ),
+          }
+        : undefined;
     const extra = this.onDemandChannels;
     return {
       transport: {
@@ -2573,6 +2598,7 @@ export class AppStore {
               `${extra.length}/${this.onDemandLimit} extra feeds`,
       },
       captions,
+      ...(activity ? { activity } : {}),
       // Newest last, tail only: a remote is looking for what just happened, and
       // the whole log would be most of the snapshot's bytes.
       log: this.errorLog.entries.slice(-LOG_TAIL),

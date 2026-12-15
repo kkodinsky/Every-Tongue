@@ -12,6 +12,8 @@
 
 /// How much history the rail shows.
 export const TRACE_SECONDS = 180;
+/// Number of density bars drawn across the three-minute activity window.
+export const TRACE_BUCKETS = 36;
 
 export interface ActivityTrace {
   /// One slot per second, addressed by `second % TRACE_SECONDS`.
@@ -74,6 +76,32 @@ export function traceSpans(trace: ActivityTrace, nowMs: number): TraceSpan[] {
     }
   }
   return spans;
+}
+
+/// Measured speech density (0…1) in `count` equal slices across the
+/// three-minute window ending at `nowMs`, oldest first.
+export function traceBuckets(
+  trace: ActivityTrace,
+  nowMs: number,
+  count = TRACE_BUCKETS,
+): number[] {
+  if (count <= 0) return [];
+  const buckets = new Array<number>(count).fill(0);
+  if (trace.headSec === null) return buckets;
+  const nowSec = Math.floor(nowMs / 1000);
+  const first = nowSec - TRACE_SECONDS + 1;
+  const hits = new Array<number>(count).fill(0);
+  const totals = new Array<number>(count).fill(0);
+  for (let s = 0; s < TRACE_SECONDS; s += 1) {
+    const b = Math.min(count - 1, Math.floor((s * count) / TRACE_SECONDS));
+    totals[b] = (totals[b] ?? 0) + 1;
+    if (markedAt(trace, first + s)) hits[b] = (hits[b] ?? 0) + 1;
+  }
+  for (let b = 0; b < count; b += 1) {
+    const total = totals[b] ?? 0;
+    buckets[b] = total > 0 ? (hits[b] ?? 0) / total : 0;
+  }
+  return buckets;
 }
 
 /// How many seconds the source was active AFTER `sinceMs`, up to `nowMs`.
