@@ -280,7 +280,8 @@ export class GeminiChannel implements ChannelHandle {
     // operation here, and wiping the captions each time made a routine event
     // look like a fault to anyone reading along.
     this.captions.closeLine();
-    this.source.closeLine();
+    // A reconnected feed only takes over the speaker row after fresh words.
+    this.source.reset();
     this.playbackReady = new Promise((resolve) => {
       this.playbackReadyResolve = resolve;
     });

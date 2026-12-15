@@ -813,7 +813,8 @@ function applyCaptions(data: unknown): void {
   const advance = tail && shouldFollow && !bulkHydration &&
     result.changed.some((line) => line.id > Number(tail.getAttribute("data-id"))) &&
     !captionsEl.classList.contains("large") &&
-    window.matchMedia("(prefers-reduced-motion: no-preference)").matches;
+    !captionsEl.matches(":focus-visible") &&
+    window.matchMedia("(prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference)").matches;
   const previousTop = advance ? tail.getBoundingClientRect().top : 0;
 
   for (const id of result.removed) {
@@ -1634,23 +1635,50 @@ function describeSwitch(): void {
     switchLanguage.selectedOptions[0]?.dataset["onDemand"] === "1" ? strings.langNoteOnDemand : "";
 }
 
+// The room can fill its last on-demand slot during a service, or even
+// while this dialog is open. Check on open and again on confirmation.
+// Neither request changes the joined language or touches the playing peer.
+let switchRequest = 0;
+async function checkLanguages(requested?: string): Promise<void> {
+  const room = normalizeRoomCode(codeEntry.value);
+  if (!room || livePanel.hidden) return;
+  const request = ++switchRequest;
+  const run = joinRun;
+  const wasOnDemand = switchLanguage.selectedOptions[0]?.dataset["onDemand"] === "1";
+  switchLanguage.disabled = switchGo.disabled = true;
+  switchNote.textContent = strings.statusConnecting;
+  const feeds = await signal.roomFeeds(room).catch(() => null);
+  if (request !== switchRequest || !languageDialog.open) return;
+  if (!feeds || run !== joinRun || room !== normalizeRoomCode(codeEntry.value)) {
+    switchNote.textContent = strings.statusFailed;
+    return;
+  }
+
+  const next = feeds.find((f) => f.code === requested);
+  // If a running feed became a paid on-demand choice, show its note and
+  // require a new tap before asking the desk to start it.
+  if (!next || next.code === langSelect.value || (next.onDemand && !wasOnDemand)) {
+    switchLanguage.replaceChildren(...feeds.map((f) => el("option", f.code, f.name, f.onDemand)));
+    switchLanguage.value = next?.code ?? langSelect.value;
+    switchLanguage.disabled = false;
+    describeSwitch();
+    if (requested && !next) switchNote.textContent = strings.statusNoLanguage;
+    return;
+  }
+  leaveRoom();
+  pendingSavedLang = next.code;
+  fillLanguages(feeds, roomLangNote(feeds));
+  joinBtn.click();
+}
+
 languagePicker.addEventListener("click", () => {
-  switchLanguage.replaceChildren(...Array.from(langSelect.options, (option) => option.cloneNode(true)));
-  switchLanguage.value = langSelect.value;
-  describeSwitch();
+  switchLanguage.replaceChildren();
   languageDialog.showModal();
+  void checkLanguages();
 });
 switchLanguage.addEventListener("change", describeSwitch);
 switchCancel.addEventListener("click", () => languageDialog.close());
-switchGo.addEventListener("click", () => {
-  const next = findLanguageOption(switchLanguage.value);
-  if (!next || next === langSelect.value || livePanel.hidden) return;
-  leaveRoom();
-  langSelect.value = next;
-  pendingSavedLang = null;
-  applyLanguage(next);
-  joinBtn.click();
-});
+switchGo.addEventListener("click", () => void checkLanguages(switchLanguage.value));
 
 leaveBtn.addEventListener("click", leaveRoom);
 function leaveRoom() {

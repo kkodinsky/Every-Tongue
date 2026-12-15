@@ -111,6 +111,17 @@ describe("AppStore", () => {
     });
   });
 
+  it("expires the remote reading even if the desk keeps sending snapshots", () => {
+    store.inputStream = {} as MediaStream;
+    store.noteInputLevel(-31);
+    expect(store.inputLevelDbfs).toBe(-31);
+    ticks += 2000;
+    expect(store.inputLevelDbfs).toBeNull();
+    store.noteInputLevel(-37);
+    store.stopPreview();
+    expect(store.inputLevelDbfs).toBeNull();
+  });
+
   it("notifies subscribers on state changes", () => {
     const seen = vi.fn();
     store.subscribe(seen);
@@ -784,6 +795,12 @@ describe("on-demand feeds", () => {
     expect(store.onDemandChannels).toHaveLength(0);
   });
 
+  it("holds an on-demand language started during a private conversation", async () => {
+    (store.channels[0] as FakeChannel).state = { kind: "holding" };
+    await store.startOnDemandFeed("ko");
+    expect(extras[0]?.holds).toBe(1);
+  });
+
   it("carries the operator's volume and hold to feeds they did not configure", async () => {
     await store.startOnDemandFeed("ko");
     store.setVolume(0.4);
@@ -1230,6 +1247,7 @@ describe("AppStore — the paired remote", () => {
         }
         return { ok: true, status: 200, json: async () => ({ offers: [] }) } as unknown as Response;
       });
+      settings.fixedRoomCode = "J4K7PQ";
       const quiet = new AppStore({
         settings,
         audioElement: null,
@@ -1245,6 +1263,7 @@ describe("AppStore — the paired remote", () => {
         quiet.goLive();
         await vi.waitFor(() => expect(quiet.listenerRoom).toBeNull());
         expect(quiet.phoneRoomRefused).not.toBeNull();
+        expect(quiet.remoteSnapshot().listeners).toMatchObject({ enabled: false, room: "J4K7PQ" });
         quiet.stopLive();
       }
       const lines = quiet.errorLog.entries.filter((e) => /plan|cannot open/.test(e.message));

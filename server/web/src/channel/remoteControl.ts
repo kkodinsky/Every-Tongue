@@ -58,6 +58,7 @@ import {
   type SignalClient,
 } from "../lib/signaling";
 import { iceGathered } from "../lib/signaling";
+import { DBFS_FLOOR } from "../lib/audioMath";
 import type { KeyValueStorage } from "../lib/settings";
 
 /// Public STUN only, exactly as the listener path: a TURN relay would put this
@@ -787,14 +788,17 @@ export class RemoteControl {
     } catch {
       return;
     }
-    if (db === null) return;
+
     // Rounded to a tenth, and skipped when unchanged: the meter reads 60 times
     // a second on the console and a tenth of a dB is well under what a
     // segmented meter can draw, so this is the resolution at which the message
     // still carries information.
-    const rounded = Math.round(db * 10) / 10;
+    // Clear a previously lit meter once when measurement stops. An empty
+    // well is the remote’s dash, never 0 dBFS (full scale).
+    const rounded = db === null ? DBFS_FLOOR : Math.round(db * 10) / 10;
     for (const entry of this.peers.values()) {
       if (!entry.authenticated) continue;
+      if (db === null && entry.lastLevel === undefined) continue;
       if (entry.lastLevel === rounded) continue;
       entry.lastLevel = rounded;
       this.send(entry, { t: "lvl", db: rounded });

@@ -705,7 +705,11 @@ let captionLanguage: string | null = null;
 let renderedLogSeq = -1;
 
 function render(snapshot: RemoteSnapshot): void {
+  const gateChanged = latest?.input.floorDb !== snapshot.input.floorDb;
   latest = snapshot;
+  // The desk skips unchanged samples, so moving the gate over a steady
+  // signal needs to redraw the marker independently of level messages.
+  if (gateChanged) drawMeter(meterDb);
   showAwaiting(false);
 
   // The console's own band reading, when it sends one (lib/remoteProtocol).
@@ -1040,7 +1044,7 @@ function renderListeners(snapshot: RemoteSnapshot): void {
   listenerCode.className = `listener-code${room === null ? " listener-code-idle" : ""}`;
   // An honest gap: a dash for a room that was never opened, never a zero that
   // reads as "nobody is listening".
-  const open = snapshot.transport.live && enabled;
+  const open = snapshot.transport.live && enabled && room !== null;
   roomSummary.textContent = open && room ? `${room} · ${count} listening` : "";
   listenerCount.textContent = open ? String(count) : "—";
   listenerCount.className = `listener-count${open ? "" : " listener-count-idle"}`;
@@ -1184,7 +1188,9 @@ function renderLog(entries: LogEntry[]): void {
 /// marks from the booth's would make two instruments disagree about the same
 /// signal, which is the one thing this surface must never do.
 const SEGMENTS = 40;
+let meterDb = DBFS_FLOOR;
 function drawMeter(db: number): void {
+  meterDb = db;
   inputLevel.textContent = db > DBFS_FLOOR ? `${Math.round(db)} dBFS` : "— dBFS";
   const context = vu.getContext("2d");
   if (!context) return;

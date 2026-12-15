@@ -70,14 +70,17 @@ describe("forgetting a password", () => {
 
   it("keeps the form in place while sampling a language and hides a revealed password on reset", () => {
     const password = inputs(host)[1]!;
+    password.value = "typed here";
     button(host, /^Show$/)!.click();
     expect(password.type).toBe("text");
     button(host, /Español/)!.click();
     expect(host.querySelector(".poster-title")?.textContent).toContain("Una voz");
     expect(inputs(host)[1]).toBe(password);
+    expect(password.value).toBe("typed here");
     button(host, /forgot/i)!.click();
     expect(password.type).toBe("password");
     button(host, /back|cancel/i)!.click();
+    expect(password.value).toBe("");
     expect(button(host, /^Show$/)?.getAttribute("aria-pressed")).toBe("false");
   });
 

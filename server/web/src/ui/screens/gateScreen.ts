@@ -398,8 +398,9 @@ export class GateScreen {
     const forgetting = this.forgetting && !recovering && !sent && !confirming && !naming;
 
     const signingIn = !naming && !busy && !recovering && !sent && !confirming && !forgetting;
-    if (!signingIn && this.passwordInput.type === "text") {
-      this.showPassword(false);
+    if (!signingIn) {
+      this.passwordInput.value = "";
+      if (this.passwordInput.type === "text") this.showPassword(false);
     }
     this.credentials.style.display = signingIn ? "" : "none";
     this.forgotRow.style.display = signingIn ? "" : "none";
