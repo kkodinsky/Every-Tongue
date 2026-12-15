@@ -1353,9 +1353,14 @@ describe("AppStore — the paired remote", () => {
       );
       expect(settings.feeds.map((f) => f.targetLanguage)).toEqual(["en", "ja"]);
       expect(store.applyRemoteCommand({ do: "feed", slot: 5, lang: "ru" })).toBe("no such feed");
-      // An edit names the language it expects there, like a removal.
+      // An edit names the language it expects there, like a removal. One
+      // without it is an add from a list that has since grown, or an edit
+      // from a stale one: either way the list moved under the remote.
       expect(store.applyRemoteCommand({ do: "feed", slot: 1, output: "m2" })).toBe(
-        "say which feed to change",
+        "that feed has changed — look again and retry",
+      );
+      expect(store.applyRemoteCommand({ do: "feed", slot: 1, enabled: true, lang: "ru" })).toBe(
+        "that feed has changed — look again and retry",
       );
       expect(store.applyRemoteCommand({ do: "feed", slot: 1, output: "m2", cur: "ko" })).toBe(
         "that feed has changed — look again and retry",

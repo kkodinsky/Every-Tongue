@@ -2649,7 +2649,9 @@ export class AppStore {
         // reason: a list that shifted under the remote must not have the
         // wrong feed changed.
         if (feed) {
-          if (cmd.cur === undefined) return "say which feed to change";
+          // An add sent from a list that has since grown arrives with no
+          // `cur` for a place that now holds a feed: the same stale list.
+          if (cmd.cur === undefined) return "that feed has changed — look again and retry";
           if (feed.targetLanguage !== cmd.cur) return "that feed has changed — look again and retry";
         }
         if (cmd.lang !== undefined && !isGeminiTarget(cmd.lang)) {
