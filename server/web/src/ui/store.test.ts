@@ -111,6 +111,18 @@ describe("AppStore", () => {
     });
   });
 
+  it("uses background speech for both the meter and the gate warning", () => {
+    store.goLive();
+    store.settings.inputFloorDb = -45;
+    store.noteInputLevel(-60);
+    expect(store.inputSilenceRisk).not.toBeNull();
+    const probe = vi.spyOn(store["inputProbe"], "read").mockReturnValue(-20);
+    store.sampleActivity();
+    expect(store.remoteSnapshot().input).toMatchObject({ peakDbfs: -20, silenceRisk: null });
+    probe.mockRestore();
+    store.stopLive();
+  });
+
   it("expires the remote reading even if the desk keeps sending snapshots", () => {
     store.inputStream = {} as MediaStream;
     store.noteInputLevel(-31);

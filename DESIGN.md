@@ -23,8 +23,8 @@ stock photos; nobody shows the miracle. We do.
 
 ## Typography
 
-Three voices, all self-hosted (`server/web/public/fonts/`, linked as
-`/fonts/fonts.css`; subsets latin + latin-ext + cyrillic):
+Four self-hosted families in `server/web/public/fonts/`. The listener loads
+Onest from its own stylesheet. Shared faces use `/fonts/fonts.css`.
 
 - **Piazzolla** (serif, variable optical sizing, 400/500/600/700) — *the
   Voice.* Keep it for the welcome, sign-in poster and editorial type.

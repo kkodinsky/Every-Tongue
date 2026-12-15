@@ -2128,8 +2128,9 @@ export class AppStore {
     // audio probe until the screen is measuring again. Never hold the last
     // speech level indefinitely when neither source can measure the input.
     if (now - this.meterAt > 250) {
-      this.meterDbfs = probed;
-      this.meterAt = now;
+      // The gate warning needs the same evidence as the level readout.
+      if (probed !== null) this.noteInputLevel(probed);
+      else this.meterDbfs = null;
     }
     const level =
       probed === null

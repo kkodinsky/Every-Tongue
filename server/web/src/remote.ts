@@ -1039,7 +1039,9 @@ function renderFeeds(snapshot: RemoteSnapshot): void {
 function renderListeners(snapshot: RemoteSnapshot): void {
   listenerBlock.hidden = false;
   const { enabled, room, count, extra } = snapshot.listeners;
-  if (document.activeElement !== listenerSwitch) listenerSwitch.checked = enabled;
+  // A checkbox can stay focused after a tap, including a refused retry.
+  // Setting checked here never fires a second change command.
+  listenerSwitch.checked = enabled;
   listenerCode.textContent = room ?? "------";
   listenerCode.className = `listener-code${room === null ? " listener-code-idle" : ""}`;
   // An honest gap: a dash for a room that was never opened, never a zero that
