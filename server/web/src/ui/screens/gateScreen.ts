@@ -308,6 +308,7 @@ export class GateScreen {
   private showPassword(show: boolean): void {
     this.passwordInput.type = show ? "text" : "password";
     this.reveal.textContent = show ? "Hide" : "Show";
+    this.reveal.setAttribute("aria-label", show ? "Hide password" : "Show password");
     this.reveal.setAttribute("aria-pressed", String(show));
   }
 
@@ -364,6 +365,7 @@ export class GateScreen {
       this.signInButton.disabled = false;
       this.signUpButton.disabled = false;
       // Never leave a password in a field on a booth laptop.
+      this.showPassword(false);
       this.passwordInput.value = "";
     }
   }

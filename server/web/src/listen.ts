@@ -322,7 +322,9 @@ for (const evt of ["play", "playing", "pause", "waiting", "stalled", "suspend", 
 /// seconds of digital silence, so nothing can be heard either way — and `muted`
 /// is put straight back before the tap returns.
 function unlockPlayback(): void {
-  player.muted = false;
+  // A language switch can still be playing real speech. A silent reader
+  // must never be unmuted while the new choice is being checked.
+  if (!player.srcObject) player.muted = false;
   player.play().then(
     () => log("player: unlocked by tap"),
     (e: unknown) => log(`player: unlock REJECTED — ${String(e)}`),
@@ -410,7 +412,7 @@ function showListening(): void {
   // Written the way its own speakers write it — "Eesti keel", not "Estonian".
   // Someone who reads no English still recognizes their language here.
   liveLang.textContent = selectedLanguageName();
-  liveRoom.textContent = room ? `ROOM ${room}` : "";
+  liveRoom.textContent = room ? `${strings.roomCodeLabel} \u2066${room}\u2069` : "";
   if (room) {
     saveRoom(room, langSelect.value);
     renderSavedRooms();
@@ -840,19 +842,20 @@ function applyCaptions(data: unknown): void {
   if (shouldFollow) captionsEl.scrollTop = captionsEl.scrollHeight;
   updateJumpLatest();
   if (advance && tail.isConnected && typeof tail.animate === "function") {
-    // Animate the visible predecessors only. Individual translate composes
-    // with the CSS scale, without changing layout or delaying new words.
+    // Move the visible lines together, keeping the incoming phrase opaque,
+    // in the viewport and separate from the line above it.
     const delta = previousTop - tail.getBoundingClientRect().top;
     if (delta <= 0 || delta > captionsEl.clientHeight / 2) return;
     const top = captionsEl.getBoundingClientRect().top;
+    const lift = Math.min(delta, 28);
     const moving: Element[] = [];
-    for (let node: Element | null = tail; node; node = node.previousElementSibling) {
-      if (node.getBoundingClientRect().bottom + delta < top) break;
+    for (let node: Element | null = captionsEl.lastElementChild; node; node = node.previousElementSibling) {
+      if (node.getBoundingClientRect().bottom + lift < top) break;
       moving.push(node);
     }
     for (const node of moving) {
       node.animate(
-        [{ translate: `0 ${delta}px` }, { translate: "0 0" }],
+        [{ translate: `0 ${lift}px` }, { translate: "0 0" }],
         { duration: 200, easing: "cubic-bezier(.22, 1, .36, 1)" },
       );
     }
@@ -1646,11 +1649,15 @@ async function checkLanguages(requested?: string): Promise<void> {
   const run = joinRun;
   const wasOnDemand = switchLanguage.selectedOptions[0]?.dataset["onDemand"] === "1";
   switchLanguage.disabled = switchGo.disabled = true;
+  switchGo.textContent = strings.joinButton;
   switchNote.textContent = strings.statusConnecting;
   const feeds = await signal.roomFeeds(room).catch(() => null);
   if (request !== switchRequest || !languageDialog.open) return;
   if (!feeds || run !== joinRun || room !== normalizeRoomCode(codeEntry.value)) {
     switchNote.textContent = strings.statusFailed;
+    switchLanguage.hidden = true;
+    switchGo.textContent = strings.retry;
+    switchGo.disabled = false;
     return;
   }
 
@@ -1659,7 +1666,9 @@ async function checkLanguages(requested?: string): Promise<void> {
   // require a new tap before asking the desk to start it.
   if (!next || next.code === langSelect.value || (next.onDemand && !wasOnDemand)) {
     switchLanguage.replaceChildren(...feeds.map((f) => el("option", f.code, f.name, f.onDemand)));
-    switchLanguage.value = next?.code ?? langSelect.value;
+    switchLanguage.hidden = false;
+    const preferred = next?.code ?? langSelect.value;
+    if (feeds.some((feed) => feed.code === preferred)) switchLanguage.value = preferred;
     switchLanguage.disabled = false;
     describeSwitch();
     if (requested && !next) switchNote.textContent = strings.statusNoLanguage;
@@ -1672,13 +1681,21 @@ async function checkLanguages(requested?: string): Promise<void> {
 }
 
 languagePicker.addEventListener("click", () => {
+  switchLanguage.hidden = true;
   switchLanguage.replaceChildren();
   languageDialog.showModal();
   void checkLanguages();
 });
 switchLanguage.addEventListener("change", describeSwitch);
 switchCancel.addEventListener("click", () => languageDialog.close());
-switchGo.addEventListener("click", () => void checkLanguages(switchLanguage.value));
+switchGo.addEventListener("click", () => {
+  if (switchLanguage.hidden) {
+    void checkLanguages();
+    return;
+  }
+  unlockPlayback();
+  void checkLanguages(switchLanguage.value);
+});
 
 leaveBtn.addEventListener("click", leaveRoom);
 function leaveRoom() {

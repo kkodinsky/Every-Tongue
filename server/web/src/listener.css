@@ -575,7 +575,7 @@ select:focus-visible {
   gap: 10px;
 }
 .listening .greeting, .listening .greeting-alt, body:not(.listening) .live-room { display: none; }
-.live-room { font: 13px/1 var(--mono); color: var(--note-ink); letter-spacing: .04em; }
+.live-room { text-align: end; overflow-wrap: anywhere; font: 13px/1 var(--mono); color: var(--note-ink); letter-spacing: .04em; }
 #livePanel, #livePanel .chassis-section {
   display: flex;
   flex-direction: column;
@@ -703,29 +703,24 @@ select:focus-visible {
 .listen-captions .placeholder { margin-block-end: auto; }
 .listen-captions > div:last-child:not(.placeholder) { font-weight: 580; }
 .listen-captions:focus-visible { outline: 2px solid var(--flame); }
-.listen-captions .final:not(:last-child) { color: var(--reading-ink); }
-.listen-captions.following .final:nth-last-child(n + 3) { color: var(--note-ink); }
-
-/* Limit compositing to the leading phrases, even after a long service.
-   Reading back, keyboard focus, large type and reduced motion stay sharp. */
+/* Keep the same depth throughout the visible stack, including short lines
+   on a tall display. Bound expensive filters on a long transcript. */
 @media (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference) {
   .listen-captions.following:not(.large):not(:focus-visible) {
-    > div:not(.placeholder):nth-last-child(-n + 5) {
-      transition: transform 240ms var(--ease-out), color 220ms ease, filter 220ms ease;
+    > .final:not(:last-child) {
+      color: var(--reading-ink);
       transform-origin: left center;
     }
-    &:dir(rtl) > div:nth-last-child(-n + 5) { transform-origin: right center; }
+    &:dir(rtl) > .final { transform-origin: right center; }
+    > .final:nth-last-child(-n + 3) {
+      transition: transform 240ms var(--ease-out), color 220ms ease, filter 220ms ease;
+    }
     > .final:nth-last-child(2) { transform: scale(.956); }
-    > .final:nth-last-child(n + 3):nth-last-child(-n + 5) {
+    > .final:nth-last-child(n + 3) {
+      color: var(--note-ink);
       transform: scale(.91);
-      filter: blur(.48px);
     }
-    @starting-style {
-      > div:last-child:not(.placeholder) { opacity: 0; transform: scale(.98); }
-    }
-    > div:last-child:not(.placeholder) {
-      transition: opacity 160ms ease-out 60ms, transform 220ms var(--ease-out);
-    }
+    > .final:nth-last-child(n + 3):nth-last-child(-n + 48) { filter: blur(.48px); }
   }
 }
 

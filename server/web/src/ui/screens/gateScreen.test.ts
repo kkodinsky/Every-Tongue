@@ -171,6 +171,21 @@ describe("arriving on a recovery link", () => {
 });
 
 describe("the sign-in form", () => {
+  it("masks the next attempt even if the request ends without a state change", async () => {
+    const { host, store } = mount({ kind: "signed-out" });
+    vi.spyOn(store.account, "signIn").mockResolvedValue(undefined);
+    const [email, password] = inputs(host);
+    email!.value = "operator@example.org";
+    password!.value = "typed here";
+    const toggle = button(host, /^Show$/)!;
+    toggle.click();
+    expect(toggle.getAttribute("aria-label")).toBe("Hide password");
+    button(host, /^Sign in$/)!.click();
+    await vi.waitFor(() => expect(password!.value).toBe(""));
+    expect(password!.type).toBe("password");
+    expect(toggle.getAttribute("aria-label")).toBe("Show password");
+  });
+
   // Supabase answers an empty sign-up with "Anonymous sign-ins are disabled",
   // which is what an operator saw after pressing Create an account first.
   it("asks for an email and a password before creating an account", () => {
