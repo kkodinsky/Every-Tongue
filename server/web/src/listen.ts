@@ -404,7 +404,7 @@ function showListening(): void {
   joinPanel.hidden = true;
   livePanel.hidden = false;
   document.body.classList.add("listening");
-  languagePicker.disabled = langSelect.options.length < 2;
+  languagePicker.disabled = langSelect.options.length < 2 || typeof languageDialog.showModal !== "function";
   const room = normalizeRoomCode(codeEntry.value);
   // Language and room are separate registers: the language is what the
   // congregant chose (large, spoken-word serif); the room is telemetry.

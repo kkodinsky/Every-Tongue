@@ -27,9 +27,9 @@ Four self-hosted families in `server/web/public/fonts/`. The listener loads
 Onest from its own stylesheet. Shared faces use `/fonts/fonts.css`.
 
 - **Piazzolla** (serif, variable optical sizing, 400/500/600/700) — *the
-  Voice.* Keep it for the welcome, sign-in poster and editorial type.
-- **Golos Text** (400/500/600) for controls, prose, the landing headline,
-  and live console and remote captions.
+  Voice.* Use it for console and remote captions, the landing demo,
+  the welcome, sign-in poster and editorial type.
+- **Golos Text** (400/500/600) for controls, prose and the landing headline.
 - **Onest** (variable, self-hosted) for live listener captions and the language
   name. Use native system faces where the script needs them.
 - **JetBrains Mono** (400/600) — *the Meter.* Telemetry only: clocks, room
@@ -112,7 +112,7 @@ carries it. `prefers-reduced-motion` collapses every duration to instant
 solidifies the console masthead.
 
 *(The public landing page at `/` is the single intentional exception to
-strictly zero ambient motion: it uses a whisper-quiet hero wave, a scroll-linked
+strictly zero ambient motion: it uses a slow ember wave masked behind the headline, a scroll-linked
 3D stage settle, travelling signal-path packets and single-shot scroll reveals,
 all grounded in the same curve and frozen or
 disabled under `prefers-reduced-motion`. The operating surfaces — console,
@@ -263,7 +263,7 @@ a transmission map, top to bottom:
    stays in memory at the desk and is cleared at stop. The rows have room for
    two lines each and scroll within a bounded well. Select a language for its
    recent lines, with the height from Settings at Go Live (six lines by default,
-   between 128px and 42vh). Use 22px Golos Text for translations, 19px for
+   between 128px and 42vh). Use 22px Piazzolla for translations, 19px for
    source, and an ember caret on the open phrase.
 
    A feed a *congregant* started (see Listener page) wears the same tile in
@@ -272,8 +272,8 @@ a transmission map, top to bottom:
    real billed session, so it appears in the same place the operator already
    reads sessions — never in a panel of its own.
 3. **The rail** — the whole signal path in one dense strip, three sections
-   in signal order: INPUT (meter in a well over a printed dBFS ruler, gate
-   fader and live output volume with dB readout) · TRANSLATION (the shared
+   in signal order: INPUT & OUTPUT (meter in a well over a printed dBFS ruler, gate
+   fader and live output volume with dB readout) · AUDIO ACTIVITY (the shared
    activity clock, engine name and key) · LISTENERS (count,
    room code in lamp gold, QR plate + Show big; an amber line when phones
    report they cannot hear). Phones are always on (2026-12-11): Go Live opens
@@ -284,10 +284,10 @@ a transmission map, top to bottom:
    closes it, the same grammar as a feed's Restart. Closed, the card says so
    and offers **Reopen the room**. A room the server refuses (no plan, signed
    out) is said once in the log as a state line and on the card in words,
-   not as an error at every Go Live. INPUT beside TRANSLATION with LISTENERS under
+   not as an error at every Go Live. INPUT & OUTPUT beside AUDIO ACTIVITY with LISTENERS under
    both ≤1180px, one column ≤880px.
 
-   **The shared clock.** TRANSLATION draws the speaker and every configured
+   **The shared clock.** AUDIO ACTIVITY draws the speaker and every configured
    feed as rows on one three-minute scale (`lib/activityTrace`), redrawn once
    a second: the speaker's bars in unlit ink, each feed's in lamp gold inside
    its tile, with the state word and when it last spoke at the right. A pause
@@ -517,7 +517,7 @@ wonder why the session ended.
 
 Warm paper — a beautifully typeset page from the service bulletin, not a
 miniature control panel (`src/listener.css`; `spike.css` still serves the
-internal rigs). Mobile-first, controls ≥56px:
+internal rigs). Mobile-first. Primary controls are at least 56px tall. Keep Leave quietly compact with a 44px minimum target.
 
 - **The page is written in the listener's language** (`src/lib/listenerStrings.ts`,
   every language the engine can broadcast; English fills any gap). Choosing a
@@ -604,7 +604,7 @@ scroll (`perspective: 1800px`). The stage pairs the `ET-1` operator console
 across clickable source/target scenarios, live-advancing trace bars, input
 meter + dBFS readout, transport cues, Pause/Play toggle) with a **synced live
 listener phone** in dark mode (`/listen`, localized `CONNECTED` tally,
-channel selector, Piazzolla greeting and synchronized Golos captions with the
+channel selector, Piazzolla greeting and synchronized Piazzolla captions with the
 breathing ember caret). Floating hero greeting cards and the looping welcome
 marquee are gone. Below the fold: single-shot scroll reveals (`[data-reveal]`)
 introduce a 3-node technical **signal path**
@@ -705,4 +705,4 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-12-11 | Landing moves to the console's dark ground, rebuilt with Hallmark, then restyled after t3.codes at Kyler's request | Kyler: the page should feel modern and need not stay on cream, and asked to try the Hallmark skill. Its linter put the old page at 49 Floor failures (literal colours, off-scale spacing, tracked-caps labels, eyebrows, dot-joined strings) and a first dark draft modelled on t3.codes added more (eyebrows, a coloured headline word, a drawn browser bar). The redesign keeps every link, script hook and fact, keeps Piazzolla, Golos, flame and lamp as the brand, and shows the product: the console demo in the hero and a real capture of the listener page. Adds a GitHub link. Pending Kyler's OK |
 | 2026-12-13 | Landing de-slop pass | Kyler asked for a review of anything that read as AI-made. Copy cut to about 400 words with each fact said once; section eyebrows, hero pill badge, background grid, card cursor sheen, spec strip and pricing icon tiles removed. The "as many languages" tile assumes the uncapped language list from the Settings PR (#5) |
 | 2026-12-14 | The mark is Antiphon (Kyler's decision) | After three rounds (flat flames by Claude, then open briefs to GPT-6.3 Astra and Gemini 4 Neon), Kyler chose Gemini's Antiphon: quotation marks as two tongues of fire, ember and gold. Replaces the provisional parting flame and the old layered-flame app icon. Variants with a closing quote, closer or overlapping strokes were tried; he kept the original spacing |
-| 2026-12-15 | Caption focus and operating controls | Kyler asked for more readable live words, a restrained sense of depth, logo gold, and immediate access to the meter and both faders from the remote. The activity rail continues to use real intervals. |
+| 2026-12-15 | Caption focus and operating controls | Kyler asked for more readable live words, a restrained sense of depth, logo gold, and immediate access to the meter and both faders from the remote. The activity rail continues to use real intervals. Onest is reserved for the listener’s live text and language name. Console, remote and landing demo captions retain Piazzolla. |

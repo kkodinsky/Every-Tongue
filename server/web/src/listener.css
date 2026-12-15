@@ -632,6 +632,7 @@ select:focus-visible {
   border-radius: var(--radius-lg);
   border: 1px solid var(--hairline);
 }
+#languageDialog:not([open]) { display: none; }
 #languageDialog::backdrop { background: rgb(0 0 0 / 55%); }
 #languageDialog button { width: 100%; margin-top: 12px; }
 #switchNote:empty { display: none; }

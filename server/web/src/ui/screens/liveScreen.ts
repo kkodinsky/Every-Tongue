@@ -430,11 +430,9 @@ export class LiveScreen implements Screen {
       ),
     );
 
-    // The instrument rail: the whole signal path compressed into one dense
-    // strip — INPUT · ENGINE · OUTPUT · LISTENERS in signal order. It
-    // supports the loom above it; nothing here competes with the words.
+    // Keep the output fader beside the input meter and gate during a service.
     const inputSection = el("div", { class: "chassis-section sec-input" }, [
-      el("span", { class: "silkscreen" }, ["Input"]),
+      el("span", { class: "silkscreen" }, ["Input & output"]),
       el("div", { class: "well meter-well" }, [this.canvas, ruler]),
       gateRow,
       gateHint,
