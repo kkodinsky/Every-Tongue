@@ -238,12 +238,10 @@ export class GateScreen {
     ]);
     this.credentials = el("div", { class: "gate-credentials" }, [
       el("div", { class: "field" }, [el("label", {}, ["Email"]), this.emailInput]),
-      el("div", { class: "field" }, [
-        el("div", { class: "gate-field-head" }, [
-          el("label", { for: "gate-password" }, ["Password"]),
-          this.forgotRow,
-        ]),
+      el("div", { class: "field gate-password-field" }, [
+        el("label", { for: "gate-password" }, ["Password"]),
         el("div", { class: "gate-secret" }, [this.passwordInput, this.reveal]),
+        this.forgotRow,
       ]),
       el("div", { class: "row" }, [this.signInButton, this.signUpButton]),
     ]);

@@ -400,6 +400,7 @@ function stopStallWatch(): void {
 }
 
 function showListening(): void {
+  switchFallbackLang = null;
   const firstShow = livePanel.hidden;
   joinPanel.hidden = true;
   livePanel.hidden = false;
@@ -829,11 +830,11 @@ function applyCaptions(data: unknown): void {
   const beforeTops = new Map<HTMLElement, number>();
   if (animateAllowed) {
     const viewTop = captionsEl.getBoundingClientRect().top - 40;
-    for (const child of captionsEl.children) {
-      const node = child as HTMLElement;
-      if (node.dataset["id"] === undefined) continue;
-      const rect = node.getBoundingClientRect();
-      if (rect.bottom >= viewTop) beforeTops.set(node, rect.top);
+    for (let child = captionsEl.lastElementChild as HTMLElement | null; child; child = child.previousElementSibling as HTMLElement | null) {
+      if (child.dataset["id"] === undefined) continue;
+      const rect = child.getBoundingClientRect();
+      if (rect.bottom < viewTop) break;
+      beforeTops.set(child, rect.top);
     }
   }
 
@@ -893,11 +894,15 @@ function applyCaptions(data: unknown): void {
       const rise = Math.min(Math.max(maxDy || 18, 14), 26);
       for (const node of newNodes) {
         if (typeof node.animate !== "function") continue;
-        const anim = node.animate(
-          [{ translate: `0 ${rise}px`, opacity: 0.12 }, { translate: "0 0", opacity: 1 }],
+        const glideAnim = node.animate(
+          [{ translate: `0 ${rise}px` }, { translate: "0 0" }],
           { duration: 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
         );
-        anim.id = "et-glide";
+        glideAnim.id = "et-glide";
+        node.animate(
+          [{ opacity: 0.2 }, { opacity: 1 }],
+          { duration: 320, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+        ).id = "et-enter";
       }
     }
   }
@@ -1463,6 +1468,7 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
       // the answer arrived, the connection then failed. Without this the page
       // said "failed" over a dead button until it was reloaded.
       if (livePanel.hidden) {
+        if (restorePreviousLanguage()) return;
         joinBtn.disabled = false;
         pc.close();
         if (receiver === pc) receiver = null;
@@ -1642,6 +1648,7 @@ class NobodyAnswered extends Error {
 /// Shared by the tap and by the room watch's own join (refreshLanguages), so
 /// both fail into the same states.
 function joinFailed(e: unknown): void {
+  if (restorePreviousLanguage()) return;
   joinBtn.disabled = false;
   const message =
     e instanceof SignalError && e.code === "not_configured"
@@ -1671,12 +1678,41 @@ codeEntry.addEventListener("keydown", (e) => {
   if (e.key === "Enter") joinBtn.click();
 });
 
-// 1-tap native-script bottom sheet: live languages switch immediately;
-// unstarted on-request languages highlight first and require an explicit tap
-// on Start listening. Neither disconnects the active peer until verified.
+// 1-tap native-script bottom sheet: live languages switch immediately after
+// verifying room availability (waiting out rate limits); unstarted on-request
+// languages highlight first and require an explicit tap on Start listening. If
+// the switched stream fails to answer or connect, fallback restores the prior feed.
 let switchFeeds: RoomFeed[] = [];
 let selectedSwitchCode: string | null = null;
+let switchFallbackLang: string | null = null;
 let switchRequest = 0;
+
+function restorePreviousLanguage(): boolean {
+  const prev = switchFallbackLang;
+  if (!prev || prev === langSelect.value) {
+    switchFallbackLang = null;
+    return false;
+  }
+  switchFallbackLang = null;
+  langSelect.value = prev;
+  applyLanguage(prev);
+  cancelReconnect();
+  void join().catch(joinFailed);
+  return true;
+}
+
+function updateSwitchSelection(code: string): void {
+  selectedSwitchCode = code;
+  for (const el of switchList.querySelectorAll<HTMLButtonElement>(".switch-option")) {
+    el.setAttribute("aria-selected", String(el.dataset["code"] === code));
+  }
+}
+
+function clearSwitchBusy(): void {
+  for (const el of switchList.querySelectorAll<HTMLButtonElement>(".switch-option")) {
+    el.removeAttribute("aria-busy");
+  }
+}
 
 function renderSwitchOptions(): void {
   const current = langSelect.value;
@@ -1686,11 +1722,13 @@ function renderSwitchOptions(): void {
       btn.type = "button";
       btn.className = "switch-option";
       btn.setAttribute("role", "option");
+      btn.lang = feed.code;
+      btn.dataset["code"] = feed.code;
       const active = selectedSwitchCode ? feed.code === selectedSwitchCode : feed.code === current;
       btn.setAttribute("aria-selected", String(active));
 
       const nameSpan = document.createElement("span");
-      nameSpan.textContent = feed.name;
+      nameSpan.textContent = nativeLanguageName(feed.code, feed.name);
       btn.append(nameSpan);
 
       if (feed.code === current) {
@@ -1708,15 +1746,17 @@ function renderSwitchOptions(): void {
           languageDialog.close();
           return;
         }
-        selectedSwitchCode = feed.code;
+        updateSwitchSelection(feed.code);
         if (feed.onDemand) {
-          renderSwitchOptions();
           switchNote.textContent = strings.langNoteOnDemand;
           switchGo.textContent = strings.joinButton;
           switchGo.hidden = false;
           switchGo.disabled = feed.code === langSelect.value;
           return;
         }
+        clearSwitchBusy();
+        btn.setAttribute("aria-busy", "true");
+        switchNote.textContent = strings.statusConnecting;
         unlockPlayback();
         void checkLanguages(feed.code, false);
       });
@@ -1724,6 +1764,21 @@ function renderSwitchOptions(): void {
     }),
   );
 }
+
+switchList.addEventListener("keydown", (e) => {
+  const opts = Array.from(switchList.querySelectorAll<HTMLButtonElement>(".switch-option"));
+  if (opts.length === 0) return;
+  const idx = opts.indexOf(document.activeElement as HTMLButtonElement);
+  let nextIdx = -1;
+  if (e.key === "ArrowDown") nextIdx = idx < 0 ? 0 : (idx + 1) % opts.length;
+  else if (e.key === "ArrowUp") nextIdx = idx <= 0 ? opts.length - 1 : idx - 1;
+  else if (e.key === "Home") nextIdx = 0;
+  else if (e.key === "End") nextIdx = opts.length - 1;
+  if (nextIdx >= 0) {
+    e.preventDefault();
+    opts[nextIdx]?.focus();
+  }
+});
 
 async function checkLanguages(requested?: string, allowOnDemand = false): Promise<void> {
   const room = normalizeRoomCode(codeEntry.value);
@@ -1737,7 +1792,24 @@ async function checkLanguages(requested?: string, allowOnDemand = false): Promis
     switchGo.textContent = strings.joinButton;
     switchNote.textContent = strings.statusConnecting;
   }
-  const feeds = await signal.roomFeeds(room).catch(() => null);
+  let feeds: RoomFeed[] | null = null;
+  let throttledMs = 0;
+  for (;;) {
+    try {
+      feeds = await signal.roomFeeds(room);
+      break;
+    } catch (e) {
+      const wait = rateLimitWaitMs(e, RATE_LIMIT_WAIT_MS);
+      if (wait === null || throttledMs + wait > RATE_LIMIT_PATIENCE_MS) {
+        feeds = null;
+        break;
+      }
+      throttledMs += wait;
+      await new Promise((r) => setTimeout(r, wait));
+      if (request !== switchRequest || !languageDialog.open) return;
+    }
+  }
+  clearSwitchBusy();
   if (request !== switchRequest || !languageDialog.open) return;
   if (!feeds || run !== joinRun || room !== normalizeRoomCode(codeEntry.value)) {
     switchNote.textContent = strings.statusFailed;
@@ -1766,7 +1838,9 @@ async function checkLanguages(requested?: string, allowOnDemand = false): Promis
     renderSwitchOptions();
     return;
   }
+  const prevLang = langSelect.value;
   leaveRoom();
+  switchFallbackLang = prevLang;
   pendingSavedLang = next.code;
   fillLanguages(feeds, roomLangNote(feeds));
   joinBtn.click();
@@ -1793,7 +1867,10 @@ switchGo.addEventListener("click", () => {
   void checkLanguages(selectedSwitchCode, true);
 });
 
-leaveBtn.addEventListener("click", leaveRoom);
+leaveBtn.addEventListener("click", () => {
+  switchFallbackLang = null;
+  leaveRoom();
+});
 function leaveRoom() {
   // Leaving ends the attempt as well as the connection: bumping the epoch
   // silences the closure this is about to cause, which would otherwise read as

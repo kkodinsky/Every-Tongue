@@ -506,11 +506,14 @@ body {
 .gate-row {
   display: flex;
   align-items: stretch;
-  height: 50px;
+  height: 56px;
   background: var(--well);
   border: 1px solid var(--hairline-strong);
   border-radius: var(--radius-card);
-  overflow: hidden;
+  transition: border-color var(--t-state) var(--ease-out);
+}
+.gate-row:focus-within {
+  border-color: var(--accent);
 }
 .gate-row input[type="range"] {
   flex: 1;
@@ -567,7 +570,7 @@ body {
   opacity: 0.45;
 }
 .gate-row button {
-  width: 52px;
+  width: 56px;
   height: 100%;
   flex: none;
   border: none;
@@ -581,9 +584,16 @@ body {
 }
 .gate-row button:first-child {
   border-right: 1px solid var(--hairline);
+  border-radius: calc(var(--radius-card) - 1px) 0 0 calc(var(--radius-card) - 1px);
 }
 .gate-row button:last-child {
   border-left: 1px solid var(--hairline);
+  border-radius: 0 calc(var(--radius-card) - 1px) calc(var(--radius-card) - 1px) 0;
+}
+.gate-row button:focus-visible,
+.gate-row input[type="range"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 .gate-row button:disabled { color: var(--dim-rule); cursor: default; }
 .gate-row button:enabled:active { background: var(--action-gold); color: var(--lamp-ink); }

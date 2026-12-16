@@ -1209,7 +1209,7 @@ label.hint,
 /* The one thing that must read from across the booth. Nothing below competes.
    Large when the clock means something, dim and smaller at standby. */
 .elapsed {
-  font-size: 46px;
+  font-size: 64px;
   font-weight: 600;
   /* Display-size digits want tighter tracking than body mono. */
   letter-spacing: -0.02em;
@@ -1221,7 +1221,7 @@ label.hint,
 
 .state-idle .elapsed {
   color: var(--dim-text);
-  font-size: 36px;
+  font-size: 38px;
 }
 
 /* A running clock is a lit display, not printed ink. */
@@ -1932,7 +1932,7 @@ input[type="checkbox"] {
 /* MARK: - Captions */
 
 /* The Loom: the words are the interface. Spoken language is serif —
-   Piazzolla, optically sized — and the newest line is the brightest thing
+   Source Serif 4, optically sized — and the newest line is the brightest thing
    on the screen after the tally. This block is the honest health monitor:
    the operator confirms the machine works by watching the words flow. */
 .captions {
@@ -1988,7 +1988,7 @@ input[type="checkbox"] {
   flex: 1;
 }
 .captions { margin-block: 6px; }
-.captions[hidden], .caption-head .caption-pills[hidden] { display: none; }
+.captions[hidden], .caption-overview[hidden], .caption-head .caption-pills[hidden] { display: none; }
 .caption-head {
   display: flex;
   justify-content: space-between;
@@ -2152,7 +2152,7 @@ button.caption-pill[aria-pressed="true"] {
 }
 @media (min-width: 960px) and (max-width: 1360px) {
   .console-instrument .statusband { gap: 12px; padding: 12px 14px; }
-  .statusband .elapsed { font-size: 40px; }
+  .statusband .elapsed { font-size: 48px; }
   .band-say { min-width: 200px; }
   .band-sentence { font-size: 17px; }
   .band-controls button { padding: 10px 14px; }
@@ -2716,13 +2716,19 @@ button.log-session:hover {
   white-space: nowrap;
   border: 0;
 }
-.gate-field-head {
-  display: flex;
-  justify-content: space-between;
+.gate-password-field {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    "label forgot"
+    "input input";
   align-items: baseline;
-  gap: 8px;
+  column-gap: 8px;
 }
-.gate-field-head .gate-forgot {
+.gate-password-field > label { grid-area: label; }
+.gate-password-field > .gate-secret { grid-area: input; }
+.gate-password-field > .gate-forgot {
+  grid-area: forgot;
   margin-top: 0;
   text-align: right;
 }

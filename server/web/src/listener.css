@@ -54,6 +54,11 @@
   --t-press: 70ms;
   --t-state: 200ms;
   --t-surface: 260ms;
+
+  /* Receded caption opacity floors hold >= 4.5:1 contrast on warm paper. */
+  --recede-2: 0.76;
+  --recede-3: 0.68;
+  --recede-4: 0.64;
 }
 
 /* The same page, lit from the other side.
@@ -98,6 +103,10 @@
       0 0 22px rgba(255, 200, 117, 0.28),
       0 0 3px rgba(255, 200, 117, 0.5);
     --danger-glow: 0 2px 16px rgba(224, 101, 78, 0.35);
+
+    --recede-2: 0.70;
+    --recede-3: 0.58;
+    --recede-4: 0.52;
   }
 }
 
@@ -515,6 +524,7 @@ select:focus-visible {
    short screens the document can still scroll, including at 200% zoom. */
 .listening {
   padding: 14px 18px max(14px, env(safe-area-inset-bottom));
+  height: 100vh;
   height: 100dvh;
   min-height: 0;
   display: flex;
@@ -580,6 +590,9 @@ select:focus-visible {
 .live-head .tally.warn,
 .live-head .tally.danger {
   padding: 8px 13px;
+}
+.live-head .tally:not(.warn):not(.danger) > span:not(.on) {
+  display: none;
 }
 #languagePicker {
   text-align: start;
@@ -654,6 +667,7 @@ select:focus-visible {
 .switch-list {
   display: grid;
   gap: 6px;
+  max-height: 50vh;
   max-height: 50dvh;
   overflow-y: auto;
   margin-bottom: 4px;
@@ -678,8 +692,11 @@ select:focus-visible {
   border-color: var(--hairline-strong);
 }
 .switch-option[aria-selected="true"] {
-  border-color: rgba(255, 200, 117, 0.55);
-  background: rgba(255, 200, 117, 0.1);
+  border: 1.5px solid var(--flame);
+  background: rgba(228, 87, 46, 0.11);
+}
+.switch-option[aria-busy="true"] {
+  opacity: 0.72;
 }
 .switch-option .switch-meta {
   display: inline-flex;
@@ -808,20 +825,20 @@ select:focus-visible {
 @media (prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference) {
   .listen-captions.following:not(.large):not(:focus-visible) {
     > .final:nth-last-child(2) {
-      opacity: 0.56;
-      transform: scale(0.956);
-      filter: blur(0.4px);
+      opacity: var(--recede-2);
+      transform: scale(0.97);
+      filter: blur(0.35px);
     }
     > .final:nth-last-child(3) {
-      opacity: 0.35;
-      transform: scale(0.924);
-      filter: blur(1.05px);
+      opacity: var(--recede-3);
+      transform: scale(0.945);
+      filter: blur(0.75px);
     }
     > .final:nth-last-child(n + 4) {
-      opacity: 0.21;
-      transform: scale(0.895);
+      opacity: var(--recede-4);
+      transform: scale(0.92);
     }
-    > .final:nth-last-child(n + 4):nth-last-child(-n + 48) { filter: blur(1.75px); }
+    > .final:nth-last-child(n + 4):nth-last-child(-n + 48) { filter: blur(1.1px); }
   }
 }
 
@@ -913,6 +930,12 @@ select:focus-visible {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .listen-captions .open::after {
+    animation: none;
+    opacity: 1;
   }
 }

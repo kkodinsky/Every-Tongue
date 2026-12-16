@@ -560,14 +560,17 @@ internal rigs). Mobile-first. Primary controls are at least 56px tall. Keep Leav
   above the text (reserving filled pills for amber warnings and red faults), and
   sound, type size and a compact outlined Leave quietly below. Tapping the
   language button opens a native-script bottom sheet: an already-running language
-  switches cleanly right away after verifying room availability (never dropping
-  the current stream on failure), while an unstarted on-request language requires
-  an explicit **Start listening** tap. Live captions use Source Serif 4 at 24px
+  switches cleanly right away after verifying room availability (waiting out
+  rate limits without dropping the active peer, and automatically falling back
+  to rejoining the prior language if the switched stream fails to connect),
+  while an unstarted on-request language requires an explicit **Start
+  listening** tap. Live captions use Source Serif 4 at 24px
   or 29px inside an edge-fade mask (disabled in high-contrast/forced-colors). A
   compositor FLIP glide (`id="et-glide"`) moves existing sentences smoothly as
   new text arrives while the last phrase stays sharp, its predecessor recedes,
-  and earlier lines soften slightly; scrolling back, larger type, increased
-  contrast and reduced motion clear the blur immediately. The caption pane holds the
+  and earlier lines meet ≥4.5:1 contrast while softening slightly; scrolling back,
+  larger type, increased contrast and reduced motion clear the blur immediately.
+  The caption pane holds the
   full sermon transcript so congregants can scroll back through earlier
   sentences; auto-scroll follows live while near the bottom and pauses when
   reading upward, revealing a rectangular (`var(--radius)`, ≥56px,
@@ -617,7 +620,7 @@ scroll (`perspective: 1800px`). The stage pairs the `ET-1` operator console
 (starting its speaker language in the visitor's browser language and rotating
 across clickable source/target scenarios, live-advancing trace bars, input
 meter + dBFS readout, transport cues, Pause/Play toggle) with a **synced live
-listener phone** in dark mode (`/listen`, localized `Connected` dot tally,
+listener phone** in dark mode (`/listen`, localized `Connected` pill tally,
 channel selector, Source Serif 4 greeting and synchronized captions with the
 breathing ember caret). Floating hero greeting cards and the looping welcome
 marquee are gone. Below the fold: single-shot scroll reveals (`[data-reveal]`)

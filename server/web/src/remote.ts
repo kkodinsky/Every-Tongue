@@ -1232,7 +1232,7 @@ function renderLog(entries: LogEntry[]): void {
 /// to −12 dB, amber to −6, warm red above. A remote whose meter used different
 /// marks from the booth's would make two instruments disagree about the same
 /// signal, which is the one thing this surface must never do.
-const SEGMENTS = 40;
+const SEGMENTS = 36;
 let meterDb = DBFS_FLOOR;
 function drawMeter(db: number): void {
   meterDb = db;
