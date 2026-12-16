@@ -68,6 +68,22 @@ describe("forgetting a password", () => {
     host = mount({ kind: "signed-out" }).host;
   });
 
+  it("keeps the form in place while sampling a language and hides a revealed password on reset", () => {
+    const password = inputs(host)[1]!;
+    password.value = "typed here";
+    button(host, /^Show$/)!.click();
+    expect(password.type).toBe("text");
+    button(host, /Español/)!.click();
+    expect(host.querySelector(".poster-title")?.textContent).toContain("Una voz");
+    expect(inputs(host)[1]).toBe(password);
+    expect(password.value).toBe("typed here");
+    button(host, /forgot/i)!.click();
+    expect(password.type).toBe("password");
+    button(host, /back|cancel/i)!.click();
+    expect(password.value).toBe("");
+    expect(button(host, /^Show$/)?.getAttribute("aria-pressed")).toBe("false");
+  });
+
   /// Without this there is no way in at all: the console has no other route to a
   /// reset, and the email templates it would trigger were unreachable.
   it("offers a way out of a forgotten password from the sign-in door", () => {
@@ -155,6 +171,21 @@ describe("arriving on a recovery link", () => {
 });
 
 describe("the sign-in form", () => {
+  it("masks the next attempt even if the request ends without a state change", async () => {
+    const { host, store } = mount({ kind: "signed-out" });
+    vi.spyOn(store.account, "signIn").mockResolvedValue(undefined);
+    const [email, password] = inputs(host);
+    email!.value = "operator@example.org";
+    password!.value = "typed here";
+    const toggle = button(host, /^Show$/)!;
+    toggle.click();
+    expect(toggle.getAttribute("aria-label")).toBe("Hide password");
+    button(host, /^Sign in$/)!.click();
+    await vi.waitFor(() => expect(password!.value).toBe(""));
+    expect(password!.type).toBe("password");
+    expect(toggle.getAttribute("aria-label")).toBe("Show password");
+  });
+
   // Supabase answers an empty sign-up with "Anonymous sign-ins are disabled",
   // which is what an operator saw after pressing Create an account first.
   it("asks for an email and a password before creating an account", () => {

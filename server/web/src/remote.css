@@ -5,8 +5,7 @@
    The booth console reads a 1600px instrument at arm's length across a desk.
    This is read one-handed, often standing, sometimes while doing something
    else, and every control on it is a thumb target. So the anatomy is the
-   console's, in the console's signal order — status band, the words, input,
-   engine, output, listeners, log — stacked in one column at listener-page
+   console's, with levels directly under the transport, stacked at listener-page
    touch sizes (≥56px on anything that can be pressed).
 
    It does NOT follow the phone's colour scheme, unlike the listener page. This
@@ -146,11 +145,12 @@ body {
   display: grid;
   grid-template-columns: auto 1fr;
   grid-template-areas:
+    "top top"
     "tally elapsed"
     "meta meta"
     "error error";
   align-items: center;
-  gap: 4px 12px;
+  gap: 6px 12px;
   padding: 12px 14px;
   background: var(--panel-face);
   border: 1px solid var(--hairline);
@@ -159,6 +159,25 @@ body {
   position: sticky;
   top: 0;
   z-index: 2;
+}
+
+.band-top {
+  grid-area: top;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.band-top .app-wordmark {
+  font-size: 13px;
+}
+
+.band-top .app-wordmark::before {
+  width: 18px;
+  height: 18px;
 }
 
 .statusband.failed {
@@ -212,12 +231,16 @@ body {
   text-shadow: 0 0 22px rgba(255, 200, 117, 0.22);
 }
 
+#roomSummary { font-size: 13px; color: var(--ink-2); }
+#roomSummary:empty { display: none; }
+.stale #roomSummary { visibility: hidden; }
 .band-meta {
   grid-area: meta;
+  flex-wrap: wrap;
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  gap: 12px;
+  gap: 4px 8px;
 }
 
 .console-name {
@@ -289,7 +312,7 @@ body {
 }
 
 .transport.arm {
-  background: var(--signal);
+  background: var(--action-gold);
   color: var(--tally-text);
   border-color: transparent;
 }
@@ -379,12 +402,13 @@ body {
    height, exactly as it does on the console. */
 
 .loom .captions {
-  min-height: 150px;
+  min-height: 80px;
   max-height: 40vh;
   overflow-y: auto;
   font-family: var(--font-serif);
   font-optical-sizing: auto;
-  font-size: 19px;
+  overflow-wrap: anywhere;
+  font-size: 20px;
   line-height: 1.45;
   display: flex;
   flex-direction: column;
@@ -415,7 +439,7 @@ body {
   display: inline-block;
   width: 0.44em;
   height: 1.02em;
-  margin-left: 0.12em;
+  margin-inline-start: 0.12em;
   vertical-align: -0.16em;
   background: var(--accent);
   animation: ember 1.4s ease-in-out infinite;
@@ -432,27 +456,34 @@ body {
 }
 
 .feed-select {
+  appearance: none;
+  -webkit-appearance: none;
   font-family: var(--font-sans);
   font-size: 14px;
   min-height: 44px;
-  padding: 0 10px;
+  padding: 0 32px 0 12px;
   color: var(--text);
-  background: var(--panel-2);
+  background-color: var(--panel-2);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none'%3E%3Cpath d='M1.5 1.75L6 6.25L10.5 1.75' stroke='%239b9991' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 11px center;
   border: 1px solid var(--hairline-strong);
   border-radius: var(--radius);
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* MARK: - Meter */
 
 .meter-well {
   position: relative;
-  padding: 10px 12px 20px;
+  padding: 10px 12px 12px;
 }
 
 .vu {
   display: block;
   width: 100%;
-  height: 40px;
+  height: 20px;
 }
 
 .db-ruler {
@@ -469,34 +500,107 @@ body {
   color: var(--dim-text);
 }
 
+.levels { gap: 10px; overflow-wrap: anywhere; }
+.level-control { display: grid; gap: 6px; }
+.level-control .microlabel { color: var(--ink-2); letter-spacing: .09em; font-size: 12px; }
 .gate-row {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  align-items: stretch;
+  height: 56px;
+  background: var(--well);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-card);
 }
-
-/* Faders are the controls that get moved mid-service, so they get the height a
-   thumb needs rather than the height a mouse needs. */
 .gate-row input[type="range"] {
   flex: 1;
-  height: 44px;
-  accent-color: var(--accent);
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0 12px;
+  background: transparent;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
 }
-
-.gate-readout {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  min-width: 68px;
-  text-align: right;
-  color: var(--dim-text);
+.gate-row input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(
+    90deg,
+    var(--signal) var(--pct, 0%),
+    rgba(255, 255, 255, 0.1) var(--pct, 0%)
+  );
+  border: 1px solid var(--hairline);
 }
-
-.gate-readout.engaged {
-  color: var(--signal);
+.gate-row input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px;
+  height: 28px;
+  margin-top: -12px;
+  border-radius: 5px;
+  background: #f5f2eb;
+  border: 1px solid rgba(0, 0, 0, 0.48);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
 }
-
-/* MARK: - Feeds */
+.gate-row input[type="range"]::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--hairline);
+}
+.gate-row input[type="range"]::-moz-range-progress {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--signal);
+}
+.gate-row input[type="range"]::-moz-range-thumb {
+  width: 18px;
+  height: 28px;
+  border-radius: 5px;
+  background: #f5f2eb;
+  border: 1px solid rgba(0, 0, 0, 0.48);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+.gate-row input[type="range"]:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+.gate-row button {
+  width: 56px;
+  height: 100%;
+  flex: none;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font: 400 22px var(--font-sans);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 0.14s var(--ease-out), color 0.14s var(--ease-out);
+}
+.gate-row button:first-child {
+  border-right: 1px solid var(--hairline);
+  border-radius: calc(var(--radius-card) - 1px) 0 0 calc(var(--radius-card) - 1px);
+}
+.gate-row button:last-child {
+  border-left: 1px solid var(--hairline);
+  border-radius: 0 calc(var(--radius-card) - 1px) calc(var(--radius-card) - 1px) 0;
+}
+.gate-row button:focus-visible,
+.gate-row input[type="range"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.gate-row button:disabled { color: var(--dim-rule); cursor: default; }
+.gate-row button:enabled:active { background: var(--action-gold); color: var(--lamp-ink); }
+.gate-readout { font: 500 15px var(--font-mono); color: var(--text); }
+.input-info { font: 14px/1.5 var(--font-sans); color: var(--muted); }
+.input-info summary { padding: 10px 0; cursor: pointer; }
+.input-info p { margin: 4px 0; }
+@media (max-width: 359px) {
+  .db-tick:nth-last-child(2) { visibility: hidden; }
+  .elapsed { font-size: 30px; }
+}
 
 .feed-list {
   display: flex;
@@ -576,6 +680,42 @@ body {
 }
 
 .feed-row.bad .dot {
+  background: var(--danger);
+}
+
+.trace-bars {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  align-items: end;
+  gap: 2px;
+  height: 18px;
+  padding: 2px 0;
+}
+
+.trace-bar {
+  height: var(--h, 14%);
+  min-height: 2px;
+  border-radius: 1.5px;
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.trace-bar.lit {
+  background: var(--signal);
+}
+
+.feed-speaker {
+  border-left-color: rgba(240, 239, 233, 0.45);
+}
+
+.feed-speaker .trace-bar.lit {
+  background: rgba(240, 239, 233, 0.72);
+}
+
+.feed-row.warn .trace-bar.lit {
+  background: var(--warn);
+}
+
+.feed-row.bad .trace-bar.lit {
   background: var(--danger);
 }
 

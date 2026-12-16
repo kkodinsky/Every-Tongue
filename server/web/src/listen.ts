@@ -40,9 +40,12 @@ import {
 import { soundIcon } from "./lib/soundIcon";
 import {
   pickSelectedLanguage,
+  planSwitchFallback,
   resolveLangNote,
   roomLangNote,
   type LangNote,
+  type SwitchFailReason,
+  type SwitchFallback,
 } from "./lib/languagePicker";
 import { loadSavedRooms, removeSavedRoom, saveRoom } from "./lib/savedRooms";
 import {
@@ -107,6 +110,14 @@ const savedRoomsList = document.getElementById("savedRoomsList") as HTMLElement;
 const langSelect = document.getElementById("langSelect") as HTMLSelectElement;
 const cantHearBtn = document.getElementById("cantHear") as HTMLButtonElement;
 const langNote = document.getElementById("langNote") as HTMLElement;
+const captionSize = document.getElementById("captionSize") as HTMLButtonElement;
+const languagePicker = document.getElementById("languagePicker") as HTMLButtonElement;
+const languageDialog = document.getElementById("languageDialog") as HTMLDialogElement;
+const switchList = document.getElementById("switchList") as HTMLElement;
+const switchGo = document.getElementById("switchGo") as HTMLButtonElement;
+const switchCancel = document.getElementById("switchCancel") as HTMLButtonElement;
+const switchNote = document.getElementById("switchNote") as HTMLElement;
+const switchAlert = document.getElementById("switchAlert") as HTMLElement;
 const captionsEl = document.getElementById("captions") as HTMLElement;
 const jumpLatestBtn = document.getElementById("jumpLatest") as HTMLButtonElement;
 const jumpLatestLabel = document.getElementById("jumpLatestLabel") as HTMLElement;
@@ -262,6 +273,10 @@ function applyLanguage(code: string): void {
   codeEntry.setAttribute("aria-label", strings.roomCodeLabel);
 
   youListenEl.textContent = strings.youListen;
+  captionSize.setAttribute("aria-label", strings.largeCaptions);
+  document.getElementById("switchLabel")!.textContent = strings.languageLabel;
+  switchGo.textContent = strings.joinButton;
+  switchCancel.textContent = strings.cancel;
   leaveBtn.textContent = strings.leave;
   jumpLatestLabel.textContent = strings.jumpToLatest;
   installTitleEl.textContent = strings.installTitle;
@@ -311,7 +326,9 @@ for (const evt of ["play", "playing", "pause", "waiting", "stalled", "suspend", 
 /// seconds of digital silence, so nothing can be heard either way — and `muted`
 /// is put straight back before the tap returns.
 function unlockPlayback(): void {
-  player.muted = false;
+  // A language switch can still be playing real speech. A silent reader
+  // must never be unmuted while the new choice is being checked.
+  if (!player.srcObject) player.muted = false;
   player.play().then(
     () => log("player: unlocked by tap"),
     (e: unknown) => log(`player: unlock REJECTED — ${String(e)}`),
@@ -386,10 +403,36 @@ function stopStallWatch(): void {
   lastProgressS = null;
 }
 
+function clearSwitchAlert(): void {
+  switchAlert.textContent = "";
+  switchAlert.hidden = true;
+}
+
+function switchFailureText(reason: SwitchFailReason): string {
+  switch (reason) {
+    case "noLanguage":
+      return strings.statusNoLanguage;
+    case "roomFull":
+      return strings.statusRoomFull;
+    case "failed":
+      return strings.statusFailed;
+  }
+}
+
 function showListening(): void {
+  switchFallback = null;
+  if (switchFailedReason) {
+    switchAlert.textContent = switchFailureText(switchFailedReason);
+    switchAlert.hidden = false;
+    switchFailedReason = null;
+  } else {
+    clearSwitchAlert();
+  }
   const firstShow = livePanel.hidden;
   joinPanel.hidden = true;
   livePanel.hidden = false;
+  document.body.classList.add("listening");
+  languagePicker.disabled = langSelect.options.length < 2 || typeof languageDialog.showModal !== "function";
   const room = normalizeRoomCode(codeEntry.value);
   // Language and room are separate registers: the language is what the
   // congregant chose (large, spoken-word serif); the room is telemetry.
@@ -397,7 +440,7 @@ function showListening(): void {
   // Written the way its own speakers write it — "Eesti keel", not "Estonian".
   // Someone who reads no English still recognizes their language here.
   liveLang.textContent = selectedLanguageName();
-  liveRoom.textContent = room ? `ROOM ${room}` : "";
+  liveRoom.textContent = room ? `${strings.roomCodeLabel} \u2066${room}\u2069` : "";
   if (room) {
     saveRoom(room, langSelect.value);
     renderSavedRooms();
@@ -416,6 +459,9 @@ function showListening(): void {
 function showJoin(): void {
   stopStallWatch();
   clearMediaSession();
+  clearSwitchAlert();
+  if (languageDialog.open) languageDialog.close();
+  document.body.classList.remove("listening");
   livePanel.hidden = true;
   joinPanel.hidden = false;
   joinBtn.disabled = false;
@@ -651,19 +697,61 @@ const captionNodes = new Map<number, HTMLElement>();
 /// scroll up to re-read earlier lines, resumed when they scroll back or tap
 /// "Jump to latest".
 let autoScroll = true;
+let autoScrollGuardUntil = 0;
+
+function scrollCaptionsToBottom(): void {
+  autoScrollGuardUntil = performance.now() + 80;
+  captionsEl.scrollTop = captionsEl.scrollHeight;
+}
+
+const SIZE_KEY = "every-tongue.large-captions";
+function setCaptionSize(large: boolean): void {
+  // While reading back, anchor the first visible sentence through reflow.
+  const top = captionsEl.getBoundingClientRect().top;
+  const anchor = autoScroll
+    ? null
+    : Array.from(captionsEl.children).find((line) => line.getBoundingClientRect().bottom > top);
+  const before = anchor?.getBoundingClientRect().top ?? top;
+  captionSize.setAttribute("aria-pressed", String(large));
+  captionsEl.classList.toggle("large", large);
+  if (autoScroll) scrollCaptionsToBottom();
+  else if (anchor) captionsEl.scrollTop += anchor.getBoundingClientRect().top - before;
+}
+
+try {
+  setCaptionSize(localStorage.getItem(SIZE_KEY) === "true");
+} catch { /* Private browsing can block storage. */ }
+
+captionSize.addEventListener("click", () => {
+  const large = !captionsEl.classList.contains("large");
+  setCaptionSize(large);
+  try {
+    localStorage.setItem(SIZE_KEY, String(large));
+  } catch { /* This session still gets the new size. */ }
+});
+
+// Sound controls, the keyboard and orientation changes can all resize the well.
+if (typeof ResizeObserver !== "undefined") {
+  new ResizeObserver(() => {
+    if (autoScroll) scrollCaptionsToBottom();
+  }).observe(captionsEl);
+}
 
 function updateJumpLatest(): void {
+  captionsEl.classList.toggle("following", autoScroll && captionKey === null);
   jumpLatestBtn.hidden = autoScroll || captionKey !== null || transcript.size === 0;
 }
 
 captionsEl.addEventListener("scroll", () => {
-  autoScroll = isNearBottom(captionsEl);
+  const near = isNearBottom(captionsEl);
+  if (!near && performance.now() < autoScrollGuardUntil) return;
+  autoScroll = near;
   updateJumpLatest();
 });
 
 jumpLatestBtn.addEventListener("click", () => {
   autoScroll = true;
-  captionsEl.scrollTop = captionsEl.scrollHeight;
+  scrollCaptionsToBottom();
   updateJumpLatest();
 });
 
@@ -758,6 +846,26 @@ function applyCaptions(data: unknown): void {
     }, 0);
   }
 
+  // Smoothly glide existing lines upward when a new sentence arrives or an open
+  // phrase wraps, keeping the incoming line rising cleanly into the focal plane.
+  const animateAllowed =
+    shouldFollow &&
+    !bulkHydration &&
+    !captionsEl.classList.contains("large") &&
+    !captionsEl.matches(":focus-visible") &&
+    window.matchMedia("(prefers-reduced-motion: no-preference) and (prefers-contrast: no-preference)").matches;
+  const prevMaxId = Number((captionsEl.lastElementChild as HTMLElement | null)?.dataset["id"] ?? -Infinity);
+  const beforeTops = new Map<HTMLElement, number>();
+  if (animateAllowed) {
+    const viewTop = captionsEl.getBoundingClientRect().top - 40;
+    for (let child = captionsEl.lastElementChild as HTMLElement | null; child; child = child.previousElementSibling as HTMLElement | null) {
+      if (child.dataset["id"] === undefined) continue;
+      const rect = child.getBoundingClientRect();
+      if (rect.bottom < viewTop) break;
+      beforeTops.set(child, rect.top);
+    }
+  }
+
   for (const id of result.removed) {
     const node = captionNodes.get(id);
     if (node) {
@@ -770,6 +878,7 @@ function applyCaptions(data: unknown): void {
     let node = captionNodes.get(line.id);
     if (!node) {
       node = el2("div", line.isFinal ? "final" : "open", line.text);
+      node.dir = "auto";
       captionNodes.set(line.id, node);
       insertCaptionNode(line.id, node);
     } else {
@@ -778,8 +887,54 @@ function applyCaptions(data: unknown): void {
     }
   }
 
-  if (shouldFollow) captionsEl.scrollTop = captionsEl.scrollHeight;
+  if (shouldFollow) scrollCaptionsToBottom();
   updateJumpLatest();
+
+  if (animateAllowed && !result.reset && beforeTops.size > 0) {
+    const newNodes = result.changed
+      .filter((line) => line.id > prevMaxId)
+      .map((line) => captionNodes.get(line.id))
+      .filter((n): n is HTMLElement => Boolean(n && n.isConnected));
+    let maxDy = 0;
+    const gliding: { node: HTMLElement; dy: number }[] = [];
+    for (const [node, beforeTop] of beforeTops) {
+      if (!node.isConnected) continue;
+      if (typeof node.getAnimations === "function") {
+        for (const anim of node.getAnimations()) {
+          if (anim.id === "et-glide") anim.cancel();
+        }
+      }
+      const dy = beforeTop - node.getBoundingClientRect().top;
+      if (dy > 0.5 && dy < captionsEl.clientHeight * 0.75) {
+        gliding.push({ node, dy });
+        if (dy > maxDy) maxDy = dy;
+      }
+    }
+    const duration = newNodes.length > 0 ? 520 : 380;
+    for (const { node, dy } of gliding) {
+      if (typeof node.animate !== "function") continue;
+      const anim = node.animate(
+        [{ translate: `0 ${dy}px` }, { translate: "0 0" }],
+        { duration, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+      );
+      anim.id = "et-glide";
+    }
+    if (newNodes.length > 0) {
+      const rise = Math.min(Math.max(maxDy || 18, 14), 26);
+      for (const node of newNodes) {
+        if (typeof node.animate !== "function") continue;
+        const glideAnim = node.animate(
+          [{ translate: `0 ${rise}px` }, { translate: "0 0" }],
+          { duration: 420, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+        );
+        glideAnim.id = "et-glide";
+        node.animate(
+          [{ opacity: 0.2 }, { opacity: 1 }],
+          { duration: 320, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+        ).id = "et-enter";
+      }
+    }
+  }
 }
 
 /// Sound off is MUTE, never pause. The element keeps decoding, so the receiver's
@@ -794,6 +949,7 @@ function applyCaptions(data: unknown): void {
 /// is one deliberate tap away, and the words are already readable without it.
 let soundOn = false;
 function setSound(on: boolean): void {
+  if (on) clearSwitchAlert();
   soundOn = on;
   player.muted = !on;
   soundLabel.textContent = on ? strings.soundTurnOff : strings.soundTurnOn;
@@ -1342,6 +1498,7 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
       // the answer arrived, the connection then failed. Without this the page
       // said "failed" over a dead button until it was reloaded.
       if (livePanel.hidden) {
+        if (restorePreviousLanguage("failed")) return;
         joinBtn.disabled = false;
         pc.close();
         if (receiver === pc) receiver = null;
@@ -1521,6 +1678,14 @@ class NobodyAnswered extends Error {
 /// Shared by the tap and by the room watch's own join (refreshLanguages), so
 /// both fail into the same states.
 function joinFailed(e: unknown): void {
+  const reason: SwitchFailReason =
+    e instanceof RoomFull
+      ? "roomFull"
+      : e instanceof NobodyAnswered && e.wasOnDemand
+        ? "noLanguage"
+        : "failed";
+  if (restorePreviousLanguage(reason)) return;
+  switchFailedReason = null;
   joinBtn.disabled = false;
   const message =
     e instanceof SignalError && e.code === "not_configured"
@@ -1550,7 +1715,225 @@ codeEntry.addEventListener("keydown", (e) => {
   if (e.key === "Enter") joinBtn.click();
 });
 
+// 1-tap native-script bottom sheet: live languages switch immediately after
+// verifying room availability (waiting out rate limits); unstarted on-request
+// languages highlight first and require an explicit tap on Start listening. If
+// the switched stream fails to answer or connect, fallback restores the prior feed.
+let switchFeeds: RoomFeed[] = [];
+let selectedSwitchCode: string | null = null;
+let switchFallback: SwitchFallback | null = null;
+let switchFailedReason: SwitchFailReason | null = null;
+let switchRequest = 0;
+
+function restorePreviousLanguage(reason: SwitchFailReason): boolean {
+  const fb = switchFallback;
+  switchFallback = null;
+  const matched = planSwitchFallback(
+    fb,
+    normalizeRoomCode(codeEntry.value) ?? "",
+    langSelect.value,
+    findLanguageOption,
+  );
+  if (!matched) {
+    switchFailedReason = null;
+    return false;
+  }
+  switchFailedReason = reason;
+  langSelect.value = matched;
+  applyLanguage(matched);
+  cancelReconnect();
+  void join().catch(joinFailed);
+  return true;
+}
+
+function updateSwitchSelection(code: string): void {
+  selectedSwitchCode = code;
+  for (const el of switchList.querySelectorAll<HTMLButtonElement>(".switch-option")) {
+    const selected = el.dataset["code"] === code;
+    el.setAttribute("aria-selected", String(selected));
+    el.tabIndex = selected ? 0 : -1;
+  }
+}
+
+function clearSwitchBusy(): void {
+  for (const el of switchList.querySelectorAll<HTMLButtonElement>(".switch-option")) {
+    el.removeAttribute("aria-busy");
+  }
+}
+
+function renderSwitchOptions(): void {
+  const current = langSelect.value;
+  switchList.replaceChildren(
+    ...switchFeeds.map((feed) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "switch-option";
+      btn.setAttribute("role", "option");
+      btn.lang = feed.code;
+      btn.dataset["code"] = feed.code;
+      const active = selectedSwitchCode ? feed.code === selectedSwitchCode : feed.code === current;
+      btn.setAttribute("aria-selected", String(active));
+      btn.tabIndex = active ? 0 : -1;
+
+      const nameSpan = document.createElement("span");
+      nameSpan.textContent = nativeLanguageName(feed.code, feed.name);
+      btn.append(nameSpan);
+
+      if (feed.code === current) {
+        const meta = document.createElement("span");
+        meta.className = "switch-meta";
+        const check = document.createElement("span");
+        check.className = "switch-check";
+        check.textContent = "✓";
+        meta.append(check);
+        btn.append(meta);
+      }
+
+      btn.addEventListener("click", () => {
+        if (feed.code === langSelect.value && !feed.onDemand) {
+          languageDialog.close();
+          return;
+        }
+        updateSwitchSelection(feed.code);
+        if (feed.onDemand) {
+          switchNote.textContent = strings.langNoteOnDemand;
+          switchGo.textContent = strings.joinButton;
+          switchGo.hidden = false;
+          switchGo.disabled = feed.code === langSelect.value;
+          return;
+        }
+        clearSwitchBusy();
+        btn.setAttribute("aria-busy", "true");
+        switchNote.textContent = strings.statusConnecting;
+        unlockPlayback();
+        void checkLanguages(feed.code, false);
+      });
+      return btn;
+    }),
+  );
+}
+
+switchList.addEventListener("keydown", (e) => {
+  const opts = Array.from(switchList.querySelectorAll<HTMLButtonElement>(".switch-option"));
+  if (opts.length === 0) return;
+  const idx = opts.indexOf(document.activeElement as HTMLButtonElement);
+  let nextIdx = -1;
+  if (e.key === "ArrowDown") nextIdx = idx < 0 ? 0 : (idx + 1) % opts.length;
+  else if (e.key === "ArrowUp") nextIdx = idx <= 0 ? opts.length - 1 : idx - 1;
+  else if (e.key === "Home") nextIdx = 0;
+  else if (e.key === "End") nextIdx = opts.length - 1;
+  if (nextIdx >= 0) {
+    e.preventDefault();
+    const target = opts[nextIdx];
+    if (target) {
+      for (const opt of opts) opt.tabIndex = opt === target ? 0 : -1;
+      target.focus();
+    }
+  }
+});
+
+async function checkLanguages(requested?: string, allowOnDemand = false): Promise<void> {
+  const room = normalizeRoomCode(codeEntry.value);
+  if (!room || livePanel.hidden) return;
+  const request = ++switchRequest;
+  const run = joinRun;
+  switchGo.disabled = true;
+  if (!requested) {
+    switchList.hidden = true;
+    switchGo.hidden = true;
+    switchGo.textContent = strings.joinButton;
+    switchNote.textContent = strings.statusConnecting;
+  }
+  let feeds: RoomFeed[] | null = null;
+  let throttledMs = 0;
+  for (;;) {
+    try {
+      feeds = await signal.roomFeeds(room);
+      break;
+    } catch (e) {
+      const wait = rateLimitWaitMs(e, RATE_LIMIT_WAIT_MS);
+      if (wait === null || throttledMs + wait > RATE_LIMIT_PATIENCE_MS) {
+        feeds = null;
+        break;
+      }
+      throttledMs += wait;
+      await new Promise((r) => setTimeout(r, wait));
+      if (request !== switchRequest || !languageDialog.open) return;
+    }
+  }
+  clearSwitchBusy();
+  if (request !== switchRequest || !languageDialog.open) return;
+  if (!feeds || run !== joinRun || room !== normalizeRoomCode(codeEntry.value)) {
+    switchNote.textContent = strings.statusFailed;
+    switchList.hidden = true;
+    switchGo.textContent = strings.retry;
+    switchGo.hidden = false;
+    switchGo.disabled = false;
+    return;
+  }
+
+  switchFeeds = feeds;
+  const next = requested ? feeds.find((f) => f.code === requested) : undefined;
+  if (!next || next.code === langSelect.value || (next.onDemand && !allowOnDemand)) {
+    switchList.hidden = false;
+    if (next && next.code !== langSelect.value && next.onDemand && !allowOnDemand) {
+      selectedSwitchCode = next.code;
+      switchNote.textContent = strings.langNoteOnDemand;
+      switchGo.textContent = strings.joinButton;
+      switchGo.hidden = false;
+      switchGo.disabled = false;
+    } else {
+      selectedSwitchCode = langSelect.value;
+      switchGo.hidden = true;
+      switchNote.textContent = requested && !next ? strings.statusNoLanguage : "";
+    }
+    renderSwitchOptions();
+    if (!requested) {
+      const target =
+        switchList.querySelector<HTMLButtonElement>('.switch-option[tabindex="0"]') ??
+        switchList.querySelector<HTMLButtonElement>(".switch-option");
+      target?.focus();
+    }
+    return;
+  }
+  const prevLang = langSelect.value;
+  const prevRoom = room;
+  leaveRoom();
+  switchFallback = { room: prevRoom, lang: prevLang };
+  switchFailedReason = null;
+  pendingSavedLang = next.code;
+  fillLanguages(feeds, roomLangNote(feeds));
+  joinBtn.click();
+}
+
+languagePicker.addEventListener("click", () => {
+  clearSwitchAlert();
+  switchFeeds = [];
+  selectedSwitchCode = langSelect.value;
+  switchList.replaceChildren();
+  languageDialog.showModal();
+  void checkLanguages();
+});
+switchCancel.addEventListener("click", () => languageDialog.close());
+languageDialog.addEventListener("click", (e) => {
+  if (e.target === languageDialog) languageDialog.close();
+});
+switchGo.addEventListener("click", () => {
+  if (switchList.hidden) {
+    void checkLanguages();
+    return;
+  }
+  if (!selectedSwitchCode) return;
+  unlockPlayback();
+  void checkLanguages(selectedSwitchCode, true);
+});
+
 leaveBtn.addEventListener("click", () => {
+  switchFallback = null;
+  switchFailedReason = null;
+  leaveRoom();
+});
+function leaveRoom() {
   // Leaving ends the attempt as well as the connection: bumping the epoch
   // silences the closure this is about to cause, which would otherwise read as
   // a drop and start rebuilding the room the congregant just left.
@@ -1574,7 +1957,7 @@ leaveBtn.addEventListener("click", () => {
   setStatus("left");
   log("left the room");
   showJoin();
-});
+}
 
 // iOS does not always fire these, so nothing may depend on them — but when they
 // do fire they are the record of a phone being locked, backgrounded, or frozen,

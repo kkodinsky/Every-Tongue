@@ -30,7 +30,7 @@
   --t-surface: 240ms;
 
   --font-sans: "Golos Text", system-ui, sans-serif;
-  --font-serif: "Piazzolla", Georgia, serif;
+  --font-serif: "Source Serif 4", Georgia, serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-family: var(--font-sans);
 }

@@ -123,6 +123,13 @@ let nextOwnerId = 0;
 
 export class GeminiChannel implements ChannelHandle {
   readonly captions: CaptionBuffer;
+  // A single short input phrase for the booth. Never part of translated
+  // captions, their history, the remote snapshot or the event log.
+  private readonly source = new CaptionBuffer(1, 1);
+  get speakerLine() {
+    return this.source.lines[0];
+  }
+
   lastError: string | null = null;
   targetLanguage: string;
   onChange: (() => void) | null = null;
@@ -273,6 +280,8 @@ export class GeminiChannel implements ChannelHandle {
     // operation here, and wiping the captions each time made a routine event
     // look like a fault to anyone reading along.
     this.captions.closeLine();
+    // A reconnected feed only takes over the speaker row after fresh words.
+    this.source.reset();
     this.playbackReady = new Promise((resolve) => {
       this.playbackReadyResolve = resolve;
     });
@@ -820,11 +829,16 @@ export class GeminiChannel implements ChannelHandle {
     for (const event of parseGeminiMessage(parsed)) {
       switch (event.kind) {
         case "inputDelta":
-          // The recognizer's transcript of what went IN. Requested in the
-          // setup message since this engine shipped, parsed since then too,
-          // and until now dropped on the floor here. It is the only place the
-          // console can see what the desk is actually sending it.
-          if (this._state.kind === "live") this.watchSource(event.text);
+          if (this._state.kind === "live") {
+            this.watchSource(event.text);
+            // The console tick and translated deltas already repaint the
+            // screen. Don't notify every subscriber on each input syllable.
+            this.source.applyDelta(event.text);
+            const line = this.speakerLine;
+            if (line && line.text.length > 512) {
+              line.text = "…" + Array.from(line.text.slice(-512)).slice(-240).join("");
+            }
+          }
           break;
         case "outputDelta":
           if (this._state.kind === "live") {
@@ -978,6 +992,7 @@ export class GeminiChannel implements ChannelHandle {
     this.unpaidSlices = 0;
     this.paidUntil = null;
     this.captions.reset();
+    this.source.reset();
     // Per-session totals: a reconnect keeps counting, ending the service does not.
     this.spoken = NO_SPOKEN_AUDIO;
     this.utterancesSpoken = 0;

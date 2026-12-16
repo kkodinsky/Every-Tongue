@@ -67,8 +67,10 @@ import {
   type SetupSnapshot,
 } from "../lib/setup";
 import {
+  TRACE_BUCKETS,
   emptyTrace,
   noteActivity,
+  traceBuckets,
   traceSpans,
   type ActivityTrace,
   type TraceSpan,
@@ -93,6 +95,7 @@ import { initialScreen, resolveScreen, type ScreenId } from "./router";
 /// so tests can substitute a hand-drivable fake with no peer connection.
 export interface ChannelHandle {
   readonly state: TranslationState;
+  readonly speakerLine?: CaptionLine | undefined;
   readonly captions: Pick<CaptionBuffer, "lines"> & Partial<Pick<CaptionBuffer, "history" | "sessionId">>;
   readonly lastError: string | null;
   readonly isActive: boolean;
@@ -329,7 +332,12 @@ export class AppStore {
   /// remote, which has no audio graph to draw from and needs a number to send.
   /// Null until something has been measured — never 0, which on a meter is a
   /// real and very different reading from "no idea".
-  inputLevelDbfs: number | null = null;
+  private meterDbfs: number | null = null;
+  private meterAt = -Infinity;
+  get inputLevelDbfs(): number | null {
+    if (!this.inputStream || this.now() - this.meterAt > 1500) return null;
+    return this.meterDbfs;
+  }
 
   private readonly audioElement: HTMLAudioElement | null;
   private readonly now: () => number;
@@ -538,7 +546,8 @@ export class AppStore {
     // Recorded before the peak comparison below returns: the remote's meter
     // wants every reading, and the early return exists to avoid re-rendering
     // the CONSOLE, not to throw the measurement away.
-    this.inputLevelDbfs = dbfs;
+    this.meterDbfs = dbfs;
+    this.meterAt = this.now();
     if (this.inputWindowPeakDbfs === null || dbfs > this.inputWindowPeakDbfs) {
       this.inputWindowPeakDbfs = dbfs;
     }
@@ -1082,6 +1091,7 @@ export class AppStore {
     for (const track of this.previewRaw?.getTracks() ?? []) track.stop();
     this.previewRaw = null;
     this.inputStream = null;
+    this.meterDbfs = null;
   }
 
   // MARK: - Session lifecycle
@@ -1462,7 +1472,14 @@ export class AppStore {
         `(${this.onDemand.size}/${this.onDemandLimit})`,
     );
     channel.setVolume(this.volume);
+    const held = this.isHolding;
     channel.start();
+    // start() enters connecting synchronously. An idle channel ignores
+    // setHold, so set the intent here, before the first handshake can finish.
+    if (held) {
+      if (channel.setHold) channel.setHold(true);
+      else channel.toggleHold();
+    }
     this.emit();
 
     const stream = await this.awaitFeedStream(channel);
@@ -1732,6 +1749,7 @@ export class AppStore {
       inputChannelCount: this.inputChannelCount,
       outputDeviceId: resolveDevice(this.settings.outputDeviceId, this.devices?.outputs ?? []).deviceId,
       onLocalStream: (stream) => {
+        this.meterDbfs = null;
         this.inputStream = stream;
         this.emit();
       },
@@ -1825,6 +1843,7 @@ export class AppStore {
     this.liveSinceMs = null;
     this.resetActivity();
     this.inputStream = null;
+    this.meterDbfs = null;
     // A pull during the service was not adopted then (it would have moved
     // the room's level); now nothing is live, take it, so the faders and the
     // test beep show what the next Go Live will play.
@@ -1885,9 +1904,8 @@ export class AppStore {
   /// inverted both into the opposite disagreement.
   ///
   /// A feed that is connecting or reconnecting takes the intent too, and
-  /// comes up in the state asked for (GeminiChannel.setHold). An on-demand
-  /// feed STARTED during a hold is not caught — a hold is brief, deliberate,
-  /// and rare, and the window is the few seconds of one join.
+  /// comes up in the state asked for (GeminiChannel.setHold). Feeds added
+  /// later inherit the same intent in startOnDemandFeed.
   setHold(held: boolean): void {
     for (const channel of [...this.channels, ...this.onDemandChannels]) {
       // The channel takes the intent itself where it can: a feed that is
@@ -2108,6 +2126,14 @@ export class AppStore {
     // and on Settings; a screen's meter, when one is painting, adds to it.
     this.inputProbe.attach(this.inputStream);
     const probed = this.inputProbe.read();
+    // A background tab stops painting the VU. Use the existing once-a-second
+    // audio probe until the screen is measuring again. Never hold the last
+    // speech level indefinitely when neither source can measure the input.
+    if (now - this.meterAt > 250) {
+      // The gate warning needs the same evidence as the level readout.
+      if (probed !== null) this.noteInputLevel(probed);
+      else this.meterDbfs = null;
+    }
     const level =
       probed === null
         ? this.inputWindowPeakDbfs
@@ -2279,11 +2305,20 @@ export class AppStore {
   }
 
   /// The rail's rows: the speaker, then each configured feed in slot order.
-  activityRows(): { speaker: TraceSpan[]; feeds: TraceSpan[][] } {
+  activityRows(): {
+    speaker: TraceSpan[];
+    feeds: TraceSpan[][];
+    speakerBuckets: number[];
+    feedBuckets: number[][];
+  } {
     const now = this.now();
     return {
       speaker: traceSpans(this.speakerTrace, now),
       feeds: this.channels.map((c) => traceSpans(this.feedTraces.get(c) ?? emptyTrace(), now)),
+      speakerBuckets: traceBuckets(this.speakerTrace, now, TRACE_BUCKETS),
+      feedBuckets: this.channels.map((c) =>
+        traceBuckets(this.feedTraces.get(c) ?? emptyTrace(), now, TRACE_BUCKETS),
+      ),
     };
   }
 
@@ -2502,6 +2537,20 @@ export class AppStore {
     for (const channel of [...this.channels, ...this.onDemandChannels]) {
       captions[channel.targetLanguage] = channel.captions.lines;
     }
+    const now = this.now();
+    const roundBuckets = (vals: number[]) => vals.map((v) => Math.round(v * 100) / 100);
+    const activity =
+      this.channels.length > 0
+        ? {
+            speaker: roundBuckets(traceBuckets(this.speakerTrace, now, 24)),
+            feeds: Object.fromEntries(
+              this.channels.map((c) => [
+                c.targetLanguage,
+                roundBuckets(traceBuckets(this.feedTraces.get(c) ?? emptyTrace(), now, 24)),
+              ]),
+            ),
+          }
+        : undefined;
     const extra = this.onDemandChannels;
     return {
       transport: {
@@ -2537,9 +2586,9 @@ export class AppStore {
       },
       feeds,
       listeners: {
-        // Whether the room is open, or will open at the next Go Live: phones
-        // are always on, and only a "Close room" for this session says no.
-        enabled: !this.roomClosedThisSession,
+        // A permanent code can still be displayed on standby or after a
+        // refused claim. Only a running room can report a listener count.
+        enabled: !this.sessionOpen || this.listenerRoom !== null,
         room: this.listenerRoom ?? this.settings.fixedRoomCode,
         count: this.listenerCount,
         extra:
@@ -2549,6 +2598,7 @@ export class AppStore {
               `${extra.length}/${this.onDemandLimit} extra feeds`,
       },
       captions,
+      ...(activity ? { activity } : {}),
       // Newest last, tail only: a remote is looking for what just happened, and
       // the whole log would be most of the snapshot's bytes.
       log: this.errorLog.entries.slice(-LOG_TAIL),

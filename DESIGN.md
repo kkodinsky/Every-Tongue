@@ -23,16 +23,13 @@ stock photos; nobody shows the miracle. We do.
 
 ## Typography
 
-Three voices, all self-hosted (`server/web/public/fonts/`, linked as
-`/fonts/fonts.css`; subsets latin + latin-ext + cyrillic):
+Three self-hosted families in `server/web/public/fonts/` via `/fonts/fonts.css`:
 
-- **Piazzolla** (serif, variable optical sizing, 400/500/600/700) — *the
-  Voice.* Everything that is spoken language: live captions, the listener
-  greeting and language name, landing headlines. `font-optical-sizing: auto`
-  everywhere; display sizes take negative tracking (−0.014 to −0.018em).
-- **Golos Text** (400/500/600) — *the Hand.* All UI: buttons, labels, prose,
-  nav. Chosen for first-class Cyrillic — Russian listeners get type drawn
-  for their alphabet.
+- **Source Serif 4** (variable upright, optical sizing `opsz`, weights 200–900) — *the
+  Voice.* Carries all spoken words across the product: console and remote
+  captions, live listener captions and greeting, sign-in poster, and the landing
+  demo. Use native system faces where a listener's script needs them.
+- **Golos Text** (400/500/600) for controls, prose and the landing headline.
 - **JetBrains Mono** (400/600) — *the Meter.* Telemetry only: clocks, room
   codes, dBFS, silkscreen microlabels, log lines. Tabular numerals wherever
   digits change. Mono never carries prose or spoken language.
@@ -70,7 +67,9 @@ meaning "lit" at all.
 **Primary entry actions** use the landing page’s `--flame-strong` `#c9451f`
 with white text (4.82:1). This includes sign-in, pairing and Start listening.
 Use bright `--flame` for focus rings and the caption caret. Keep the operating
-controls in their state colors, including gold for Go Live.
+controls in their state colors, including gold for Go Live. Use the logo’s
+middle gold `#f8b94d` with dark ink on the next setup action and Turn sound on.
+Keep the lighter `#ffc875` for live indicators.
 
 **Graphite (console, remote and landing page)** comes from
 `server/web/src/palette.css`. The ground is `#0a0b0d`, panels are
@@ -111,11 +110,12 @@ carries it. `prefers-reduced-motion` collapses every duration to instant
 solidifies the console masthead.
 
 *(The public landing page at `/` is the single intentional exception to
-strictly zero ambient motion: it uses a whisper-quiet hero wave, a scroll-linked
-3D stage settle, travelling signal-path packets and single-shot scroll reveals,
-all grounded in the same curve and frozen or
-disabled under `prefers-reduced-motion`. The operating surfaces — console,
-remote, and listener — stay strictly zero-decoration-motion.)*
+strictly zero ambient motion: it uses animated 3-curve atmospheric ember waves
+drifting gently behind the headline, a scroll-linked 3D stage settle,
+travelling signal-path packets and single-shot scroll reveals, all grounded in
+the same curve and frozen or disabled under `prefers-reduced-motion`. The
+operating surfaces — console, remote, and listener — stay strictly
+zero-decoration-motion.)*
 
 ## The gate (`src/ui/screens/gateScreen.ts`, Enter)
 
@@ -123,7 +123,12 @@ The door the console opens behind, once a deployment has accounts configured:
 one centred chassis card on the graphite ground, masthead and footer hidden —
 an operator who is not through yet should not be reading the nav of an
 instrument they cannot reach. Sign in / create an account, or, for an account
-that has none, name the church.
+that has none, name the church; an inline `Forgot your password?` link sits
+beside the Password label, and the password reveal control shows an eye icon
+with `sr-only` `"Show"`/`"Hide"` state text. The other half previews one Source
+Serif 4 headline in three languages (with a flat 2px active tab bar) above a
+static version of the atmospheric ember wave. Changing the sample leaves all
+form fields alone. Stack the two halves on narrow screens.
 
 Since 2026-11-08 it is a **wall**. Until then a quiet local path, *"Use this
 console without an account"*, let a church run on its own key with no account.
@@ -255,27 +260,25 @@ a transmission map, top to bottom:
      level is sound, not a speaker), "Waiting for the speaker." when the input
      is under the gate, "On air." when nothing is measuring.
 
-2. **The Loom** — full-width captions well directly under the band; the
-   largest region on screen, a fixed height: as many rows of the caption line
-   as Settings' "Caption lines on screen" (six by default), never under 128px
-   or over 42vh, the bounds it always had. It used to grow between those with
-   the text, and moved everything under it (2026-11-22). A change to
-   the setting takes effect at the next Go Live, like the caption buffer's
-   own count. Lines that wrap past the height scroll off the top. Piazzolla
-   22px,
-   newest line brightest, older lines recede through warm grays, ember
-   caret on the open phrase. This is the honest health monitor: the
-   operator confirms the machine works by watching the words flow.
+2. **The live workspace** pairs the **Loom** (left column above `1080px`) with the
+   **Signal Rail** (right column above `1080px`) inside a unified ET-1 chassis:
+   - **Captions** occupy the Loom. The overview keeps the latest speaker phrase
+     and stacked lane headers above the words per feed on the same screen. The
+     speaker phrase stays in memory at the desk and is cleared at stop. Switch
+     views with compact `.caption-pills` (`All` + one pill per language). Use
+     Source Serif 4 (`opsz`) for live translations and speaker text, with an
+     ember caret on the open phrase.
 
    A feed a *congregant* started (see Listener page) wears the same tile in
    ENGINE, with the same state word and count, and names its route as
    `on request · phones` where a configured feed names its channel. It is a
    real billed session, so it appears in the same place the operator already
    reads sessions — never in a panel of its own.
-3. **The rail** — the whole signal path in one dense strip, three sections
-   in signal order: INPUT (meter in a well over a printed dBFS ruler, gate
-   fader + readout) · TRANSLATION (the shared clock, below; engine name and
-   key as a stamp; volume fader + dB readout when live) · LISTENERS (count,
+3. **The rail** — the whole signal path in one dense strip beside the Loom,
+   three sections in signal order: INPUT & OUTPUT (36-segment VU meter in a
+   well over a printed dBFS ruler, machined `--pct` gate fader and live output
+   volume with dB readout) · AUDIO ACTIVITY (the shared 3-minute 36-bar
+   clock, engine name and key) · LISTENERS (count,
    room code in lamp gold, QR plate + Show big; an amber line when phones
    report they cannot hear). Phones are always on (2026-12-11): Go Live opens
    the room, and while it is open the card carries a quiet **Close room**
@@ -285,13 +288,14 @@ a transmission map, top to bottom:
    closes it, the same grammar as a feed's Restart. Closed, the card says so
    and offers **Reopen the room**. A room the server refuses (no plan, signed
    out) is said once in the log as a state line and on the card in words,
-   not as an error at every Go Live. INPUT beside TRANSLATION with LISTENERS under
-   both ≤1360px, one column ≤880px.
+   not as an error at every Go Live. Above `1080px` Loom and Rail sit side by
+   side; at narrower widths the rail collapses cleanly underneath.
 
-   **The shared clock.** TRANSLATION draws the speaker and every configured
-   feed as rows on one three-minute scale (`lib/activityTrace`), redrawn once
-   a second: the speaker's bars in unlit ink, each feed's in lamp gold inside
-   its tile, with the state word and when it last spoke at the right. A pause
+   **The shared clock.** AUDIO ACTIVITY draws the speaker and every configured
+   feed as rows of 36 5-second speech-density bars on one three-minute scale
+   (`lib/activityTrace`), redrawn once a second: the speaker's bars in unlit
+   ink, each feed's in lamp gold inside its tile, with the state word and when
+   it last spoke at the right. A pause
    is a gap in every row; a fault is a gap in one row under a speaker who
    kept talking, and that stretch is hatched in the failure red so it is a
    different shape, not only a different colour (amber hatching for a feed
@@ -350,27 +354,20 @@ a transmission map, top to bottom:
    being written underneath while a past one is read. "Could not be read" and
    "No sessions stored yet" are different sentences, never one for the other.
 
-**Setup** is the console reading its own readiness back, for the church that
-has nobody in the room who has seen this before. It wears the **Live rail's
-anatomy**, because it is the same machine seen from the back:
+**Setup** reads the console’s readiness from actual checks.
 
-1. **Status band** — the same field Live opens with: tally lamp (`SETUP`
-   unlit / `READY` lamp gold), a 38px mono `2/4` count in the clock's slot
-   that lights when the count is full, the remaining stamps on one mono line,
-   and the transport slot holding **GO TO LIVE**, shown only when ready.
+1. **Status band** shows what remains, a required check count, and Go to Live
+   once ready. This button navigates to the Live screen.
 2. **Church** — the nameplate: church name in ink, account beneath in dim
    mono, Rename / Sign out as controls. Signed out it becomes the credential
    form; an account with no church gets the name field. Absent entirely when
    the deployment has no accounts configured.
-3. **Signal path** — the five steps as Live's own feed tiles: the VALUE in ink
-   ("Dante Virtual Soundcard"), the stamp in silkscreen, and the state as a
-   lit dot plus a word. `SET` is a filled, glowing lamp; `NEEDED` is a hollow
-   ring, because a step not yet done is *unlit*, not a caution — lamp gold and
-   caution amber are too close to separate down a list, and scanning what is
-   left is the one thing this list exists for.
+3. **Sound check** lists the four required checks in signal order, with
+   a numbered circle for each, a check mark when satisfied and one highlighted
+   next action. The optional Phones row sits outside the count.
 4. **Input level** — the meter in the same well the Live rail uses.
 
-An instruction line appears under a tile only while that step is unsatisfied,
+An instruction line appears under a required check only while that step is unsatisfied,
 so the screen empties as the console gets ready and what remains is what still
 needs a hand. **Two steps carry the control that satisfies them**
 (`SetupAction`): "Send test tone" under an untested output, and "Refresh
@@ -430,7 +427,7 @@ well-with-printed-ruler as the Live rail; feeds configure in the same tiles
 the Live screen shows them running in. Section columns stack ≤1180px; the
 index becomes a row of links over one column ≤880px.
 
-The VU meter draws the ember scale: lamp gold → amber (≥ −12dB) → warm red
+The 36-segment VU meter draws the ember scale: lamp gold → amber (≥ −12dB) → warm red
 (≥ −6dB); unlit segments are near-neutral. The QR overlay stays solid black
 (it gets projected) and materializes in; dismissal is instant on purpose.
 
@@ -466,21 +463,25 @@ one-handed, often standing, sometimes while doing something else.
 So the anatomy is the console's, in the console's signal order, stacked in one
 column at listener-page touch sizes (≥56px on anything pressable):
 
-1. **Status band** — sticky, the commanding field: tally lamp, 40px mono clock,
-   which console this is, and **the state of the link to it**. That last readout
-   is not chrome: everything else on the page is a reading of the console's
-   state, and this is the reading of whether the rest can be trusted.
+1. **Status band** — sticky, the commanding field: compact Antiphon wordmark +
+   **the state of the link to the console**, tally lamp, 40px mono clock, and
+   console/room summary. The link readout is not chrome: everything else on the
+   page is a reading of the console's state, and this is the reading of whether
+   the rest can be trusted.
 2. **Transport** — its own row of three thumb-sized controls directly under the
    band, because there is no width for them inside it and they must not sit
    under the thumb steadying the device. Go Live in lamp gold; Hold lights amber
    while engaged; End Session is the only control behind a confirm sheet — this
    device gets carried around a building and put down on things.
-3. **The Loom** — the words, largest region, ember caret on the open phrase. On
-   a held device this is the most useful thing on the screen: an operator
-   confirms the machine works by watching them arrive, from anywhere in the room.
-4. **The rail, unrolled** — INPUT (meter over the printed dBFS ruler, gate
-   fader) · ENGINE (feed tiles, and what may be started on request) · OUTPUT ·
-   LISTENERS, each a chassis block with its silkscreen stamp.
+3. **Levels** keep the 36-segment input meter and dBFS ruler, unified machined
+   `[ − | --pct track | + ]` noise gate and live output volume fader pills above
+   captions. Each step button moves the adjacent fader by one step. The mixer
+   controls microphone gain. Keep bleed and gate warnings visible even when the
+   input help is folded.
+4. **Engine, captions and listeners** follow. Engine renders compact 24-bar
+   measured activity traces for Speaker (while live) and each feed directly above
+   Captions (`Source Serif 4`). The caption selector changes the monitored language
+   on this device only.
 5. **Setup** — a closed disclosure under the rail: re-pick the input, its
    channel, the output, and each feed's language and output — one row per
    language the desk runs, each with Remove, and an "Add language" picker
@@ -525,7 +526,7 @@ wonder why the session ended.
 
 Warm paper — a beautifully typeset page from the service bulletin, not a
 miniature control panel (`src/listener.css`; `spike.css` still serves the
-internal rigs). Mobile-first, controls ≥56px:
+internal rigs). Mobile-first. Primary controls are at least 56px tall. Keep Leave quietly compact with a 44px minimum target.
 
 - **The page is written in the listener's language** (`src/lib/listenerStrings.ts`,
   every language the engine can broadcast; English fills any gap). Choosing a
@@ -534,7 +535,7 @@ internal rigs). Mobile-first, controls ≥56px:
   them (*Eesti keel*, never *Estonian*). Half-translating this surface fails the
   only person who needs it. Nothing on the page is exempt: the one deliberate
   English island, the volunteers' `Diagnostics` rig, was removed 2026-08-30.
-- **The greeting speaks first:** enormous Piazzolla *Tere tulemast*, with the
+- **The greeting speaks first:** Source Serif 4 *Tere tulemast*, with the
   other scripts on the alt line (*Welcome · Добро пожаловать*). The big line is
   whichever language the page is currently speaking.
 - **Join:** room code (large mono, paper-recessed), an optional **Recent rooms**
@@ -555,9 +556,22 @@ internal rigs). Mobile-first, controls ≥56px:
   select it; and again as the status while they wait, because a feed that has
   to be started takes seconds and a silent phone is indistinguishable from a
   broken one.
-- **Listening:** a candle-gold CONNECTED pill (pill radius — the one place
-  the system softens fully), "Вы слушаете на языке *Русский*" in big serif,
-  room tag in small mono, ghost **Leave quietly**. The caption pane holds the
+- **Listening** keeps the language and a quiet `• Connected` dot+label header
+  above the text (reserving filled pills for amber warnings and red faults), and
+  sound, type size and a compact outlined Leave quietly below. Tapping the
+  language button opens a native-script bottom sheet: an already-running language
+  switches cleanly right away after verifying room availability (waiting out
+  rate limits without dropping the active peer, and automatically falling back
+  to rejoining the prior language with an inline alert explaining why the switched
+  stream could not connect), while an unstarted on-request language requires an explicit **Start
+  listening** tap. Live captions use Source Serif 4 at 24px
+  or 29px inside an edge-fade mask (disabled in high-contrast/forced-colors). A
+  compositor FLIP glide (`id="et-glide"`) moves existing sentences smoothly as
+  new text arrives while the last phrase stays sharp, its predecessor recedes,
+  and earlier lines meet ≥4.5:1 contrast before blur outside the top edge-fade
+  mask while softening slightly; scrolling back,
+  larger type, increased contrast and reduced motion clear the blur immediately.
+  The caption pane holds the
   full sermon transcript so congregants can scroll back through earlier
   sentences; auto-scroll follows live while near the bottom and pauses when
   reading upward, revealing a rectangular (`var(--radius)`, ≥56px,
@@ -601,14 +615,14 @@ internal rigs). Mobile-first, controls ≥56px:
 pending Kyler's OK). Keeps the neutral dark graphite aesthetic (`#0a0b0d`,
 `#121417` cards, faint 48px coordinate grid, specular top hairlines) and
 pairs a spacious studio hero (`clamp(40px, 6.1vw, 82px)` Golos display
-headline over a faint drifting acoustic wave) with the interactive product
+headline over animated 3-curve atmospheric ember waves) with the interactive product
 stage peeking into the bottom of the first viewport and settling flat under
 scroll (`perspective: 1800px`). The stage pairs the `ET-1` operator console
 (starting its speaker language in the visitor's browser language and rotating
 across clickable source/target scenarios, live-advancing trace bars, input
 meter + dBFS readout, transport cues, Pause/Play toggle) with a **synced live
-listener phone** in dark mode (`/listen`, localized `CONNECTED` tally,
-channel selector, Piazzolla greeting and synchronized captions with the
+listener phone** in dark mode (`/listen`, localized `Connected` pill tally,
+channel selector, Source Serif 4 greeting and synchronized captions with the
 breathing ember caret). Floating hero greeting cards and the looping welcome
 marquee are gone. Below the fold: single-shot scroll reveals (`[data-reveal]`)
 introduce a 3-node technical **signal path**
@@ -625,7 +639,7 @@ and mobile nav (`≤ 640px`) highlights `Join a room` (`/listen`). Lamp gold
 marks only live state; `--flame-strong` fills the primary action alone;
 no section eyebrows, no hero pill badge, no background grid, no icon tiles
 on the pricing cards, and about 400 visible words (de-slop pass 2026-12-13);
-Piazzolla carries spoken words only (upright weights only); all ambient and
+Source Serif 4 carries spoken words only (upright weights only); all ambient and
 scroll motion collapses under `prefers-reduced-motion`.
 
 The console masthead and sign-in card, listener greeting and remote pairing
@@ -709,3 +723,5 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-12-11 | Landing moves to the console's dark ground, rebuilt with Hallmark, then restyled after t3.codes at Kyler's request | Kyler: the page should feel modern and need not stay on cream, and asked to try the Hallmark skill. Its linter put the old page at 49 Floor failures (literal colours, off-scale spacing, tracked-caps labels, eyebrows, dot-joined strings) and a first dark draft modelled on t3.codes added more (eyebrows, a coloured headline word, a drawn browser bar). The redesign keeps every link, script hook and fact, keeps Piazzolla, Golos, flame and lamp as the brand, and shows the product: the console demo in the hero and a real capture of the listener page. Adds a GitHub link. Pending Kyler's OK |
 | 2026-12-13 | Landing de-slop pass | Kyler asked for a review of anything that read as AI-made. Copy cut to about 400 words with each fact said once; section eyebrows, hero pill badge, background grid, card cursor sheen, spec strip and pricing icon tiles removed. The "as many languages" tile assumes the uncapped language list from the Settings PR (#5) |
 | 2026-12-14 | The mark is Antiphon (Kyler's decision) | After three rounds (flat flames by Claude, then open briefs to GPT-6.3 Astra and Gemini 4 Neon), Kyler chose Gemini's Antiphon: quotation marks as two tongues of fire, ember and gold. Replaces the provisional parting flame and the old layered-flame app icon. Variants with a closing quote, closer or overlapping strokes were tried; he kept the original spacing |
+| 2026-12-15 | Caption focus and operating controls | Kyler asked for more readable live words, a restrained sense of depth, logo gold, and immediate access to the meter and both faders from the remote. The activity rail continues to use real intervals. Onest is reserved for the listener’s live text and language name. Console, remote and landing demo captions retain Piazzolla. |
+| 2026-12-16 | Source Serif 4 & live-instrument craft pass | After typography comparison, Kyler chose Source Serif 4 across all spoken-word surfaces (replacing both Piazzolla and Onest for optimal low-light caption legibility and multi-script consistency). Console adopts the unified 2-column ET-1 split (Loom left / Signal Rail right), pill caption views, 36-segment VU meter, 36-bar 3-minute density traces, and CNC `--pct` faders; Remote reorders `Engine` (24-bar traces) above `Captions` with unified `[ − | track | + ]` fader pills; Listener adds quiet `• Connected` header, edge-fade depth mask, compositor FLIP glide for smooth caption motion, and 1-tap native-script bottom sheet; Gate and Landing replace the heavy 15-stroke ribbon with refined 3-curve atmospheric ember waves (animated on Landing, static on Sign-in), inline Forgot password?, and eye icon toggle. |

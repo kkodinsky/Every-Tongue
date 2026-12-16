@@ -491,6 +491,11 @@ describe("RemoteControl", () => {
     h.level = -12;
     h.control["pushLevels"]();
     expect(channel.last("lvl")).toEqual({ t: "lvl", db: -12 });
+    h.level = null;
+    h.control["pushLevels"]();
+    h.control["pushLevels"]();
+    expect(channel.sent.filter((m) => m.t === "lvl")).toHaveLength(3);
+    expect(channel.last("lvl")).toEqual({ t: "lvl", db: -80 });
     h.control.stop();
   });
 

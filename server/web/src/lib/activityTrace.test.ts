@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  TRACE_BUCKETS,
   TRACE_SECONDS,
   activeSecondsSince,
   emptyTrace,
   noteActivity,
+  traceBuckets,
   traceSpans,
 } from "./activityTrace";
 
@@ -62,5 +64,31 @@ describe("activityTrace", () => {
   it("ignores a sample from before the newest one", () => {
     const trace = record({ 20: true });
     expect(noteActivity(trace, at(19), true)).toBe(trace);
+  });
+
+  it("buckets the three-minute window into speech-density fractions", () => {
+    expect(traceBuckets(emptyTrace(), at(1000))).toHaveLength(TRACE_BUCKETS);
+    expect(traceBuckets(emptyTrace(), at(1000)).every((v) => v === 0)).toBe(true);
+
+    // Last 5 seconds all active -> final bucket is 1; preceding 5 seconds has 2/5 -> 0.4.
+    const trace = record({
+      991: true,
+      994: true,
+      996: true,
+      997: true,
+      998: true,
+      999: true,
+      1000: true,
+    });
+    const buckets36 = traceBuckets(trace, at(1000));
+    expect(buckets36).toHaveLength(36);
+    expect(buckets36[35]).toBeCloseTo(1);
+    expect(buckets36[34]).toBeCloseTo(0.4);
+    expect(buckets36[33]).toBe(0);
+
+    // 24-bucket remote summary still captures the exact activity at the tail.
+    const buckets24 = traceBuckets(trace, at(1000), 24);
+    expect(buckets24).toHaveLength(24);
+    expect(buckets24[23]).toBeGreaterThan(0.5);
   });
 });

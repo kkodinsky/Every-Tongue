@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { pickSelectedLanguage, resolveLangNote, roomLangNote } from "./languagePicker";
+import {
+  pickSelectedLanguage,
+  planSwitchFallback,
+  resolveLangNote,
+  roomLangNote,
+} from "./languagePicker";
 import { stringsFor } from "./listenerStrings";
 import type { RoomFeed } from "./signaling";
 
@@ -76,5 +81,29 @@ describe("resolveLangNote", () => {
     expect(resolveLangNote({ kind: "notOpen" }, false, en)).toBe(en.langNoteNotOpen);
     expect(resolveLangNote({ kind: "unreadable" }, false, en)).toBe(en.langNoteUnreadable);
     expect(resolveLangNote({ kind: "enterCode" }, false, en)).toBe(en.langNoteEnterCode);
+  });
+});
+
+describe("planSwitchFallback", () => {
+  const options = new Set(["en", "ru", "ar"]);
+  const findOption = (code: string) => (options.has(code) ? code : null);
+
+  it("restores the prior language when the room matches and the option still exists", () => {
+    expect(planSwitchFallback({ room: "ABC234", lang: "en" }, "ABC234", "ar", findOption)).toBe(
+      "en",
+    );
+  });
+
+  it("returns null if the room code changed before fallback ran", () => {
+    expect(planSwitchFallback({ room: "ABC234", lang: "en" }, "XYZ789", "ar", findOption)).toBeNull();
+  });
+
+  it("returns null if the prior language is no longer offered", () => {
+    expect(planSwitchFallback({ room: "ABC234", lang: "de" }, "ABC234", "ar", findOption)).toBeNull();
+  });
+
+  it("returns null when already on the fallback language or when no fallback is armed", () => {
+    expect(planSwitchFallback({ room: "ABC234", lang: "en" }, "ABC234", "en", findOption)).toBeNull();
+    expect(planSwitchFallback(null, "ABC234", "ar", findOption)).toBeNull();
   });
 });

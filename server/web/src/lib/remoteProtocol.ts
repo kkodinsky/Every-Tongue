@@ -184,6 +184,12 @@ export interface RemoteSnapshot {
   /// without asking the console to switch. The console's own line cap applies,
   /// so this is a handful of lines per language.
   captions: Record<string, CaptionLine[]>;
+  /// Real 3-minute speech-density slices (24 buckets, 0…1) per speaker and
+  /// configured feed language when a session is running.
+  activity?: {
+    speaker: number[];
+    feeds: Record<string, number[]>;
+  };
   /// Newest last, at most LOG_TAIL. Reconciled by seq on the remote, exactly
   /// as the console's own log pane does it.
   log: LogEntry[];

@@ -96,14 +96,17 @@ export class SetupScreen implements Screen {
     // starts or ends a service, and this only changes screens — dressing a
     // navigation control as the thing that puts a church on air teaches the
     // wrong vocabulary on the screen a stranger reads first.
-    this.goLiveButton = el("button", { onclick: () => this.store.navigate("live") }, [
+    this.goLiveButton = el("button", { class: "setup-next", onclick: () => this.store.navigate("live") }, [
       "Go to Live",
     ]);
     this.band = el("div", { class: "statusband setup-band state-idle" }, [
+      el("div", { class: "setup-heading" }, [
+        el("h1", {}, ["Check your setup"]),
+        this.bandNote,
+      ]),
       this.bandTally,
       this.bandCount,
-      this.bandNote,
-      el("div", { class: "band-transport" }, [this.goLiveButton]),
+      this.goLiveButton,
     ]);
 
     // MARK: Church
@@ -219,7 +222,7 @@ export class SetupScreen implements Screen {
     this.stepList = el(
       "div",
       { class: "setup-list" },
-      setupSteps(this.store.setupSnapshot).map((step) => this.buildRow(step)),
+      setupSteps(this.store.setupSnapshot).map((step, index) => this.buildRow(step, index)),
     );
     this.canvas = el("canvas", { class: "vu", width: 600, height: 44 });
     this.meter.onLevel = (dbfs) => this.store.noteInputLevel(dbfs);
@@ -229,7 +232,7 @@ export class SetupScreen implements Screen {
       el("div", { class: "chassis setup-chassis" }, [
         this.churchSection,
         el("div", { class: "chassis-section" }, [
-          el("span", { class: "silkscreen" }, ["Signal path"]),
+          el("span", { class: "silkscreen" }, ["Sound check"]),
           this.stepList,
         ]),
         el("div", { class: "chassis-section" }, [
@@ -256,23 +259,21 @@ export class SetupScreen implements Screen {
     this.update();
   }
 
-  /// One step, built like a Live feed tile: the stamp above, the value in ink,
-  /// the state as a lit dot and a word — and an instruction line that exists
-  /// only while something is actually wrong.
-  private buildRow(step: SetupStep): HTMLElement {
-    const value = el("div", { class: "feed-name" });
-    const state = el("div", { class: "feed-state" }, [el("span", { class: "dot" }), el("span", {})]);
-    // The fix carries its own control (lib/setup SetupAction): the step that
-    // needs a hand is satisfied where it is named, not on another screen.
+  /// Keep the rows and their actions in place as each check completes.
+  private buildRow(step: SetupStep, index: number): HTMLElement {
+    const value = el("div", { class: "step-value" });
+    const state = el("div", { class: "step-state" });
     const fixText = el("span", {});
-    const act = el("button", { class: "setup-act" }, [""]);
-    const fix = el("div", { class: "setup-fix" }, [fixText, act]);
+    const act = el("button", { class: "setup-act" });
+    const fix = el("div", { class: "setup-fix" }, [fixText]);
     const proof = el("div", { class: "setup-proof" });
-    const row = el("div", { class: "feed-row setup-row" }, [
-      el("div", { class: "feed-head" }, [value, el("div", { class: "feed-chan" }, [step.stamp])]),
-      el("div", { class: "feed-foot" }, [state]),
-      proof,
-      fix,
+    const row = el("div", { class: "setup-row" }, [
+      el("span", { class: "step-number", "aria-hidden": "true" }, [
+        step.state === "optional" ? "+" : String(index + 1).padStart(2, "0"),
+      ]),
+      el("div", {}, [el("h2", {}, [step.stamp]), value, proof, fix]),
+      state,
+      act,
     ]);
     this.rows.set(step.id, { row, value, state, fix, fixText, act, proof });
     return row;
@@ -435,18 +436,16 @@ export class SetupScreen implements Screen {
     for (const step of steps) {
       const row = this.rows.get(step.id);
       if (!row) continue;
-      // ok / warn map onto the Live rail's own tile states, so a step reads the
-      // same way a running feed does.
-      row.row.className = `feed-row setup-row ${step.state === "done" ? "ok" : step.state === "todo" ? "warn" : ""}`;
+      row.row.className = "setup-row " + step.state;
       row.value.textContent = step.value;
-      row.state.lastElementChild!.textContent =
-        step.state === "done" ? "SET" : step.state === "todo" ? "NEEDED" : "OPTIONAL";
+      row.state.textContent =
+        step.state === "done" ? "Set" : step.state === "todo" ? "Needed" : "Optional";
       row.fixText.textContent = step.fix ?? "";
       row.fix.style.display = step.fix ? "" : "none";
       row.proof.textContent = step.proof ?? "";
       row.proof.style.display = step.proof ? "" : "none";
       const action = step.action;
-      row.act.style.display = action ? "" : "none";
+      row.act.style.display = action || step.state === "todo" ? "" : "none";
       if (action === "test-output") {
         const running = this.store.audioTestRunning;
         row.act.textContent = running ? "Sending…" : "Send test tone";
@@ -458,6 +457,10 @@ export class SetupScreen implements Screen {
         row.act.textContent = "Refresh devices";
         row.act.disabled = false;
         row.act.onclick = () => void this.store.loadDevices();
+      } else if (step.state === "todo") {
+        row.act.textContent = "Open Settings";
+        row.act.disabled = false;
+        row.act.onclick = () => this.store.navigate("settings");
       }
     }
 
@@ -468,8 +471,8 @@ export class SetupScreen implements Screen {
     this.bandTally.textContent = ready ? "READY" : "SETUP";
     this.band.className = `statusband setup-band${ready ? "" : " state-idle"}`;
     this.bandNote.textContent = ready
-      ? "ready to go live"
-      : `still needed · ${remainingStamps(steps).join(" · ")}`;
+      ? "All required checks are complete."
+      : `Still needed · ${remainingStamps(steps).join(" · ")}`;
     this.goLiveButton.style.display = ready ? "" : "none";
 
     // The meter follows whatever capture is running — the idle preview before a

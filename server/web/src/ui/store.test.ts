@@ -111,6 +111,31 @@ describe("AppStore", () => {
     });
   });
 
+  it("uses background speech for both the meter and the gate warning", () => {
+    store.goLive();
+    store.settings.inputFloorDb = -45;
+    store.noteInputLevel(-60);
+    expect(store.inputSilenceRisk).not.toBeNull();
+    store.inputStream = {} as MediaStream;
+    const probe = vi.spyOn(store["inputProbe"], "read").mockReturnValue(-20);
+    store.sampleActivity();
+    expect(store.inputLevelDbfs).toBe(-20);
+    expect(store.remoteSnapshot().input).toMatchObject({ peakDbfs: -20, silenceRisk: null });
+    probe.mockRestore();
+    store.stopLive();
+  });
+
+  it("expires the remote reading even if the desk keeps sending snapshots", () => {
+    store.inputStream = {} as MediaStream;
+    store.noteInputLevel(-31);
+    expect(store.inputLevelDbfs).toBe(-31);
+    ticks += 2000;
+    expect(store.inputLevelDbfs).toBeNull();
+    store.noteInputLevel(-37);
+    store.stopPreview();
+    expect(store.inputLevelDbfs).toBeNull();
+  });
+
   it("notifies subscribers on state changes", () => {
     const seen = vi.fn();
     store.subscribe(seen);
@@ -784,6 +809,12 @@ describe("on-demand feeds", () => {
     expect(store.onDemandChannels).toHaveLength(0);
   });
 
+  it("holds an on-demand language started during a private conversation", async () => {
+    (store.channels[0] as FakeChannel).state = { kind: "holding" };
+    await store.startOnDemandFeed("ko");
+    expect(extras[0]?.holds).toBe(1);
+  });
+
   it("carries the operator's volume and hold to feeds they did not configure", async () => {
     await store.startOnDemandFeed("ko");
     store.setVolume(0.4);
@@ -1230,6 +1261,7 @@ describe("AppStore — the paired remote", () => {
         }
         return { ok: true, status: 200, json: async () => ({ offers: [] }) } as unknown as Response;
       });
+      settings.fixedRoomCode = "J4K7PQ";
       const quiet = new AppStore({
         settings,
         audioElement: null,
@@ -1245,6 +1277,7 @@ describe("AppStore — the paired remote", () => {
         quiet.goLive();
         await vi.waitFor(() => expect(quiet.listenerRoom).toBeNull());
         expect(quiet.phoneRoomRefused).not.toBeNull();
+        expect(quiet.remoteSnapshot().listeners).toMatchObject({ enabled: false, room: "J4K7PQ" });
         quiet.stopLive();
       }
       const lines = quiet.errorLog.entries.filter((e) => /plan|cannot open/.test(e.message));
@@ -1527,6 +1560,24 @@ describe("AppStore — the paired remote", () => {
       store.onDemand.set("ko", { channel: extra, idleSinceMs: null });
       expect(store.configuredFeedFacts()).toHaveLength(1);
       expect(store.remoteSnapshot().output.detail).toContain("5 spoken");
+    });
+
+    it("includes 24-bucket activity traces while live and omits them in standby", () => {
+      expect(store.remoteSnapshot().activity).toBeUndefined();
+      store.inputStream = {} as MediaStream;
+      const probe = vi.spyOn(store["inputProbe"], "read").mockReturnValue(-18);
+      channel.state = { kind: "live" };
+      store.goLive();
+      channel.lastUtteranceAtMs = store["now"]() + 5000;
+      store.sampleActivity();
+      const snapshot = store.remoteSnapshot();
+      expect(snapshot.activity).toBeDefined();
+      expect(snapshot.activity!.speaker).toHaveLength(24);
+      expect(snapshot.activity!.feeds.en).toHaveLength(24);
+      expect(snapshot.activity!.speaker.some((n) => n > 0)).toBe(true);
+      expect(snapshot.activity!.feeds.en?.some((n) => n > 0)).toBe(true);
+      probe.mockRestore();
+      store.stopLive();
     });
   });
 

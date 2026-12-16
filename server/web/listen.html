@@ -18,6 +18,7 @@
   <body>
     <header class="masthead">
       <span class="app-wordmark">Every Tongue</span>
+      <span id="liveRoom" class="live-room"></span>
       <!-- The page greets before it asks anything. Three scripts in one
            welcome: the product's whole point, typeset. JS promotes the
            phone's own language to the big line. -->
@@ -79,48 +80,48 @@
     <!-- Listening: one honest state, readable at arm's length. -->
     <section id="livePanel" class="chassis" hidden>
       <div class="chassis-section">
-        <!-- The lamp and what it is lit for share one row, so the words start
-             higher on a phone. Too narrow for both, the language drops under
-             the lamp as before. -->
         <div class="live-head">
+          <button id="languagePicker" aria-haspopup="dialog">
+            <span class="you-listen" id="youListen">You’re listening in</span>
+            <span id="liveLang" class="live-lang"></span>
+          </button>
           <div id="liveTally" class="tally" role="status">Connected</div>
-          <div class="live-id">
-            <div class="you-listen" id="youListen">You’re listening in</div>
-            <div id="liveLang" class="live-lang"></div>
-            <div id="liveRoom" class="live-room"></div>
-          </div>
         </div>
-
-        <!-- Read along. The words are the point of this page, so they get the
-             Voice at reading size — not a caption strip. Sound off turns this
-             into something you can follow without earbuds.
-
-             Sound starts OFF: a phone joined mid-sermon must never announce
-             itself to the pew. The speaker glyph carries the state alongside
-             the words, so the control is readable at a glance and in any
-             language. -->
-        <button id="soundToggle" class="sound-toggle muted" aria-pressed="false">
-          <span id="soundIcon" class="sound-icon" aria-hidden="true"></span>
-          <span id="soundToggleLabel">Turn sound on</span>
-        </button>
-        <!-- Only while sound is on: the people in the pews are the first to
-             know when translation goes quiet, and this tells the sound desk. -->
-        <button id="cantHear" class="cant-hear" hidden>Can’t hear?</button>
+        <p id="switchAlert" class="switch-alert" role="status" hidden></p>
         <div class="captions-wrap">
-          <div id="captions" class="listen-captions" role="log" aria-live="polite"></div>
+          <div id="captions" class="listen-captions" role="log" aria-live="polite" tabindex="0"></div>
           <button id="jumpLatest" class="jump-latest" type="button" hidden>
             <span aria-hidden="true">↓</span>
             <span id="jumpLatestLabel">Jump to latest</span>
           </button>
         </div>
 
-        <p class="note" id="liveNote">
-          Sound is off — tap Turn sound on once your earbuds are in. The words below
-          keep coming.
-        </p>
-        <button id="leave">Leave quietly</button>
+        <!-- Joining or changing languages always starts silent. -->
+        <div class="reader-tools">
+          <button id="soundToggle" class="sound-toggle muted" aria-pressed="false">
+            <span id="soundIcon" class="sound-icon" aria-hidden="true"></span>
+            <span id="soundToggleLabel">Turn sound on</span>
+          </button>
+          <button id="captionSize" type="button" aria-label="Large captions" aria-pressed="false">
+            <span aria-hidden="true">A</span><strong aria-hidden="true">A</strong>
+          </button>
+        </div>
+        <div class="reader-foot">
+          <p class="note" id="liveNote">Sound is off</p>
+          <button id="leave">Leave quietly</button>
+        </div>
+        <button id="cantHear" class="cant-hear" hidden>Can’t hear?</button>
       </div>
     </section>
+
+    <dialog id="languageDialog" aria-labelledby="switchLabel">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <span id="switchLabel" class="silkscreen">Language</span>
+      <div id="switchList" class="switch-list" role="listbox" aria-labelledby="switchLabel"></div>
+      <p class="note" id="switchNote" role="status"></p>
+      <button id="switchGo" class="transport" hidden>Start listening</button>
+      <button id="switchCancel" class="sheet-cancel">Cancel</button>
+    </dialog>
 
     <script type="module" src="/src/listen.ts"></script>
   </body>

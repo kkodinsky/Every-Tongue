@@ -90,6 +90,54 @@ describe("LiveScreen render stability", () => {
     expect(button().textContent).toBe("Hold");
   });
 
+  it("compares the speaker and every live feed, then follows the chosen history by identity", () => {
+    const { store, channel } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    store.goLive();
+    Object.assign(channel, { speakerLine: { id: 0, text: "Tere.", isFinal: true } });
+    channel.captions.lines = [{ id: 0, text: "Hello.", isFinal: true }];
+    const other = new FakeChannel();
+    other.targetLanguage = "es";
+    other.captions.lines = [{ id: 0, text: "Hola", isFinal: false }];
+    store.channels.push(other);
+    screen.update();
+    const overview = host.querySelector<HTMLElement>(".caption-overview")!;
+    expect(overview.children.length).toBe(3);
+    expect(overview.textContent).toMatch(/Speaker.*Tere.*English.*Hello.*Spanish.*Hola/);
+    expect(JSON.stringify(store.remoteSnapshot())).not.toContain("Tere.");
+    const spanishPill = [...host.querySelectorAll<HTMLButtonElement>(".caption-pill")].find(
+      (b) => b.textContent === "Spanish",
+    )!;
+    spanishPill.click();
+    expect(overview.hidden).toBe(true);
+    expect(host.querySelector(".captions")?.textContent).toBe("Hola");
+    store.channels.pop();
+    screen.update();
+    expect(overview.hidden).toBe(false);
+    expect(overview.textContent).not.toContain("Hola");
+    expect(host.querySelector(".captions")?.textContent).toBe("Hello.");
+    store.stopLive();
+    screen.update();
+    expect(host.textContent).not.toContain("Tere.");
+    screen.unmount();
+  });
+
+  it("keeps setup checks actionable and refuses a test tone during live translation", async () => {
+    const { SetupScreen } = await import("./setupScreen");
+    const { store } = makeStore();
+    const screen = new SetupScreen(store);
+    screen.mount(host);
+    expect(host.querySelectorAll(".setup-row")).toHaveLength(5);
+    expect(host.querySelector(".setup-row.optional")?.textContent).toContain("Phones");
+    const tone = [...host.querySelectorAll("button")].find((b) => b.textContent === "Send test tone")!;
+    expect(tone.disabled).toBe(false);
+    store.goLive();
+    screen.update();
+    expect(tone.disabled).toBe(true);
+    screen.unmount();
+  });
+
   it("appends caption lines incrementally without rebuilding earlier nodes", () => {
     const { store, channel } = makeStore();
     const screen = new LiveScreen(store);
@@ -272,9 +320,9 @@ describe("Live band health and the rail's shared clock", () => {
 
     expect(sentence()).toBe("English is being spoken.");
     expect(band().className).toBe("statusband");
-    // Both rows have something drawn on the clock.
-    expect(host.querySelectorAll(".trace-in i").length).toBeGreaterThan(0);
-    expect(host.querySelectorAll(".feed-row .trace i").length).toBeGreaterThan(0);
+    // Both rows have speech-density bars lit on the clock.
+    expect(host.querySelectorAll(".trace-in .bar.lit").length).toBeGreaterThan(0);
+    expect(host.querySelectorAll(".feed-row .trace .bar.lit").length).toBeGreaterThan(0);
   });
 
   // Sound with nothing back is NAMED, not called a failure: a level cannot
@@ -632,7 +680,8 @@ describe("Live band health and the rail's shared clock", () => {
     for (let i = 0; i < 60; i += 1) second(store, null);
     screen.update();
     // The speech before the gap is still one unbroken run on the row.
-    expect(host.querySelectorAll(".trace-in i")).toHaveLength(1);
+    expect(store.activityRows().speaker).toHaveLength(1);
+    expect(host.querySelectorAll(".trace-in .bar.lit").length).toBeGreaterThan(0);
   });
 
   it("does not call a quiet room a fault", () => {

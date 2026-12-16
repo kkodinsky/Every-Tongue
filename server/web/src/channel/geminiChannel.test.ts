@@ -37,6 +37,7 @@ function stubDesk(mic: () => Promise<unknown> = async () => ({ getTracks: () => 
 /// of the channel needs a microphone, two AudioContexts and a socket, none of
 /// which this path touches once the ladder is spent.
 type Internals = {
+  onSocketMessage(data: string): void;
   handleDrop(message: string, code?: number): void;
   reconnectAttempt: number;
   _state: { kind: string };
@@ -58,6 +59,28 @@ function channel(): { ch: GeminiChannel; inner: Internals; start: ReturnType<typ
   inner.reconnectAttempt = MAX_RECONNECT_ATTEMPTS;
   return { ch, inner, start };
 }
+
+describe("Booth input transcript", () => {
+  it("keeps only a bounded speaker phrase, separate from the translated history", () => {
+    const { ch, inner } = channel();
+    const speak = (text: string) =>
+      inner.onSocketMessage(JSON.stringify({ serverContent: { inputTranscription: { text } } }));
+    inner._state = { kind: "live" };
+    speak("First.");
+    speak("One");
+    speak(" speaker.");
+    expect(ch.speakerLine?.text).toBe("One speaker.");
+    speak("word ".repeat(800));
+    expect(ch.speakerLine!.text.length).toBeLessThanOrEqual(512);
+    expect(ch.captions.lines).toEqual([]);
+    expect(ch.captions.history).toEqual([]);
+    inner._state = { kind: "holding" };
+    speak("Private conversation.");
+    expect(ch.speakerLine?.text).not.toContain("Private");
+    ch.stop();
+    expect(ch.speakerLine).toBeUndefined();
+  });
+});
 
 describe("GeminiChannel after the reconnect ladder is spent", () => {
   beforeEach(() => {

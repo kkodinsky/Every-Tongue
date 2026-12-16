@@ -23,12 +23,12 @@ Barlow Condensed is part of the Barlow family. From Google Fonts
 Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
 ```
 
-## Piazzolla
+## Source Serif 4
 
-From Google Fonts `ofl/piazzolla/OFL.txt`:
+From Adobe `source-serif` (`ofl/sourceserif4/OFL.txt` / `@fontsource-variable/source-serif-4` 5.3.2), under the SIL Open Font License 1.1:
 
 ```
-Copyright 2018 The Piazzolla Project Authors (https://github.com/huertatipografica/piazzolla)
+Copyright 2014 The Source Serif 4 Project Authors (https://github.com/adobe-fonts/source-serif)
 ```
 
 ## Golos Text
