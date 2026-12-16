@@ -540,6 +540,17 @@ select:focus-visible {
 }
 .listening .greeting, .listening .greeting-alt, body:not(.listening) .live-room { display: none; }
 .live-room { text-align: end; overflow-wrap: anywhere; font: 13px/1 var(--mono); color: var(--note-ink); letter-spacing: .04em; }
+.live-room:dir(rtl) { letter-spacing: 0; }
+.switch-alert {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--warn-wash);
+  color: var(--warn-ink);
+  border: 1px solid var(--warn-ring);
+  font: 500 13.5px/1.4 var(--sans);
+}
+.switch-alert[hidden] { display: none; }
 #livePanel, #livePanel .chassis-section {
   display: flex;
   flex-direction: column;
@@ -678,7 +689,7 @@ select:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  min-height: 52px;
+  min-height: 56px;
   padding: 12px 14px;
   border-radius: 12px;
   border: 1px solid var(--hairline);
@@ -692,8 +703,9 @@ select:focus-visible {
   border-color: var(--hairline-strong);
 }
 .switch-option[aria-selected="true"] {
-  border: 1.5px solid var(--flame);
+  border-color: var(--flame);
   background: rgba(228, 87, 46, 0.11);
+  box-shadow: inset 0 0 0 1px var(--flame);
 }
 .switch-option[aria-busy="true"] {
   opacity: 0.72;

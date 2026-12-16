@@ -562,13 +562,14 @@ internal rigs). Mobile-first. Primary controls are at least 56px tall. Keep Leav
   language button opens a native-script bottom sheet: an already-running language
   switches cleanly right away after verifying room availability (waiting out
   rate limits without dropping the active peer, and automatically falling back
-  to rejoining the prior language if the switched stream fails to connect),
-  while an unstarted on-request language requires an explicit **Start
+  to rejoining the prior language with an inline alert explaining why the switched
+  stream could not connect), while an unstarted on-request language requires an explicit **Start
   listening** tap. Live captions use Source Serif 4 at 24px
   or 29px inside an edge-fade mask (disabled in high-contrast/forced-colors). A
   compositor FLIP glide (`id="et-glide"`) moves existing sentences smoothly as
   new text arrives while the last phrase stays sharp, its predecessor recedes,
-  and earlier lines meet ≥4.5:1 contrast while softening slightly; scrolling back,
+  and earlier lines meet ≥4.5:1 contrast before blur outside the top edge-fade
+  mask while softening slightly; scrolling back,
   larger type, increased contrast and reduced motion clear the blur immediately.
   The caption pane holds the
   full sermon transcript so congregants can scroll back through earlier

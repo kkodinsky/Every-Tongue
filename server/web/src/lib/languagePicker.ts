@@ -76,3 +76,25 @@ export function resolveLangNote(
       return strings.langNoteEnterCode;
   }
 }
+
+export type SwitchFailReason = "noLanguage" | "roomFull" | "failed";
+
+export interface SwitchFallback {
+  room: string;
+  lang: string;
+}
+
+/// Choose the fallback language option after a switch attempt fails, or `null`
+/// when the fallback no longer applies (e.g. listener changed room code, old
+/// language disappeared from the picker, or we are already on that language).
+export function planSwitchFallback(
+  fallback: SwitchFallback | null,
+  currentRoom: string,
+  currentLang: string,
+  findOption: (code: string) => string | null,
+): string | null {
+  if (!fallback || currentRoom !== fallback.room) return null;
+  const matched = findOption(fallback.lang);
+  if (!matched || matched === currentLang) return null;
+  return matched;
+}

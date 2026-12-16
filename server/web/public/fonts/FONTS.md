@@ -25,10 +25,10 @@ Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
 
 ## Source Serif 4
 
-From `@fontsource-variable/source-serif-4` 5.3.2 (`ofl/sourceserif4/OFL.txt`), under the SIL Open Font License 1.1:
+From Adobe `source-serif` (`ofl/sourceserif4/OFL.txt` / `@fontsource-variable/source-serif-4` 5.3.2), under the SIL Open Font License 1.1:
 
 ```
-Google Inc.
+Copyright 2014 The Source Serif 4 Project Authors (https://github.com/adobe-fonts/source-serif)
 ```
 
 ## Golos Text

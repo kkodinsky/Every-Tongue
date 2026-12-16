@@ -510,10 +510,6 @@ body {
   background: var(--well);
   border: 1px solid var(--hairline-strong);
   border-radius: var(--radius-card);
-  transition: border-color var(--t-state) var(--ease-out);
-}
-.gate-row:focus-within {
-  border-color: var(--accent);
 }
 .gate-row input[type="range"] {
   flex: 1;

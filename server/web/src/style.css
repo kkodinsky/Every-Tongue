@@ -2152,7 +2152,7 @@ button.caption-pill[aria-pressed="true"] {
 }
 @media (min-width: 960px) and (max-width: 1360px) {
   .console-instrument .statusband { gap: 12px; padding: 12px 14px; }
-  .statusband .elapsed { font-size: 48px; }
+  .statusband:not(.state-idle) .elapsed { font-size: 48px; }
   .band-say { min-width: 200px; }
   .band-sentence { font-size: 17px; }
   .band-controls button { padding: 10px 14px; }

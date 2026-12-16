@@ -40,9 +40,12 @@ import {
 import { soundIcon } from "./lib/soundIcon";
 import {
   pickSelectedLanguage,
+  planSwitchFallback,
   resolveLangNote,
   roomLangNote,
   type LangNote,
+  type SwitchFailReason,
+  type SwitchFallback,
 } from "./lib/languagePicker";
 import { loadSavedRooms, removeSavedRoom, saveRoom } from "./lib/savedRooms";
 import {
@@ -114,6 +117,7 @@ const switchList = document.getElementById("switchList") as HTMLElement;
 const switchGo = document.getElementById("switchGo") as HTMLButtonElement;
 const switchCancel = document.getElementById("switchCancel") as HTMLButtonElement;
 const switchNote = document.getElementById("switchNote") as HTMLElement;
+const switchAlert = document.getElementById("switchAlert") as HTMLElement;
 const captionsEl = document.getElementById("captions") as HTMLElement;
 const jumpLatestBtn = document.getElementById("jumpLatest") as HTMLButtonElement;
 const jumpLatestLabel = document.getElementById("jumpLatestLabel") as HTMLElement;
@@ -399,8 +403,31 @@ function stopStallWatch(): void {
   lastProgressS = null;
 }
 
+function clearSwitchAlert(): void {
+  switchAlert.textContent = "";
+  switchAlert.hidden = true;
+}
+
+function switchFailureText(reason: SwitchFailReason): string {
+  switch (reason) {
+    case "noLanguage":
+      return strings.statusNoLanguage;
+    case "roomFull":
+      return strings.statusRoomFull;
+    case "failed":
+      return strings.statusFailed;
+  }
+}
+
 function showListening(): void {
-  switchFallbackLang = null;
+  switchFallback = null;
+  if (switchFailedReason) {
+    switchAlert.textContent = switchFailureText(switchFailedReason);
+    switchAlert.hidden = false;
+    switchFailedReason = null;
+  } else {
+    clearSwitchAlert();
+  }
   const firstShow = livePanel.hidden;
   joinPanel.hidden = true;
   livePanel.hidden = false;
@@ -432,6 +459,7 @@ function showListening(): void {
 function showJoin(): void {
   stopStallWatch();
   clearMediaSession();
+  clearSwitchAlert();
   if (languageDialog.open) languageDialog.close();
   document.body.classList.remove("listening");
   livePanel.hidden = true;
@@ -850,6 +878,7 @@ function applyCaptions(data: unknown): void {
     let node = captionNodes.get(line.id);
     if (!node) {
       node = el2("div", line.isFinal ? "final" : "open", line.text);
+      node.dir = "auto";
       captionNodes.set(line.id, node);
       insertCaptionNode(line.id, node);
     } else {
@@ -920,6 +949,7 @@ function applyCaptions(data: unknown): void {
 /// is one deliberate tap away, and the words are already readable without it.
 let soundOn = false;
 function setSound(on: boolean): void {
+  if (on) clearSwitchAlert();
   soundOn = on;
   player.muted = !on;
   soundLabel.textContent = on ? strings.soundTurnOff : strings.soundTurnOn;
@@ -1468,7 +1498,7 @@ async function join({ reconnecting = false }: { reconnecting?: boolean } = {}): 
       // the answer arrived, the connection then failed. Without this the page
       // said "failed" over a dead button until it was reloaded.
       if (livePanel.hidden) {
-        if (restorePreviousLanguage()) return;
+        if (restorePreviousLanguage("failed")) return;
         joinBtn.disabled = false;
         pc.close();
         if (receiver === pc) receiver = null;
@@ -1648,7 +1678,14 @@ class NobodyAnswered extends Error {
 /// Shared by the tap and by the room watch's own join (refreshLanguages), so
 /// both fail into the same states.
 function joinFailed(e: unknown): void {
-  if (restorePreviousLanguage()) return;
+  const reason: SwitchFailReason =
+    e instanceof RoomFull
+      ? "roomFull"
+      : e instanceof NobodyAnswered && e.wasOnDemand
+        ? "noLanguage"
+        : "failed";
+  if (restorePreviousLanguage(reason)) return;
+  switchFailedReason = null;
   joinBtn.disabled = false;
   const message =
     e instanceof SignalError && e.code === "not_configured"
@@ -1684,18 +1721,26 @@ codeEntry.addEventListener("keydown", (e) => {
 // the switched stream fails to answer or connect, fallback restores the prior feed.
 let switchFeeds: RoomFeed[] = [];
 let selectedSwitchCode: string | null = null;
-let switchFallbackLang: string | null = null;
+let switchFallback: SwitchFallback | null = null;
+let switchFailedReason: SwitchFailReason | null = null;
 let switchRequest = 0;
 
-function restorePreviousLanguage(): boolean {
-  const prev = switchFallbackLang;
-  if (!prev || prev === langSelect.value) {
-    switchFallbackLang = null;
+function restorePreviousLanguage(reason: SwitchFailReason): boolean {
+  const fb = switchFallback;
+  switchFallback = null;
+  const matched = planSwitchFallback(
+    fb,
+    normalizeRoomCode(codeEntry.value) ?? "",
+    langSelect.value,
+    findLanguageOption,
+  );
+  if (!matched) {
+    switchFailedReason = null;
     return false;
   }
-  switchFallbackLang = null;
-  langSelect.value = prev;
-  applyLanguage(prev);
+  switchFailedReason = reason;
+  langSelect.value = matched;
+  applyLanguage(matched);
   cancelReconnect();
   void join().catch(joinFailed);
   return true;
@@ -1704,7 +1749,9 @@ function restorePreviousLanguage(): boolean {
 function updateSwitchSelection(code: string): void {
   selectedSwitchCode = code;
   for (const el of switchList.querySelectorAll<HTMLButtonElement>(".switch-option")) {
-    el.setAttribute("aria-selected", String(el.dataset["code"] === code));
+    const selected = el.dataset["code"] === code;
+    el.setAttribute("aria-selected", String(selected));
+    el.tabIndex = selected ? 0 : -1;
   }
 }
 
@@ -1726,6 +1773,7 @@ function renderSwitchOptions(): void {
       btn.dataset["code"] = feed.code;
       const active = selectedSwitchCode ? feed.code === selectedSwitchCode : feed.code === current;
       btn.setAttribute("aria-selected", String(active));
+      btn.tabIndex = active ? 0 : -1;
 
       const nameSpan = document.createElement("span");
       nameSpan.textContent = nativeLanguageName(feed.code, feed.name);
@@ -1776,7 +1824,11 @@ switchList.addEventListener("keydown", (e) => {
   else if (e.key === "End") nextIdx = opts.length - 1;
   if (nextIdx >= 0) {
     e.preventDefault();
-    opts[nextIdx]?.focus();
+    const target = opts[nextIdx];
+    if (target) {
+      for (const opt of opts) opt.tabIndex = opt === target ? 0 : -1;
+      target.focus();
+    }
   }
 });
 
@@ -1836,17 +1888,26 @@ async function checkLanguages(requested?: string, allowOnDemand = false): Promis
       switchNote.textContent = requested && !next ? strings.statusNoLanguage : "";
     }
     renderSwitchOptions();
+    if (!requested) {
+      const target =
+        switchList.querySelector<HTMLButtonElement>('.switch-option[tabindex="0"]') ??
+        switchList.querySelector<HTMLButtonElement>(".switch-option");
+      target?.focus();
+    }
     return;
   }
   const prevLang = langSelect.value;
+  const prevRoom = room;
   leaveRoom();
-  switchFallbackLang = prevLang;
+  switchFallback = { room: prevRoom, lang: prevLang };
+  switchFailedReason = null;
   pendingSavedLang = next.code;
   fillLanguages(feeds, roomLangNote(feeds));
   joinBtn.click();
 }
 
 languagePicker.addEventListener("click", () => {
+  clearSwitchAlert();
   switchFeeds = [];
   selectedSwitchCode = langSelect.value;
   switchList.replaceChildren();
@@ -1868,7 +1929,8 @@ switchGo.addEventListener("click", () => {
 });
 
 leaveBtn.addEventListener("click", () => {
-  switchFallbackLang = null;
+  switchFallback = null;
+  switchFailedReason = null;
   leaveRoom();
 });
 function leaveRoom() {
