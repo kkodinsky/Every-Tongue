@@ -12,6 +12,7 @@ import {
   GEMINI_OUTPUT_RATE,
   geminiTokenWsUrl,
   geminiWsUrl,
+  isGeminiTarget,
   parseGeminiMessage,
   pcm16Base64ToFloat,
   planReconnect,
@@ -91,6 +92,9 @@ export interface GeminiDeps {
   /// Operator terminology guidance (religious register, scripture-reference
   /// handling), sent as the session's systemInstruction when non-empty.
   glossary?: string | null;
+  /// Optional 0–3 spoken-language hints composed ahead of the glossary inside
+  /// systemInstruction (empty = auto-detect with no hint).
+  roomLanguages?: readonly string[];
   /// Which Live translate model to open, read at connect time like the key.
   /// Absent, blank, or not on the allowlist means the deployment default
   /// (Gemini 4 unless VITE_GEMINI_LIVE_MODEL names another allowlisted id). The
@@ -451,7 +455,7 @@ export class GeminiChannel implements ChannelHandle {
             this.targetLanguage,
             resolveGeminiLiveModel(this.deps.model?.(), defaultGeminiLiveModel()),
             this.deps.glossary ?? null,
-            { liftSessionCap: this.askedToLiftCap },
+            { liftSessionCap: this.askedToLiftCap, roomLanguages: this.deps.roomLanguages },
           ),
         ),
       );
@@ -572,8 +576,12 @@ export class GeminiChannel implements ChannelHandle {
     this.stalled = false;
     this.unpaidSlices = 0;
     this.setState({ kind: this.holdRequested ? "holding" : "live" });
+    const hints = [
+      ...new Set((this.deps.roomLanguages ?? []).map((c) => c.trim()).filter(isGeminiTarget)),
+    ];
+    const source = hints.length > 0 ? `hint(${hints.join(",")})` : "auto";
     this.diag(
-      `live: auto→${this.targetLanguage} ` +
+      `live: ${source}→${this.targetLanguage} ` +
         `path=${
           this.deps.router
             ? `router(${this.deps.output?.mode}:${this.deps.output?.base})`

@@ -2,7 +2,13 @@ import { channelOptions, resolveDevice, type AudioDeviceInfo } from "../../chann
 import { joinHost, LISTEN_PATH, pairingBase, qrElement } from "../../lib/joinQr";
 import { pairingUrl } from "../../lib/remoteAuth";
 import { DBFS_FLOOR, faderLabel, HOUSE_TRIM_DB } from "../../lib/audioMath";
-import { defaultGeminiLiveModel, GEMINI_TARGETS, isGeminiTarget } from "../../lib/geminiLive";
+import {
+  defaultGeminiLiveModel,
+  GEMINI_TARGETS,
+  geminiTargetName,
+  isGeminiTarget,
+  MAX_ROOM_LANGUAGES,
+} from "../../lib/geminiLive";
 import { GEMINI_LIVE_MODELS } from "../../lib/geminiModels";
 import { checkGlossaryFile, formatGlossarySize, GLOSSARY_ACCEPT } from "../../lib/glossaryFile";
 import { outputChannelOptions } from "../../lib/outputChannels";
@@ -115,6 +121,9 @@ export class SettingsScreen implements Screen {
   private addFeedButton!: HTMLButtonElement;
   private feedBudgetHint!: HTMLElement;
   private feedBudgetWarn!: HTMLElement;
+  private roomLangList!: HTMLElement;
+  private roomLangRows: { row: HTMLElement; select: HTMLSelectElement; remove: HTMLButtonElement }[] = [];
+  private roomLangAdd!: HTMLSelectElement;
   private volumeInput!: HTMLInputElement;
   private volumeReadout!: HTMLElement;
   private volumeHeld: () => boolean = () => false;
@@ -747,11 +756,38 @@ export class SettingsScreen implements Screen {
         columns.map((c) => el("div", { class: "settings-col" }, c)),
       );
 
+    this.roomLangList = el("div", { class: "room-lang-list" });
+    this.roomLangAdd = el("select", {
+      "aria-label": "Room languages",
+      onchange: (e) => {
+        const code = (e.target as HTMLSelectElement).value;
+        if (!code) return;
+        s.roomLanguages = [...s.roomLanguages, code];
+        this.roomLangAdd.value = "";
+        this.store.emit();
+      },
+    });
+    const roomLanguagesField = el("div", { class: "field" }, [
+      el("label", {}, ["Room languages (optional)"]),
+      this.roomLangList,
+      this.roomLangAdd,
+      el("div", { class: "hint" }, [
+        "Languages usually spoken on stage. Helps auto-detect; guest speakers still translate. Next Go Live.",
+      ]),
+      more([
+        "Leave on Auto-detect if speakers could be in any language. Listing 1–3 languages " +
+          "usually spoken in the room sends a soft hint at the start of every session — " +
+          "especially helpful for smaller languages like Estonian — without blocking a " +
+          "speaker in another language.",
+      ]),
+    ]);
+
     const languages = section(1, "What listeners hear, and where each feed goes. Next Go Live.", [
       this.feedsSection,
       cols(
         [glossaryField],
         [
+          roomLanguagesField,
           el("div", { class: "field" }, [
             el("label", {}, ["Caption lines on screen"]),
             this.lineCountInput,
@@ -1322,6 +1358,7 @@ export class SettingsScreen implements Screen {
     this.modelSelect.disabled = active;
 
     this.updateFeeds(active);
+    this.updateRoomLanguages(active);
     this.updatePhonesChoose();
 
     // The Audio card is always visible so the operator can always retry; the
@@ -1469,6 +1506,100 @@ export class SettingsScreen implements Screen {
     this.feedBudgetWarn.style.display = this.feedBudgetWarn.textContent ? "" : "none";
   }
 
+  /// One optional spoken-language hint row: its picker and Remove.
+  private buildRoomLangRow(index: number): {
+    row: HTMLElement;
+    select: HTMLSelectElement;
+    remove: HTMLButtonElement;
+  } {
+    const select = el("select", {
+      "aria-label": `Room language ${index + 1}`,
+      onchange: (e) => this.patchRoomLang(index, (e.target as HTMLSelectElement).value),
+    });
+    const remove = el(
+      "button",
+      { class: "subtle", onclick: () => this.removeRoomLang(index) },
+      ["Remove"],
+    );
+    return { row: el("div", { class: "room-lang-row" }, [select, remove]), select, remove };
+  }
+
+  private patchRoomLang(index: number, code: string): void {
+    const langs = this.store.settings.roomLanguages;
+    if (langs[index] === undefined) return;
+    langs[index] = code;
+    this.store.settings.roomLanguages = langs;
+    this.store.emit();
+  }
+
+  private removeRoomLang(index: number): void {
+    const langs = this.store.settings.roomLanguages;
+    langs.splice(index, 1);
+    this.store.settings.roomLanguages = langs;
+    this.store.emit();
+  }
+
+  /// Optional 0–3 spoken-language hints, rebuilt only when the count changes
+  /// so an open picker is never yanked away by an unrelated update.
+  private updateRoomLanguages(active: boolean): void {
+    const langs = this.store.settings.roomLanguages;
+    if (this.roomLangRows.length !== langs.length) {
+      this.roomLangRows = langs.map((_, i) => this.buildRoomLangRow(i));
+      this.roomLangList.replaceChildren(...this.roomLangRows.map((r) => r.row));
+    }
+    this.roomLangList.style.display = langs.length === 0 ? "none" : "";
+    this.roomLangList.classList.toggle("is-full", langs.length >= MAX_ROOM_LANGUAGES);
+    this.roomLangRows.forEach((controls, i) => {
+      const code = langs[i]!;
+      const taken = new Set(langs.filter((_, j) => j !== i));
+      const options = GEMINI_TARGETS.map((t) => ({
+        value: t.code,
+        label: taken.has(t.code) ? `${t.name} — already listed` : t.name,
+        ...(taken.has(t.code) ? { disabled: true } : {}),
+      }));
+      this.fillOptions(
+        controls.select,
+        isGeminiTarget(code)
+          ? options
+          : [
+              ...options,
+              {
+                value: code,
+                label: `${code} — not available in this build`,
+                disabled: true,
+              },
+            ],
+      );
+      controls.select.value = code;
+      controls.select.disabled = active;
+      controls.remove.setAttribute(
+        "aria-label",
+        `Remove ${isGeminiTarget(code) ? geminiTargetName(code) : code}`,
+      );
+      controls.remove.disabled = active;
+    });
+
+    const full = langs.length >= MAX_ROOM_LANGUAGES;
+    this.roomLangAdd.style.display = full ? "none" : "";
+    if (!full) {
+      const taken = new Set(langs);
+      this.fillOptions(this.roomLangAdd, [
+        { value: "", label: langs.length === 0 ? "Auto-detect" : "Add another language…" },
+        ...GEMINI_TARGETS.map((t) => ({
+          value: t.code,
+          label: taken.has(t.code) ? `${t.name} — already listed` : t.name,
+          ...(taken.has(t.code) ? { disabled: true } : {}),
+        })),
+      ]);
+      this.roomLangAdd.value = "";
+      this.roomLangAdd.setAttribute(
+        "aria-label",
+        langs.length === 0 ? "Room languages" : "Add another room language",
+      );
+      this.roomLangAdd.disabled = active;
+    }
+  }
+
   /// The phones switch's short line: what turning it on costs while it is
   /// off, and how many phones can start right now while it is on.
   private updatePhonesChoose(): void {
@@ -1528,6 +1659,7 @@ export class SettingsScreen implements Screen {
     if (this.remoteHideTimer !== null) clearTimeout(this.remoteHideTimer);
     this.remoteHideTimer = null;
     this.renderedPairingUrl = null;
+    this.roomLangRows = [];
     this.store.setRemotePairingShown(false);
     this.root.replaceChildren();
   }

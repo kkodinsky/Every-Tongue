@@ -1,4 +1,5 @@
 import { faderToLinearVolume, linearVolumeToFader } from "./audioMath";
+import { MAX_ROOM_LANGUAGES } from "./geminiLive";
 import { allowlistedGeminiLiveModel, type GeminiLiveModelId } from "./geminiModels";
 import { GATE_FLOOR_MAX_DB, GATE_FLOOR_MIN_DB } from "./noiseGate";
 import { generateRemoteKey, isValidRemoteKey } from "./remoteAuth";
@@ -44,6 +45,8 @@ const KEYS = {
   geminiKeyId: "geminiApiKeyId",
   geminiGlossary: "geminiGlossary",
   geminiGlossaryName: "geminiGlossaryName",
+  /// Optional 0–3 spoken-language hints sent via systemInstruction.
+  roomLanguages: "roomLanguages",
   /// Which Live translate model a session opens. Absent means the deployment
   /// default (Gemini 4 unless VITE_GEMINI_LIVE_MODEL names another allowlisted id).
   geminiLiveModel: "geminiLiveModel",
@@ -578,6 +581,28 @@ export class Settings {
     else this.storage.setItem(KEYS.geminiGlossaryName, value);
   }
 
+  /// Optional list of 0–3 languages usually spoken on stage, sent as a soft
+  /// hint in Gemini Live's systemInstruction. Unknown codes are preserved as
+  /// stored (same rule as `feeds`) so a synced config from a newer build is
+  /// never silently stripped and written back.
+  get roomLanguages(): string[] {
+    const raw = this.storage.getItem(KEYS.roomLanguages);
+    if (raw === null) return [];
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+    if (!Array.isArray(parsed)) return [];
+    return normalizeRoomLanguages(parsed.filter((v): v is string => typeof v === "string"));
+  }
+  set roomLanguages(codes: readonly string[]) {
+    const normalized = normalizeRoomLanguages(codes);
+    if (normalized.length === 0) this.storage.removeItem(KEYS.roomLanguages);
+    else this.storage.setItem(KEYS.roomLanguages, JSON.stringify(normalized));
+  }
+
   /// Input gate floor in dBFS: capture below this level is silenced before it
   /// reaches the translation engine. null = gate off (the default — a gate the
   /// operator didn't ask for is a way to silently lose quiet speech).
@@ -796,4 +821,17 @@ export class Settings {
 function dedupe(feeds: Feed[]): Feed[] {
   const seen = new Set<string>();
   return feeds.filter((f) => (seen.has(f.targetLanguage) ? false : (seen.add(f.targetLanguage), true)));
+}
+
+function normalizeRoomLanguages(codes: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of codes) {
+    const code = raw.trim();
+    if (!code || seen.has(code)) continue;
+    seen.add(code);
+    out.push(code);
+    if (out.length >= MAX_ROOM_LANGUAGES) break;
+  }
+  return out;
 }

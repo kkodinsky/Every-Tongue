@@ -56,6 +56,9 @@ export const SYNCED_KEYS = [
   "channelSlots",
   "geminiGlossary",
   "geminiGlossaryName",
+  // Optional 0–3 spoken-language hints for the translator (not a secret),
+  // shared across the organization's laptops like the glossary.
+  "roomLanguages",
   // Which Live translate model this church runs. Not a secret — it is a model
   // id — and a second laptop should open the same one. Absent on a church row
   // from before the picker means the deployment default, which is what that
