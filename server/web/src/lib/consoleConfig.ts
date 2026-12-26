@@ -187,13 +187,27 @@ function rowAgreesWithLocalFeeds(storage: KeyValueStorage, rowSlots: unknown): b
   }
 }
 
-/// Whether a row lost its room languages to a console on an older build, which
-/// rewrites the whole row with only the keys it knows. `before` is what this
-/// browser last confirmed for the SAME church. A build that knows the setting
-/// always writes it once it has been set ("[]" when cleared), so a key that was
-/// there and is now absent was dropped, not chosen.
-export function roomLanguagesDropped(before: ConsoleConfig | null, remote: ConsoleConfig): boolean {
-  return typeof before?.["roomLanguages"] === "string" && typeof remote["roomLanguages"] !== "string";
+/// Which church this browser's room languages were last confirmed for. Local,
+/// never synced: it only says whose value the one in storage is.
+const ROOM_LANGUAGES_CHURCH = "roomLanguagesChurch";
+
+/// Record that `churchId`'s row holds `config`. A row without room languages
+/// clears the record, so what this browser holds next is nobody's until it is
+/// confirmed again.
+export function noteRoomLanguages(storage: KeyValueStorage, churchId: string, config: ConsoleConfig): void {
+  if (typeof config["roomLanguages"] === "string") storage.setItem(ROOM_LANGUAGES_CHURCH, churchId);
+  else storage.removeItem(ROOM_LANGUAGES_CHURCH);
+}
+
+/// Whether a church's row lost its room languages to a console on an older
+/// build, which rewrites the whole row with only the keys it knows. A build
+/// that knows the setting always writes it once it has been set ("[]" when
+/// cleared), so a key this church's row had and now lacks was dropped, not
+/// chosen. Kept in storage rather than memory because the usual case is a
+/// laptop opened the next Sunday; tied to the church so one organization's
+/// languages never reach another's row.
+export function roomLanguagesDropped(storage: KeyValueStorage, churchId: string, remote: ConsoleConfig): boolean {
+  return typeof remote["roomLanguages"] !== "string" && storage.getItem(ROOM_LANGUAGES_CHURCH) === churchId;
 }
 
 /// Whether two snapshots describe the same setup — the guard that keeps an

@@ -629,7 +629,7 @@ describe("room languages and a console on an older build", () => {
       await settle();
       await settle();
     };
-    return { store, account, rowNow, otherLaptopWrites };
+    return { db, fake, store, account, rowNow, otherLaptopWrites };
   };
 
   it("keeps them, and puts them back in the row", async () => {
@@ -639,6 +639,34 @@ describe("room languages and a console on an older build", () => {
     expect(store.getItem("roomLanguages")).toBe('["et","ru"]');
     await flushSync(account);
     expect(rowNow()["config"]).toEqual({ captionLineCount: "8", roomLanguages: '["et","ru"]' });
+  });
+
+  it("keeps them when the row was rewritten while this laptop was closed", async () => {
+    const { db, store, rowNow } = await open({ roomLanguages: '["et"]' });
+    rowNow()["config"] = { captionLineCount: "8" };
+    rowNow()["updated_at"] = db.stamp();
+    const signedIn = { auth: { getSession: async () => ({ data: { session: sessionFor("a@church.org") } }) } };
+    // Opened twice, the first time closed again before its write lands.
+    await new Account({ storage: store, client: fakeClient(db, signedIn).client as never }).init();
+    const reopened = new Account({ storage: store, client: fakeClient(db, signedIn).client as never });
+    await reopened.init();
+    expect(store.getItem("roomLanguages")).toBe('["et"]');
+    await flushSync(reopened);
+    expect((rowNow()["config"] as Record<string, string>)["roomLanguages"]).toBe('["et"]');
+  });
+
+  it("never carries them into another organization's row", async () => {
+    const { db, fake, store, account } = await open({ roomLanguages: '["et"]' });
+    db.tables.set("memberships", [{ church_id: "c2", churches: { id: "c2", name: "Other" } }]);
+    db.tables.set("console_config", [
+      { church_id: "c2", config: { captionLineCount: "8" }, updated_at: db.stamp() },
+    ]);
+    fake.fire("SIGNED_IN", "b@other.org");
+    await settle();
+    await settle();
+    expect(store.getItem("roomLanguages")).toBeNull();
+    await flushSync(account);
+    expect(db.rows("console_config")[0]!["config"]).toEqual({ captionLineCount: "8" });
   });
 
   it("still follows another laptop that cleared them", async () => {

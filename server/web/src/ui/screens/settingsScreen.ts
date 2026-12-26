@@ -121,15 +121,11 @@ export class SettingsScreen implements Screen {
   private addFeedButton!: HTMLButtonElement;
   private feedBudgetHint!: HTMLElement;
   private feedBudgetWarn!: HTMLElement;
-  private roomLangList!: HTMLElement;
-  private roomLangRows: { row: HTMLElement; select: HTMLSelectElement; remove: HTMLButtonElement }[] = [];
-  private roomLangAdd!: HTMLSelectElement;
-  /// The add picker was last driven from the keyboard, where a closed select
-  /// changes on every letter typed ("e" is already English on the way to
-  /// "est"). Such a pick is held until Enter or leaving the field.
-  private roomLangKeyed = false;
-  /// Where focus goes after a change that removes the control that had it.
-  private roomLangFocus: number | "add" | null = null;
+  /// MAX_ROOM_LANGUAGES slots, built once: the listed languages, then one empty
+  /// slot to add the next. Nothing is rebuilt when the list changes, so typing
+  /// (a closed select changes on every letter: "e" is English on the way to
+  /// "est") corrects the same slot, and focus stays where it was.
+  private roomLangSlots: { row: HTMLElement; select: HTMLSelectElement; remove: HTMLButtonElement }[] = [];
   private volumeInput!: HTMLInputElement;
   private volumeReadout!: HTMLElement;
   private volumeHeld: () => boolean = () => false;
@@ -762,25 +758,10 @@ export class SettingsScreen implements Screen {
         columns.map((c) => el("div", { class: "settings-col" }, c)),
       );
 
-    this.roomLangList = el("div", { class: "room-lang-list" });
-    this.roomLangAdd = el("select", {
-      "aria-label": "Room languages",
-      onpointerdown: () => {
-        this.roomLangKeyed = false;
-      },
-      onkeydown: (e) => {
-        if ((e as KeyboardEvent).key === "Enter") this.commitRoomLang(true);
-        else this.roomLangKeyed = true;
-      },
-      onchange: () => {
-        if (!this.roomLangKeyed) this.commitRoomLang(true);
-      },
-      onblur: () => this.commitRoomLang(false),
-    });
+    this.roomLangSlots = Array.from({ length: MAX_ROOM_LANGUAGES }, (_, i) => this.buildRoomLangSlot(i));
     const roomLanguagesField = el("div", { class: "field" }, [
       el("label", {}, ["Room languages (optional)"]),
-      this.roomLangList,
-      this.roomLangAdd,
+      el("div", { class: "room-lang-list" }, this.roomLangSlots.map((slot) => slot.row)),
       el("div", { class: "hint" }, [
         "Languages usually spoken on stage. Helps auto-detect; guest speakers still translate. Next Go Live.",
       ]),
@@ -1516,15 +1497,14 @@ export class SettingsScreen implements Screen {
     this.feedBudgetWarn.style.display = this.feedBudgetWarn.textContent ? "" : "none";
   }
 
-  /// One optional spoken-language hint row: its picker and Remove.
-  private buildRoomLangRow(index: number): {
+  /// One spoken-language hint slot: its picker, and Remove once it is filled.
+  private buildRoomLangSlot(index: number): {
     row: HTMLElement;
     select: HTMLSelectElement;
     remove: HTMLButtonElement;
   } {
     const select = el("select", {
-      "aria-label": `Room language ${index + 1}`,
-      onchange: (e) => this.patchRoomLang(index, (e.target as HTMLSelectElement).value),
+      onchange: (e) => this.pickRoomLang(index, (e.target as HTMLSelectElement).value),
     });
     const remove = el(
       "button",
@@ -1534,29 +1514,10 @@ export class SettingsScreen implements Screen {
     return { row: el("div", { class: "room-lang-row" }, [select, remove]), select, remove };
   }
 
-  /// Save the add picker's language, if one is picked. False when there was
-  /// nothing to save.
-  private saveRoomLangPick(): boolean {
-    const code = this.roomLangAdd.value;
-    this.roomLangKeyed = false;
-    this.roomLangAdd.value = "";
-    if (!code || this.roomLangAdd.disabled) return false;
-    this.store.settings.roomLanguages = [...this.store.settings.roomLanguages, code];
-    return true;
-  }
-
-  private commitRoomLang(keepFocus: boolean): void {
-    if (!this.saveRoomLangPick()) return;
-    // The last free place hides the picker, so focus moves to the row it made.
-    const count = this.store.settings.roomLanguages.length;
-    if (keepFocus && count >= MAX_ROOM_LANGUAGES) this.roomLangFocus = count - 1;
-    this.store.emit();
-  }
-
-  private patchRoomLang(index: number, code: string): void {
+  private pickRoomLang(index: number, code: string): void {
     const langs = this.store.settings.roomLanguages;
-    if (langs[index] === undefined) return;
-    langs[index] = code;
+    if (!code || index > langs.length) return;
+    langs[index] = code; // one past the end adds
     this.store.settings.roomLanguages = langs;
     this.store.emit();
   }
@@ -1565,75 +1526,40 @@ export class SettingsScreen implements Screen {
     const langs = this.store.settings.roomLanguages;
     langs.splice(index, 1);
     this.store.settings.roomLanguages = langs;
-    this.roomLangFocus = langs.length === 0 ? "add" : Math.min(index, langs.length - 1);
     this.store.emit();
+    // The last Remove button hides, so focus goes to the slot's picker, which
+    // now holds the next language or the empty slot.
+    this.roomLangSlots[index]?.select.focus();
   }
 
-  /// Optional 0–3 spoken-language hints, rebuilt only when the count changes
-  /// so an open picker is never yanked away by an unrelated update.
+  /// Optional 0–3 spoken-language hints.
   private updateRoomLanguages(active: boolean): void {
     const langs = this.store.settings.roomLanguages;
-    if (this.roomLangRows.length !== langs.length) {
-      this.roomLangRows = langs.map((_, i) => this.buildRoomLangRow(i));
-      this.roomLangList.replaceChildren(...this.roomLangRows.map((r) => r.row));
-    }
-    this.roomLangList.style.display = langs.length === 0 ? "none" : "";
-    this.roomLangList.classList.toggle("is-full", langs.length >= MAX_ROOM_LANGUAGES);
-    this.roomLangRows.forEach((controls, i) => {
-      const code = langs[i]!;
+    this.roomLangSlots.forEach(({ row, select, remove }, i) => {
+      const code = langs[i] ?? "";
+      row.style.display = i <= langs.length ? "" : "none";
       const taken = new Set(langs.filter((_, j) => j !== i));
-      const options = GEMINI_TARGETS.map((t) => ({
-        value: t.code,
-        label: taken.has(t.code) ? `${t.name} — already listed` : t.name,
-        ...(taken.has(t.code) ? { disabled: true } : {}),
-      }));
-      this.fillOptions(
-        controls.select,
-        isGeminiTarget(code)
-          ? options
-          : [
-              ...options,
-              {
-                value: code,
-                label: `${code} — not available in this build`,
-                disabled: true,
-              },
-            ],
-      );
-      controls.select.value = code;
-      controls.select.disabled = active;
-      controls.remove.setAttribute(
-        "aria-label",
-        `Remove ${isGeminiTarget(code) ? geminiTargetName(code) : code}`,
-      );
-      controls.remove.disabled = active;
-    });
-
-    const full = langs.length >= MAX_ROOM_LANGUAGES;
-    this.roomLangAdd.style.display = full ? "none" : "";
-    if (!full) {
-      const taken = new Set(langs);
-      this.fillOptions(this.roomLangAdd, [
-        { value: "", label: langs.length === 0 ? "Auto-detect" : "Add another language…" },
+      this.fillOptions(select, [
+        ...(code ? [] : [{ value: "", label: langs.length === 0 ? "Auto-detect" : "Add another language…" }]),
         ...GEMINI_TARGETS.map((t) => ({
           value: t.code,
           label: taken.has(t.code) ? `${t.name} — already listed` : t.name,
           ...(taken.has(t.code) ? { disabled: true } : {}),
         })),
+        ...(code && !isGeminiTarget(code)
+          ? [{ value: code, label: `${code} — not available in this build`, disabled: true }]
+          : []),
       ]);
-      // A keyboard pick still being typed survives an unrelated update.
-      if (active || !this.roomLangKeyed) this.roomLangAdd.value = "";
-      this.roomLangAdd.setAttribute(
+      select.value = code;
+      select.disabled = active;
+      select.setAttribute(
         "aria-label",
-        langs.length === 0 ? "Room languages" : "Add another room language",
+        code ? `Room language ${i + 1}` : i === 0 ? "Room languages" : "Add another room language",
       );
-      this.roomLangAdd.disabled = active;
-    }
-
-    const focus = this.roomLangFocus;
-    this.roomLangFocus = null;
-    if (focus === "add") this.roomLangAdd.focus();
-    else if (focus !== null) this.roomLangRows[focus]?.select.focus();
+      remove.style.display = code ? "" : "none";
+      remove.disabled = active;
+      remove.setAttribute("aria-label", `Remove ${isGeminiTarget(code) ? geminiTargetName(code) : code}`);
+    });
   }
 
   /// The phones switch's short line: what turning it on costs while it is
@@ -1680,9 +1606,6 @@ export class SettingsScreen implements Screen {
   }
 
   unmount(): void {
-    // Saved here rather than by the blur that removal causes, which would
-    // update a half-dismantled screen.
-    this.saveRoomLangPick();
     window.removeEventListener("scroll", this.onScroll);
     window.removeEventListener("resize", this.onScroll);
     window.removeEventListener("scrollend", this.settle);
@@ -1698,7 +1621,6 @@ export class SettingsScreen implements Screen {
     if (this.remoteHideTimer !== null) clearTimeout(this.remoteHideTimer);
     this.remoteHideTimer = null;
     this.renderedPairingUrl = null;
-    this.roomLangRows = [];
     this.store.setRemotePairingShown(false);
     this.root.replaceChildren();
   }

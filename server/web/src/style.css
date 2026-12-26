@@ -229,11 +229,6 @@ body {
 .room-lang-list {
   display: grid;
   gap: 8px;
-  margin-bottom: 8px;
-}
-
-.room-lang-list.is-full {
-  margin-bottom: 0;
 }
 
 .room-lang-row {

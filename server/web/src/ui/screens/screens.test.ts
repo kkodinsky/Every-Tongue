@@ -1965,106 +1965,72 @@ describe("SettingsScreen room languages", () => {
     document.body.replaceChildren();
   });
 
+  const shown = (root: HTMLElement) =>
+    [...field(root).querySelectorAll<HTMLElement>(".room-lang-row")].filter((r) => r.style.display !== "none");
+  const picker = (root: HTMLElement, i: number) => shown(root)[i]!.querySelector("select")!;
+  const pick = (root: HTMLElement, screen: SettingsScreen, i: number, code: string) => {
+    picker(root, i).value = code;
+    picker(root, i).dispatchEvent(new Event("change"));
+    screen.update();
+  };
+  const remove = (root: HTMLElement, screen: SettingsScreen, i: number) => {
+    shown(root)[i]!.querySelector("button")!.click();
+    screen.update();
+  };
+
   it("starts on Auto-detect, adds up to three languages, edits, and removes them cleanly", () => {
     const { root, store, screen } = mount();
-    const wrap = field(root);
-    const list = () => wrap.querySelector<HTMLElement>(".room-lang-list")!;
-    const rows = () => [...wrap.querySelectorAll<HTMLElement>(".room-lang-row")];
-    const adder = () => wrap.querySelector<HTMLSelectElement>(":scope > select")!;
+    expect(shown(root)).toHaveLength(1);
+    expect(picker(root, 0).selectedOptions[0]?.textContent).toBe("Auto-detect");
+    expect(shown(root)[0]!.querySelector("button")!.style.display).toBe("none");
 
-    expect(rows()).toHaveLength(0);
-    expect(list().style.display).toBe("none");
-    expect(adder().selectedOptions[0]?.textContent).toBe("Auto-detect");
-
-    adder().value = "et";
-    adder().dispatchEvent(new Event("change"));
-    screen.update();
+    pick(root, screen, 0, "et");
     expect(store.settings.roomLanguages).toEqual(["et"]);
-    expect(rows()).toHaveLength(1);
-    expect(adder().selectedOptions[0]?.textContent).toBe("Add another language…");
-    expect([...adder().options].find((o) => o.value === "et")?.disabled).toBe(true);
+    expect(shown(root)).toHaveLength(2);
+    expect(picker(root, 1).selectedOptions[0]?.textContent).toBe("Add another language…");
+    expect([...picker(root, 1).options].find((o) => o.value === "et")?.disabled).toBe(true);
 
-    adder().value = "ru";
-    adder().dispatchEvent(new Event("change"));
-    screen.update();
-    expect([...rows()[0]!.querySelector("select")!.options].find((o) => o.value === "ru")?.disabled).toBe(true);
-
-    adder().value = "en";
-    adder().dispatchEvent(new Event("change"));
-    screen.update();
+    pick(root, screen, 1, "ru");
+    expect([...picker(root, 0).options].find((o) => o.value === "ru")?.disabled).toBe(true);
+    pick(root, screen, 2, "en");
     expect(store.settings.roomLanguages).toEqual(["et", "ru", "en"]);
-    expect(adder().style.display).toBe("none");
-    expect(list().classList.contains("is-full")).toBe(true);
-
-    rows()[2]!.querySelector("select")!.value = "de";
-    rows()[2]!.querySelector("select")!.dispatchEvent(new Event("change"));
-    screen.update();
+    expect(shown(root)).toHaveLength(3);
+    pick(root, screen, 2, "de");
     expect(store.settings.roomLanguages).toEqual(["et", "ru", "de"]);
 
-    rows()[0]!.querySelector<HTMLButtonElement>("button")!.click();
-    screen.update();
+    remove(root, screen, 0);
     expect(store.settings.roomLanguages).toEqual(["ru", "de"]);
-    expect(adder().style.display).toBe("");
-    expect(list().classList.contains("is-full")).toBe(false);
-
-    rows()[0]!.querySelector<HTMLButtonElement>("button")!.click();
-    screen.update();
-    rows()[0]!.querySelector<HTMLButtonElement>("button")!.click();
-    screen.update();
+    expect(picker(root, 2).value).toBe("");
+    remove(root, screen, 0);
+    remove(root, screen, 0);
     expect(store.settings.roomLanguages).toEqual([]);
-    expect(list().style.display).toBe("none");
-    expect(adder().selectedOptions[0]?.textContent).toBe("Auto-detect");
+    expect(shown(root)).toHaveLength(1);
+    expect(picker(root, 0).selectedOptions[0]?.textContent).toBe("Auto-detect");
   });
 
   // Typing on a closed select fires change at the first matching letter.
-  it("holds a typed pick until Enter or leaving the field", () => {
+  it("corrects one slot while a language is typed, instead of adding each match", () => {
     const { root, store, screen } = mount();
-    const adder = () => field(root).querySelector<HTMLSelectElement>(":scope > select")!;
-    const type = (key: string, value: string) => {
-      adder().dispatchEvent(new KeyboardEvent("keydown", { key }));
-      adder().value = value;
-      adder().dispatchEvent(new Event("change"));
-      screen.update(); // a level tick or status change must not drop the pick
-    };
-    type("e", "en");
-    type("s", "es");
-    type("t", "et");
-    expect(store.settings.roomLanguages).toEqual([]);
-    expect(adder().value).toBe("et");
-    adder().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
-    screen.update();
+    const typed = picker(root, 0);
+    typed.focus();
+    for (const code of ["en", "es", "et"]) pick(root, screen, 0, code);
     expect(store.settings.roomLanguages).toEqual(["et"]);
-
-    type("r", "ru");
-    adder().dispatchEvent(new Event("blur"));
-    screen.update();
-    expect(store.settings.roomLanguages).toEqual(["et", "ru"]);
-
-    type("f", "fi");
-    screen.unmount();
-    expect(store.settings.roomLanguages).toEqual(["et", "ru", "fi"]);
+    expect(document.activeElement).toBe(typed);
   });
 
-  it("keeps focus in the field when the control that had it goes away", () => {
+  it("keeps focus in the field through adding the last language and removing", () => {
     const { root, store, screen } = mount();
     store.settings.roomLanguages = ["et", "ru"];
     screen.update();
-    const selects = () => [...field(root).querySelectorAll<HTMLSelectElement>(".room-lang-row select")];
-    const adder = field(root).querySelector<HTMLSelectElement>(":scope > select")!;
-    adder.focus();
-    adder.value = "fi";
-    adder.dispatchEvent(new Event("change"));
-    screen.update();
-    expect(document.activeElement).toBe(selects()[2]);
-    const remove = (i: number) => {
-      field(root).querySelectorAll<HTMLButtonElement>(".room-lang-row button")[i]!.click();
-      screen.update();
-    };
-    remove(2);
-    expect(document.activeElement).toBe(selects()[1]);
-    remove(0);
-    remove(0);
-    expect(document.activeElement).toBe(adder);
+    const third = picker(root, 2);
+    third.focus();
+    pick(root, screen, 2, "fi");
+    expect(document.activeElement).toBe(third);
+    remove(root, screen, 2);
+    expect(document.activeElement).toBe(third);
+    remove(root, screen, 0);
+    remove(root, screen, 0);
+    expect(document.activeElement).toBe(picker(root, 0));
   });
 
   it("preserves unknown synced codes as disabled options without rewriting storage", () => {
@@ -2089,11 +2055,12 @@ describe("SettingsScreen room languages", () => {
     const wrap = field(root);
     expect(wrap.querySelector<HTMLSelectElement>(".room-lang-row select")!.disabled).toBe(true);
     expect(wrap.querySelector<HTMLButtonElement>(".room-lang-row button")!.disabled).toBe(true);
-    expect(wrap.querySelector<HTMLSelectElement>(":scope > select")!.disabled).toBe(true);
+    expect(picker(root, 1).disabled).toBe(true);
 
     screen.unmount();
     screen.mount(root);
-    expect(field(root).querySelectorAll(".room-lang-row")).toHaveLength(1);
+    expect(shown(root)).toHaveLength(2);
+    expect(picker(root, 0).value).toBe("et");
     store.stopLive();
   });
 });
