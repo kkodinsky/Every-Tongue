@@ -138,8 +138,9 @@ describe("Settings", () => {
     settings.roomLanguages = [" et ", "", "et", "ru", "en", "de"];
     expect(new Settings(storage).roomLanguages).toEqual(["et", "ru", "en"]);
     expect(JSON.parse(storage.getItem("roomLanguages")!)).toEqual(["et", "ru", "en"]);
+    // Cleared is stored, so account sync can tell it from a build without it.
     settings.roomLanguages = [];
-    expect(storage.getItem("roomLanguages")).toBeNull();
+    expect(storage.getItem("roomLanguages")).toBe("[]");
     expect(new Settings(storage).roomLanguages).toEqual([]);
   });
 

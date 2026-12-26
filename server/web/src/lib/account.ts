@@ -25,6 +25,7 @@ import {
   changedKeys,
   configsEqual,
   confirmedConfig,
+  roomLanguagesDropped,
   snapshotConfig,
   type ConsoleConfig,
 } from "./consoleConfig";
@@ -587,6 +588,11 @@ export class Account {
   private takeRemote(remote: ConsoleConfig): void {
     const local = snapshotConfig(this.storage);
     const pending = this.pushed ? changedKeys(this.pushed, local) : [];
+    // An older build's write is not an edit to a setting it cannot see: keep
+    // ours, and send it back up.
+    if (roomLanguagesDropped(this.pushed, remote) && !pending.includes("roomLanguages")) {
+      pending.push("roomLanguages");
+    }
     applyConfig(this.storage, remote);
     // What the ROW says, read through this build's list of synced keys.
     this.pushed = confirmedConfig(remote);

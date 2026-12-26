@@ -187,6 +187,15 @@ function rowAgreesWithLocalFeeds(storage: KeyValueStorage, rowSlots: unknown): b
   }
 }
 
+/// Whether a row lost its room languages to a console on an older build, which
+/// rewrites the whole row with only the keys it knows. `before` is what this
+/// browser last confirmed for the SAME church. A build that knows the setting
+/// always writes it once it has been set ("[]" when cleared), so a key that was
+/// there and is now absent was dropped, not chosen.
+export function roomLanguagesDropped(before: ConsoleConfig | null, remote: ConsoleConfig): boolean {
+  return typeof before?.["roomLanguages"] === "string" && typeof remote["roomLanguages"] !== "string";
+}
+
 /// Whether two snapshots describe the same setup — the guard that keeps an
 /// idle console from writing to the server on every store update. Key order is
 /// fixed by SYNCED_KEYS, so this is an honest comparison rather than a

@@ -124,6 +124,12 @@ export class SettingsScreen implements Screen {
   private roomLangList!: HTMLElement;
   private roomLangRows: { row: HTMLElement; select: HTMLSelectElement; remove: HTMLButtonElement }[] = [];
   private roomLangAdd!: HTMLSelectElement;
+  /// The add picker was last driven from the keyboard, where a closed select
+  /// changes on every letter typed ("e" is already English on the way to
+  /// "est"). Such a pick is held until Enter or leaving the field.
+  private roomLangKeyed = false;
+  /// Where focus goes after a change that removes the control that had it.
+  private roomLangFocus: number | "add" | null = null;
   private volumeInput!: HTMLInputElement;
   private volumeReadout!: HTMLElement;
   private volumeHeld: () => boolean = () => false;
@@ -759,13 +765,17 @@ export class SettingsScreen implements Screen {
     this.roomLangList = el("div", { class: "room-lang-list" });
     this.roomLangAdd = el("select", {
       "aria-label": "Room languages",
-      onchange: (e) => {
-        const code = (e.target as HTMLSelectElement).value;
-        if (!code) return;
-        s.roomLanguages = [...s.roomLanguages, code];
-        this.roomLangAdd.value = "";
-        this.store.emit();
+      onpointerdown: () => {
+        this.roomLangKeyed = false;
       },
+      onkeydown: (e) => {
+        if ((e as KeyboardEvent).key === "Enter") this.commitRoomLang(true);
+        else this.roomLangKeyed = true;
+      },
+      onchange: () => {
+        if (!this.roomLangKeyed) this.commitRoomLang(true);
+      },
+      onblur: () => this.commitRoomLang(false),
     });
     const roomLanguagesField = el("div", { class: "field" }, [
       el("label", {}, ["Room languages (optional)"]),
@@ -1524,6 +1534,25 @@ export class SettingsScreen implements Screen {
     return { row: el("div", { class: "room-lang-row" }, [select, remove]), select, remove };
   }
 
+  /// Save the add picker's language, if one is picked. False when there was
+  /// nothing to save.
+  private saveRoomLangPick(): boolean {
+    const code = this.roomLangAdd.value;
+    this.roomLangKeyed = false;
+    this.roomLangAdd.value = "";
+    if (!code || this.roomLangAdd.disabled) return false;
+    this.store.settings.roomLanguages = [...this.store.settings.roomLanguages, code];
+    return true;
+  }
+
+  private commitRoomLang(keepFocus: boolean): void {
+    if (!this.saveRoomLangPick()) return;
+    // The last free place hides the picker, so focus moves to the row it made.
+    const count = this.store.settings.roomLanguages.length;
+    if (keepFocus && count >= MAX_ROOM_LANGUAGES) this.roomLangFocus = count - 1;
+    this.store.emit();
+  }
+
   private patchRoomLang(index: number, code: string): void {
     const langs = this.store.settings.roomLanguages;
     if (langs[index] === undefined) return;
@@ -1536,6 +1565,7 @@ export class SettingsScreen implements Screen {
     const langs = this.store.settings.roomLanguages;
     langs.splice(index, 1);
     this.store.settings.roomLanguages = langs;
+    this.roomLangFocus = langs.length === 0 ? "add" : Math.min(index, langs.length - 1);
     this.store.emit();
   }
 
@@ -1591,13 +1621,19 @@ export class SettingsScreen implements Screen {
           ...(taken.has(t.code) ? { disabled: true } : {}),
         })),
       ]);
-      this.roomLangAdd.value = "";
+      // A keyboard pick still being typed survives an unrelated update.
+      if (active || !this.roomLangKeyed) this.roomLangAdd.value = "";
       this.roomLangAdd.setAttribute(
         "aria-label",
         langs.length === 0 ? "Room languages" : "Add another room language",
       );
       this.roomLangAdd.disabled = active;
     }
+
+    const focus = this.roomLangFocus;
+    this.roomLangFocus = null;
+    if (focus === "add") this.roomLangAdd.focus();
+    else if (focus !== null) this.roomLangRows[focus]?.select.focus();
   }
 
   /// The phones switch's short line: what turning it on costs while it is
@@ -1644,6 +1680,9 @@ export class SettingsScreen implements Screen {
   }
 
   unmount(): void {
+    // Saved here rather than by the blur that removal causes, which would
+    // update a half-dismantled screen.
+    this.saveRoomLangPick();
     window.removeEventListener("scroll", this.onScroll);
     window.removeEventListener("resize", this.onScroll);
     window.removeEventListener("scrollend", this.settle);

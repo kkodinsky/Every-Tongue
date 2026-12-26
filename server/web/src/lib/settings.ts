@@ -598,9 +598,10 @@ export class Settings {
     return normalizeRoomLanguages(parsed.filter((v): v is string => typeof v === "string"));
   }
   set roomLanguages(codes: readonly string[]) {
-    const normalized = normalizeRoomLanguages(codes);
-    if (normalized.length === 0) this.storage.removeItem(KEYS.roomLanguages);
-    else this.storage.setItem(KEYS.roomLanguages, JSON.stringify(normalized));
+    // An empty list is stored as "[]", not removed: a row with no such key was
+    // written by a build that does not know the setting, and account sync has
+    // to tell that apart from a church that chose Auto-detect.
+    this.storage.setItem(KEYS.roomLanguages, JSON.stringify(normalizeRoomLanguages(codes)));
   }
 
   /// Input gate floor in dBFS: capture below this level is silenced before it

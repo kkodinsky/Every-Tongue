@@ -2016,6 +2016,57 @@ describe("SettingsScreen room languages", () => {
     expect(adder().selectedOptions[0]?.textContent).toBe("Auto-detect");
   });
 
+  // Typing on a closed select fires change at the first matching letter.
+  it("holds a typed pick until Enter or leaving the field", () => {
+    const { root, store, screen } = mount();
+    const adder = () => field(root).querySelector<HTMLSelectElement>(":scope > select")!;
+    const type = (key: string, value: string) => {
+      adder().dispatchEvent(new KeyboardEvent("keydown", { key }));
+      adder().value = value;
+      adder().dispatchEvent(new Event("change"));
+      screen.update(); // a level tick or status change must not drop the pick
+    };
+    type("e", "en");
+    type("s", "es");
+    type("t", "et");
+    expect(store.settings.roomLanguages).toEqual([]);
+    expect(adder().value).toBe("et");
+    adder().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    screen.update();
+    expect(store.settings.roomLanguages).toEqual(["et"]);
+
+    type("r", "ru");
+    adder().dispatchEvent(new Event("blur"));
+    screen.update();
+    expect(store.settings.roomLanguages).toEqual(["et", "ru"]);
+
+    type("f", "fi");
+    screen.unmount();
+    expect(store.settings.roomLanguages).toEqual(["et", "ru", "fi"]);
+  });
+
+  it("keeps focus in the field when the control that had it goes away", () => {
+    const { root, store, screen } = mount();
+    store.settings.roomLanguages = ["et", "ru"];
+    screen.update();
+    const selects = () => [...field(root).querySelectorAll<HTMLSelectElement>(".room-lang-row select")];
+    const adder = field(root).querySelector<HTMLSelectElement>(":scope > select")!;
+    adder.focus();
+    adder.value = "fi";
+    adder.dispatchEvent(new Event("change"));
+    screen.update();
+    expect(document.activeElement).toBe(selects()[2]);
+    const remove = (i: number) => {
+      field(root).querySelectorAll<HTMLButtonElement>(".room-lang-row button")[i]!.click();
+      screen.update();
+    };
+    remove(2);
+    expect(document.activeElement).toBe(selects()[1]);
+    remove(0);
+    remove(0);
+    expect(document.activeElement).toBe(adder);
+  });
+
   it("preserves unknown synced codes as disabled options without rewriting storage", () => {
     const { root, store, screen } = mount();
     store.settings.storage.setItem("roomLanguages", JSON.stringify(["xx", "et"]));
