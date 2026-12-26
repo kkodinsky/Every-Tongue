@@ -2,7 +2,13 @@ import { channelOptions, resolveDevice, type AudioDeviceInfo } from "../../chann
 import { joinHost, LISTEN_PATH, pairingBase, qrElement } from "../../lib/joinQr";
 import { pairingUrl } from "../../lib/remoteAuth";
 import { DBFS_FLOOR, faderLabel, HOUSE_TRIM_DB } from "../../lib/audioMath";
-import { defaultGeminiLiveModel, GEMINI_TARGETS, isGeminiTarget } from "../../lib/geminiLive";
+import {
+  defaultGeminiLiveModel,
+  GEMINI_TARGETS,
+  geminiTargetName,
+  isGeminiTarget,
+  MAX_ROOM_LANGUAGES,
+} from "../../lib/geminiLive";
 import { GEMINI_LIVE_MODELS } from "../../lib/geminiModels";
 import { checkGlossaryFile, formatGlossarySize, GLOSSARY_ACCEPT } from "../../lib/glossaryFile";
 import { outputChannelOptions } from "../../lib/outputChannels";
@@ -115,6 +121,11 @@ export class SettingsScreen implements Screen {
   private addFeedButton!: HTMLButtonElement;
   private feedBudgetHint!: HTMLElement;
   private feedBudgetWarn!: HTMLElement;
+  /// MAX_ROOM_LANGUAGES slots, built once: the listed languages, then one empty
+  /// slot to add the next. Nothing is rebuilt when the list changes, so typing
+  /// (a closed select changes on every letter: "e" is English on the way to
+  /// "est") corrects the same slot, and focus stays where it was.
+  private roomLangSlots: { row: HTMLElement; select: HTMLSelectElement; remove: HTMLButtonElement }[] = [];
   private volumeInput!: HTMLInputElement;
   private volumeReadout!: HTMLElement;
   private volumeHeld: () => boolean = () => false;
@@ -747,11 +758,27 @@ export class SettingsScreen implements Screen {
         columns.map((c) => el("div", { class: "settings-col" }, c)),
       );
 
+    this.roomLangSlots = Array.from({ length: MAX_ROOM_LANGUAGES }, (_, i) => this.buildRoomLangSlot(i));
+    const roomLanguagesField = el("div", { class: "field" }, [
+      el("label", {}, ["Room languages (optional)"]),
+      el("div", { class: "room-lang-list" }, this.roomLangSlots.map((slot) => slot.row)),
+      el("div", { class: "hint" }, [
+        "Languages usually spoken on stage. Helps auto-detect; guest speakers still translate. Next Go Live.",
+      ]),
+      more([
+        "Leave on Auto-detect if speakers could be in any language. Listing 1–3 languages " +
+          "usually spoken in the room sends a soft hint at the start of every session — " +
+          "especially helpful for smaller languages like Estonian — without blocking a " +
+          "speaker in another language.",
+      ]),
+    ]);
+
     const languages = section(1, "What listeners hear, and where each feed goes. Next Go Live.", [
       this.feedsSection,
       cols(
         [glossaryField],
         [
+          roomLanguagesField,
           el("div", { class: "field" }, [
             el("label", {}, ["Caption lines on screen"]),
             this.lineCountInput,
@@ -1322,6 +1349,7 @@ export class SettingsScreen implements Screen {
     this.modelSelect.disabled = active;
 
     this.updateFeeds(active);
+    this.updateRoomLanguages(active);
     this.updatePhonesChoose();
 
     // The Audio card is always visible so the operator can always retry; the
@@ -1467,6 +1495,71 @@ export class SettingsScreen implements Screen {
             "a second console on another laptop is the safer way to add more."
           : "";
     this.feedBudgetWarn.style.display = this.feedBudgetWarn.textContent ? "" : "none";
+  }
+
+  /// One spoken-language hint slot: its picker, and Remove once it is filled.
+  private buildRoomLangSlot(index: number): {
+    row: HTMLElement;
+    select: HTMLSelectElement;
+    remove: HTMLButtonElement;
+  } {
+    const select = el("select", {
+      onchange: (e) => this.pickRoomLang(index, (e.target as HTMLSelectElement).value),
+    });
+    const remove = el(
+      "button",
+      { class: "subtle", onclick: () => this.removeRoomLang(index) },
+      ["Remove"],
+    );
+    return { row: el("div", { class: "room-lang-row" }, [select, remove]), select, remove };
+  }
+
+  private pickRoomLang(index: number, code: string): void {
+    const langs = this.store.settings.roomLanguages;
+    if (!code || index > langs.length) return;
+    langs[index] = code; // one past the end adds
+    this.store.settings.roomLanguages = langs;
+    this.store.emit();
+  }
+
+  private removeRoomLang(index: number): void {
+    const langs = this.store.settings.roomLanguages;
+    langs.splice(index, 1);
+    this.store.settings.roomLanguages = langs;
+    this.store.emit();
+    // The last Remove button hides, so focus goes to the slot's picker, which
+    // now holds the next language or the empty slot.
+    this.roomLangSlots[index]?.select.focus();
+  }
+
+  /// Optional 0–3 spoken-language hints.
+  private updateRoomLanguages(active: boolean): void {
+    const langs = this.store.settings.roomLanguages;
+    this.roomLangSlots.forEach(({ row, select, remove }, i) => {
+      const code = langs[i] ?? "";
+      row.style.display = i <= langs.length ? "" : "none";
+      const taken = new Set(langs.filter((_, j) => j !== i));
+      this.fillOptions(select, [
+        ...(code ? [] : [{ value: "", label: langs.length === 0 ? "Auto-detect" : "Add another language…" }]),
+        ...GEMINI_TARGETS.map((t) => ({
+          value: t.code,
+          label: taken.has(t.code) ? `${t.name} — already listed` : t.name,
+          ...(taken.has(t.code) ? { disabled: true } : {}),
+        })),
+        ...(code && !isGeminiTarget(code)
+          ? [{ value: code, label: `${code} — not available in this build`, disabled: true }]
+          : []),
+      ]);
+      select.value = code;
+      select.disabled = active;
+      select.setAttribute(
+        "aria-label",
+        code ? `Room language ${i + 1}` : i === 0 ? "Room languages" : "Add another room language",
+      );
+      remove.style.display = code ? "" : "none";
+      remove.disabled = active;
+      remove.setAttribute("aria-label", `Remove ${isGeminiTarget(code) ? geminiTargetName(code) : code}`);
+    });
   }
 
   /// The phones switch's short line: what turning it on costs while it is

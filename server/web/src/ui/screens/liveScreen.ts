@@ -1,5 +1,5 @@
 import { resolveDevice } from "../../channel/audioDevices";
-import { geminiTargetName } from "../../lib/geminiLive";
+import { geminiTargetName, isGeminiTarget } from "../../lib/geminiLive";
 import { TRACE_SECONDS } from "../../lib/activityTrace";
 import { feedViews, spokenAge, tallyFor, type SessionHealth } from "../../lib/consoleView";
 import { joinBase, joinHost, joinUrl, LISTEN_PATH, qrElement } from "../../lib/joinQr";
@@ -1043,10 +1043,11 @@ export class LiveScreen implements Screen {
     host.replaceChildren(...bars);
   }
 
-  /// Every remaining engine detects the speaker's language itself; none of
-  /// them accepts being told what it is.
+  /// Auto-detected unless the operator configured optional room-language hints.
   private sourceLabel(): string {
-    return "auto-detected";
+    const known = this.store.activeRoomLanguages.filter(isGeminiTarget);
+    if (known.length === 0) return "auto-detected";
+    return `${known.map(geminiTargetName).join(" + ")} (hint)`;
   }
 
   /// What the listeners get: every listed feed ("English + Russian"), or a

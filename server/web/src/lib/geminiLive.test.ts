@@ -10,9 +10,11 @@ import {
   geminiTokenWsUrl,
   geminiWsUrl,
   MAX_RECONNECT_ATTEMPTS,
+  MAX_ROOM_LANGUAGES,
   parseGeminiMessage,
   pcm16Base64ToFloat,
   planReconnect,
+  roomLanguagesInstruction,
 } from "./geminiLive";
 import { resolveGeminiLiveModel } from "./geminiModels";
 
@@ -109,6 +111,65 @@ describe("buildGeminiSetup", () => {
     expect(contextWindowCompression).toBeDefined();
     expect(rest).toEqual(baseline.setup);
   });
+
+  it("injects room-language hints inside systemInstruction without adding extra setup fields", () => {
+    const baseline = buildGeminiSetup("en") as { setup: Record<string, unknown> };
+    const hinted = buildGeminiSetup("en", undefined, null, {
+      roomLanguages: ["et", "ru"],
+    }) as { setup: Record<string, unknown> & { systemInstruction: { parts: { text: string }[] } } };
+    expect(hinted.setup.systemInstruction).toEqual({
+      parts: [{ text: "Speakers usually speak Estonian or Russian, though another language may occasionally be spoken." }],
+    });
+    const { systemInstruction, ...rest } = hinted.setup;
+    expect(systemInstruction).toBeDefined();
+    expect(rest).toEqual(baseline.setup);
+
+    for (const roomLanguages of [[], ["xx"], ["", "  "]]) {
+      const setup = buildGeminiSetup("en", undefined, null, { roomLanguages }) as {
+        setup: Record<string, unknown>;
+      };
+      expect(setup.setup).not.toHaveProperty("systemInstruction");
+    }
+
+    const lifted = buildGeminiSetup("en", undefined, "gloss", {
+      liftSessionCap: true,
+      roomLanguages: ["et"],
+    }) as { setup: Record<string, unknown> };
+    const unlifted = buildGeminiSetup("en", undefined, "gloss", {
+      roomLanguages: ["et"],
+    }) as { setup: Record<string, unknown> };
+    const { contextWindowCompression, ...liftedRest } = lifted.setup;
+    expect(contextWindowCompression).toBeDefined();
+    expect(liftedRest).toEqual(unlifted.setup);
+  });
+});
+
+describe("roomLanguagesInstruction", () => {
+  it("returns null when empty, nullish, or containing only unknown codes", () => {
+    expect(roomLanguagesInstruction(null)).toBeNull();
+    expect(roomLanguagesInstruction(undefined)).toBeNull();
+    expect(roomLanguagesInstruction([])).toBeNull();
+    expect(roomLanguagesInstruction(["xx", "", "  "])).toBeNull();
+  });
+
+  it("formats one, two, and three languages naturally and without event-specific words", () => {
+    expect(roomLanguagesInstruction(["et"])).toBe(
+      "Speakers usually speak Estonian, though another language may occasionally be spoken.",
+    );
+    expect(roomLanguagesInstruction(["et", "ru"])).toBe(
+      "Speakers usually speak Estonian or Russian, though another language may occasionally be spoken.",
+    );
+    expect(roomLanguagesInstruction(["et", "ru", "en"])).toBe(
+      "Speakers usually speak Estonian, Russian, or English, though another language may occasionally be spoken.",
+    );
+  });
+
+  it("dedupes, trims, skips unknown codes, and caps at MAX_ROOM_LANGUAGES", () => {
+    expect(MAX_ROOM_LANGUAGES).toBe(3);
+    expect(roomLanguagesInstruction([" et ", "xx", "et", "ru", "en", "de"])).toBe(
+      "Speakers usually speak Estonian, Russian, or English, though another language may occasionally be spoken.",
+    );
+  });
 });
 
 describe("composeSystemInstruction", () => {
@@ -118,9 +179,19 @@ describe("composeSystemInstruction", () => {
     );
   });
 
-  it("is null without a glossary, so the baseline setup carries no instruction", () => {
+  it("sends the room-language hint alone, or prepends it ahead of the glossary", () => {
+    expect(composeSystemInstruction(null, ["et", "ru"])).toBe(
+      "Speakers usually speak Estonian or Russian, though another language may occasionally be spoken.",
+    );
+    expect(composeSystemInstruction("  'grace' → 'arm'  ", ["et"])).toBe(
+      "Speakers usually speak Estonian, though another language may occasionally be spoken.\n\n'grace' → 'arm'",
+    );
+  });
+
+  it("is null without a glossary or known room languages, so the baseline setup carries no instruction", () => {
     for (const glossary of [null, "", "   "]) {
       expect(composeSystemInstruction(glossary)).toBeNull();
+      expect(composeSystemInstruction(glossary, ["xx"])).toBeNull();
     }
   });
 });

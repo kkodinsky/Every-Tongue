@@ -608,6 +608,79 @@ describe("two laptops on one church", () => {
   });
 });
 
+/// A console opened before Room languages shipped rewrites the whole row
+/// without them. That is not the church choosing Auto-detect.
+describe("room languages and a console on an older build", () => {
+  const open = async (config: Record<string, string>) => {
+    const db = new Db();
+    db.rows("console_config").push({ church_id: "c1", config, updated_at: db.stamp() });
+    const store = storage();
+    store.setItem("roomLanguages", '["fi"]'); // whatever was on this laptop before
+    const fake = fakeClient(db);
+    const account = new Account({ storage: store, client: fake.client as never });
+    await account.init();
+    fake.fire("SIGNED_IN", "a@church.org");
+    await settle();
+    const rowNow = () => db.rows("console_config")[0]!;
+    const otherLaptopWrites = async (next: Record<string, string>) => {
+      rowNow()["config"] = next;
+      rowNow()["updated_at"] = db.stamp();
+      fake.fire("TOKEN_REFRESHED", "a@church.org");
+      await settle();
+      await settle();
+    };
+    return { db, fake, store, account, rowNow, otherLaptopWrites };
+  };
+
+  it("keeps them, and puts them back in the row", async () => {
+    const { store, account, rowNow, otherLaptopWrites } = await open({ roomLanguages: '["et","ru"]' });
+    expect(store.getItem("roomLanguages")).toBe('["et","ru"]');
+    await otherLaptopWrites({ captionLineCount: "8" });
+    expect(store.getItem("roomLanguages")).toBe('["et","ru"]');
+    await flushSync(account);
+    expect(rowNow()["config"]).toEqual({ captionLineCount: "8", roomLanguages: '["et","ru"]' });
+  });
+
+  it("keeps them when the row was rewritten while this laptop was closed", async () => {
+    const { db, store, rowNow } = await open({ roomLanguages: '["et"]' });
+    rowNow()["config"] = { captionLineCount: "8" };
+    rowNow()["updated_at"] = db.stamp();
+    const signedIn = { auth: { getSession: async () => ({ data: { session: sessionFor("a@church.org") } }) } };
+    // Opened twice, the first time closed again before its write lands.
+    await new Account({ storage: store, client: fakeClient(db, signedIn).client as never }).init();
+    const reopened = new Account({ storage: store, client: fakeClient(db, signedIn).client as never });
+    await reopened.init();
+    expect(store.getItem("roomLanguages")).toBe('["et"]');
+    await flushSync(reopened);
+    expect((rowNow()["config"] as Record<string, string>)["roomLanguages"]).toBe('["et"]');
+  });
+
+  it("never carries them into another organization's row", async () => {
+    const { db, fake, store, account } = await open({ roomLanguages: '["et"]' });
+    db.tables.set("memberships", [{ church_id: "c2", churches: { id: "c2", name: "Other" } }]);
+    db.tables.set("console_config", [
+      { church_id: "c2", config: { captionLineCount: "8" }, updated_at: db.stamp() },
+    ]);
+    fake.fire("SIGNED_IN", "b@other.org");
+    await settle();
+    await settle();
+    expect(store.getItem("roomLanguages")).toBeNull();
+    await flushSync(account);
+    expect(db.rows("console_config")[0]!["config"]).toEqual({ captionLineCount: "8" });
+  });
+
+  it("still follows another laptop that cleared them", async () => {
+    const { store, otherLaptopWrites } = await open({ roomLanguages: '["et","ru"]' });
+    await otherLaptopWrites({ roomLanguages: "[]" });
+    expect(store.getItem("roomLanguages")).toBe("[]");
+  });
+
+  it("does not carry a laptop's leftovers into a church that has none", async () => {
+    const { store } = await open({ captionLineCount: "8" });
+    expect(store.getItem("roomLanguages")).toBeNull();
+  });
+});
+
 /// The church wifi left the printed sheet on 2026-12-11. A row still carrying
 /// it from an older build must not bring it back into a browser, and this
 /// build's next write leaves it out.

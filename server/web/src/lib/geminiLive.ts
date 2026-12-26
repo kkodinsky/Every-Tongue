@@ -175,17 +175,56 @@ export function isGeminiTarget(code: string): boolean {
   return GEMINI_TARGETS.some((l) => l.code === code);
 }
 
-/// The session's systemInstruction: the operator's glossary, or null when
-/// there is none, so the baseline setup stays the exact field-verified shape.
+/// Maximum number of spoken-language hints an operator can list for a room.
+export const MAX_ROOM_LANGUAGES = 3;
+
+/// Soft spoken-language prior for the session's systemInstruction, or null when
+/// no known languages are listed. Kept event-neutral (conferences, corporate
+/// events, and churches share this console) and non-blocking so a guest speaker
+/// in another language still translates.
+export function roomLanguagesInstruction(
+  roomLanguages: readonly string[] | null | undefined,
+): string | null {
+  if (!roomLanguages || roomLanguages.length === 0) return null;
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const raw of roomLanguages) {
+    const code = raw.trim();
+    if (!code || seen.has(code) || !isGeminiTarget(code)) continue;
+    seen.add(code);
+    names.push(geminiTargetName(code));
+    if (names.length >= MAX_ROOM_LANGUAGES) break;
+  }
+  if (names.length === 0) return null;
+  const list =
+    names.length === 1
+      ? names[0]!
+      : names.length === 2
+        ? `${names[0]!} or ${names[1]!}`
+        : `${names.slice(0, -1).join(", ")}, or ${names.at(-1)!}`;
+  return `Speakers usually speak ${list}, though another language may occasionally be spoken.`;
+}
+
+/// The session's systemInstruction: an optional room-language hint, the
+/// operator's glossary, or both — or null when neither is set, so the baseline
+/// setup stays the exact field-verified shape.
+///
+/// The hint goes FIRST so a one-sentence source-language prior sits at the top
+/// rather than buried beneath a long terminology table.
 ///
 /// There used to be a second part, a prose note asking the model to skip what
 /// a human interpreter in the room had already said, behind a Settings switch.
 /// It was retired 2026-12-11 (Kyler's decision): the console cannot tell
 /// whether the model obeyed it, and proper echo protection is planned instead.
 /// `echoTargetLanguage: false` still asks for the same thing as a flag.
-export function composeSystemInstruction(glossary: string | null): string | null {
+export function composeSystemInstruction(
+  glossary: string | null,
+  roomLanguages: readonly string[] = [],
+): string | null {
+  const hint = roomLanguagesInstruction(roomLanguages);
   const text = glossary?.trim() ?? "";
-  return text === "" ? null : text;
+  const parts = [hint, text === "" ? null : text].filter((p): p is string => p !== null);
+  return parts.length === 0 ? null : parts.join("\n\n");
 }
 
 /// The session setup message. `echoTargetLanguage: false` asks the model to
@@ -193,8 +232,9 @@ export function composeSystemInstruction(glossary: string | null): string | null
 /// in-room interpreter case). Unreliable in preview — kept on anyway because
 /// it is the behavior we want the day it works.
 ///
-/// `glossary` becomes a systemInstruction — operator-authored terminology
-/// guidance (religious register, scripture-reference handling). Probed
+/// `glossary` (and optional `roomLanguages` hint) becomes a systemInstruction —
+/// operator-authored terminology guidance (religious register, scripture-reference
+/// handling) preceded by an optional soft spoken-language prior. Probed
 /// 2026-08-09: the live-translate preview ACCEPTS systemInstruction in setup
 /// (setupComplete arrives; unknown fields close 1007, so acceptance is
 /// meaningful). Sent only when non-empty so the baseline setup stays the
@@ -214,9 +254,12 @@ export function buildGeminiSetup(
   targetLanguageCode: string,
   model = GEMINI_LIVE_MODEL,
   glossary: string | null = null,
-  { liftSessionCap = false }: { liftSessionCap?: boolean } = {},
+  {
+    liftSessionCap = false,
+    roomLanguages = [],
+  }: { liftSessionCap?: boolean; roomLanguages?: readonly string[] } = {},
 ): object {
-  const instruction = composeSystemInstruction(glossary);
+  const instruction = composeSystemInstruction(glossary, roomLanguages);
   return {
     setup: {
       model,
