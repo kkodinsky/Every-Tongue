@@ -1929,6 +1929,167 @@ describe("SettingsScreen translation model", () => {
   });
 });
 
+describe("SettingsScreen room languages", () => {
+  let mounted: SettingsScreen[] = [];
+  const mount = (): { root: HTMLElement; store: AppStore; screen: SettingsScreen } => {
+    const settings = new Settings(fakeStorage());
+    settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
+    const channel = new FakeChannel();
+    const store = new AppStore({
+      signal: offlineSignal(),
+      settings,
+      audioElement: document.createElement("audio"),
+      createChannel: () => channel,
+    });
+    const screen = new SettingsScreen(store);
+    mounted.push(screen);
+    const root = document.createElement("div");
+    document.body.append(root);
+    screen.mount(root);
+    screen.update();
+    return { root, store, screen };
+  };
+
+  const field = (root: HTMLElement): HTMLElement => {
+    const label = [...root.querySelectorAll("label")].find(
+      (node) => node.textContent === "Room languages (optional)",
+    );
+    const wrap = label?.closest(".field");
+    if (!wrap) throw new Error("room languages field missing");
+    return wrap as HTMLElement;
+  };
+
+  afterEach(() => {
+    for (const screen of mounted) screen.unmount();
+    mounted = [];
+    document.body.replaceChildren();
+  });
+
+  const shown = (root: HTMLElement) =>
+    [...field(root).querySelectorAll<HTMLElement>(".room-lang-row")].filter((r) => r.style.display !== "none");
+  const picker = (root: HTMLElement, i: number) => shown(root)[i]!.querySelector("select")!;
+  const pick = (root: HTMLElement, screen: SettingsScreen, i: number, code: string) => {
+    picker(root, i).value = code;
+    picker(root, i).dispatchEvent(new Event("change"));
+    screen.update();
+  };
+  const remove = (root: HTMLElement, screen: SettingsScreen, i: number) => {
+    shown(root)[i]!.querySelector("button")!.click();
+    screen.update();
+  };
+
+  it("starts on Auto-detect, adds up to three languages, edits, and removes them cleanly", () => {
+    const { root, store, screen } = mount();
+    expect(shown(root)).toHaveLength(1);
+    expect(picker(root, 0).selectedOptions[0]?.textContent).toBe("Auto-detect");
+    expect(shown(root)[0]!.querySelector("button")!.style.display).toBe("none");
+
+    pick(root, screen, 0, "et");
+    expect(store.settings.roomLanguages).toEqual(["et"]);
+    expect(shown(root)).toHaveLength(2);
+    expect(picker(root, 1).selectedOptions[0]?.textContent).toBe("Add another language…");
+    expect([...picker(root, 1).options].find((o) => o.value === "et")?.disabled).toBe(true);
+
+    pick(root, screen, 1, "ru");
+    expect([...picker(root, 0).options].find((o) => o.value === "ru")?.disabled).toBe(true);
+    pick(root, screen, 2, "en");
+    expect(store.settings.roomLanguages).toEqual(["et", "ru", "en"]);
+    expect(shown(root)).toHaveLength(3);
+    pick(root, screen, 2, "de");
+    expect(store.settings.roomLanguages).toEqual(["et", "ru", "de"]);
+
+    remove(root, screen, 0);
+    expect(store.settings.roomLanguages).toEqual(["ru", "de"]);
+    expect(picker(root, 2).value).toBe("");
+    remove(root, screen, 0);
+    remove(root, screen, 0);
+    expect(store.settings.roomLanguages).toEqual([]);
+    expect(shown(root)).toHaveLength(1);
+    expect(picker(root, 0).selectedOptions[0]?.textContent).toBe("Auto-detect");
+  });
+
+  // Typing on a closed select fires change at the first matching letter.
+  it("corrects one slot while a language is typed, instead of adding each match", () => {
+    const { root, store, screen } = mount();
+    const typed = picker(root, 0);
+    typed.focus();
+    for (const code of ["en", "es", "et"]) pick(root, screen, 0, code);
+    expect(store.settings.roomLanguages).toEqual(["et"]);
+    expect(document.activeElement).toBe(typed);
+  });
+
+  it("keeps focus in the field through adding the last language and removing", () => {
+    const { root, store, screen } = mount();
+    store.settings.roomLanguages = ["et", "ru"];
+    screen.update();
+    const third = picker(root, 2);
+    third.focus();
+    pick(root, screen, 2, "fi");
+    expect(document.activeElement).toBe(third);
+    remove(root, screen, 2);
+    expect(document.activeElement).toBe(third);
+    remove(root, screen, 0);
+    remove(root, screen, 0);
+    expect(document.activeElement).toBe(picker(root, 0));
+  });
+
+  it("preserves unknown synced codes as disabled options without rewriting storage", () => {
+    const { root, store, screen } = mount();
+    store.settings.storage.setItem("roomLanguages", JSON.stringify(["xx", "et"]));
+    screen.update();
+    const select = field(root).querySelectorAll<HTMLSelectElement>(".room-lang-row select")[0]!;
+    expect(select.value).toBe("xx");
+    expect([...select.options].find((o) => o.value === "xx")?.disabled).toBe(true);
+    expect([...select.options].find((o) => o.value === "xx")?.textContent).toBe(
+      "xx — not available in this build",
+    );
+    expect(JSON.parse(store.settings.storage.getItem("roomLanguages")!)).toEqual(["xx", "et"]);
+  });
+
+  it("disables controls while live and rebuilds rows cleanly after unmount", () => {
+    const { root, store, screen } = mount();
+    store.settings.roomLanguages = ["et"];
+    screen.update();
+    store.goLive();
+    screen.update();
+    const wrap = field(root);
+    expect(wrap.querySelector<HTMLSelectElement>(".room-lang-row select")!.disabled).toBe(true);
+    expect(wrap.querySelector<HTMLButtonElement>(".room-lang-row button")!.disabled).toBe(true);
+    expect(picker(root, 1).disabled).toBe(true);
+
+    screen.unmount();
+    screen.mount(root);
+    expect(shown(root)).toHaveLength(2);
+    expect(picker(root, 0).value).toBe("et");
+    store.stopLive();
+  });
+});
+
+describe("LiveScreen source readout with room languages", () => {
+  it("shows auto-detected by default, displays hints, and holds the snapshot while live", () => {
+    const host = document.createElement("div");
+    document.body.replaceChildren(host);
+    const { store } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    expect(host.querySelector(".route-summary")?.textContent).toContain("source auto-detected");
+
+    store.settings.roomLanguages = ["et", "ru"];
+    screen.update();
+    expect(host.querySelector(".route-summary")?.textContent).toContain("source Estonian + Russian (hint)");
+
+    store.goLive();
+    store.settings.roomLanguages = ["en"];
+    screen.update();
+    expect(host.querySelector(".band-facts")?.textContent).toContain("source Estonian + Russian (hint)");
+
+    store.stopLive();
+    screen.update();
+    expect(host.querySelector(".route-summary")?.textContent).toContain("source English (hint)");
+    screen.unmount();
+  });
+});
+
 // Regrouped 2026-12-11 by the job an operator comes to do, with the long
 // explanations folded behind "More". The facts a church may have promised
 // someone — where audio goes, who is billed, where the key lives — stay in

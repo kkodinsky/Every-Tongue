@@ -246,6 +246,17 @@ describe("AppStore", () => {
     expect(store.feedFacts()[0]).toMatchObject({ language: "ru", route: "ch 2 mono" });
   });
 
+  it("snapshots room languages at goLive and resets them on stopLive", () => {
+    expect(store.activeRoomLanguages).toEqual([]);
+    store.settings.roomLanguages = ["et", "ru"];
+    expect(store.activeRoomLanguages).toEqual(["et", "ru"]);
+    store.goLive();
+    store.settings.roomLanguages = ["en"];
+    expect(store.activeRoomLanguages).toEqual(["et", "ru"]);
+    store.stopLive();
+    expect(store.activeRoomLanguages).toEqual(["en"]);
+  });
+
   it("stopLive stops the channel and clears it", () => {
     store.goLive();
     store.stopLive();

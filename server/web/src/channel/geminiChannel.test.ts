@@ -738,4 +738,65 @@ describe("GeminiChannel setup model", () => {
     );
     expect(await setupModel(() => "models/not-a-live-model")).toBe("models/gemini-4-live-translate");
   });
+
+  it("sends room-language hints inside setup systemInstruction and logs them at goLive", async () => {
+    const setupMessage = async (opts: { glossary?: string | null; roomLanguages?: readonly string[] }) => {
+      const ch = new GeminiChannel({
+        targetLanguage: "ru",
+        apiKey: () => "AIzaTest",
+        ...opts,
+        inputDeviceId: null,
+        inputChannel: null,
+        inputChannelCount: 1,
+        outputDeviceId: null,
+      });
+      await ch.start().catch(() => {});
+      ch.stop();
+      const sent = FakeSocket.made.at(-1)?.sent[0];
+      expect(sent).toBeTruthy();
+      return (JSON.parse(sent!) as {
+        setup: { systemInstruction?: { parts: { text: string }[] } };
+      }).setup;
+    };
+
+    expect((await setupMessage({})).systemInstruction).toBeUndefined();
+    expect((await setupMessage({ roomLanguages: ["et", "ru"] })).systemInstruction).toEqual({
+      parts: [{ text: "Speakers usually speak Estonian or Russian, though another language may occasionally be spoken." }],
+    });
+    expect(
+      (await setupMessage({ glossary: "'grace' → 'arm'", roomLanguages: ["et"] })).systemInstruction,
+    ).toEqual({
+      parts: [
+        {
+          text: "Speakers usually speak Estonian, though another language may occasionally be spoken.\n\n'grace' → 'arm'",
+        },
+      ],
+    });
+
+    const diags: string[] = [];
+    const hinted = new GeminiChannel({
+      targetLanguage: "ru",
+      apiKey: () => "AIzaTest",
+      roomLanguages: ["et", "ru"],
+      inputDeviceId: null,
+      inputChannel: null,
+      inputChannelCount: 1,
+      outputDeviceId: null,
+      onDiag: (msg) => diags.push(msg),
+    });
+    (hinted as unknown as { goLive(): void }).goLive();
+    expect(diags.at(-1)).toContain("live: hint(et,ru)→ru ");
+
+    const auto = new GeminiChannel({
+      targetLanguage: "ru",
+      apiKey: () => "AIzaTest",
+      inputDeviceId: null,
+      inputChannel: null,
+      inputChannelCount: 1,
+      outputDeviceId: null,
+      onDiag: (msg) => diags.push(msg),
+    });
+    (auto as unknown as { goLive(): void }).goLive();
+    expect(diags.at(-1)).toContain("live: auto→ru ");
+  });
 });

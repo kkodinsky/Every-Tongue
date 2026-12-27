@@ -226,6 +226,23 @@ body {
   margin: 0 0 8px;
 }
 
+.room-lang-list {
+  display: grid;
+  gap: 8px;
+}
+
+.room-lang-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.room-lang-row select {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+
 /* Settings' own reading sizes. Hints are read, so they clear 4.5:1 at a size that can be read from the desk. Three sizes
    carry the prose: 14 for a section's line, 13 for labels and hints, 12 for
    the More switch and captions. */

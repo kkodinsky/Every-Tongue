@@ -25,6 +25,8 @@ import {
   changedKeys,
   configsEqual,
   confirmedConfig,
+  noteRoomLanguages,
+  roomLanguagesDropped,
   snapshotConfig,
   type ConsoleConfig,
 } from "./consoleConfig";
@@ -561,7 +563,7 @@ export class Account {
     this.seenAt = typeof row?.updated_at === "string" ? row.updated_at : null;
     const remote = row?.config as ConsoleConfig | undefined;
     if (remote && Object.keys(remote).length > 0) {
-      this.takeRemote(remote);
+      this.takeRemote(church.id, remote);
     } else {
       // Nothing upstream yet: this browser seeds it — and seeds it NOW, not on
       // its next edit. While the row is empty, nothing here counts as pending
@@ -584,12 +586,20 @@ export class Account {
   /// this one's both survive. On a first sign-in there is no confirmed write,
   /// so nothing is pending and the church's setup replaces the browser's — the
   /// contract that makes a new volunteer's machine the desk as it was left.
-  private takeRemote(remote: ConsoleConfig): void {
+  private takeRemote(churchId: string, remote: ConsoleConfig): void {
     const local = snapshotConfig(this.storage);
     const pending = this.pushed ? changedKeys(this.pushed, local) : [];
+    // An older build's write is not an edit to a setting it cannot see: keep
+    // ours, and send it back up.
+    if (roomLanguagesDropped(this.storage, churchId, remote) && !pending.includes("roomLanguages")) {
+      pending.push("roomLanguages");
+    }
     applyConfig(this.storage, remote);
     // What the ROW says, read through this build's list of synced keys.
     this.pushed = confirmedConfig(remote);
+    // A dropped value stays recorded as this church's until it is back in the
+    // row, so closing the laptop before the write lands does not lose it.
+    if (!pending.includes("roomLanguages")) noteRoomLanguages(this.storage, churchId, this.pushed);
     for (const key of pending) {
       const value = local[key];
       if (value === undefined) this.storage.removeItem(key);
@@ -656,6 +666,7 @@ export class Account {
     }
     if (landed !== null) {
       this.pushed = config;
+      noteRoomLanguages(this.storage, church.id, config);
       this.seenAt = landed;
       return;
     }

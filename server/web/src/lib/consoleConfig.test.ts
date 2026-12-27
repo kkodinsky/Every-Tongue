@@ -46,6 +46,18 @@ describe("what a church's config carries", () => {
     expect(snapshotConfig(storage).geminiLiveModel).toBe("models/gemini-4-live-translate");
   });
 
+  it("carries room languages and clears them when the organization has none", () => {
+    expect(SYNCED_KEYS).toContain("roomLanguages");
+    const storage = fakeStorage({ roomLanguages: '["et","ru"]' });
+    expect(snapshotConfig(storage).roomLanguages).toBe('["et","ru"]');
+
+    const target = fakeStorage({ roomLanguages: '["fi"]' });
+    applyConfig(target, { roomLanguages: '["et","ru"]' });
+    expect(target.getItem("roomLanguages")).toBe('["et","ru"]');
+    applyConfig(target, {});
+    expect(target.getItem("roomLanguages")).toBeNull();
+  });
+
   it("never carries a device id", () => {
     expect(SYNCED_KEYS).not.toContain("inputDeviceId");
     expect(SYNCED_KEYS).not.toContain("outputDeviceId");

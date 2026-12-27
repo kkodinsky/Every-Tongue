@@ -1184,6 +1184,7 @@ export class AppStore {
     }
 
     this.liveCaptionLines = this.settings.captionLineCount;
+    this.liveRoomLanguages = this.settings.roomLanguages;
     // Kept beside the channels, index for index: the tiles and the route table
     // name each running feed's output from here, never from the list in
     // Settings, which may have skipped a language this build cannot speak.
@@ -1758,6 +1759,7 @@ export class AppStore {
       ...(this.router ? { router: this.router, output: parseOutputSpec(slot.output) } : {}),
       label: geminiTargetName(slot.targetLanguage),
       glossary: this.settings.geminiGlossary,
+      roomLanguages: this.activeRoomLanguages,
       captionLines: this.settings.captionLineCount,
       model: () => this.settings.geminiLiveModel ?? defaultGeminiLiveModel(),
       onDiag: (message) => {
@@ -1805,6 +1807,7 @@ export class AppStore {
       onGate: (gate) => this.registerGate(gate),
       label: geminiTargetName(language),
       glossary: this.settings.geminiGlossary,
+      roomLanguages: this.activeRoomLanguages,
       captionLines: this.settings.captionLineCount,
       model: () => this.settings.geminiLiveModel ?? defaultGeminiLiveModel(),
       onDiag: (message) => {
@@ -1837,6 +1840,7 @@ export class AppStore {
     this.channels = [];
     this.liveFeeds = [];
     this.liveCaptionLines = null;
+    this.liveRoomLanguages = null;
     this.gates.clear(); // each channel closed its own gate in stop()
     this.router?.close();
     this.router = null;
@@ -1863,6 +1867,15 @@ export class AppStore {
   /// The count the running session's caption buffers were built with; null
   /// between sessions.
   private liveCaptionLines: number | null = null;
+  /// The spoken-language hints the running session started with; null between
+  /// sessions so Live and Settings reflect what is actually on air.
+  private liveRoomLanguages: string[] | null = null;
+
+  /// Spoken-language hints in force right now: snapshotted at Go Live while a
+  /// session runs, or the saved setting between sessions.
+  get activeRoomLanguages(): string[] {
+    return this.liveRoomLanguages ?? this.settings.roomLanguages;
+  }
 
   /// How many rows tall the captions well is: Settings' "Caption lines on
   /// screen", as it stood at Go Live while a session runs. The caption buffer

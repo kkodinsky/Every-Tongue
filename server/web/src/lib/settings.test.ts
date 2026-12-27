@@ -131,6 +131,35 @@ describe("Settings", () => {
     expect(new Settings(storage).geminiGlossaryName).toBeNull();
   });
 
+  it("defaults room languages to empty and round-trips up to three trimmed, unique codes", () => {
+    const storage = fakeStorage();
+    expect(new Settings(storage).roomLanguages).toEqual([]);
+    const settings = new Settings(storage);
+    settings.roomLanguages = [" et ", "", "et", "ru", "en", "de"];
+    expect(new Settings(storage).roomLanguages).toEqual(["et", "ru", "en"]);
+    expect(JSON.parse(storage.getItem("roomLanguages")!)).toEqual(["et", "ru", "en"]);
+    // Cleared is stored, so account sync can tell it from a build without it.
+    settings.roomLanguages = [];
+    expect(storage.getItem("roomLanguages")).toBe("[]");
+    expect(new Settings(storage).roomLanguages).toEqual([]);
+  });
+
+  it("preserves unknown room-language codes from newer builds and tolerates corrupt storage", () => {
+    const storage = fakeStorage();
+    storage.setItem("roomLanguages", JSON.stringify(["xx", "et"]));
+    const settings = new Settings(storage);
+    expect(settings.roomLanguages).toEqual(["xx", "et"]);
+    settings.roomLanguages = settings.roomLanguages;
+    expect(JSON.parse(storage.getItem("roomLanguages")!)).toEqual(["xx", "et"]);
+
+    storage.setItem("roomLanguages", "{not json");
+    expect(new Settings(storage).roomLanguages).toEqual([]);
+    storage.setItem("roomLanguages", JSON.stringify({ et: true }));
+    expect(new Settings(storage).roomLanguages).toEqual([]);
+    storage.setItem("roomLanguages", JSON.stringify([42, " ru ", "ru", "en", "de", "fr"]));
+    expect(new Settings(storage).roomLanguages).toEqual(["ru", "en", "de"]);
+  });
+
   it("has no saved translation model until one is chosen, so the deployment default applies", () => {
     const storage = fakeStorage();
     expect(new Settings(storage).geminiLiveModel).toBeNull();
