@@ -50,12 +50,19 @@ export interface TranscriptSession {
 /// Where transcripts are kept. An interface so the recorder can be tested
 /// without a browser database.
 export interface TranscriptDb {
-  putSession(session: TranscriptSession): Promise<void>;
-  /// Lines of a session that has been deleted are dropped, not resurrected.
-  addLine(line: TranscriptLine): Promise<void>;
+  /// Store lines and their session in one go. Every write carries the session,
+  /// so one that failed is made good by the next. False when the session has
+  /// been deleted, here or in another window: nothing is stored, and nothing
+  /// brings a deleted session back.
+  write(session: TranscriptSession, lines: TranscriptLine[]): Promise<boolean>;
+  /// `write` for a page that is closing: issued whole before it returns, with
+  /// no answer waited for. `session` only when it has never been stored.
+  writeLast(session: TranscriptSession | null, lines: TranscriptLine[]): void;
   sessions(): Promise<TranscriptSession[]>;
   lines(sessionId: string): Promise<TranscriptLine[]>;
   remove(sessionId: string): Promise<void>;
+  /// Forget everything that began before `beforeMs`.
+  sweep(beforeMs: number, keepId: string | null): Promise<void>;
 }
 
 /// The same number of days the event log keeps, so there is one answer to
@@ -74,16 +81,29 @@ interface OpenLine {
   lastAtMs: number;
 }
 
+/// The most lines held for a database that is refusing them: about an hour of
+/// one language, so a laptop with a full disk does not run out of memory too.
+const MAX_UNSAVED = 1_000;
+
 export class TranscriptRecorder {
   private session: TranscriptSession | null = null;
   private readonly open = new Map<string, OpenLine>();
   private seq = 0;
+  /// Finished lines not yet known to be on disk, the ones being written now
+  /// included.
+  private unsaved: TranscriptLine[] = [];
+  private changed = false;
+  private writing: Promise<void> | null = null;
   private wrote = false;
-  private failed = false;
-  /// Writes in order, so ending a session cannot overtake its last lines.
-  private queue: Promise<void> = Promise.resolve();
-  /// Said once per session: the first write that failed.
+  /// Sessions ended while a write was under way, each finished in turn.
+  private closing: Promise<void> = Promise.resolve();
+  /// The last write failed: what is said now is not on disk yet. The screen
+  /// says so rather than "saving".
+  failing = false;
+  /// One sentence for the event log, the first time a session's write fails
+  /// and when its transcript is deleted from under it.
   onProblem: ((message: string) => void) | null = null;
+  private complained = false;
 
   constructor(
     private readonly db: TranscriptDb,
@@ -96,22 +116,16 @@ export class TranscriptRecorder {
     return this.session?.id ?? null;
   }
 
+  /// Nothing is written until somebody speaks, so a session in which nobody
+  /// did leaves nothing behind.
   begin(id: string, churchId: string | null, languages: string[]): void {
     void this.end();
-    this.wrote = false;
-    this.failed = false;
     this.session = { id, churchId, startedAtMs: this.now(), endedAtMs: null, languages: [...new Set(languages)] };
-    this.save(this.session);
   }
 
   note(language: string, role: TranscriptRole, text: string, model: string): void {
     const session = this.session;
     if (!session || text.length === 0) return;
-    if (!session.languages.includes(language)) {
-      // A language a phone asked for mid-service.
-      session.languages.push(language);
-      this.save(session);
-    }
     const key = `${role}:${language}`;
     const atMs = this.now();
     let open = this.open.get(key);
@@ -121,6 +135,8 @@ export class TranscriptRecorder {
     }
     if (!open) {
       if (text.trim().length === 0) return;
+      // A language a phone asked for mid-service.
+      if (!session.languages.includes(language)) session.languages.push(language);
       open = {
         line: { id: this.newId(), sessionId: session.id, language, role, atMs, seq: this.seq++, model, text: "" },
         lastAtMs: atMs,
@@ -139,26 +155,57 @@ export class TranscriptRecorder {
     this.close(`said:${language}`);
   }
 
-  /// Write what is held without ending the session (the page may be going).
-  flush(): Promise<void> {
-    for (const key of [...this.open.keys()]) this.close(key);
-    return this.queue;
+  /// Finish the open lines and wait until they are on disk.
+  async flush(): Promise<void> {
+    this.closeAll();
+    await this.settled();
   }
 
-  /// End the session. One in which nobody spoke leaves nothing behind.
+  /// Everything asked for so far has been written, or has failed.
+  async settled(): Promise<void> {
+    await this.closing;
+    await this.writing;
+  }
+
+  /// The page is going away. Every line goes in one write that is issued now:
+  /// waiting for the write before it, or for any answer, is waiting for
+  /// something a closing page never gets. Lines already being written are sent
+  /// again, which stores them once.
+  release(): void {
+    if (!this.session) return;
+    // Held off, so that finishing the open lines does not start an ordinary
+    // write for this one to queue behind.
+    const { writing } = this;
+    this.writing ??= Promise.resolve();
+    this.closeAll();
+    this.writing = writing;
+    if (this.unsaved.length > 0) {
+      this.db.writeLast(this.wrote ? null : this.copy(this.session), [...this.unsaved]);
+    }
+  }
+
+  /// End the session.
   end(): Promise<void> {
     const session = this.session;
-    if (!session) return this.queue;
-    void this.flush();
+    if (!session) return this.closing;
+    this.closeAll();
+    const { unsaved, writing } = this;
+    const spoke = this.wrote || unsaved.length > 0;
+    session.endedAtMs = this.now();
     this.session = null;
-    if (this.wrote) this.save({ ...session, endedAtMs: this.now() });
-    else this.run(() => this.db.remove(session.id));
-    return this.queue;
+    this.unsaved = [];
+    this.writing = null;
+    this.wrote = this.changed = this.failing = this.complained = false;
+    if (spoke) {
+      this.closing = Promise.all([this.closing, writing])
+        .then(() => this.db.write(this.copy(session), unsaved))
+        .then(() => {}, (e: unknown) => this.complain(e));
+    }
+    return this.closing;
   }
 
-  private save(session: TranscriptSession): void {
-    const copy = { ...session, languages: [...session.languages] };
-    this.run(() => this.db.putSession(copy));
+  private closeAll(): void {
+    for (const key of [...this.open.keys()]) this.close(key);
   }
 
   private close(key: string): void {
@@ -167,16 +214,49 @@ export class TranscriptRecorder {
     this.open.delete(key);
     const line = { ...open.line, text: open.line.text.trim() };
     if (line.text.length === 0) return;
-    this.wrote = true;
-    this.run(() => this.db.addLine(line));
+    this.unsaved.push(line);
+    if (this.unsaved.length > MAX_UNSAVED) this.unsaved.shift();
+    this.changed = true;
+    this.writing ??= this.save();
   }
 
-  private run(write: () => Promise<void>): void {
-    this.queue = this.queue.then(write).catch((e: unknown) => {
-      if (this.failed) return;
-      this.failed = true;
-      this.onProblem?.(`transcript not fully saved on this laptop: ${e instanceof Error ? e.message : String(e)}`);
-    });
+  private copy(session: TranscriptSession): TranscriptSession {
+    return { ...session, languages: [...session.languages] };
+  }
+
+  /// Write until there is nothing new. A failure keeps its lines for the next
+  /// line to bring along.
+  private async save(): Promise<void> {
+    const session = this.session;
+    while (session && this.session === session && this.changed) {
+      this.changed = false;
+      const batch = [...this.unsaved];
+      try {
+        const kept = await this.db.write(this.copy(session), batch);
+        if (this.session !== session) return;
+        if (!kept) {
+          this.session = null;
+          this.open.clear();
+          this.unsaved = [];
+          this.onProblem?.("transcript deleted in another window; this session is no longer being saved");
+          break;
+        }
+        this.wrote = true;
+        this.failing = false;
+        const done = new Set(batch.map((line) => line.id));
+        this.unsaved = this.unsaved.filter((line) => !done.has(line.id));
+      } catch (e) {
+        if (this.session !== session) return;
+        this.failing = true;
+        if (!this.complained) this.complain(e);
+        this.complained = true;
+      }
+    }
+    this.writing = null;
+  }
+
+  private complain(e: unknown): void {
+    this.onProblem?.(`transcript not fully saved on this laptop: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
 
@@ -188,14 +268,8 @@ export async function savedTranscripts(
   nowMs: number,
   recordingId: string | null = null,
 ): Promise<TranscriptSession[]> {
-  const kept: TranscriptSession[] = [];
-  for (const session of await db.sessions()) {
-    if (session.id !== recordingId && nowMs - session.startedAtMs > TRANSCRIPT_DAYS * DAY_MS) {
-      await db.remove(session.id);
-    } else if (session.churchId === churchId) {
-      kept.push(session);
-    }
-  }
+  await db.sweep(nowMs - TRANSCRIPT_DAYS * DAY_MS, recordingId);
+  const kept = (await db.sessions()).filter((session) => session.churchId === churchId);
   return kept.sort((a, b) => b.startedAtMs - a.startedAtMs);
 }
 
@@ -248,8 +322,18 @@ export function transcriptText(session: TranscriptSession, lines: readonly Trans
   return `${out.join("\n")}\n`;
 }
 
+/// What stays of a deleted session until its 90 days are up: its id, so that a
+/// window still recording it cannot bring it back, and none of its words.
+interface DeletedSession {
+  id: string;
+  deleted: true;
+  startedAtMs: number;
+}
+type StoredSession = TranscriptSession | DeletedSession;
+
 /// The browser's own database, opened on first use.
 export class IndexedTranscripts implements TranscriptDb {
+  private db: IDBDatabase | null = null;
   private opening: Promise<IDBDatabase> | null = null;
 
   private open(): Promise<IDBDatabase> {
@@ -260,73 +344,138 @@ export class IndexedTranscripts implements TranscriptDb {
         request.result.createObjectStore("lines", { keyPath: "id" }).createIndex("sessionId", "sessionId");
       };
       request.onsuccess = () => {
+        const db = request.result;
         // A newer build in another tab must be able to upgrade.
-        request.result.onversionchange = () => {
-          request.result.close();
-          this.opening = null;
+        db.onversionchange = () => {
+          db.close();
+          this.forget();
         };
-        resolve(request.result);
+        // The browser closed it: site data cleared, or a disk fault.
+        db.onclose = () => this.forget();
+        this.db = db;
+        resolve(db);
       };
       request.onerror = () => reject(request.error ?? new Error("could not open the browser's storage"));
     }).catch((e: unknown) => {
-      this.opening = null; // the next write tries again
+      this.forget(); // the next call tries again
       throw e;
     });
     return this.opening;
   }
 
-  /// Runs `work` in one transaction and settles when it is on disk.
-  private async within<T>(
+  private forget(): void {
+    this.db = null;
+    this.opening = null;
+  }
+
+  /// Runs `work` in one transaction and settles when it is on disk. On a
+  /// connection that is already open the requests are issued before this
+  /// returns, which is what lets a closing page get its last lines in.
+  private within<T>(
     mode: IDBTransactionMode,
-    work: (sessions: IDBObjectStore, lines: IDBObjectStore) => IDBRequest<T> | null,
-  ): Promise<T | undefined> {
-    const db = await this.open();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(["sessions", "lines"], mode);
-      const request = work(tx.objectStore("sessions"), tx.objectStore("lines"));
-      tx.oncomplete = () => resolve(request?.result);
-      tx.onabort = () => reject(tx.error ?? new Error("the browser's storage refused the write"));
+    work: (sessions: IDBObjectStore, lines: IDBObjectStore) => () => T,
+  ): Promise<T> {
+    const run = (db: IDBDatabase): Promise<T> =>
+      new Promise((resolve, reject) => {
+        const tx = db.transaction(["sessions", "lines"], mode);
+        const result = work(tx.objectStore("sessions"), tx.objectStore("lines"));
+        tx.oncomplete = () => resolve(result());
+        tx.onabort = () => reject(tx.error ?? new Error("the browser's storage refused the write"));
+      });
+    if (!this.db) return this.open().then(run);
+    return run(this.db).catch((e: unknown) => {
+      // A connection that died without saying so: once more on a new one.
+      if (!(e instanceof DOMException) || e.name !== "InvalidStateError") throw e;
+      this.forget();
+      return this.open().then(run);
     });
   }
 
-  async putSession(session: TranscriptSession): Promise<void> {
-    await this.within("readwrite", (sessions) => {
-      sessions.put(session);
-      return null;
-    });
-  }
-
-  async addLine(line: TranscriptLine): Promise<void> {
-    await this.within("readwrite", (sessions, lines) => {
-      const held = sessions.getKey(line.sessionId);
+  write(session: TranscriptSession, added: TranscriptLine[]): Promise<boolean> {
+    return this.within("readwrite", (sessions, lines) => {
+      let kept = true;
+      // The lines first, without waiting for the answer below: see `within`.
+      for (const line of added) lines.put(line);
+      const held = sessions.get(session.id) as IDBRequest<StoredSession | undefined>;
       held.onsuccess = () => {
-        if (held.result !== undefined) lines.put(line);
+        if (held.result && "deleted" in held.result) {
+          kept = false;
+          for (const line of added) lines.delete(line.id);
+        } else {
+          sessions.put(session);
+        }
       };
-      return null;
+      return () => kept;
     });
   }
 
-  async sessions(): Promise<TranscriptSession[]> {
-    return (await this.within<TranscriptSession[]>("readonly", (sessions) => sessions.getAll())) ?? [];
+  writeLast(session: TranscriptSession | null, added: TranscriptLine[]): void {
+    try {
+      // No connection yet means no time to open one.
+      const tx = this.db?.transaction(["sessions", "lines"], "readwrite");
+      if (!tx) return;
+      if (session) tx.objectStore("sessions").put(session);
+      // Not checked against a deletion, which would take an answer; the sweep
+      // clears up after a session deleted at this very moment.
+      for (const line of added) tx.objectStore("lines").put(line);
+      tx.commit();
+    } catch {
+      /* the page is closing; there is nobody to tell */
+    }
   }
 
-  async lines(sessionId: string): Promise<TranscriptLine[]> {
-    return (
-      (await this.within<TranscriptLine[]>("readonly", (_sessions, lines) =>
-        lines.index("sessionId").getAll(sessionId),
-      )) ?? []
-    );
-  }
-
-  async remove(sessionId: string): Promise<void> {
-    await this.within("readwrite", (sessions, lines) => {
-      sessions.delete(sessionId);
-      const cursor = lines.index("sessionId").openCursor(sessionId);
-      cursor.onsuccess = () => {
-        cursor.result?.delete();
-        cursor.result?.continue();
-      };
-      return null;
+  sessions(): Promise<TranscriptSession[]> {
+    return this.within("readonly", (sessions) => {
+      const all = sessions.getAll() as IDBRequest<StoredSession[]>;
+      return () => all.result.filter((session): session is TranscriptSession => !("deleted" in session));
     });
   }
+
+  lines(sessionId: string): Promise<TranscriptLine[]> {
+    return this.within("readonly", (_sessions, lines) => {
+      const all = lines.index("sessionId").getAll(sessionId) as IDBRequest<TranscriptLine[]>;
+      return () => all.result;
+    });
+  }
+
+  remove(sessionId: string): Promise<void> {
+    return this.within("readwrite", (sessions, lines) => {
+      const held = sessions.get(sessionId) as IDBRequest<StoredSession | undefined>;
+      held.onsuccess = () => {
+        const mark: DeletedSession = {
+          id: sessionId,
+          deleted: true,
+          startedAtMs: held.result?.startedAtMs ?? Date.now(),
+        };
+        sessions.put(mark);
+      };
+      deleteLines(lines, sessionId);
+      return () => undefined;
+    });
+  }
+
+  sweep(beforeMs: number, keepId: string | null): Promise<void> {
+    return this.within("readwrite", (sessions, lines) => {
+      const all = sessions.getAll() as IDBRequest<StoredSession[]>;
+      all.onsuccess = () => {
+        for (const session of all.result) {
+          if (session.id === keepId) continue;
+          const old = session.startedAtMs < beforeMs;
+          if (old) sessions.delete(session.id);
+          // A deleted session's too: a window closing as it was deleted may
+          // have left a last line behind.
+          if (old || "deleted" in session) deleteLines(lines, session.id);
+        }
+      };
+      return () => undefined;
+    });
+  }
+}
+
+function deleteLines(lines: IDBObjectStore, sessionId: string): void {
+  const cursor = lines.index("sessionId").openCursor(sessionId);
+  cursor.onsuccess = () => {
+    cursor.result?.delete();
+    cursor.result?.continue();
+  };
 }

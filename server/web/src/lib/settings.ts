@@ -526,15 +526,18 @@ export class Settings {
     else this.storage.removeItem(KEYS.tourSeen);
   }
 
-  /// Keep a transcript of each session on THIS laptop (lib/transcripts.ts).
-  /// Off unless chosen here. Not synced: it is a decision about what sits on
-  /// one machine's disk, and a second laptop must not start keeping people's
-  /// words because the first one does.
-  get saveTranscripts(): boolean {
-    return this.storage.getItem(KEYS.saveTranscripts) === "1";
+  /// Whether `churchId` keeps a transcript of its sessions on THIS laptop
+  /// (lib/transcripts.ts); null is a console without accounts. Off unless that
+  /// organization chose it: a laptop is shared, and one organization's choice
+  /// must not write down another's words. Not synced either, because it is a
+  /// decision about what sits on one machine's disk.
+  savesTranscripts(churchId: string | null): boolean {
+    return this.storage.getItem(`${KEYS.saveTranscripts}.${churchId ?? "local"}`) === "1";
   }
-  set saveTranscripts(value: boolean) {
-    this.storage.setItem(KEYS.saveTranscripts, value ? "1" : "0");
+  setSavesTranscripts(churchId: string | null, on: boolean): void {
+    const key = `${KEYS.saveTranscripts}.${churchId ?? "local"}`;
+    if (on) this.storage.setItem(key, "1");
+    else this.storage.removeItem(key);
   }
 
   /// How many caption lines to keep on screen (feeds CaptionBuffer). Default 6,

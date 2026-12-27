@@ -72,6 +72,9 @@ const SECTIONS = [
   { id: "settings-transcripts", label: "Transcripts" },
 ] as const;
 
+/// The soonest a second press on Delete counts as an answer to its question.
+const DELETE_CONFIRM_MIN_MS = 600;
+
 /// How long the page must be still before an index click's scroll counts as
 /// settled, where the browser has no `scrollend` event to say so.
 const SCROLL_SETTLE_MS = 150;
@@ -729,10 +732,10 @@ export class SettingsScreen implements Screen {
     // before it is turned on: these are other people's words.
     this.saveTranscriptsInput = el("input", {
       type: "checkbox",
-      ...(s.saveTranscripts ? { checked: true } : {}),
+      ...(this.store.savesTranscripts ? { checked: true } : {}),
       onchange: (e) => this.store.setSaveTranscripts((e.target as HTMLInputElement).checked),
     });
-    this.transcriptList = el("div", { class: "transcript-list", "aria-live": "polite" });
+    this.transcriptList = el("div", { class: "transcript-list" });
 
     // MARK: Layout
     //
@@ -1373,7 +1376,18 @@ export class SettingsScreen implements Screen {
     } catch {
       rows = [el("div", { class: "hint hint-warn" }, ["This browser's storage could not be read."])];
     }
-    if (read === this.transcriptRead) this.transcriptList.replaceChildren(...rows);
+    if (read !== this.transcriptRead) return;
+    // Redrawing must not drop a keyboard user back to the top of the page: the
+    // same button again if it is still here, or the switch beside the list.
+    const held = this.transcriptList.contains(document.activeElement)
+      ? document.activeElement?.getAttribute("data-key")
+      : null;
+    this.transcriptList.replaceChildren(...rows);
+    if (held === null) return;
+    const again = [...this.transcriptList.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.dataset["key"] === held && !button.disabled,
+    );
+    (again ?? this.saveTranscriptsInput).focus({ preventScroll: true });
   }
 
   private transcriptRow(session: TranscriptSession): HTMLElement {
@@ -1387,6 +1401,7 @@ export class SettingsScreen implements Screen {
       "button",
       {
         class: "subtle",
+        "data-key": `download ${session.id}`,
         "aria-label": `Download transcript, ${title}`,
         onclick: () => {
           this.store.transcriptFile(session).then(
@@ -1402,27 +1417,29 @@ export class SettingsScreen implements Screen {
       },
       ["Download"],
     );
-    // Asked twice: there is no other copy.
-    let armed = false;
+    // Asked twice, there being no other copy, and a double-click is one ask.
+    let armedAtMs = 0;
     const remove = el(
       "button",
       {
         class: "subtle",
+        "data-key": `delete ${session.id}`,
         "aria-label": `Delete transcript, ${title}`,
         onclick: () => {
-          if (!armed) {
-            armed = true;
+          if (armedAtMs === 0) {
+            armedAtMs = Date.now();
             remove.textContent = "Delete for good?";
             remove.setAttribute("aria-label", `Delete transcript for good, ${title}: press again to confirm`);
             return;
           }
+          if (Date.now() - armedAtMs < DELETE_CONFIRM_MIN_MS) return;
           this.store.deleteTranscript(session.id).then(
             () => void this.readTranscripts(),
             () => failed("delete"),
           );
         },
         onblur: () => {
-          armed = false;
+          armedAtMs = 0;
           remove.textContent = "Delete";
           remove.setAttribute("aria-label", `Delete transcript, ${title}`);
         },
@@ -1443,7 +1460,7 @@ export class SettingsScreen implements Screen {
   }
 
   update(): void {
-    this.saveTranscriptsInput.checked = this.store.settings.saveTranscripts;
+    this.saveTranscriptsInput.checked = this.store.savesTranscripts;
     if (this.transcriptsFor !== this.store.transcripts.recordingId) void this.readTranscripts();
     this.updateKeySync();
     const s = this.store.settings;

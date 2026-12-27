@@ -1174,7 +1174,9 @@ export class AppStore {
       `session started: ${[...new Set(slots.map((s) => geminiTargetName(s.targetLanguage)))].join(", ")} — ` +
         `${this.credential === "included" ? "included time" : "own key"}, console ${appVersion() ?? "?"}`,
     );
-    if (this.settings.saveTranscripts) {
+    // Expired ones go now too: a console can stay open for months.
+    void this.savedTranscripts().catch(() => {});
+    if (this.savesTranscripts) {
       this.transcripts.begin(
         this.logSessionId,
         this.logSessionChurchId,
@@ -1854,21 +1856,38 @@ export class AppStore {
     language: string,
     part: { role: TranscriptRole; text: string; model: string } | null,
   ): void {
-    if (part === null) this.transcripts.breakLines(language);
+    if (this.transcripts.recordingId === null) return;
+    // Asked of storage each time, because the switch may have been turned off
+    // in another window, and off means now.
+    if (!this.settings.savesTranscripts(this.logSessionChurchId)) {
+      void this.transcripts.end();
+      this.emit();
+    } else if (part === null) this.transcripts.breakLines(language);
     else this.transcripts.note(language, part.role, part.text, part.model);
+  }
+
+  /// Whose switch Settings shows: the running session's organization, or else
+  /// the one signed in.
+  private get transcriptChurchId(): string | null {
+    return this.logSessionId !== null ? this.logSessionChurchId : this.signedInChurchId;
+  }
+
+  get savesTranscripts(): boolean {
+    return this.settings.savesTranscripts(this.transcriptChurchId);
   }
 
   /// Turning it on applies from the next Go Live. Turning it off stops the
   /// running session's at once: somebody who asks for people's words to stop
   /// being written down is not asking about next week.
   setSaveTranscripts(on: boolean): void {
-    this.settings.saveTranscripts = on;
+    this.settings.setSavesTranscripts(this.transcriptChurchId, on);
     if (!on) void this.transcripts.end();
     this.emit();
   }
 
   /// This organization's saved transcripts, newest first.
-  savedTranscripts(): Promise<TranscriptSession[]> {
+  async savedTranscripts(): Promise<TranscriptSession[]> {
+    await this.transcripts.settled(); // a session that just ended is still being written
     return savedTranscripts(this.transcriptDb, this.signedInChurchId, this.now(), this.transcripts.recordingId);
   }
 

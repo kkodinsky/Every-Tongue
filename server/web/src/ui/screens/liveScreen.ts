@@ -496,9 +496,7 @@ export class LiveScreen implements Screen {
     this.overview = el("div", { class: "caption-overview" });
     // Said on the operating screen, not only where it was switched on: whoever
     // is at the desk this week may not be who chose to keep people's words.
-    this.transcriptNote = el("span", { class: "transcript-note", hidden: true }, [
-      "Saving transcript on this laptop",
-    ]);
+    this.transcriptNote = el("span", { class: "transcript-note", hidden: true });
     this.captionPills = el("div", {
       class: "caption-pills",
       role: "group",
@@ -707,6 +705,10 @@ export class LiveScreen implements Screen {
 
   update(): void {
     this.transcriptNote.hidden = this.store.transcripts.recordingId === null;
+    const note = this.store.transcripts.failing
+      ? "Transcript is not being saved. See the event log."
+      : "Saving transcript on this laptop";
+    if (this.transcriptNote.textContent !== note) this.transcriptNote.textContent = note;
     const { channel, settings } = this.store;
     const configured = this.store.canOperate;
     this.unconfiguredView.style.display = configured ? "none" : "";

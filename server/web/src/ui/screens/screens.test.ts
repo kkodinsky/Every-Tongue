@@ -69,6 +69,28 @@ describe("LiveScreen render stability", () => {
     document.body.replaceChildren(host);
   });
 
+  it("says above the captions while a transcript is being saved, and when it is not", () => {
+    const { store } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    const note = () => host.querySelector<HTMLElement>(".transcript-note")!;
+    store.goLive();
+    screen.update();
+    expect(note().hidden).toBe(true);
+    store.stopLive();
+    store.setSaveTranscripts(true);
+    store.goLive();
+    screen.update();
+    expect(note().hidden).toBe(false);
+    expect(note().textContent).toBe("Saving transcript on this laptop");
+    store.transcripts.failing = true;
+    screen.update();
+    expect(note().textContent).toContain("not being saved");
+    store.stopLive();
+    screen.update();
+    expect(note().hidden).toBe(true);
+  });
+
   // The label and the press must read the same thing. Read from the socket's
   // state, the button said "Hold" on a held feed that was mid-reconnect —
   // and pressing it resumed, translating what the operator meant to hold.
@@ -2286,7 +2308,12 @@ describe("SettingsScreen layout", () => {
       button.click();
       expect(remove).not.toHaveBeenCalled();
       expect(button.textContent).toBe("Delete for good?");
+      button.click(); // the second half of a double-click
+      expect(remove).not.toHaveBeenCalled();
+      const later = Date.now() + 1_000;
+      vi.spyOn(Date, "now").mockReturnValue(later);
       button.click();
+      vi.mocked(Date.now).mockRestore();
       expect(remove).toHaveBeenCalledWith("t1");
       await vi.waitFor(() => expect(section.textContent).toContain("None yet."));
     } finally {
