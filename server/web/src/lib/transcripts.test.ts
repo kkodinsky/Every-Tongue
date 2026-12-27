@@ -209,6 +209,7 @@ describe("shareTranscripts", () => {
     );
     expect(sent).toBe(1);
     expect(db.held.get("older")?.sharedAtMs).toBe(NOW);
+    expect(db.held.get("s")).toMatchObject({ shareRefused: true });
     expect(db.held.get("s")?.sharedAtMs).toBeUndefined();
   });
 

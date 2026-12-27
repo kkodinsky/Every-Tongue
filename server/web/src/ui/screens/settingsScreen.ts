@@ -775,7 +775,8 @@ export class SettingsScreen implements Screen {
           "The team reads it to find mistakes, improve the instructions given to the translator, " +
             "test models, and tune them where the provider's terms allow. It is not sold or " +
             "published, and is deleted after one year. Deleting one transcript here deletes the " +
-            "copy that was sent. What was already learned from it cannot be taken back, and " +
+            "copy that was sent. After 90 days it leaves this list, and then only turning sharing off " +
+            "deletes the copy sooner. What was already learned from it cannot be taken back, and " +
             "database backups keep a copy until they expire.",
         ]),
       ]),

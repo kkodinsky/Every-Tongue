@@ -312,6 +312,61 @@ describe("AppStore", () => {
       expect(again.shop.sharingConsent).toBeNull();
     });
 
+    it("pressing on again does not cancel an off the server never heard", async () => {
+      const { shop, server, hold } = await rig();
+      await hold();
+      await vi.waitFor(() => expect(server.lines.size).toBe(1));
+      server.down.set("set_transcript_sharing", "lost").set("transcript_sharing", "lost");
+      await shop.setTranscriptSharing(false);
+      await shop.setTranscriptSharing(true); // still offline
+      expect(shop.sharingOffPending).toBe(true);
+      expect(shop.sharingConsent).toBeNull();
+      expect(shop.sharingBusy).toBe(false);
+      server.down.clear();
+      await shop.setTranscriptSharing(true);
+      expect(server.lines.size).toBe(0);
+      expect(shop.sharingOffPending).toBe(false);
+      expect(shop.sharingConsent).toBe("consent-1"); // a new yes, not the old one
+    });
+
+    it("off works in a browser with no room to write it down", async () => {
+      const { shop, server, settings } = await rig();
+      const full = vi.spyOn((settings as unknown as { storage: Storage }).storage, "setItem").mockImplementation(() => {
+        throw new Error("QuotaExceededError");
+      });
+      server.down.set("set_transcript_sharing", "lost").set("transcript_sharing", "lost");
+      await shop.setTranscriptSharing(false);
+      expect(shop.sharingOffPending).toBe(true);
+      server.down.clear();
+      await shop.refreshSharing();
+      full.mockRestore();
+      expect(server.consent).toBeNull();
+      expect(shop.sharingOffPending).toBe(false);
+    });
+
+    it("an off pressed in another window stops this one sending or recording under the old yes", async () => {
+      const { shop, server, hold, settings } = await rig();
+      server.down.set("share_transcript_lines", "lost");
+      await hold();
+      await shop.shareSaved();
+      server.down.clear();
+      settings.setSharingOffPending("a", true);
+      await shop.shareSaved();
+      expect(server.lines.size).toBe(0);
+      shop.goLive();
+      expect(shop.transcripts.sharing).toBe(false);
+      shop.stopLive();
+    });
+
+    it("deletes the shared copy even where this window thinks the consent is over", async () => {
+      const { shop, server, hold, row } = await rig();
+      const id = await hold();
+      await vi.waitFor(() => expect(server.lines.size).toBe(1));
+      shop.sharingConsent = null; // consent ended, its lines kept, or another window's change unseen
+      await shop.deleteTranscript(await row(id));
+      expect(server.lines.size).toBe(0);
+    });
+
     it("believes the server, not the lost reply, about a switch that did go through", async () => {
       const { shop, server } = await rig(null);
       server.down.set("set_transcript_sharing", "acts");

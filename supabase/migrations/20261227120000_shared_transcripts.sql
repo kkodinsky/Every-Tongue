@@ -275,7 +275,13 @@ as $$
 declare
   removed integer;
 begin
-  delete from public.shared_transcript_lines where received_at < now() - interval '1 year';
+  -- Rows an organization is deleting right now are left to it: waiting for them
+  -- could deadlock, and it is the withdrawal that would be the one to fail.
+  delete from public.shared_transcript_lines where id in (
+    select id from public.shared_transcript_lines
+    where received_at < now() - interval '1 year'
+    for update skip locked
+  );
   get diagnostics removed = row_count;
   return removed;
 end;

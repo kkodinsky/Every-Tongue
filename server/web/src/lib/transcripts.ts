@@ -51,6 +51,8 @@ export interface TranscriptSession {
   consentId?: string | null;
   /// When the last of it was sent; absent until then.
   sharedAtMs?: number;
+  /// The server will never take it, so it is not sent again.
+  shareRefused?: true;
 }
 
 /// Where transcripts are kept. An interface so the recorder can be tested
@@ -323,7 +325,7 @@ export async function shareTranscripts(
 ): Promise<{ sent: number; off: boolean }> {
   let sent = 0;
   for (const session of await savedTranscripts(db, deps.churchId, deps.nowMs, deps.recordingId)) {
-    if (session.consentId !== deps.consentId || session.sharedAtMs !== undefined) continue;
+    if (session.consentId !== deps.consentId || session.sharedAtMs !== undefined || session.shareRefused) continue;
     if (session.id === deps.recordingId) continue;
     if (session.endedAtMs === null && deps.nowMs - session.startedAtMs < ABANDONED_MS) continue;
     const lines = await db.lines(session.id);
@@ -332,7 +334,10 @@ export async function shareTranscripts(
       if (deps.busy()) return { sent, off: false };
       result = await upload(session, lines.slice(from, from + SHARE_BATCH));
     }
-    if (result === "refused") continue; // it must not hold up the others
+    if (result === "refused") {
+      await db.write({ ...session, shareRefused: true }, []);
+      continue; // it must not hold up the others
+    }
     if (result !== "stored") return { sent, off: result === "off" };
     if (await db.write({ ...session, sharedAtMs: deps.nowMs }, [])) sent += 1;
   }

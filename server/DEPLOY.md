@@ -342,7 +342,13 @@ is sending has a session live.
 - Lines are deleted after a year, on write and by a nightly
   `prune_shared_transcripts()` job. **Enable `pg_cron` before applying this
   migration**: the switch promises a year, and without the job an organization
-  that stops sending keeps its lines past it.
+  that stops sending keeps its lines past it. If it was applied without, enable
+  the extension and schedule the job by hand:
+
+  ```sql
+  select cron.schedule('prune-shared-transcripts', '27 4 * * *', 'select public.prune_shared_transcripts()');
+  ```
+
 - No browser can read the table. Only the service role can.
 
 **Order: either.** Without the migration the console hides the switch.

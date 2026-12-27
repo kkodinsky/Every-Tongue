@@ -1183,7 +1183,7 @@ export class AppStore {
         this.logSessionId,
         this.logSessionChurchId,
         slots.map((s) => s.targetLanguage),
-        this.sharingConsent ?? null,
+        this.sharingOffPending ? null : (this.sharingConsent ?? null),
       );
     }
     // The router is the playback path whenever a feed names a channel, or
@@ -1947,21 +1947,35 @@ export class AppStore {
     this.sharingBusy = true;
     this.sharingFailed = false;
     // Off counts from the press, whether or not the server can be told yet.
-    this.settings.setSharingOffPending(churchId, !on);
     if (!on) {
       this.transcripts.withdraw();
       this.sharingConsent = null;
+      this.settings.setSharingOffPending(churchId, true);
     }
     this.emit();
-    let consent = await this.account.setTranscriptSharing(on);
-    // No answer is not a no: the change may have been made and the reply lost,
-    // so where it now stands is asked for, not assumed.
-    if (consent === undefined && ask === this.sharingAsk) consent = await this.account.transcriptSharing();
-    // Written down for the organization that pressed it, whoever is here now.
-    if (!on && consent === null) this.settings.setSharingOffPending(churchId, false);
-    if (ask !== this.sharingAsk) return;
+    const change = async (to: boolean) => {
+      const consent = await this.account.setTranscriptSharing(to);
+      // No answer is not a no: the change may have been made and the reply
+      // lost, so where it now stands is asked for, not assumed.
+      return consent === undefined && ask === this.sharingAsk ? this.account.transcriptSharing() : consent;
+    };
+    let consent: string | null | undefined;
+    // An "off" still owed comes first, before an "on" too: the server would
+    // take that "on" as nothing new, and keep what it was told to delete.
+    // Only its own yes to the "off" settles it, for the organization that
+    // pressed it, whoever is here by then.
+    if (this.settings.sharingOffPending(churchId)) {
+      consent = await change(false);
+      if (consent === null) this.settings.setSharingOffPending(churchId, false);
+      if (ask !== this.sharingAsk) return;
+    }
+    if (on && !this.settings.sharingOffPending(churchId)) {
+      consent = await change(true);
+      if (ask !== this.sharingAsk) return;
+    }
+    const owed = this.settings.sharingOffPending(churchId);
     this.sharingBusy = false;
-    if (on) {
+    if (on && !owed) {
       if (consent !== undefined) this.sharingConsent = consent;
       this.sharingFailed = typeof consent !== "string";
     }
@@ -1974,7 +1988,10 @@ export class AppStore {
       const churchId = this.signedInChurchId;
       const consentId = this.sharingConsent;
       const stop = () =>
-        this.channels.length > 0 || this.signedInChurchId !== churchId || this.sharingConsent !== consentId;
+        this.channels.length > 0 ||
+        this.signedInChurchId !== churchId ||
+        this.sharingConsent !== consentId ||
+        this.sharingOffPending; // pressed in another window
       if (churchId === null || typeof consentId !== "string" || stop()) return;
       const { sent, off } = await shareTranscripts(
         this.transcriptDb,
@@ -2002,8 +2019,9 @@ export class AppStore {
     return transcriptText(session, await this.transcriptDb.lines(session.id));
   }
 
-  /// Whether a copy of this may exist on the server. Not once its consent is
-  /// known to be over: withdrawing deleted it there.
+  /// Whether to call this one shared. Not once its consent is known to be
+  /// over: withdrawing deleted it there. For the label only, because what this
+  /// window knows can be out of date.
   mayBeShared(session: TranscriptSession): boolean {
     if (typeof session.consentId !== "string") return false;
     return (
@@ -2013,12 +2031,12 @@ export class AppStore {
 
   /// Deletes the shared copy first, so a failure leaves the row to try again
   /// from rather than a copy nobody can see. Asked for any session recorded
-  /// under a consent, sent or not: the server then refuses it for good, so a
+  /// under a consent, sent or not, in force or not: the server then refuses it for good, so a
   /// send still on its way, from here or another window, stores nothing.
   deleteTranscript(session: TranscriptSession): Promise<void> {
     return this.inShareQueue(async () => {
       if (session.id === this.transcripts.recordingId) return; // End Session first
-      if (session.churchId !== null && this.mayBeShared(session)) {
+      if (session.churchId !== null && typeof session.consentId === "string") {
         if (!(await this.account.deleteSharedSession(session.churchId, session.id))) {
           throw new Error("the shared copy could not be deleted");
         }
