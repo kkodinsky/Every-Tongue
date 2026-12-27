@@ -57,6 +57,17 @@ create index if not exists shared_transcript_lines_session_idx
 create index if not exists shared_transcript_lines_received_idx
   on public.shared_transcript_lines (church_id, received_at);
 
+-- Sessions an operator deleted. The id alone, kept so that a batch already on
+-- its way when the delete was pressed is refused when it lands.
+create table if not exists public.shared_transcript_deletions (
+  church_id uuid not null references public.churches (id) on delete cascade,
+  session_id uuid not null,
+  deleted_at timestamptz not null default now(),
+  primary key (church_id, session_id)
+);
+
+alter table public.shared_transcript_deletions enable row level security;
+revoke all on public.shared_transcript_deletions from anon, authenticated;
 alter table public.transcript_consents enable row level security;
 alter table public.shared_transcript_lines enable row level security;
 revoke all on public.transcript_consents from anon, authenticated;
@@ -157,6 +168,7 @@ $$;
 --
 --   'stored'  the batch is in (lines already stored are skipped)
 --   'off'     `consent` is not the consent in force; nothing was stored
+--   'deleted' an operator deleted this session; nothing was stored
 --   'limit'   the organization has sent its lines for the day
 --
 -- A line of the wrong shape is skipped; text over 2,000 characters is cut.
@@ -186,6 +198,11 @@ begin
   if consent is null or consent is distinct from public.current_transcript_consent(church) then
     return 'off';
   end if;
+  if exists (
+    select 1 from public.shared_transcript_deletions where church_id = church and session_id = session
+  ) then
+    return 'deleted';
+  end if;
 
   delete from public.shared_transcript_lines
     where church_id = church and received_at < now() - interval '1 year';
@@ -194,7 +211,11 @@ begin
   select 30000 - count(*) into room from public.shared_transcript_lines
     where church_id = church and received_at > now() - interval '1 day';
   -- All or none: the console sends a refused batch again another day.
-  if room < jsonb_array_length(entries) then
+  -- Lines already stored take no room.
+  if room < (
+    select count(*) from jsonb_to_recordset(entries) as line (id uuid)
+    where not exists (select 1 from public.shared_transcript_lines held where held.id = line.id)
+  ) then
     return 'limit';
   end if;
 
@@ -218,7 +239,7 @@ end;
 $$;
 
 -- Deletes one shared session: what the console's Delete does for a transcript
--- that has been shared.
+-- that has been shared, or may be on its way.
 create or replace function public.delete_shared_session(church uuid, session uuid)
 returns void
 language plpgsql
@@ -228,6 +249,8 @@ as $$
 begin
   perform public.require_church_member(church);
   perform pg_advisory_xact_lock(hashtextextended('shared_transcripts:' || church::text, 0));
+  insert into public.shared_transcript_deletions (church_id, session_id)
+    values (church, session) on conflict do nothing;
   delete from public.shared_transcript_lines where church_id = church and session_id = session;
 end;
 $$;

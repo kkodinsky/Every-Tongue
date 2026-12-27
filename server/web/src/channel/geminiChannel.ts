@@ -303,6 +303,8 @@ export class GeminiChannel implements ChannelHandle {
     try {
       // The organization's own key, or else a slice of its included time.
       const apiKey = this.deps.apiKey();
+      // Before the token is asked for, because a token is locked to a model.
+      const model = (this.socketModel = this.wantedModel());
       let grant: IncludedGrant | null = null;
       this.onIncluded = false;
       // On its own key from here on (billed by use): whatever slice an
@@ -460,12 +462,11 @@ export class GeminiChannel implements ChannelHandle {
       // Ask for the duration cap to be lifted unless this model has already
       // refused; handleDrop watches for that refusal and clears the flag.
       this.askedToLiftCap = !this.capLiftRefused;
-      this.socketModel = this.wantedModel();
       ws.send(
         JSON.stringify(
           buildGeminiSetup(
             this.targetLanguage,
-            this.socketModel,
+            model,
             this.deps.glossary ?? null,
             { liftSessionCap: this.askedToLiftCap, roomLanguages: this.deps.roomLanguages },
           ),

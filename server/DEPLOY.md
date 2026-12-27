@@ -330,19 +330,37 @@ event log.
 A second switch, off by default, shares them with whoever runs the deployment
 (`supabase/migrations/20261227120000_shared_transcripts.sql`). It is one
 organization-wide consent, recorded in `transcript_consents` with who gave it,
-when, and which wording they saw (`SHARING_WORDING` in `web/src/lib/account.ts`;
-raise it when the promise changes). A session is shared only if that consent was
-in force at Go Live, and is sent after End Session, never during a service.
+when, and which wording they saw (`SHARING_WORDING` in `web/src/lib/account.ts`). A session is shared only if that consent was
+in force at Go Live, and is sent after End Session, never while the console that
+is sending has a session live.
 
 - The database refuses a batch whose consent is not the one in force, a caller
   who is not a member, more than 200 lines a batch or 30,000 a day.
 - Turning it off deletes everything the organization shared, in the same
-  transaction. Deleting one transcript in the console deletes its shared copy.
+  transaction. Deleting one transcript in the console deletes its shared copy,
+  and the server refuses that session from then on.
 - Lines are deleted after a year, on write and by a nightly
-  `prune_shared_transcripts()` job (needs `pg_cron`, as above).
+  `prune_shared_transcripts()` job. **Enable `pg_cron` before applying this
+  migration**: the switch promises a year, and without the job an organization
+  that stops sending keeps its lines past it.
 - No browser can read the table. Only the service role can.
 
 **Order: either.** Without the migration the console hides the switch.
+
+**If you export any of it**, the export is yours to delete when an organization
+withdraws or deletes a session; the database cannot reach it.
+
+**If the promise changes** (what is shared, why, who reads it, how long), raise
+`SHARING_WORDING` and end every consent given for the old wording, so each
+organization is asked again. In the SQL editor, after deciding whether what was
+shared under the old promise is kept or deleted:
+
+```sql
+insert into transcript_consents (church_id, granted, wording)
+select church_id, false, wording from (
+  select distinct on (church_id) * from transcript_consents order by church_id, seq desc
+) latest where granted;
+```
 
 These are people's words, often about their faith. Do not copy them into a
 repository, a ticket or a public benchmark. The text was also written by

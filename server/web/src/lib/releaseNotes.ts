@@ -41,7 +41,7 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
     lines: [
       "Settings has a new section, Transcripts. Turn on Save transcripts and each session keeps what the translator heard beside what it said in each language, so a translation somebody questions can be checked afterwards. It is off until you turn it on.",
       "Transcripts are text only and stay in this browser on this laptop for 90 days. Download one as a text file, or delete it, in the same place. While one is being saved, the Live screen says so above the captions. Tell the people who speak that you are keeping it.",
-      "You can also choose to share transcripts with the team that runs this service, to improve translation. It is a second switch, for your whole organization, and it is off until somebody turns it on. Only turn it on if the people who speak have agreed. Turning it off deletes everything that was sent.",
+      "You can also choose to share transcripts with the team that runs this service, to improve translation. It is a second switch, for your whole organization, and it is off until somebody turns it on. Only turn it on if the people who speak have agreed. Turning it off deletes what was sent.",
       "The event log now names the translation model each language ran on, so past sessions on different models can be compared.",
     ],
   },

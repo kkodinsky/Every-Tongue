@@ -846,4 +846,19 @@ describe("GeminiChannel transcript", () => {
     expect(say).not.toThrow();
     expect(ch.captions.lines.at(-1)?.text).toBe("Привет");
   });
+
+  it("ends the lines of a connection before the next one's first words", async () => {
+    stubDesk(async () => {
+      throw new Error("no microphone");
+    });
+    try {
+      const parts: unknown[] = [];
+      const { ch } = rig((part) => parts.push(part));
+      await ch.start();
+      expect(parts).toEqual([null]);
+      ch.stop();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

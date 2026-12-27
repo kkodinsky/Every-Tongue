@@ -705,9 +705,11 @@ export class LiveScreen implements Screen {
 
   update(): void {
     this.transcriptNote.hidden = this.store.transcripts.recordingId === null;
-    const note = this.store.transcripts.sharing
-      ? "Saving transcript, shared after End Session"
-      : "Saving transcript on this laptop";
+    const note = this.store.transcripts.failing
+      ? "Transcript is not being saved. See the event log."
+      : this.store.transcripts.sharing
+        ? "Saving transcript, shared after End Session"
+        : "Saving transcript on this laptop";
     if (this.transcriptNote.textContent !== note) this.transcriptNote.textContent = note;
     const { channel, settings } = this.store;
     const configured = this.store.canOperate;

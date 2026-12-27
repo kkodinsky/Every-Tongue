@@ -72,6 +72,9 @@ const SECTIONS = [
   { id: "settings-transcripts", label: "Transcripts" },
 ] as const;
 
+/// The soonest a second press on Delete counts as an answer to its question.
+const DELETE_CONFIRM_MIN_MS = 600;
+
 /// How long the page must be still before an index click's scroll counts as
 /// settled, where the browser has no `scrollend` event to say so.
 const SCROLL_SETTLE_MS = 150;
@@ -733,7 +736,7 @@ export class SettingsScreen implements Screen {
     // before it is turned on: these are other people's words.
     this.saveTranscriptsInput = el("input", {
       type: "checkbox",
-      ...(s.saveTranscripts ? { checked: true } : {}),
+      ...(this.store.savesTranscripts ? { checked: true } : {}),
       onchange: (e) => this.store.setSaveTranscripts((e.target as HTMLInputElement).checked),
     });
     // SHARING. The organization's decision, held by the server and asked for
@@ -753,7 +756,7 @@ export class SettingsScreen implements Screen {
           el("span", { class: "switch-title" }, ["Share transcripts to improve translation"]),
           el("span", { class: "switch-hint" }, [
             `Sends saved transcripts to the team that runs ${joinHost()}. Only turn this on if the ` +
-              "people who speak have agreed. Turning it off deletes everything sent.",
+              "people who speak have agreed. Turning it off deletes what was sent.",
           ]),
         ]),
       ]),
@@ -761,7 +764,8 @@ export class SettingsScreen implements Screen {
       more([
         el("p", {}, [
           "Applies to your whole organization, from the next Go Live, on each laptop where Save " +
-            "transcripts is on. Each transcript is sent after End Session. Earlier ones are not sent.",
+            "transcripts is on. Each transcript is sent after End Session. Earlier ones are not " +
+            "sent. A laptop that is already open picks up a change after its next session.",
         ]),
         el("p", {}, [
           "What is sent: the text of what was heard and translated, the languages, times and " +
@@ -771,11 +775,12 @@ export class SettingsScreen implements Screen {
           "The team reads it to find mistakes, improve the instructions given to the translator, " +
             "test models, and tune them where the provider's terms allow. It is not sold or " +
             "published, and is deleted after one year. Deleting one transcript here deletes the " +
-            "copy that was sent.",
+            "copy that was sent. What was already learned from it cannot be taken back, and " +
+            "database backups keep a copy until they expire.",
         ]),
       ]),
     ]);
-    this.transcriptList = el("div", { class: "transcript-list", "aria-live": "polite" });
+    this.transcriptList = el("div", { class: "transcript-list" });
 
     // MARK: Layout
     //
@@ -1080,7 +1085,7 @@ export class SettingsScreen implements Screen {
     }
     this.markCurrentSection();
     void this.readTranscripts();
-    void this.store.refreshSharing();
+    void this.store.refreshSharing().then(() => this.store.shareSaved());
     this.update();
   }
 
@@ -1424,7 +1429,18 @@ export class SettingsScreen implements Screen {
     } catch {
       rows = [el("div", { class: "hint hint-warn" }, ["This browser's storage could not be read."])];
     }
-    if (read === this.transcriptRead) this.transcriptList.replaceChildren(...rows);
+    if (read !== this.transcriptRead) return;
+    // Redrawing must not drop a keyboard user back to the top of the page: the
+    // same button again if it is still here, or the switch beside the list.
+    const held = this.transcriptList.contains(document.activeElement)
+      ? document.activeElement?.getAttribute("data-key")
+      : null;
+    this.transcriptList.replaceChildren(...rows);
+    if (held === null) return;
+    const again = [...this.transcriptList.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.dataset["key"] === held && !button.disabled,
+    );
+    (again ?? this.saveTranscriptsInput).focus({ preventScroll: true });
   }
 
   private transcriptRow(session: TranscriptSession): HTMLElement {
@@ -1438,6 +1454,7 @@ export class SettingsScreen implements Screen {
       "button",
       {
         class: "subtle",
+        "data-key": `download ${session.id}`,
         "aria-label": `Download transcript, ${title}`,
         onclick: () => {
           this.store.transcriptFile(session).then(
@@ -1453,27 +1470,29 @@ export class SettingsScreen implements Screen {
       },
       ["Download"],
     );
-    // Asked twice: there is no other copy.
-    let armed = false;
+    // Asked twice, there being no other copy, and a double-click is one ask.
+    let armedAtMs = 0;
     const remove = el(
       "button",
       {
         class: "subtle",
+        "data-key": `delete ${session.id}`,
         "aria-label": `Delete transcript, ${title}`,
         onclick: () => {
-          if (!armed) {
-            armed = true;
+          if (armedAtMs === 0) {
+            armedAtMs = Date.now();
             remove.textContent = "Delete for good?";
             remove.setAttribute("aria-label", `Delete transcript for good, ${title}: press again to confirm`);
             return;
           }
+          if (Date.now() - armedAtMs < DELETE_CONFIRM_MIN_MS) return;
           this.store.deleteTranscript(session).then(
             () => void this.readTranscripts(),
             () => failed("delete"),
           );
         },
         onblur: () => {
-          armed = false;
+          armedAtMs = 0;
           remove.textContent = "Delete";
           remove.setAttribute("aria-label", `Delete transcript, ${title}`);
         },
@@ -1494,20 +1513,23 @@ export class SettingsScreen implements Screen {
   }
 
   update(): void {
-    this.saveTranscriptsInput.checked = this.store.settings.saveTranscripts;
+    this.saveTranscriptsInput.checked = this.store.savesTranscripts;
     // Hidden where there is nobody to share with, or no telling whether the
     // organization already does. An organization that shares can always turn it
     // off, on a laptop that saves nothing too.
     const consent = this.store.sharingConsent;
     const shares = typeof consent === "string";
-    this.shareBlock.style.display = consent === undefined ? "none" : "";
+    const unsettled = this.store.sharingOffPending;
+    this.shareBlock.style.display = consent === undefined && !unsettled ? "none" : "";
     this.shareInput.checked = shares;
-    this.shareInput.disabled = this.store.sharingBusy || (!shares && !this.store.settings.saveTranscripts);
-    this.shareState.textContent = !this.store.sharingFailed
-      ? ""
-      : shares
-        ? "Could not turn sharing off, so nothing was deleted. Check the connection and try again."
-        : "Could not turn sharing on. Check the connection and try again.";
+    this.shareInput.disabled = this.store.sharingBusy || (!shares && !this.store.savesTranscripts);
+    const said = unsettled
+      ? "Could not confirm that sharing is off, and what was sent may not be deleted yet. " +
+        "Nothing more is sent from this laptop. It tries again each time the console connects."
+      : this.store.sharingFailed
+        ? "Could not turn sharing on. Check the connection and try again."
+        : "";
+    if (this.shareState.textContent !== said) this.shareState.textContent = said;
     if (this.transcriptsFor !== this.transcriptsKey()) void this.readTranscripts();
     this.updateKeySync();
     const s = this.store.settings;

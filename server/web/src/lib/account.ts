@@ -899,15 +899,18 @@ export class Account {
       at: new Date(line.atMs).toISOString(),
       seq: line.seq,
       model: line.model,
-      text: line.text,
+      // Postgres stores neither a NUL nor half of a surrogate pair.
+      text: line.text.replace(/\u0000/g, "").replace(/[\uD800-\uDFFF]/gu, "\uFFFD"),
     }));
     try {
       const answer = await this.bounded((signal) =>
         client.rpc("share_transcript_lines", { church: churchId, consent, session, entries }).abortSignal(signal),
       );
       if (answer === TIMED_OUT) return "later";
-      const { data, error } = answer as { data: unknown; error: unknown };
-      if (error) return "later";
+      const { data, error } = answer as { data: unknown; error: { code?: string } | null };
+      // 22xxx is a complaint about the data itself, the same every time.
+      if (error) return typeof error.code === "string" && error.code.startsWith("22") ? "refused" : "later";
+      if (data === "deleted") return "refused";
       return data === "stored" || data === "off" ? data : "later";
     } catch {
       return "later";
@@ -957,8 +960,10 @@ const LOOKUP_TIMEOUT_MS = 8000;
 /// write is retried by the outbox; a read says it could not be done.
 const EVENTS_TIMEOUT_MS = 15_000;
 /// Which wording of the sharing switch (Settings → Transcripts) an operator
-/// agreed to; stored with the consent. Raise it when what is shared, why, who
-/// reads it or how long it is kept changes.
+/// agreed to; stored with the consent. When what is shared, why, who reads it
+/// or how long it is kept changes, raise it AND withdraw every consent given
+/// for the old wording (DEPLOY.md, "Shared transcripts"): a yes to one promise
+/// is not a yes to another.
 export const SHARING_WORDING = 1;
 /// How many past sessions the Live screen lists, and how many lines of one it
 /// will read: a page is PostgREST's own row ceiling, and the most is what an

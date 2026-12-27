@@ -187,7 +187,7 @@ class App {
     // (lib/eventOutbox.ts): on a reload, that is the page about to load.
     window.addEventListener("pagehide", () => {
       this.store.eventOutbox.release();
-      void this.store.transcripts.flush();
+      this.store.transcripts.release();
     });
 
     // Wake lock follows the live session.
