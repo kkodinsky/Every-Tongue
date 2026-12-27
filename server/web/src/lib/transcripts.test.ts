@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { MemoryTranscripts } from "../ui/testing/memoryTranscripts";
-import { savedTranscripts, TranscriptRecorder, transcriptText, type TranscriptSession } from "./transcripts";
+import {
+  savedTranscripts,
+  shareTranscripts,
+  TranscriptRecorder,
+  transcriptText,
+  type ShareResult,
+  type TranscriptSession,
+} from "./transcripts";
 
 const G4 = "models/gemini-4-live-translate";
 const G35 = "models/gemini-3.5-live-translate-preview";
@@ -147,4 +154,74 @@ it("writes a file with each language's heard and translated lines in order, and 
   expect(text.indexOf("Tere.")).toBeLessThan(text.indexOf("Hello."));
   expect(text).toContain("ENGLISH");
   expect(text).not.toContain("KOREAN");
+});
+
+describe("shareTranscripts", () => {
+  const NOW = 1_000_000_000;
+  const setup = async (over: Partial<TranscriptSession> = {}, lines = 1) => {
+    const db = new MemoryTranscripts();
+    await db.write({
+      id: "s", churchId: "x", startedAtMs: NOW - 1000, endedAtMs: NOW, languages: ["en"], consentId: "yes", ...over,
+    }, []);
+    for (let i = 0; i < lines; i++)
+      db.kept.set(`l${i}`, { id: `l${i}`, sessionId: "s", language: "en", role: "said", atMs: NOW, seq: i, model: G4, text: "a" });
+    const sent: number[] = [];
+    const run = (answer: ShareResult = "stored", busy = () => false) =>
+      shareTranscripts(db, { churchId: "x", consentId: "yes", nowMs: NOW, recordingId: null, busy }, async (_s, l) => {
+        sent.push(l.length);
+        return answer;
+      });
+    return { db, sent, run };
+  };
+
+  it("sends a finished session once, in batches", async () => {
+    const { sent, run } = await setup({}, 450);
+    expect((await run()).sent).toBe(1);
+    expect((await run()).sent).toBe(0);
+    expect(sent).toEqual([200, 200, 50]);
+  });
+
+  it("never sends a session recorded without this consent, another organization's, or one still running", async () => {
+    for (const over of [{ consentId: null }, { consentId: undefined }, { consentId: "older" }, { churchId: "y" }, { endedAtMs: null }]) {
+      const { sent, run } = await setup(over);
+      await run();
+      expect(sent).toEqual([]);
+    }
+  });
+
+  it("does not mark a session sent when the server would not take it, or a session went live", async () => {
+    const refused = await setup();
+    await refused.run("later");
+    expect(refused.db.held.get("s")?.sharedAtMs).toBeUndefined();
+    const live = await setup();
+    await live.run("stored", () => true);
+    expect(live.sent).toEqual([]);
+  });
+
+  it("goes on to older sessions past one the server will never take", async () => {
+    const { db } = await setup();
+    await db.write({ id: "older", churchId: "x", startedAtMs: NOW - 5000, endedAtMs: NOW, languages: ["en"], consentId: "yes" }, [
+      { id: "o", sessionId: "older", language: "en", role: "said", atMs: NOW, seq: 0, model: G4, text: "a" },
+    ]);
+    const { sent } = await shareTranscripts(
+      db, { churchId: "x", consentId: "yes", nowMs: NOW, recordingId: null, busy: () => false },
+      async (session) => (session.id === "s" ? "refused" : "stored"),
+    );
+    expect(sent).toBe(1);
+    expect(db.held.get("older")?.sharedAtMs).toBe(NOW);
+    expect(db.held.get("s")).toMatchObject({ shareRefused: true });
+    expect(db.held.get("s")?.sharedAtMs).toBeUndefined();
+  });
+
+  it("withdrawing mid-session leaves it saved and unshared", async () => {
+    const { db, rec } = rig();
+    rec.begin("s", "x", ["en"], "yes");
+    rec.note("en", "said", "Before.", G4);
+    expect(rec.sharing).toBe(true);
+    rec.withdraw();
+    rec.note("en", "said", "After.", G4);
+    await rec.end();
+    expect(db.held.get("s")?.consentId).toBeNull();
+    expect(db.kept.size).toBe(2);
+  });
 });

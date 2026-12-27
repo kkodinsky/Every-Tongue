@@ -321,9 +321,72 @@ sessions.
 
 Settings → Transcripts, off by default. The console keeps what each feed heard
 and said in IndexedDB on that laptop (`web/src/lib/transcripts.ts`, database
-`every-tongue-transcripts`) for 90 days. Nothing is uploaded and there is no
-migration: to look at one, ask the operator to download it. A session's
-transcript carries the same id as its event log.
+`every-tongue-transcripts`) for 90 days. To look at one that is not shared, ask
+the operator to download it. A session's transcript carries the same id as its
+event log.
+
+### Shared transcripts
+
+A second switch, off by default, shares them with whoever runs the deployment
+(`supabase/migrations/20261227120000_shared_transcripts.sql`). It is one
+organization-wide consent, recorded in `transcript_consents` with who gave it,
+when, and which wording they saw (`SHARING_WORDING` in `web/src/lib/account.ts`). A session is shared only if that consent was
+in force at Go Live, and is sent after End Session, never while the console that
+is sending has a session live.
+
+- The database refuses a batch whose consent is not the one in force, a caller
+  who is not a member, more than 200 lines a batch or 30,000 a day.
+- Turning it off deletes everything the organization shared, in the same
+  transaction. Deleting one transcript in the console deletes its shared copy,
+  and the server refuses that session from then on.
+- Lines are deleted after a year, on write and by a nightly
+  `prune_shared_transcripts()` job. **Enable `pg_cron` before applying this
+  migration**: the switch promises a year, and without the job an organization
+  that stops sending keeps its lines past it. If it was applied without, enable
+  the extension and schedule the job by hand:
+
+  ```sql
+  select cron.schedule('prune-shared-transcripts', '27 4 * * *', 'select public.prune_shared_transcripts()');
+  ```
+
+- No browser can read the table. Only the service role can.
+
+**Order: either.** Without the migration the console hides the switch.
+
+**If you export any of it**, the export is yours to delete when an organization
+withdraws or deletes a session; the database cannot reach it.
+
+**If the promise changes** (what is shared, why, who reads it, how long), raise
+`SHARING_WORDING` and end every consent given for the old wording, so each
+organization is asked again. In the SQL editor, after deciding whether what was
+shared under the old promise is kept or deleted:
+
+```sql
+insert into transcript_consents (church_id, granted, wording)
+select church_id, false, wording from (
+  select distinct on (church_id) * from transcript_consents order by church_id, seq desc
+) latest where granted;
+```
+
+These are people's words, often about their faith. Do not copy them into a
+repository, a ticket or a public benchmark. The text was also written by
+Gemini, and Google's API terms forbid using its output to develop a model that
+competes with theirs: read them before training anything on it.
+
+What each organization has shared, newest first:
+
+```sql
+select c.name, l.session_id, min(l.at) as started_at, count(*) as lines, array_agg(distinct l.language) as languages
+from shared_transcript_lines l join churches c on c.id = l.church_id
+group by c.name, l.session_id order by started_at desc;
+```
+
+One session, heard beside translated:
+
+```sql
+select at, language, role, model, text from shared_transcript_lines
+where session_id = '…' order by language, at, seq;
+```
 
 ## Phone relay (Cloudflare TURN, optional)
 

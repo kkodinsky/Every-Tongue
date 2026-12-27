@@ -92,6 +92,7 @@ import { appVersion } from "../lib/releaseNotes";
 import {
   IndexedTranscripts,
   savedTranscripts,
+  shareTranscripts,
   TranscriptRecorder,
   transcriptText,
   type TranscriptDb,
@@ -876,6 +877,7 @@ export class AppStore {
       // a network that never came back.
       const signedIn = this.account.state.kind === "signed-in";
       if (signedIn && !this.logSignedIn) void this.eventOutbox.flush();
+      this.followAccountForSharing();
       this.logSignedIn = signedIn;
       // Signing in may have brought the church's saved volume into storage.
       // Adopted only while idle — a token refresh mid-service must not move
@@ -1181,6 +1183,7 @@ export class AppStore {
         this.logSessionId,
         this.logSessionChurchId,
         slots.map((s) => s.targetLanguage),
+        this.sharingOffPending ? null : (this.sharingConsent ?? null),
       );
     }
     // The router is the playback path whenever a feed names a channel, or
@@ -1891,14 +1894,155 @@ export class AppStore {
     return savedTranscripts(this.transcriptDb, this.signedInChurchId, this.now(), this.transcripts.recordingId);
   }
 
+  /// The organization's consent to share transcripts: an id when on, null when
+  /// off, undefined while it is not known. Only an id ever shares anything.
+  sharingConsent: string | null | undefined = undefined;
+  /// Sharing could not be turned on; for the switch to say.
+  sharingFailed = false;
+  sharingBusy = false;
+  /// Passes that sent something, so a drawn list knows to be read again.
+  sharePasses = 0;
+  private sharingChurchId: string | null = null;
+  /// Which question to the server is the latest. An answer to an older one is
+  /// ignored: a slow read must not undo a switch pressed since.
+  private sharingAsk = 0;
+  /// Sends and deletes, one at a time, so that neither can overtake the other.
+  private shareQueue: Promise<void> = Promise.resolve();
+
+  /// "Off" was pressed and the server has not confirmed it yet.
+  get sharingOffPending(): boolean {
+    const churchId = this.signedInChurchId;
+    return churchId !== null && this.settings.sharingOffPending(churchId);
+  }
+
+  /// Read again for each organization that signs in, and forgotten the moment
+  /// it is not the one signed in: one organization's yes is nobody else's.
+  private followAccountForSharing(): void {
+    const churchId = this.signedInChurchId;
+    if (churchId === this.sharingChurchId) return;
+    this.sharingChurchId = churchId;
+    this.sharingAsk += 1;
+    this.sharingConsent = undefined;
+    this.sharingFailed = false;
+    this.sharingBusy = false;
+    if (churchId !== null) void this.refreshSharing().then(() => this.shareSaved());
+  }
+
+  /// Ask the server where sharing stands, or, if "off" is still owed, ask for
+  /// that again.
+  async refreshSharing(): Promise<void> {
+    if (this.signedInChurchId === null || this.sharingBusy) return;
+    if (this.sharingOffPending) return this.setTranscriptSharing(false);
+    const ask = ++this.sharingAsk;
+    const consent = await this.account.transcriptSharing();
+    if (ask !== this.sharingAsk || consent === undefined) return; // keep what was last known
+    this.sharingConsent = consent;
+    this.emit();
+  }
+
+  async setTranscriptSharing(on: boolean): Promise<void> {
+    const churchId = this.signedInChurchId;
+    if (churchId === null || this.sharingBusy) return;
+    const ask = ++this.sharingAsk;
+    this.sharingBusy = true;
+    this.sharingFailed = false;
+    // Off counts from the press, whether or not the server can be told yet.
+    if (!on) {
+      this.transcripts.withdraw();
+      this.sharingConsent = null;
+      this.settings.setSharingOffPending(churchId, true);
+    }
+    this.emit();
+    const change = async (to: boolean) => {
+      const consent = await this.account.setTranscriptSharing(to);
+      // No answer is not a no: the change may have been made and the reply
+      // lost, so where it now stands is asked for, not assumed.
+      return consent === undefined && ask === this.sharingAsk ? this.account.transcriptSharing() : consent;
+    };
+    let consent: string | null | undefined;
+    // An "off" still owed comes first, before an "on" too: the server would
+    // take that "on" as nothing new, and keep what it was told to delete.
+    // Only its own yes to the "off" settles it, for the organization that
+    // pressed it, whoever is here by then.
+    if (this.settings.sharingOffPending(churchId)) {
+      consent = await change(false);
+      if (consent === null) this.settings.setSharingOffPending(churchId, false);
+      if (ask !== this.sharingAsk) return;
+    }
+    if (on && !this.settings.sharingOffPending(churchId)) {
+      consent = await change(true);
+      if (ask !== this.sharingAsk) return;
+    }
+    const owed = this.settings.sharingOffPending(churchId);
+    this.sharingBusy = false;
+    if (on && !owed) {
+      if (consent !== undefined) this.sharingConsent = consent;
+      this.sharingFailed = typeof consent !== "string";
+    }
+    this.emit();
+  }
+
+  /// Send what may be sent, and never during a session.
+  shareSaved(): Promise<void> {
+    return this.inShareQueue(async () => {
+      const churchId = this.signedInChurchId;
+      const consentId = this.sharingConsent;
+      const stop = () =>
+        this.channels.length > 0 ||
+        this.signedInChurchId !== churchId ||
+        this.sharingConsent !== consentId ||
+        this.sharingOffPending; // pressed in another window
+      if (churchId === null || typeof consentId !== "string" || stop()) return;
+      const { sent, off } = await shareTranscripts(
+        this.transcriptDb,
+        { churchId, consentId, nowMs: this.now(), recordingId: this.transcripts.recordingId, busy: stop },
+        (session, lines) => this.account.shareTranscript(churchId, consentId, session.id, lines),
+      );
+      if (sent > 0) {
+        this.sharePasses += 1;
+        this.emit();
+      }
+      // Changed from another laptop. What was recorded under the old consent
+      // stays unsent; the next session goes by the answer.
+      if (off) await this.refreshSharing();
+    }).catch(() => {}); // tried again at the next sign-in or End Session
+  }
+
+  private inShareQueue(work: () => Promise<void>): Promise<void> {
+    const done = this.shareQueue.then(work);
+    this.shareQueue = done.catch(() => {});
+    return done;
+  }
+
   async transcriptFile(session: TranscriptSession): Promise<string> {
     if (session.id === this.transcripts.recordingId) await this.transcripts.flush();
     return transcriptText(session, await this.transcriptDb.lines(session.id));
   }
 
-  deleteTranscript(id: string): Promise<void> {
-    if (id === this.transcripts.recordingId) return Promise.resolve(); // End Session first
-    return this.transcriptDb.remove(id);
+  /// Whether to call this one shared. Not once its consent is known to be
+  /// over: withdrawing deleted it there. For the label only, because what this
+  /// window knows can be out of date.
+  mayBeShared(session: TranscriptSession): boolean {
+    if (typeof session.consentId !== "string") return false;
+    return (
+      this.sharingConsent === undefined || this.sharingOffPending || this.sharingConsent === session.consentId
+    );
+  }
+
+  /// Deletes the shared copy first, so a failure leaves the row to try again
+  /// from rather than a copy nobody can see. Asked for any session recorded
+  /// under a consent, sent or not, in force or not: the server then refuses it for good, so a
+  /// send still on its way, from here or another window, stores nothing.
+  deleteTranscript(session: TranscriptSession): Promise<void> {
+    return this.inShareQueue(async () => {
+      if (session.id === this.transcripts.recordingId) return; // End Session first
+      if (session.churchId !== null && typeof session.consentId === "string") {
+        if (!(await this.account.deleteSharedSession(session.churchId, session.id))) {
+          throw new Error("the shared copy could not be deleted");
+        }
+      }
+      await this.transcriptDb.remove(session.id);
+    });
   }
 
   stopLive(): void {
@@ -1934,7 +2078,10 @@ export class AppStore {
     // the room's level); now nothing is live, take it, so the faders and the
     // test beep show what the next Go Live will play.
     this.volume = this.settings.defaultVolume;
-    void this.transcripts.end();
+    void this.transcripts
+      .end()
+      .then(() => this.refreshSharing())
+      .then(() => this.shareSaved());
     if (this.logSessionId !== null) {
       this.errorLog.record(this.now(), "state", "session ended");
       this.logSessionId = null;

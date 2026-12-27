@@ -408,7 +408,10 @@ then the permanent room code), **Remote control** (one column, no switch:
 the pairing code shown in place but blurred until clicked, and Unpair),
 **Transcripts** (a switch, off by default, whose short line says where the text
 is kept and for how long; beside it the transcripts saved on this laptop, each
-with Download and a Delete that asks twice). A sticky index of
+with Download and a Delete that asks twice; under the first switch, a second to
+share them with the team that runs the site, also off by default, whose short
+line says who gets them, that the speakers must have agreed, and that turning it
+off deletes what was sent). A sticky index of
 the section names runs down the left edge and marks the section in view with
 a 2px flame bar (`aria-current`); inside a section two columns carry the
 density, and every control in a column runs to the column's edge so right
@@ -730,3 +733,4 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-12-16 | Source Serif 4 & live-instrument craft pass | After typography comparison, Kyler chose Source Serif 4 across all spoken-word surfaces (replacing both Piazzolla and Onest for optimal low-light caption legibility and multi-script consistency). Console adopts the unified 2-column ET-1 split (Loom left / Signal Rail right), pill caption views, 36-segment VU meter, 36-bar 3-minute density traces, and CNC `--pct` faders; Remote reorders `Engine` (24-bar traces) above `Captions` with unified `[ − | track | + ]` fader pills; Listener adds quiet `• Connected` header, edge-fade depth mask, compositor FLIP glide for smooth caption motion, and 1-tap native-script bottom sheet; Gate and Landing replace the heavy 15-stroke ribbon with refined 3-curve atmospheric ember waves (animated on Landing, static on Sign-in), inline Forgot password?, and eye icon toggle. |
 | 2026-12-21 | Optional Room languages hint in Settings → Languages | Gemini Live `translationConfig` has no `sourceLanguageCode` field, and unprompted Gemini 4 misidentified Estonian on cold starts and post-pause turns (11/22 `et-church` clips, 7 foreign-language drifts across 2 Avastaja Kogudus clips). Adding an optional 0–3 spoken-language list (default empty = Auto-detect) prepends a soft, event-neutral hint into `systemInstruction` without blocking guest speakers in other languages, keeps `GEMINI_LIVE_MODEL_DEFAULT` on Gemini 4, and syncs across the organization's laptops. |
 | 2026-12-27 | Save transcripts, opt-in, in Settings → Transcripts | Kyler asked to go back over past sessions. The stored event log says whether a session stayed connected and never whether the translation was right. The transcript is text only, off by default, kept in this browser for 90 days and not synced. The Live screen says "Saving transcript on this laptop" beside the captions heading in plain muted text while it runs, because whoever is at the desk may not be who switched it on |
+| 2026-12-27 | Sharing transcripts is its own switch | Kyler asked for an option to share data to improve the app. Saving on a laptop and sending people's words to someone else are different decisions, so they are different switches. While a session will be shared, the Live screen says "Saving transcript, shared after End Session" |

@@ -83,6 +83,9 @@ describe("LiveScreen render stability", () => {
     screen.update();
     expect(note().hidden).toBe(false);
     expect(note().textContent).toBe("Saving transcript on this laptop");
+    vi.spyOn(store.transcripts, "sharing", "get").mockReturnValue(true);
+    screen.update();
+    expect(note().textContent).toContain("shared after End Session");
     store.transcripts.failing = true;
     screen.update();
     expect(note().textContent).toContain("not being saved");
@@ -2291,6 +2294,35 @@ describe("SettingsScreen layout", () => {
     });
   });
 
+  it("offers sharing only where it can be answered, needs saving on, and hands on the press", () => {
+    const set = vi.spyOn(AppStore.prototype, "setTranscriptSharing").mockResolvedValue();
+    try {
+      const root = mount();
+      const store = (mounted.at(-1) as unknown as { store: AppStore }).store;
+      const screen = mounted.at(-1)!;
+      const [save, share] = [...root.querySelectorAll<HTMLInputElement>("#settings-transcripts input[type=checkbox]")];
+      const block = share!.closest<HTMLElement>(".switch-block")!;
+      expect(block.style.display).toBe("none");
+      store.sharingConsent = null;
+      screen.update();
+      expect(block.style.display).toBe("");
+      expect([share!.checked, share!.disabled]).toEqual([false, true]);
+      save!.click();
+      screen.update();
+      expect(share!.disabled).toBe(false);
+      share!.click();
+      expect(set).toHaveBeenLastCalledWith(true);
+      store.sharingConsent = "yes";
+      store.setSaveTranscripts(false);
+      screen.update();
+      expect([share!.checked, share!.disabled]).toEqual([true, false]);
+      share!.click();
+      expect(set).toHaveBeenLastCalledWith(false);
+    } finally {
+      set.mockRestore();
+    }
+  });
+
   it("lists saved transcripts, and deletes one only on a second press", async () => {
     const session = { id: "t1", churchId: null, startedAtMs: Date.now(), endedAtMs: Date.now(), languages: ["en", "ko"] };
     let held = [session];
@@ -2314,7 +2346,7 @@ describe("SettingsScreen layout", () => {
       vi.spyOn(Date, "now").mockReturnValue(later);
       button.click();
       vi.mocked(Date.now).mockRestore();
-      expect(remove).toHaveBeenCalledWith("t1");
+      expect(remove).toHaveBeenCalledWith(session);
       await vi.waitFor(() => expect(section.textContent).toContain("None yet."));
     } finally {
       saved.mockRestore();

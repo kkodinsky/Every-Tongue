@@ -10,6 +10,7 @@ import { LOG_TAIL } from "../lib/remoteProtocol";
 import { SignalClient } from "../lib/signaling";
 import { encodeOutputSpec, formatOutputSpec, type OutputSpec } from "../lib/outputChannels";
 import { TEST_TONE_SECONDS } from "../lib/testTone";
+import { SharingServer } from "./testing/sharingServer";
 import { MemoryTranscripts } from "./testing/memoryTranscripts";
 import { Account } from "../lib/account";
 import { storedEvents, type HeldEvent } from "../lib/eventOutbox";
@@ -219,6 +220,223 @@ describe("AppStore", () => {
       shop.stopLive();
       await shop.transcripts.settled();
       expect(db.kept.size).toBe(0);
+    });
+  });
+
+  describe("sharing transcripts", () => {
+    const rig = async (consent: string | null = "consent-0") => {
+      const storage = fakeStorage();
+      const settings = new Settings(storage);
+      settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
+      const server = new SharingServer();
+      server.consent = consent;
+      const db = new MemoryTranscripts();
+      const open = () => {
+        const account = new Account({ storage, client: server.client });
+        const shop = new AppStore({
+          settings, account, transcriptDb: db, signal: offlineSignal(), audioElement: document.createElement("audio"),
+          createRouter: silentRouter, createChannel: () => new FakeChannel(),
+        });
+        const signIn = (id: string) => {
+          account.state = { kind: "signed-in", church: { id, name: id }, email: "a@b.c" };
+          account.onChange?.();
+        };
+        return { shop, signIn };
+      };
+      const { shop, signIn } = open();
+      signIn("a");
+      await vi.waitFor(() => expect(shop.sharingConsent).not.toBeUndefined());
+      shop.setSaveTranscripts(true);
+      const hold = async (words = "Hello.") => {
+        shop.goLive();
+        shop.transcripts.note("en", "said", words, "models/m");
+        await shop.transcripts.settled();
+        const id = shop.transcripts.recordingId!;
+        shop.stopLive();
+        await shop.transcripts.settled();
+        return id;
+      };
+      const row = async (id: string) => (await shop.savedTranscripts()).find((s) => s.id === id)!;
+      return { shop, signIn, server, db, settings, open, hold, row };
+    };
+
+    it("sends a session after End Session, and nothing while one is live", async () => {
+      const { shop, server } = await rig();
+      shop.goLive();
+      expect(shop.transcripts.sharing).toBe(true);
+      shop.transcripts.note("en", "said", "Hel\u0000lo\ud800.", "models/m");
+      await shop.shareSaved();
+      expect(server.calls).not.toContain("share_transcript_lines");
+      shop.stopLive();
+      await vi.waitFor(() => expect(server.lines.size).toBe(1));
+      expect([...server.lines.values()][0]).toMatchObject({
+        language: "en", role: "said", model: "models/m", text: "Hello\ufffd.", seq: 0,
+      });
+      await vi.waitFor(async () => expect((await shop.savedTranscripts())[0]?.sharedAtMs).toBeDefined());
+    });
+
+    it("shares nothing recorded while the answer was unknown, was no, or was another organization's", async () => {
+      const { shop, server, hold, signIn } = await rig(null);
+      await hold();
+      await shop.setTranscriptSharing(true);
+      await shop.shareSaved();
+      expect(server.lines.size).toBe(0); // it was said before the yes
+      signIn("b");
+      expect(shop.sharingConsent).toBeUndefined();
+      shop.setSaveTranscripts(true);
+      shop.goLive();
+      expect(shop.transcripts.sharing).toBe(false);
+      shop.stopLive();
+    });
+
+    it("off counts from the press, is owed until the server confirms it, and survives a reload", async () => {
+      const { shop, server, hold, settings, open } = await rig();
+      server.down.set("share_transcript_lines", "lost");
+      await hold("Unsent.");
+      server.down.clear();
+      server.down.set("set_transcript_sharing", "lost").set("transcript_sharing", "lost");
+      shop.goLive();
+      const done = shop.setTranscriptSharing(false);
+      expect(shop.transcripts.sharing).toBe(false);
+      await done;
+      shop.stopLive();
+      await shop.shareSaved();
+      expect(server.lines.size).toBe(0);
+      expect(shop.sharingOffPending).toBe(true);
+      expect(server.consent).toBe("consent-0"); // it never heard
+      server.down.clear();
+      const again = open();
+      again.signIn("a");
+      await vi.waitFor(() => expect(settings.sharingOffPending("a")).toBe(false));
+      expect(server.consent).toBeNull();
+      expect(again.shop.sharingConsent).toBeNull();
+    });
+
+    it("pressing on again does not cancel an off the server never heard", async () => {
+      const { shop, server, hold } = await rig();
+      await hold();
+      await vi.waitFor(() => expect(server.lines.size).toBe(1));
+      server.down.set("set_transcript_sharing", "lost").set("transcript_sharing", "lost");
+      await shop.setTranscriptSharing(false);
+      await shop.setTranscriptSharing(true); // still offline
+      expect(shop.sharingOffPending).toBe(true);
+      expect(shop.sharingConsent).toBeNull();
+      expect(shop.sharingBusy).toBe(false);
+      server.down.clear();
+      await shop.setTranscriptSharing(true);
+      expect(server.lines.size).toBe(0);
+      expect(shop.sharingOffPending).toBe(false);
+      expect(shop.sharingConsent).toBe("consent-1"); // a new yes, not the old one
+    });
+
+    it("off works in a browser with no room to write it down", async () => {
+      const { shop, server, settings } = await rig();
+      const full = vi.spyOn((settings as unknown as { storage: Storage }).storage, "setItem").mockImplementation(() => {
+        throw new Error("QuotaExceededError");
+      });
+      server.down.set("set_transcript_sharing", "lost").set("transcript_sharing", "lost");
+      await shop.setTranscriptSharing(false);
+      expect(shop.sharingOffPending).toBe(true);
+      server.down.clear();
+      await shop.refreshSharing();
+      full.mockRestore();
+      expect(server.consent).toBeNull();
+      expect(shop.sharingOffPending).toBe(false);
+    });
+
+    it("an off pressed in another window stops this one sending or recording under the old yes", async () => {
+      const { shop, server, hold, settings } = await rig();
+      server.down.set("share_transcript_lines", "lost");
+      await hold();
+      await shop.shareSaved();
+      server.down.clear();
+      settings.setSharingOffPending("a", true);
+      await shop.shareSaved();
+      expect(server.lines.size).toBe(0);
+      shop.goLive();
+      expect(shop.transcripts.sharing).toBe(false);
+      shop.stopLive();
+    });
+
+    it("deletes the shared copy even where this window thinks the consent is over", async () => {
+      const { shop, server, hold, row } = await rig();
+      const id = await hold();
+      await vi.waitFor(() => expect(server.lines.size).toBe(1));
+      shop.sharingConsent = null; // consent ended, its lines kept, or another window's change unseen
+      await shop.deleteTranscript(await row(id));
+      expect(server.lines.size).toBe(0);
+    });
+
+    it("believes the server, not the lost reply, about a switch that did go through", async () => {
+      const { shop, server } = await rig(null);
+      server.down.set("set_transcript_sharing", "acts");
+      await shop.setTranscriptSharing(true);
+      expect(shop.sharingConsent).toBe("consent-1");
+      expect(shop.sharingFailed).toBe(false);
+    });
+
+    it("does not let a slow read put back a switch turned off since", async () => {
+      const { shop, server } = await rig();
+      let answer = () => {};
+      server.hold.set("transcript_sharing", new Promise((r) => (answer = r)));
+      const slow = shop.refreshSharing();
+      await shop.setTranscriptSharing(false);
+      answer();
+      await slow;
+      expect(shop.sharingConsent).toBeNull();
+    });
+
+    it("leaves an older unsent session alone while a service is live", async () => {
+      const { shop, server, hold } = await rig();
+      server.down.set("share_transcript_lines", "lost");
+      await hold();
+      await shop.shareSaved();
+      server.down.clear();
+      shop.goLive();
+      await shop.shareSaved();
+      expect(server.lines.size).toBe(0);
+      shop.stopLive();
+      await vi.waitFor(() => expect(server.lines.size).toBe(1));
+    });
+
+    it("takes the new answer when a send finds another laptop has changed it", async () => {
+      const { shop, server, hold } = await rig();
+      server.down.set("share_transcript_lines", "lost");
+      await hold();
+      await shop.shareSaved();
+      server.down.clear();
+      server.consent = "consent-from-elsewhere";
+      expect(shop.sharingConsent).toBe("consent-0");
+      await shop.shareSaved();
+      expect(shop.sharingConsent).toBe("consent-from-elsewhere");
+      expect(server.lines.size).toBe(0);
+    });
+
+    it("deletes the shared copy with the transcript, even one whose send is under way", async () => {
+      const { shop, server, db, hold, row } = await rig();
+      server.down.set("share_transcript_lines", "lost");
+      const id = await hold();
+      await shop.shareSaved();
+      server.down.clear();
+      let answer = () => {};
+      server.hold.set("share_transcript_lines", new Promise((r) => (answer = r)));
+      const session = await row(id);
+      const sending = shop.shareSaved();
+      const deleting = shop.deleteTranscript(session);
+      const after = shop.shareSaved();
+      answer();
+      await Promise.all([sending, deleting, after]);
+      expect(server.deleted.has(id)).toBe(true);
+      expect(server.lines.size).toBe(0);
+      expect(db.held.has(id)).toBe(false);
+    });
+
+    it("keeps a transcript whose shared copy could not be deleted", async () => {
+      const { shop, server, db, hold, row } = await rig();
+      const id = await hold();
+      server.down.set("delete_shared_session", "lost");
+      await expect(shop.deleteTranscript(await row(id))).rejects.toThrow("shared copy");
+      expect(db.held.has(id)).toBe(true);
     });
   });
 

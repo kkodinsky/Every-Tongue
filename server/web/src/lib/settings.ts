@@ -32,6 +32,7 @@ const KEYS = {
   outputFader: "outputFader",
   captionLineCount: "captionLineCount",
   saveTranscripts: "saveTranscripts",
+  sharingOffPending: "sharingOffPending",
   tourSeen: "tourSeen",
   notesSeen: "notesSeenDate",
   /// The languages the desk runs, as a list (since 2026-12-11).
@@ -539,6 +540,25 @@ export class Settings {
     if (on) this.storage.setItem(key, "1");
     else this.storage.removeItem(key);
   }
+
+  /// "Turn sharing off" was pressed for `churchId` and the server has not
+  /// confirmed it. Kept across a reload: it has to be asked for again, and
+  /// nothing may be sent meanwhile.
+  sharingOffPending(churchId: string): boolean {
+    return this.offOwedUnsaved.has(churchId) || this.storage.getItem(`${KEYS.sharingOffPending}.${churchId}`) === "1";
+  }
+  setSharingOffPending(churchId: string, pending: boolean): void {
+    const key = `${KEYS.sharingOffPending}.${churchId}`;
+    this.offOwedUnsaved.delete(churchId);
+    if (!pending) return this.storage.removeItem(key);
+    try {
+      this.storage.setItem(key, "1");
+    } catch {
+      this.offOwedUnsaved.add(churchId);
+    }
+  }
+  /// For a browser too full to write it down: owed until this page closes.
+  private readonly offOwedUnsaved = new Set<string>();
 
   /// How many caption lines to keep on screen (feeds CaptionBuffer). Default 6,
   /// clamped to 1…20 on both read and write.
