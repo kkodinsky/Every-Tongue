@@ -22,6 +22,52 @@ They are read at build time, so a change takes effect on the next build. The
 build does not fail when they are missing: it ships the placeholders. Set them
 on Production and Preview in Vercel before merging anything that reads them.
 
+## The testing site
+
+`https://test.every-tongue.com` runs the same repository with nothing shared
+with production, so a mistake there cannot reach a live room.
+
+| | Production | Testing |
+|---|---|---|
+| Vercel project | `church-translate-token` | `every-tongue-test` |
+| Branch it deploys | `main` | `staging` |
+| Supabase project | `every-tongue` | `every-tongue-test` |
+| Room store (Upstash) | its own | its own |
+
+It is a second Vercel project rather than a preview of the first, because
+Vercel puts its login wall in front of previews and a phone cannot get past it.
+The testing project builds `staging` only; other branches are skipped by its
+Ignored Build Step.
+
+**Trying a change:**
+
+```sh
+git fetch origin && git switch staging && git merge --ff-only origin/staging
+git merge origin/<feature-branch> && git push origin staging
+```
+
+If it has a migration, apply that to `every-tongue-test` first. When `staging`
+has collected work that was abandoned, reset it to `main` and force-push it:
+nothing lives only there. The testing database is not reset by that. Undo an
+abandoned migration by hand.
+
+**How it differs from production:**
+
+- `VITE_TEST_SITE=true` puts a "TEST SITE" tag on every page, the projected and
+  printed QR code included, and keeps the site out of search engines. Set it on
+  the testing project only.
+- It has no custom mail sender, so Supabase delivers sign-up and reset mail
+  only to members of the Supabase organization, two an hour. For anyone else,
+  add the account in that project's Authentication → Users. Use the Resend
+  settings below if outside testers need to sign up themselves.
+- Without `GEMINI_API_KEY`, paste a Google AI key in the console, as production
+  organizations do. If you set one, use a key from its own Google project with a
+  low spending limit, never production's.
+- Without the two `CLOUDFLARE_TURN_*` variables, phones connect on most Wi-Fi
+  and may not on mobile data.
+- Supabase pauses a free project after a week without use. If sign-in on the
+  testing site stops answering, restore it from the Supabase dashboard.
+
 ## Routes
 
 - The **landing page** is the site root (`web/index.html`).
