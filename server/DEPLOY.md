@@ -50,8 +50,10 @@ git merge origin/<feature-branch> && git push origin staging
 
 `-C` matters: it drops whatever an old local `staging` still holds.
 
-If the change has a migration, apply it from the feature branch before pushing
-`staging`. Always name the testing ref. With a bare `--remote` the command goes
+If the change has a migration, apply it between the merge and the push, from
+`staging`: the CLI refuses when the database holds a migration the checkout
+does not have. Do not follow its suggestion to "repair" one that is still in
+use. Always name the testing ref. With a bare `--remote` the command goes
 to the project the checkout is linked to, which may be production.
 
 ```sh
@@ -61,7 +63,8 @@ supabase db push --remote=stjvndyzwcwzyiaesivc
 
 When `staging` has collected abandoned work, the maintainer can reset that
 branch to where `main` is. Nothing lives only on it. The testing database is
-not reset by that: undo an abandoned migration by hand.
+not reset by that: undo an abandoned migration by hand, and delete its row from
+`supabase_migrations.schema_migrations` there, or later pushes are refused.
 
 **How it is set up**, to check it or build it again:
 
@@ -86,8 +89,8 @@ not reset by that: undo an abandoned migration by hand.
 - It has no custom mail sender, so Supabase delivers sign-up and reset mail
   only to members of the Supabase organization, two an hour. For anyone else,
   add the account in that project's Authentication → Users. If outside testers
-  need to sign up themselves, give it the SMTP host, port and user from
-  `config.toml` in its dashboard. Leave its Site URL and redirect as above, and
+  need to sign up themselves, give it the SMTP settings from
+  `config.toml` in its dashboard, with a Resend key of its own. Leave its Site URL and redirect as above, and
   do not use `push-auth-mail.mjs` for it: that script goes to the linked project.
 - Without `GEMINI_API_KEY`, paste a Google AI key in the console, as production
   organizations do. If you set one, use a key from its own Google project with a
