@@ -45,6 +45,12 @@ export interface TranscriptSession {
   /// Null while it runs, and for good if the laptop died mid-session.
   endedAtMs: number | null;
   languages: string[];
+  /// The organization's consent to share that was in force at Go Live, or null
+  /// when there was none. A session is only ever shared under this one: turning
+  /// sharing on later does not reach back to what was said before.
+  consentId?: string | null;
+  /// When the last of it was sent; absent until then.
+  sharedAtMs?: number;
 }
 
 /// Where transcripts are kept. An interface so the recorder can be tested
@@ -91,16 +97,29 @@ export class TranscriptRecorder {
     private readonly newId: () => string = () => crypto.randomUUID(),
   ) {}
 
+  /// Whether the running session will be shared once it ends.
+  get sharing(): boolean {
+    return typeof this.session?.consentId === "string";
+  }
+
   /// The session being saved right now, or null.
   get recordingId(): string | null {
     return this.session?.id ?? null;
   }
 
-  begin(id: string, churchId: string | null, languages: string[]): void {
+  begin(id: string, churchId: string | null, languages: string[], consentId: string | null = null): void {
     void this.end();
     this.wrote = false;
     this.failed = false;
-    this.session = { id, churchId, startedAtMs: this.now(), endedAtMs: null, languages: [...new Set(languages)] };
+    this.session = { id, churchId, startedAtMs: this.now(), endedAtMs: null, languages: [...new Set(languages)], consentId };
+    this.save(this.session);
+  }
+
+  /// Sharing was switched off while this session runs: keep saving it here,
+  /// share none of it.
+  withdraw(): void {
+    if (!this.session || this.session.consentId === null) return;
+    this.session.consentId = null;
     this.save(this.session);
   }
 
@@ -197,6 +216,41 @@ export async function savedTranscripts(
     }
   }
   return kept.sort((a, b) => b.startedAtMs - a.startedAtMs);
+}
+
+/// What became of a batch: `off` when its consent is no longer in force,
+/// `later` for anything that may go better another time.
+export type ShareResult = "stored" | "off" | "later";
+export type ShareUpload = (session: TranscriptSession, lines: TranscriptLine[]) => Promise<ShareResult>;
+
+export const SHARE_BATCH = 200;
+/// A session with no end is one that is still running in another tab, or one
+/// whose laptop died. Past this long it is taken to be the second.
+const ABANDONED_MS = 12 * 3_600_000;
+
+/// Send every finished session recorded under `consentId` that has not been
+/// sent. Never the running one: a service's connection is for the service.
+/// A line the server already has is skipped there, so a session interrupted
+/// half-way is simply sent again.
+export async function shareTranscripts(
+  db: TranscriptDb,
+  deps: { churchId: string; consentId: string; nowMs: number; recordingId: string | null; busy: () => boolean },
+  upload: ShareUpload,
+): Promise<number> {
+  let sent = 0;
+  for (const session of await savedTranscripts(db, deps.churchId, deps.nowMs, deps.recordingId)) {
+    if (session.consentId !== deps.consentId || session.sharedAtMs !== undefined) continue;
+    if (session.id === deps.recordingId) continue;
+    if (session.endedAtMs === null && deps.nowMs - session.startedAtMs < ABANDONED_MS) continue;
+    const lines = await db.lines(session.id);
+    for (let from = 0; from < lines.length; from += SHARE_BATCH) {
+      if (deps.busy()) return sent;
+      if ((await upload(session, lines.slice(from, from + SHARE_BATCH))) !== "stored") return sent;
+    }
+    await db.putSession({ ...session, sharedAtMs: deps.nowMs });
+    sent += 1;
+  }
+  return sent;
 }
 
 export function modelLabel(id: string): string {

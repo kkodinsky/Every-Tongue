@@ -161,6 +161,71 @@ describe("AppStore", () => {
     expect(store.transcripts.recordingId).toBeNull();
   });
 
+  describe("sharing transcripts", () => {
+    const rig = (answers: Partial<Record<"transcriptSharing" | "setTranscriptSharing", string | null | undefined>>) => {
+      const storage = fakeStorage();
+      const settings = new Settings(storage);
+      settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
+      const account = new Account({ storage, client: null });
+      const read = vi.spyOn(account, "transcriptSharing").mockImplementation(async () => answers.transcriptSharing);
+      vi.spyOn(account, "setTranscriptSharing").mockImplementation(async () => answers.setTranscriptSharing);
+      const removeShared = vi.spyOn(account, "deleteSharedSession").mockResolvedValue(false);
+      const shop = new AppStore({
+        settings, account, signal: offlineSignal(), audioElement: document.createElement("audio"),
+        createRouter: silentRouter, createChannel: () => new FakeChannel(),
+      });
+      const signIn = (id: string) => {
+        account.state = { kind: "signed-in", church: { id, name: id }, email: "a@b.c" };
+        account.onChange?.();
+      };
+      return { shop, signIn, read, removeShared, answers };
+    };
+
+    it("shares only under a consent the server confirmed, and only the organization that gave it", async () => {
+      const { shop, signIn, answers } = rig({ transcriptSharing: "consent-a" });
+      shop.setSaveTranscripts(true);
+      signIn("a");
+      shop.goLive(); // before the answer: not known is not a yes
+      expect(shop.transcripts.sharing).toBe(false);
+      shop.stopLive();
+      await vi.waitFor(() => expect(shop.sharingConsent).toBe("consent-a"));
+      shop.goLive();
+      expect(shop.transcripts.sharing).toBe(true);
+      shop.stopLive();
+      answers.transcriptSharing = undefined;
+      signIn("b");
+      expect(shop.sharingConsent).toBeUndefined();
+    });
+
+    it("stops sharing the running session at the press, and says when the server was not told", async () => {
+      const { shop, signIn, answers } = rig({ transcriptSharing: "consent-a" });
+      shop.setSaveTranscripts(true);
+      signIn("a");
+      await vi.waitFor(() => expect(shop.sharingConsent).toBe("consent-a"));
+      shop.goLive();
+      answers.transcriptSharing = undefined;
+      const done = shop.setTranscriptSharing(false);
+      expect(shop.transcripts.sharing).toBe(false);
+      await done;
+      expect(shop.sharingFailed).toBe(true);
+      expect(shop.sharingConsent).toBe("consent-a");
+      answers.setTranscriptSharing = null;
+      await shop.setTranscriptSharing(false);
+      expect(shop.sharingFailed).toBe(false);
+      expect(shop.sharingConsent).toBeNull();
+      shop.stopLive();
+    });
+
+    it("keeps a transcript whose shared copy could not be deleted", async () => {
+      const { shop, signIn, removeShared } = rig({ transcriptSharing: "consent-a" });
+      signIn("a");
+      await vi.waitFor(() => expect(shop.sharingConsent).toBe("consent-a"));
+      const session = { id: "s", churchId: "a", startedAtMs: 1, endedAtMs: 2, languages: ["en"], consentId: "consent-a" };
+      await expect(shop.deleteTranscript(session)).rejects.toThrow("shared copy");
+      expect(removeShared).toHaveBeenCalledWith("a", "s");
+    });
+  });
+
   it("logs connection state transitions to the error log", () => {
     store.goLive();
     channel.drive({ state: { kind: "connecting" } });

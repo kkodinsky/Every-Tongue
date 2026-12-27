@@ -137,9 +137,13 @@ export class SettingsScreen implements Screen {
   private roomCodeError!: HTMLElement;
   private saveTranscriptsInput!: HTMLInputElement;
   private transcriptList!: HTMLElement;
-  /// Which session the drawn list says is being saved, so the list is read
-  /// again when a session starts or ends and not on every store change.
-  private transcriptsFor: string | null = null;
+  private shareBlock!: HTMLElement;
+  private shareInput!: HTMLInputElement;
+  private shareState!: HTMLElement;
+  /// Which session the drawn list says is being saved, and what is
+  /// shared, so the list is read again when that changes and not on every
+  /// store change.
+  private transcriptsFor = "";
   private transcriptRead = 0;
   private remoteBlock!: HTMLElement;
   private remoteStatus!: HTMLElement;
@@ -732,6 +736,45 @@ export class SettingsScreen implements Screen {
       ...(s.saveTranscripts ? { checked: true } : {}),
       onchange: (e) => this.store.setSaveTranscripts((e.target as HTMLInputElement).checked),
     });
+    // SHARING. The organization's decision, held by the server and asked for
+    // here. Everything a person would need to say yes or no to is in the short
+    // lines, not behind More. Changing what they promise means raising
+    // SHARING_WORDING (lib/account.ts).
+    this.shareInput = el("input", {
+      type: "checkbox",
+      onchange: (e) => void this.store.setTranscriptSharing((e.target as HTMLInputElement).checked),
+    });
+    this.shareState = el("div", { class: "hint hint-warn", role: "alert" });
+    this.shareBlock = el("div", { class: "switch-block" }, [
+      el("label", { class: "switch-row" }, [
+        this.shareInput,
+        el("span", { class: "switch", "aria-hidden": "true" }),
+        el("span", { class: "switch-copy" }, [
+          el("span", { class: "switch-title" }, ["Share transcripts to improve translation"]),
+          el("span", { class: "switch-hint" }, [
+            `Sends saved transcripts to the team that runs ${joinHost()}. Only turn this on if the ` +
+              "people who speak have agreed. Turning it off deletes everything sent.",
+          ]),
+        ]),
+      ]),
+      this.shareState,
+      more([
+        el("p", {}, [
+          "Applies to your whole organization, from the next Go Live, on each laptop where Save " +
+            "transcripts is on. Each transcript is sent after End Session. Earlier ones are not sent.",
+        ]),
+        el("p", {}, [
+          "What is sent: the text of what was heard and translated, the languages, times and " +
+            "model, and which organization it came from. No audio. Names said aloud are in the text.",
+        ]),
+        el("p", {}, [
+          "The team reads it to find mistakes, improve the instructions given to the translator, " +
+            "test models, and tune them where the provider's terms allow. It is not sold or " +
+            "published, and is deleted after one year. Deleting one transcript here deletes the " +
+            "copy that was sent.",
+        ]),
+      ]),
+    ]);
     this.transcriptList = el("div", { class: "transcript-list", "aria-live": "polite" });
 
     // MARK: Layout
@@ -967,7 +1010,8 @@ export class SettingsScreen implements Screen {
               el("p", {}, [
                 "Keeps what the translator heard the speaker say beside what it said in each " +
                   "language, including languages phones asked for. No audio is kept, and nothing " +
-                  "is sent anywhere. Tell the people who speak that you are keeping it.",
+                  "is sent anywhere unless you also share it. Tell the people who speak that you " +
+                  "are keeping it.",
               ]),
               el("p", {}, [
                 "Anyone who can open this browser can read it. It is not copied to your " +
@@ -975,6 +1019,7 @@ export class SettingsScreen implements Screen {
               ]),
             ]),
           ]),
+          this.shareBlock,
         ],
         [el("div", { class: "field" }, [el("label", {}, ["Saved on this laptop"]), this.transcriptList])],
       ),
@@ -1035,6 +1080,7 @@ export class SettingsScreen implements Screen {
     }
     this.markCurrentSection();
     void this.readTranscripts();
+    void this.store.refreshSharing();
     this.update();
   }
 
@@ -1360,11 +1406,16 @@ export class SettingsScreen implements Screen {
     this.remoteManual.textContent = url;
   }
 
+  private transcriptsKey(): string {
+    const { transcripts, sharePasses, sharingConsent } = this.store;
+    return `${transcripts.recordingId} ${sharePasses} ${sharingConsent}`;
+  }
+
   /// Draw the saved transcripts. The latest read wins: a slow answer must not
   /// redraw a list that a delete has since changed.
   private async readTranscripts(): Promise<void> {
     const read = ++this.transcriptRead;
-    this.transcriptsFor = this.store.transcripts.recordingId;
+    this.transcriptsFor = this.transcriptsKey();
     let rows: Node[];
     try {
       const sessions = await this.store.savedTranscripts();
@@ -1416,7 +1467,7 @@ export class SettingsScreen implements Screen {
             remove.setAttribute("aria-label", `Delete transcript for good, ${title}: press again to confirm`);
             return;
           }
-          this.store.deleteTranscript(session.id).then(
+          this.store.deleteTranscript(session).then(
             () => void this.readTranscripts(),
             () => failed("delete"),
           );
@@ -1434,7 +1485,7 @@ export class SettingsScreen implements Screen {
       el("div", { class: "transcript-what" }, [
         el("div", {}, [title]),
         el("div", { class: "hint" }, [
-          `${session.languages.map(geminiTargetName).join(", ")}${running ? " · saving now" : ""}`,
+          `${session.languages.map(geminiTargetName).join(", ")}${running ? " · saving now" : session.sharedAtMs !== undefined && this.store.mayBeShared(session) ? " · shared" : ""}`,
         ]),
         problem,
       ]),
@@ -1444,7 +1495,20 @@ export class SettingsScreen implements Screen {
 
   update(): void {
     this.saveTranscriptsInput.checked = this.store.settings.saveTranscripts;
-    if (this.transcriptsFor !== this.store.transcripts.recordingId) void this.readTranscripts();
+    // Hidden where there is nobody to share with, or no telling whether the
+    // organization already does. An organization that shares can always turn it
+    // off, on a laptop that saves nothing too.
+    const consent = this.store.sharingConsent;
+    const shares = typeof consent === "string";
+    this.shareBlock.style.display = consent === undefined ? "none" : "";
+    this.shareInput.checked = shares;
+    this.shareInput.disabled = this.store.sharingBusy || (!shares && !this.store.settings.saveTranscripts);
+    this.shareState.textContent = !this.store.sharingFailed
+      ? ""
+      : shares
+        ? "Could not turn sharing off, so nothing was deleted. Check the connection and try again."
+        : "Could not turn sharing on. Check the connection and try again.";
+    if (this.transcriptsFor !== this.transcriptsKey()) void this.readTranscripts();
     this.updateKeySync();
     const s = this.store.settings;
     // The volume follows the Live fader, the remote and a sign-in's pull.

@@ -92,6 +92,7 @@ import { appVersion } from "../lib/releaseNotes";
 import {
   IndexedTranscripts,
   savedTranscripts,
+  shareTranscripts,
   TranscriptRecorder,
   transcriptText,
   type TranscriptDb,
@@ -876,6 +877,7 @@ export class AppStore {
       // a network that never came back.
       const signedIn = this.account.state.kind === "signed-in";
       if (signedIn && !this.logSignedIn) void this.eventOutbox.flush();
+      this.followAccountForSharing();
       this.logSignedIn = signedIn;
       // Signing in may have brought the church's saved volume into storage.
       // Adopted only while idle — a token refresh mid-service must not move
@@ -1179,6 +1181,7 @@ export class AppStore {
         this.logSessionId,
         this.logSessionChurchId,
         slots.map((s) => s.targetLanguage),
+        this.sharingConsent ?? null,
       );
     }
     // The router is the playback path whenever a feed names a channel, or
@@ -1872,14 +1875,111 @@ export class AppStore {
     return savedTranscripts(this.transcriptDb, this.signedInChurchId, this.now(), this.transcripts.recordingId);
   }
 
+  /// The organization's consent to share transcripts: an id when on, null when
+  /// off, undefined while it is not known. Only an id ever shares anything.
+  sharingConsent: string | null | undefined = undefined;
+  /// The last change to sharing could not be made; for the switch to say.
+  sharingFailed = false;
+  sharingBusy = false;
+  /// Passes that sent something, so a drawn list knows to be read again.
+  sharePasses = 0;
+  private sharingChurchId: string | null = null;
+  private sharePass: Promise<void> = Promise.resolve();
+
+  /// Read again for each organization that signs in, and forgotten the moment
+  /// it is not the one signed in: one organization's yes is nobody else's.
+  private followAccountForSharing(): void {
+    const churchId = this.signedInChurchId;
+    if (churchId === this.sharingChurchId) return;
+    this.sharingChurchId = churchId;
+    this.sharingConsent = undefined;
+    this.sharingFailed = false;
+    if (churchId !== null) void this.refreshSharing();
+  }
+
+  async refreshSharing(): Promise<void> {
+    const churchId = this.signedInChurchId;
+    if (churchId === null || this.sharingBusy) return;
+    const consent = await this.account.transcriptSharing();
+    // A switch pressed meanwhile knows better than this answer.
+    if (this.signedInChurchId !== churchId || this.sharingBusy) return;
+    if (consent === undefined) return; // keep what was last known
+    this.sharingConsent = consent;
+    this.emit();
+    void this.shareSaved();
+  }
+
+  async setTranscriptSharing(on: boolean): Promise<void> {
+    const churchId = this.signedInChurchId;
+    if (churchId === null || this.sharingBusy) return;
+    this.sharingBusy = true;
+    this.sharingFailed = false;
+    // Off counts from the press, whether or not the server can be told yet.
+    if (!on) this.transcripts.withdraw();
+    this.emit();
+    // No answer is not a no: the change may have been made and the reply lost,
+    // so what the switch then shows is asked for, not assumed.
+    const consent =
+      await this.account.setTranscriptSharing(on).then((now) =>
+        now === undefined ? this.account.transcriptSharing() : now,
+      );
+    this.sharingBusy = false;
+    if (this.signedInChurchId === churchId) {
+      if (consent !== undefined) this.sharingConsent = consent;
+      this.sharingFailed = consent === undefined || (typeof consent === "string") !== on;
+    }
+    this.emit();
+  }
+
+  /// Send what may be sent, one pass at a time, and never during a session.
+  shareSaved(): Promise<void> {
+    this.sharePass = this.sharePass.then(async () => {
+      const churchId = this.signedInChurchId;
+      const consentId = this.sharingConsent;
+      if (churchId === null || typeof consentId !== "string" || this.channels.length > 0) return;
+      const sent = await shareTranscripts(
+        this.transcriptDb,
+        {
+          churchId,
+          consentId,
+          nowMs: this.now(),
+          recordingId: this.transcripts.recordingId,
+          busy: () => this.channels.length > 0 || this.sharingConsent !== consentId,
+        },
+        (session, lines) => this.account.shareTranscript(churchId, consentId, session.id, lines),
+      );
+      if (sent > 0) {
+        this.sharePasses += 1;
+        this.emit();
+      }
+    }).catch(() => {}); // tried again at the next sign-in or End Session
+    return this.sharePass;
+  }
+
   async transcriptFile(session: TranscriptSession): Promise<string> {
     if (session.id === this.transcripts.recordingId) await this.transcripts.flush();
     return transcriptText(session, await this.transcriptDb.lines(session.id));
   }
 
-  deleteTranscript(id: string): Promise<void> {
-    if (id === this.transcripts.recordingId) return Promise.resolve(); // End Session first
-    return this.transcriptDb.remove(id);
+  /// Whether a copy of this may exist on the server. Not once its consent is
+  /// known to be over: withdrawing deleted it there.
+  mayBeShared(session: TranscriptSession): boolean {
+    if (typeof session.consentId !== "string") return false;
+    return this.sharingConsent === undefined || this.sharingConsent === session.consentId;
+  }
+
+  /// Deletes the shared copy first, so a failure leaves the row to try again
+  /// from rather than a copy nobody can see. Asked for any session recorded
+  /// under a consent: a send that was cut off is not marked as sent.
+  async deleteTranscript(session: TranscriptSession): Promise<void> {
+    if (session.id === this.transcripts.recordingId) return; // End Session first
+    await this.sharePass;
+    if (session.churchId !== null && this.mayBeShared(session)) {
+      if (!(await this.account.deleteSharedSession(session.churchId, session.id))) {
+        throw new Error("the shared copy could not be deleted");
+      }
+    }
+    await this.transcriptDb.remove(session.id);
   }
 
   stopLive(): void {
@@ -1915,7 +2015,7 @@ export class AppStore {
     // the room's level); now nothing is live, take it, so the faders and the
     // test beep show what the next Go Live will play.
     this.volume = this.settings.defaultVolume;
-    void this.transcripts.end();
+    void this.transcripts.end().then(() => this.shareSaved());
     if (this.logSessionId !== null) {
       this.errorLog.record(this.now(), "state", "session ended");
       this.logSessionId = null;

@@ -2287,7 +2287,7 @@ describe("SettingsScreen layout", () => {
       expect(remove).not.toHaveBeenCalled();
       expect(button.textContent).toBe("Delete for good?");
       button.click();
-      expect(remove).toHaveBeenCalledWith("t1");
+      expect(remove).toHaveBeenCalledWith(session);
       await vi.waitFor(() => expect(section.textContent).toContain("None yet."));
     } finally {
       saved.mockRestore();

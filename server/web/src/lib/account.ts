@@ -34,6 +34,7 @@ import type { KeyValueStorage } from "./settings";
 import { withinMs } from "./timing";
 import type { Billing, BillingProduct } from "./billing";
 import type { HeldEvent, UploadResult } from "./eventOutbox";
+import type { ShareResult, TranscriptLine } from "./transcripts";
 
 export interface Church {
   id: string;
@@ -855,6 +856,78 @@ export class Account {
     }
   }
 
+  /// Whether this organization shares its transcripts: the id of the consent
+  /// in force, null for off, undefined when it could not be read — signed out,
+  /// offline, or a database without the sharing migration. Undefined is never
+  /// treated as a yes.
+  async transcriptSharing(): Promise<string | null | undefined> {
+    return this.sharingRpc("transcript_sharing", {});
+  }
+
+  /// Turn sharing on or off. Off deletes, on the server, everything shared.
+  async setTranscriptSharing(on: boolean): Promise<string | null | undefined> {
+    return this.sharingRpc("set_transcript_sharing", { share: on, wording: SHARING_WORDING });
+  }
+
+  private async sharingRpc(name: string, args: Record<string, unknown>): Promise<string | null | undefined> {
+    if (!this.client || this.state.kind !== "signed-in") return undefined;
+    const client = this.client;
+    const church = this.state.church.id;
+    try {
+      const answer = await this.bounded((signal) => client.rpc(name, { church, ...args }).abortSignal(signal));
+      if (answer === TIMED_OUT) return undefined;
+      const { data, error } = answer as { data: unknown; error: unknown };
+      if (error) return undefined;
+      return typeof data === "string" ? data : data === null ? null : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  async shareTranscript(
+    churchId: string,
+    consent: string,
+    session: string,
+    lines: TranscriptLine[],
+  ): Promise<ShareResult> {
+    if (!this.client || this.state.kind !== "signed-in" || this.state.church.id !== churchId) return "later";
+    const client = this.client;
+    const entries = lines.map((line) => ({
+      id: line.id,
+      language: line.language,
+      role: line.role,
+      at: new Date(line.atMs).toISOString(),
+      seq: line.seq,
+      model: line.model,
+      text: line.text,
+    }));
+    try {
+      const answer = await this.bounded((signal) =>
+        client.rpc("share_transcript_lines", { church: churchId, consent, session, entries }).abortSignal(signal),
+      );
+      if (answer === TIMED_OUT) return "later";
+      const { data, error } = answer as { data: unknown; error: unknown };
+      if (error) return "later";
+      return data === "stored" || data === "off" ? data : "later";
+    } catch {
+      return "later";
+    }
+  }
+
+  /// False when the shared copy may still be there.
+  async deleteSharedSession(churchId: string, session: string): Promise<boolean> {
+    if (!this.client || this.state.kind !== "signed-in" || this.state.church.id !== churchId) return false;
+    const client = this.client;
+    try {
+      const answer = await this.bounded((signal) =>
+        client.rpc("delete_shared_session", { church: churchId, session }).abortSignal(signal),
+      );
+      return answer !== TIMED_OUT && !(answer as { error: unknown }).error;
+    } catch {
+      return false;
+    }
+  }
+
   /// Run one event-log request with a deadline that ENDS it. withinMs alone
   /// stops waiting but leaves the request open, and the outbox's next attempt
   /// would then stack a second one on a connection that is already hung.
@@ -883,6 +956,10 @@ const LOOKUP_TIMEOUT_MS = 8000;
 /// How long an event-log write or read may take before it is given up on. A
 /// write is retried by the outbox; a read says it could not be done.
 const EVENTS_TIMEOUT_MS = 15_000;
+/// Which wording of the sharing switch (Settings → Transcripts) an operator
+/// agreed to; stored with the consent. Raise it when what is shared, why, who
+/// reads it or how long it is kept changes.
+export const SHARING_WORDING = 1;
 /// How many past sessions the Live screen lists, and how many lines of one it
 /// will read: a page is PostgREST's own row ceiling, and the most is what an
 /// organization can store in a day. A service writes a few hundred.
