@@ -31,6 +31,7 @@ const KEYS = {
   /// The output fader position on the dB fader (see faderToGain).
   outputFader: "outputFader",
   captionLineCount: "captionLineCount",
+  saveTranscripts: "saveTranscripts",
   tourSeen: "tourSeen",
   notesSeen: "notesSeenDate",
   /// The languages the desk runs, as a list (since 2026-12-11).
@@ -523,6 +524,17 @@ export class Settings {
   set tourSeen(value: boolean) {
     if (value) this.storage.setItem(KEYS.tourSeen, "1");
     else this.storage.removeItem(KEYS.tourSeen);
+  }
+
+  /// Keep a transcript of each session on THIS laptop (lib/transcripts.ts).
+  /// Off unless chosen here. Not synced: it is a decision about what sits on
+  /// one machine's disk, and a second laptop must not start keeping people's
+  /// words because the first one does.
+  get saveTranscripts(): boolean {
+    return this.storage.getItem(KEYS.saveTranscripts) === "1";
+  }
+  set saveTranscripts(value: boolean) {
+    this.storage.setItem(KEYS.saveTranscripts, value ? "1" : "0");
   }
 
   /// How many caption lines to keep on screen (feeds CaptionBuffer). Default 6,

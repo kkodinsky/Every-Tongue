@@ -1,7 +1,7 @@
 import { billingEnabled } from "../lib/site";
 import { ClockWatch, dbToGain, faderToGain, HOUSE_TRIM_DB } from "../lib/audioMath";
 import { CaptionBuffer } from "../lib/captionBuffer";
-import { resolveGeminiLiveModel } from "../lib/geminiModels";
+import { resolveGeminiLiveModel, type GeminiLiveModelId } from "../lib/geminiModels";
 import {
   buildAudioChunk,
   buildGeminiSetup,
@@ -28,6 +28,7 @@ import { createNoiseGate, type NoiseGate } from "../lib/noiseGate";
 import type { OutputSpec } from "../lib/outputChannels";
 import { NO_SPOKEN_AUDIO, noteSpokenChunk, type SpokenAudio } from "../lib/spokenAudio";
 import type { TranslationState } from "../lib/stateMachine";
+import type { TranscriptRole } from "../lib/transcripts";
 import type { ChannelHandle } from "../ui/store";
 import { captureConstraintsFor } from "./audioDevices";
 import { extractInputChannel, type ExtractedInput } from "./channelExtract";
@@ -101,6 +102,11 @@ export interface GeminiDeps {
   /// setup message never carries a string that is not on the allowlist.
   model?: () => string | null;
   onDiag?: (message: string) => void;
+  /// The words themselves, for an operator who chose to keep a transcript
+  /// (lib/transcripts.ts): each delta with the model that wrote it, and null
+  /// when a connection ends and what comes next is not its continuation.
+  /// Absent, nothing is kept.
+  onTranscript?: (part: { role: TranscriptRole; text: string; model: string } | null) => void;
   /// How many caption lines to keep for this feed's pane; the buffer's own
   /// default when absent. The Settings control for this was wired to storage
   /// and synced between laptops for two weeks before anything read it.
@@ -221,6 +227,10 @@ export class GeminiChannel implements ChannelHandle {
   /// the model has already refused it. Per-channel and sticky: once refused we
   /// never ask again for the life of the feed.
   private askedToLiftCap = false;
+  /// The model the current socket was opened on. Held rather than read again:
+  /// the setting can change under a running session (an account sync), and the
+  /// log and transcript must name the model that did the work.
+  private socketModel: GeminiLiveModelId | null = null;
   /// Whether the current session runs on included time rather than own key.
   private onIncluded = false;
   private capLiftRefused = false;
@@ -284,6 +294,7 @@ export class GeminiChannel implements ChannelHandle {
     // operation here, and wiping the captions each time made a routine event
     // look like a fault to anyone reading along.
     this.captions.closeLine();
+    this.keep(null);
     // A reconnected feed only takes over the speaker row after fresh words.
     this.source.reset();
     this.playbackReady = new Promise((resolve) => {
@@ -449,11 +460,12 @@ export class GeminiChannel implements ChannelHandle {
       // Ask for the duration cap to be lifted unless this model has already
       // refused; handleDrop watches for that refusal and clears the flag.
       this.askedToLiftCap = !this.capLiftRefused;
+      this.socketModel = this.wantedModel();
       ws.send(
         JSON.stringify(
           buildGeminiSetup(
             this.targetLanguage,
-            resolveGeminiLiveModel(this.deps.model?.(), defaultGeminiLiveModel()),
+            this.socketModel,
             this.deps.glossary ?? null,
             { liftSessionCap: this.askedToLiftCap, roomLanguages: this.deps.roomLanguages },
           ),
@@ -582,6 +594,7 @@ export class GeminiChannel implements ChannelHandle {
     const source = hints.length > 0 ? `hint(${hints.join(",")})` : "auto";
     this.diag(
       `live: ${source}→${this.targetLanguage} ` +
+        `model=${(this.socketModel ?? this.wantedModel()).replace("models/", "")} ` +
         `path=${
           this.deps.router
             ? `router(${this.deps.output?.mode}:${this.deps.output?.base})`
@@ -593,6 +606,22 @@ export class GeminiChannel implements ChannelHandle {
         `${this.askedToLiftCap ? " cap-lifted" : ""}${this.holdRequested ? " (held)" : ""}`,
       true,
     );
+  }
+
+  private wantedModel(): GeminiLiveModelId {
+    return resolveGeminiLiveModel(this.deps.model?.(), defaultGeminiLiveModel());
+  }
+
+  /// Hand words to the transcript. It observes a message the feed was already
+  /// receiving, so nothing it does may reach the socket's message loop.
+  private keep(role: TranscriptRole | null, text = ""): void {
+    try {
+      this.deps.onTranscript?.(
+        role === null ? null : { role, text, model: this.socketModel ?? this.wantedModel() },
+      );
+    } catch {
+      /* the transcript is a convenience; the translation is not */
+    }
   }
 
   /// Let go of the current socket, closing it if it is still open. A drop
@@ -839,6 +868,7 @@ export class GeminiChannel implements ChannelHandle {
         case "inputDelta":
           if (this._state.kind === "live") {
             this.watchSource(event.text);
+            this.keep("heard", event.text);
             // The console tick and translated deltas already repaint the
             // screen. Don't notify every subscriber on each input syllable.
             this.source.applyDelta(event.text);
@@ -851,6 +881,7 @@ export class GeminiChannel implements ChannelHandle {
         case "outputDelta":
           if (this._state.kind === "live") {
             this.captions.applyDelta(event.text);
+            this.keep("said", event.text);
             this.notify();
           }
           break;

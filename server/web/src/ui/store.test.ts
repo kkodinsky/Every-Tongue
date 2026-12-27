@@ -144,6 +144,23 @@ describe("AppStore", () => {
     expect(seen).toHaveBeenCalled();
   });
 
+  it("saves a transcript only when switched on, and stops the moment it is switched off", () => {
+    store.goLive();
+    expect(store.transcripts.recordingId).toBeNull();
+    store.stopLive();
+    store.setSaveTranscripts(true);
+    expect(store.transcripts.recordingId).toBeNull(); // from the next Go Live
+    store.goLive();
+    expect(store.transcripts.recordingId).not.toBeNull();
+    store.setSaveTranscripts(false);
+    expect(store.transcripts.recordingId).toBeNull();
+    store.stopLive();
+    store.setSaveTranscripts(true);
+    store.goLive();
+    store.stopLive();
+    expect(store.transcripts.recordingId).toBeNull();
+  });
+
   it("logs connection state transitions to the error log", () => {
     store.goLive();
     channel.drive({ state: { kind: "connecting" } });

@@ -303,6 +303,31 @@ body {
   font-size: 13px;
 }
 
+.transcript-list {
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.transcript-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--hairline);
+  font-size: 14px;
+}
+
+.transcript-row:last-child {
+  border-bottom: none;
+}
+
+.transcript-actions {
+  display: flex;
+  gap: 8px;
+}
+
 .switch-block {
   margin-bottom: 20px;
 }
@@ -2015,6 +2040,8 @@ input[type="checkbox"] {
   margin-bottom: 12px;
 }
 .caption-head .silkscreen { margin-bottom: 0; }
+.transcript-note { font: 400 12.5px/1.5 var(--font-sans); color: var(--muted); }
+.transcript-note[hidden] { display: none; }
 .caption-pills {
   display: inline-flex;
   align-items: center;

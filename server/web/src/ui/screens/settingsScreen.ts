@@ -15,6 +15,7 @@ import { outputChannelOptions } from "../../lib/outputChannels";
 import type { Feed } from "../../lib/settings";
 import { billingEnabled, CONTACT_EMAIL } from "../../lib/site";
 import { generateRoomCode, normalizeRoomCode, ROOM_CODE_LENGTH } from "../../lib/signaling";
+import { transcriptFileName, transcriptTitle, type TranscriptSession } from "../../lib/transcripts";
 import { el, pointerHeld } from "../dom";
 import { KeyPicker } from "../keyPicker";
 import type { AppStore } from "../store";
@@ -68,6 +69,7 @@ const SECTIONS = [
   { id: "settings-sound", label: "Sound" },
   { id: "settings-phones", label: "Phones & QR code" },
   { id: "settings-remote", label: "Remote control" },
+  { id: "settings-transcripts", label: "Transcripts" },
 ] as const;
 
 /// How long the page must be still before an index click's scroll counts as
@@ -133,6 +135,12 @@ export class SettingsScreen implements Screen {
   private phonesChooseHint!: HTMLElement;
   private roomCodeInput!: HTMLInputElement;
   private roomCodeError!: HTMLElement;
+  private saveTranscriptsInput!: HTMLInputElement;
+  private transcriptList!: HTMLElement;
+  /// Which session the drawn list says is being saved, so the list is read
+  /// again when a session starts or ends and not on every store change.
+  private transcriptsFor: string | null = null;
+  private transcriptRead = 0;
   private remoteBlock!: HTMLElement;
   private remoteStatus!: HTMLElement;
   private remotePairing!: HTMLElement;
@@ -717,9 +725,18 @@ export class SettingsScreen implements Screen {
     ]);
     this.remoteBlock = el("div", { class: "field" }, [this.remoteStatus, this.remotePairing]);
 
+    // TRANSCRIPTS. Off by default, and the switch says where the text goes
+    // before it is turned on: these are other people's words.
+    this.saveTranscriptsInput = el("input", {
+      type: "checkbox",
+      ...(s.saveTranscripts ? { checked: true } : {}),
+      onchange: (e) => this.store.setSaveTranscripts((e.target as HTMLInputElement).checked),
+    });
+    this.transcriptList = el("div", { class: "transcript-list", "aria-live": "polite" });
+
     // MARK: Layout
     //
-    // One chassis, five sections in the order an operator comes to do things,
+    // One chassis, six sections in the order an operator comes to do things,
     // divided by hairlines and named by a real heading (a silkscreen stamp
     // until 2026-12-11, when Kyler asked for headings that read as headings). A side index lists them (2026-12-11):
     // the old 2×2 grid filed things by where they had fitted, and a long
@@ -932,7 +949,38 @@ export class SettingsScreen implements Screen {
       ]),
     ]);
 
-    const sections = [account, languages, sound, phones, remote];
+    const transcripts = section(5, "What was said and how it was translated, to check afterwards.", [
+      cols(
+        [
+          el("div", { class: "switch-block" }, [
+            el("label", { class: "switch-row" }, [
+              this.saveTranscriptsInput,
+              el("span", { class: "switch", "aria-hidden": "true" }),
+              el("span", { class: "switch-copy" }, [
+                el("span", { class: "switch-title" }, ["Save transcripts"]),
+                el("span", { class: "switch-hint" }, [
+                  "Text only, on this laptop, for 90 days. Next Go Live. Turning it off stops at once.",
+                ]),
+              ]),
+            ]),
+            more([
+              el("p", {}, [
+                "Keeps what the translator heard the speaker say beside what it said in each " +
+                  "language, including languages phones asked for. No audio is kept, and nothing " +
+                  "is sent anywhere. Tell the people who speak that you are keeping it.",
+              ]),
+              el("p", {}, [
+                "Anyone who can open this browser can read it. It is not copied to your " +
+                  "organization's other laptops, and clearing the browser's data deletes it.",
+              ]),
+            ]),
+          ]),
+        ],
+        [el("div", { class: "field" }, [el("label", {}, ["Saved on this laptop"]), this.transcriptList])],
+      ),
+    ]);
+
+    const sections = [account, languages, sound, phones, remote, transcripts];
     this.sectionEls = sections;
     const index = el(
       "nav",
@@ -986,6 +1034,7 @@ export class SettingsScreen implements Screen {
       window.addEventListener(type, this.release, { passive: true });
     }
     this.markCurrentSection();
+    void this.readTranscripts();
     this.update();
   }
 
@@ -1311,7 +1360,91 @@ export class SettingsScreen implements Screen {
     this.remoteManual.textContent = url;
   }
 
+  /// Draw the saved transcripts. The latest read wins: a slow answer must not
+  /// redraw a list that a delete has since changed.
+  private async readTranscripts(): Promise<void> {
+    const read = ++this.transcriptRead;
+    this.transcriptsFor = this.store.transcripts.recordingId;
+    let rows: Node[];
+    try {
+      const sessions = await this.store.savedTranscripts();
+      rows = sessions.map((session) => this.transcriptRow(session));
+      if (rows.length === 0) rows = [el("div", { class: "hint" }, ["None yet."])];
+    } catch {
+      rows = [el("div", { class: "hint hint-warn" }, ["This browser's storage could not be read."])];
+    }
+    if (read === this.transcriptRead) this.transcriptList.replaceChildren(...rows);
+  }
+
+  private transcriptRow(session: TranscriptSession): HTMLElement {
+    const title = transcriptTitle(session);
+    const running = session.id === this.store.transcripts.recordingId;
+    const problem = el("div", { class: "hint hint-warn", role: "alert" });
+    const failed = (what: string) => {
+      problem.textContent = `Could not ${what} this transcript. Try again.`;
+    };
+    const download = el(
+      "button",
+      {
+        class: "subtle",
+        "aria-label": `Download transcript, ${title}`,
+        onclick: () => {
+          this.store.transcriptFile(session).then(
+            (text) => {
+              problem.textContent = "";
+              const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+              el("a", { href: url, download: transcriptFileName(session) }).click();
+              URL.revokeObjectURL(url);
+            },
+            () => failed("read"),
+          );
+        },
+      },
+      ["Download"],
+    );
+    // Asked twice: there is no other copy.
+    let armed = false;
+    const remove = el(
+      "button",
+      {
+        class: "subtle",
+        "aria-label": `Delete transcript, ${title}`,
+        onclick: () => {
+          if (!armed) {
+            armed = true;
+            remove.textContent = "Delete for good?";
+            remove.setAttribute("aria-label", `Delete transcript for good, ${title}: press again to confirm`);
+            return;
+          }
+          this.store.deleteTranscript(session.id).then(
+            () => void this.readTranscripts(),
+            () => failed("delete"),
+          );
+        },
+        onblur: () => {
+          armed = false;
+          remove.textContent = "Delete";
+          remove.setAttribute("aria-label", `Delete transcript, ${title}`);
+        },
+      },
+      ["Delete"],
+    );
+    remove.disabled = running;
+    return el("div", { class: "transcript-row" }, [
+      el("div", { class: "transcript-what" }, [
+        el("div", {}, [title]),
+        el("div", { class: "hint" }, [
+          `${session.languages.map(geminiTargetName).join(", ")}${running ? " · saving now" : ""}`,
+        ]),
+        problem,
+      ]),
+      el("div", { class: "transcript-actions" }, [download, remove]),
+    ]);
+  }
+
   update(): void {
+    this.saveTranscriptsInput.checked = this.store.settings.saveTranscripts;
+    if (this.transcriptsFor !== this.store.transcripts.recordingId) void this.readTranscripts();
     this.updateKeySync();
     const s = this.store.settings;
     // The volume follows the Live fader, the remote and a sign-in's pull.
@@ -1616,6 +1749,7 @@ export class SettingsScreen implements Screen {
     this.clickedSection = null;
     if (this.spyFrame) cancelAnimationFrame(this.spyFrame);
     this.spyFrame = 0;
+    this.transcriptRead += 1;
     this.meter.onLevel = null;
     this.meter.detach();
     if (this.remoteHideTimer !== null) clearTimeout(this.remoteHideTimer);

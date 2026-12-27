@@ -35,6 +35,16 @@ export interface ReleaseNote {
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    version: "1.9",
+    date: "2026-12-27",
+    title: "Save a transcript, and see which model was used",
+    lines: [
+      "Settings has a new section, Transcripts. Turn on Save transcripts and each session keeps what the translator heard beside what it said in each language, so a translation somebody questions can be checked afterwards. It is off until you turn it on.",
+      "Transcripts are text only and stay in this browser on this laptop for 90 days. Download one as a text file, or delete it, in the same place. While one is being saved, the Live screen says so above the captions. Tell the people who speak that you are keeping it.",
+      "The event log now names the translation model each language ran on, so past sessions on different models can be compared.",
+    ],
+  },
+  {
     version: "1.8",
     date: "2026-12-11",
     title: "Phones always on, any number of languages, and a simpler Settings",

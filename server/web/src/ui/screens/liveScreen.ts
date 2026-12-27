@@ -54,6 +54,7 @@ export class LiveScreen implements Screen {
   private captions!: HTMLElement;
   private overview!: HTMLElement;
   private captionPills!: HTMLElement;
+  private transcriptNote!: HTMLElement;
   private captionFeeds: ChannelHandle[] = [];
   private selectedCaptionLanguage: string | null = null;
   private historyFeed: ChannelHandle | undefined;
@@ -493,6 +494,11 @@ export class LiveScreen implements Screen {
     // THE LOOM — the words are the interface, occupying the left stage of the
     // unified ET-1 chassis beside the Signal Rail.
     this.overview = el("div", { class: "caption-overview" });
+    // Said on the operating screen, not only where it was switched on: whoever
+    // is at the desk this week may not be who chose to keep people's words.
+    this.transcriptNote = el("span", { class: "transcript-note", hidden: true }, [
+      "Saving transcript on this laptop",
+    ]);
     this.captionPills = el("div", {
       class: "caption-pills",
       role: "group",
@@ -502,6 +508,7 @@ export class LiveScreen implements Screen {
       el("div", { class: "caption-head" }, [
         el("span", { class: "silkscreen" }, ["Captions"]),
         this.captionPills,
+        this.transcriptNote,
       ]),
       el("div", { class: "well captions-well" }, [this.overview, this.captions]),
     ]);
@@ -699,6 +706,7 @@ export class LiveScreen implements Screen {
   }
 
   update(): void {
+    this.transcriptNote.hidden = this.store.transcripts.recordingId === null;
     const { channel, settings } = this.store;
     const configured = this.store.canOperate;
     this.unconfiguredView.style.display = configured ? "none" : "";

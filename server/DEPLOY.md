@@ -278,7 +278,8 @@ a service can be read back after the laptop that ran it has been reloaded.
 
 - A line holds language names, audio device labels, room codes, connection
   states and error text. The console strips anything shaped like a key or a
-  token before sending (`scrub`). No captions, no audio.
+  token before sending (`scrub`). No captions, no audio. Each feed's `live:` line
+  names the model it opened.
 
 **Order: either.** With the code live and no migration, the console keeps
 working and its outbox keeps the newest 2,000 lines per laptop, retrying every
@@ -315,6 +316,14 @@ order by e.at, e.seq;
 
 Operators read the same sessions in the console: Live → Event log → Past
 sessions.
+
+## Saved transcripts
+
+Settings → Transcripts, off by default. The console keeps what each feed heard
+and said in IndexedDB on that laptop (`web/src/lib/transcripts.ts`, database
+`every-tongue-transcripts`) for 90 days. Nothing is uploaded and there is no
+migration: to look at one, ask the operator to download it. A session's
+transcript carries the same id as its event log.
 
 ## Phone relay (Cloudflare TURN, optional)
 
