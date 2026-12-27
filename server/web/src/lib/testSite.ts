@@ -5,14 +5,14 @@
 const TAG = "TEST SITE: not for a real service";
 
 /// Fixed and `pointer-events: none`: it takes no room in any layout and no
-/// press from a control under it. The highest z-index, so it is on the
-/// projected QR code too, and kept when that is printed.
+/// press from a control under it. In the corner, because the projected QR code
+/// has its Print button at the bottom centre. On paper it is a large line right
+/// above the code, where trimming the sheet cannot lose it.
 const MARKER = `<style>
       .test-site {
         position: fixed;
         bottom: calc(4px + env(safe-area-inset-bottom));
-        left: 50%;
-        transform: translateX(-50%);
+        left: calc(4px + env(safe-area-inset-left));
         z-index: 2147483647;
         pointer-events: none;
         padding: 3px 10px;
@@ -25,7 +25,13 @@ const MARKER = `<style>
         -webkit-print-color-adjust: exact;
       }
       @media print {
-        body > .test-site { display: block !important; visibility: visible !important; }
+        body > .test-site {
+          display: block !important;
+          position: static;
+          margin: 0 auto 4mm;
+          width: fit-content;
+          font-size: 20pt;
+        }
       }
     </style>
     <div class="test-site" dir="ltr" lang="en">${TAG}</div>

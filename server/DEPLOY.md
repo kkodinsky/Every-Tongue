@@ -25,14 +25,16 @@ on Production and Preview in Vercel before merging anything that reads them.
 ## The testing site
 
 `https://test.every-tongue.com` runs the same repository with nothing shared
-with production, so a mistake there cannot reach a live room.
+with production, so a mistake there cannot reach a live room. That holds for
+this address only: a preview deployment of the production project is not the
+testing site.
 
 | | Production | Testing |
 |---|---|---|
 | Vercel project | `church-translate-token` | `every-tongue-test` |
 | Branch it deploys | `main` | `staging` |
-| Supabase project | `every-tongue` | `every-tongue-test` |
-| Room store (Upstash) | its own | its own |
+| Supabase project | `every-tongue` | `every-tongue-test` (ref `stjvndyzwcwzyiaesivc`) |
+| Room store (Upstash) | its own | its own; until it is added, phones and the remote cannot connect there |
 
 It is a second Vercel project rather than a preview of the first, because
 Vercel puts its login wall in front of previews and a phone cannot get past it.
@@ -42,14 +44,39 @@ Ignored Build Step.
 **Trying a change:**
 
 ```sh
-git fetch origin && git switch staging && git merge --ff-only origin/staging
+git fetch origin && git switch -C staging origin/staging
 git merge origin/<feature-branch> && git push origin staging
 ```
 
-If it has a migration, apply that to `every-tongue-test` first. When `staging`
-has collected work that was abandoned, reset it to `main` and force-push it:
-nothing lives only there. The testing database is not reset by that. Undo an
-abandoned migration by hand.
+`-C` matters: it drops whatever an old local `staging` still holds.
+
+If the change has a migration, apply it from the feature branch before pushing
+`staging`. Always name the testing ref. With a bare `--remote` the command goes
+to the project the checkout is linked to, which may be production.
+
+```sh
+supabase db push --remote=stjvndyzwcwzyiaesivc --dry-run   # read the list, and the ref in its last line
+supabase db push --remote=stjvndyzwcwzyiaesivc
+```
+
+When `staging` has collected abandoned work, the maintainer can reset that
+branch to where `main` is. Nothing lives only on it. The testing database is
+not reset by that: undo an abandoned migration by hand.
+
+**How it is set up**, to check it or build it again:
+
+- Vercel project from this repository: Root Directory `server`, Production
+  Branch `staging`, Node 24, Deployment Protection at its default (it leaves the
+  custom domain open), and the Ignored Build Step
+  `[ "$VERCEL_GIT_COMMIT_REF" != "staging" ]`.
+- Production variables there: `VITE_TEST_SITE=true`, `VITE_SUPABASE_URL`,
+  `VITE_SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SERVICE_ROLE_KEY` of the testing
+  Supabase project, `VITE_PUBLIC_SITE_HOST=test.every-tongue.com`,
+  `VITE_CONTACT_EMAIL`, and the room store's URL and token.
+- Supabase: enable `pg_cron`, then apply every migration. Auth: Site URL
+  `https://test.every-tongue.com`, one redirect URL
+  `https://test.every-tongue.com/console` with no trailing slash, signup
+  confirmations on, 12-character passwords.
 
 **How it differs from production:**
 
@@ -58,8 +85,10 @@ abandoned migration by hand.
   the testing project only.
 - It has no custom mail sender, so Supabase delivers sign-up and reset mail
   only to members of the Supabase organization, two an hour. For anyone else,
-  add the account in that project's Authentication → Users. Use the Resend
-  settings below if outside testers need to sign up themselves.
+  add the account in that project's Authentication → Users. If outside testers
+  need to sign up themselves, give it the SMTP host, port and user from
+  `config.toml` in its dashboard. Leave its Site URL and redirect as above, and
+  do not use `push-auth-mail.mjs` for it: that script goes to the linked project.
 - Without `GEMINI_API_KEY`, paste a Google AI key in the console, as production
   organizations do. If you set one, use a key from its own Google project with a
   low spending limit, never production's.

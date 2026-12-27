@@ -62,8 +62,10 @@ approval, and before any code that needs them is merged:
 - New migrations go in `supabase/migrations/`, written so the code already
   running on `main` keeps working (add columns and functions; don't drop or
   rename what `main` still reads).
-- Apply it to the testing database first (no approval needed there), and try
-  the code against it.
+- Apply it to the testing database first and try the code against it. That
+  needs no approval, and only in the form `server/DEPLOY.md` gives ("The testing
+  site"), which names the testing project's ref. Never use a bare `--remote` or
+  `supabase link` for it: a checkout here may be linked to production.
 - Applying a migration to the production database is a separate step requiring
   explicit approval. When the code depends on it, apply it *before* the PR is
   merged (`server/DEPLOY.md` notes which migrations are safe in either order).
