@@ -785,7 +785,7 @@ describe("GeminiChannel setup model", () => {
       onDiag: (msg) => diags.push(msg),
     });
     (hinted as unknown as { goLive(): void }).goLive();
-    expect(diags.at(-1)).toContain("live: hint(et,ru)→ru ");
+    expect(diags.at(-1)).toContain("live: hint(et,ru)→ru model=gemini-4-live-translate ");
 
     const auto = new GeminiChannel({
       targetLanguage: "ru",
@@ -798,5 +798,67 @@ describe("GeminiChannel setup model", () => {
     });
     (auto as unknown as { goLive(): void }).goLive();
     expect(diags.at(-1)).toContain("live: auto→ru ");
+  });
+});
+
+describe("GeminiChannel transcript", () => {
+  const rig = (onTranscript: (part: unknown) => void) => {
+    const ch = new GeminiChannel({
+      targetLanguage: "ru",
+      apiKey: () => "AIzaTest",
+      model: () => "models/gemini-3.5-live-translate-preview",
+      inputDeviceId: null,
+      inputChannel: null,
+      inputChannelCount: 1,
+      outputDeviceId: null,
+      onTranscript,
+    });
+    const inner = ch as unknown as Internals;
+    const say = () =>
+      inner.onSocketMessage(
+        JSON.stringify({
+          serverContent: { inputTranscription: { text: "Tere" }, outputTranscription: { text: "Привет" } },
+        }),
+      );
+    return { ch, inner, say };
+  };
+
+  it("hands on both sides with the model that wrote them, only while live", () => {
+    const parts: unknown[] = [];
+    const { inner, say } = rig((part) => parts.push(part));
+    inner._state = { kind: "holding" };
+    say();
+    expect(parts).toEqual([]);
+    inner._state = { kind: "live" };
+    say();
+    const model = "models/gemini-3.5-live-translate-preview";
+    expect(parts).toEqual([
+      { role: "heard", text: "Tere", model },
+      { role: "said", text: "Привет", model },
+    ]);
+  });
+
+  it("keeps translating when the transcript throws", () => {
+    const { ch, inner, say } = rig(() => {
+      throw new Error("no");
+    });
+    inner._state = { kind: "live" };
+    expect(say).not.toThrow();
+    expect(ch.captions.lines.at(-1)?.text).toBe("Привет");
+  });
+
+  it("ends the lines of a connection before the next one's first words", async () => {
+    stubDesk(async () => {
+      throw new Error("no microphone");
+    });
+    try {
+      const parts: unknown[] = [];
+      const { ch } = rig((part) => parts.push(part));
+      await ch.start();
+      expect(parts).toEqual([null]);
+      ch.stop();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

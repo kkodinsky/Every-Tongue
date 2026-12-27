@@ -31,6 +31,7 @@ const KEYS = {
   /// The output fader position on the dB fader (see faderToGain).
   outputFader: "outputFader",
   captionLineCount: "captionLineCount",
+  saveTranscripts: "saveTranscripts",
   tourSeen: "tourSeen",
   notesSeen: "notesSeenDate",
   /// The languages the desk runs, as a list (since 2026-12-11).
@@ -523,6 +524,20 @@ export class Settings {
   set tourSeen(value: boolean) {
     if (value) this.storage.setItem(KEYS.tourSeen, "1");
     else this.storage.removeItem(KEYS.tourSeen);
+  }
+
+  /// Whether `churchId` keeps a transcript of its sessions on THIS laptop
+  /// (lib/transcripts.ts); null is a console without accounts. Off unless that
+  /// organization chose it: a laptop is shared, and one organization's choice
+  /// must not write down another's words. Not synced either, because it is a
+  /// decision about what sits on one machine's disk.
+  savesTranscripts(churchId: string | null): boolean {
+    return this.storage.getItem(`${KEYS.saveTranscripts}.${churchId ?? "local"}`) === "1";
+  }
+  setSavesTranscripts(churchId: string | null, on: boolean): void {
+    const key = `${KEYS.saveTranscripts}.${churchId ?? "local"}`;
+    if (on) this.storage.setItem(key, "1");
+    else this.storage.removeItem(key);
   }
 
   /// How many caption lines to keep on screen (feeds CaptionBuffer). Default 6,

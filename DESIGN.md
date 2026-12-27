@@ -385,7 +385,7 @@ gated screen; Settings never is, because that is where the key is entered.
 **Settings** is the same machine face, not a separate document: one chassis,
 sections divided by hairlines and named by the silkscreen stamp alone — no
 display headings, no datasheet numbering (that register belongs to the landing
-page). Five sections, stacked: **Account & key** first (key picker and
+page). Six sections, stacked: **Account & key** first (key picker and
 backup, translation model) — the one section a new console cannot run
 without, and where the walkthrough and Setup send a first-timer before
 anything else; it is short, so a weekly visitor scrolls past little — then in
@@ -405,7 +405,10 @@ any language" as a switch, off on a new console, whose short line says,
 before it is turned on, that each language a phone picks starts a billed
 session — read live —
 then the permanent room code), **Remote control** (one column, no switch:
-the pairing code shown in place but blurred until clicked, and Unpair). A sticky index of
+the pairing code shown in place but blurred until clicked, and Unpair),
+**Transcripts** (a switch, off by default, whose short line says where the text
+is kept and for how long; beside it the transcripts saved on this laptop, each
+with Download and a Delete that asks twice). A sticky index of
 the section names runs down the left edge and marks the section in view with
 a 2px flame bar (`aria-current`); inside a section two columns carry the
 density, and every control in a column runs to the column's edge so right
@@ -726,3 +729,4 @@ to understand any state; reduced-motion is instant, never absent, feedback.
 | 2026-12-15 | Caption focus and operating controls | Kyler asked for more readable live words, a restrained sense of depth, logo gold, and immediate access to the meter and both faders from the remote. The activity rail continues to use real intervals. Onest is reserved for the listener’s live text and language name. Console, remote and landing demo captions retain Piazzolla. |
 | 2026-12-16 | Source Serif 4 & live-instrument craft pass | After typography comparison, Kyler chose Source Serif 4 across all spoken-word surfaces (replacing both Piazzolla and Onest for optimal low-light caption legibility and multi-script consistency). Console adopts the unified 2-column ET-1 split (Loom left / Signal Rail right), pill caption views, 36-segment VU meter, 36-bar 3-minute density traces, and CNC `--pct` faders; Remote reorders `Engine` (24-bar traces) above `Captions` with unified `[ − | track | + ]` fader pills; Listener adds quiet `• Connected` header, edge-fade depth mask, compositor FLIP glide for smooth caption motion, and 1-tap native-script bottom sheet; Gate and Landing replace the heavy 15-stroke ribbon with refined 3-curve atmospheric ember waves (animated on Landing, static on Sign-in), inline Forgot password?, and eye icon toggle. |
 | 2026-12-21 | Optional Room languages hint in Settings → Languages | Gemini Live `translationConfig` has no `sourceLanguageCode` field, and unprompted Gemini 4 misidentified Estonian on cold starts and post-pause turns (11/22 `et-church` clips, 7 foreign-language drifts across 2 Avastaja Kogudus clips). Adding an optional 0–3 spoken-language list (default empty = Auto-detect) prepends a soft, event-neutral hint into `systemInstruction` without blocking guest speakers in other languages, keeps `GEMINI_LIVE_MODEL_DEFAULT` on Gemini 4, and syncs across the organization's laptops. |
+| 2026-12-27 | Save transcripts, opt-in, in Settings → Transcripts | Kyler asked to go back over past sessions. The stored event log says whether a session stayed connected and never whether the translation was right. The transcript is text only, off by default, kept in this browser for 90 days and not synced. The Live screen says "Saving transcript on this laptop" beside the captions heading in plain muted text while it runs, because whoever is at the desk may not be who switched it on |

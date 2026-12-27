@@ -10,6 +10,7 @@ import { LOG_TAIL } from "../lib/remoteProtocol";
 import { SignalClient } from "../lib/signaling";
 import { encodeOutputSpec, formatOutputSpec, type OutputSpec } from "../lib/outputChannels";
 import { TEST_TONE_SECONDS } from "../lib/testTone";
+import { MemoryTranscripts } from "./testing/memoryTranscripts";
 import { Account } from "../lib/account";
 import { storedEvents, type HeldEvent } from "../lib/eventOutbox";
 
@@ -142,6 +143,83 @@ describe("AppStore", () => {
     store.goLive();
     expect(channel.started).toBe(true);
     expect(seen).toHaveBeenCalled();
+  });
+
+  describe("transcripts", () => {
+    const rig = () => {
+      const storage = fakeStorage();
+      const settings = new Settings(storage);
+      settings.geminiKeys.selectedId = settings.geminiKeys.add("Test", "AIza-test").id;
+      const db = new MemoryTranscripts();
+      const account = new Account({ storage, client: null });
+      const shop = new AppStore({
+        settings, account, transcriptDb: db, signal: offlineSignal(), audioElement: document.createElement("audio"),
+        createRouter: silentRouter,
+      });
+      const signIn = (id: string) => {
+        account.state = { kind: "signed-in", church: { id, name: id }, email: "a@b.c" };
+        account.onChange?.();
+      };
+      return { shop, db, settings, signIn };
+    };
+    // What the engine sends, through the real channel the store built.
+    const say = (channel: unknown, heard: string, said: string) => {
+      const inner = channel as { _state: unknown; onSocketMessage(data: string): void };
+      inner._state = { kind: "live" };
+      inner.onSocketMessage(
+        JSON.stringify({ serverContent: { inputTranscription: { text: heard }, outputTranscription: { text: said } } }),
+      );
+    };
+
+    it("keeps the words of a desk feed and of one a phone asked for, under the organization that went live", async () => {
+      const { shop, db, signIn } = rig();
+      signIn("a");
+      shop.setSaveTranscripts(true);
+      shop.goLive();
+      say(shop.channels[0], "Tere.", "Hello.");
+      const asked = (shop as unknown as { buildOnDemandChannel(l: string, f: () => void): unknown }).buildOnDemandChannel("ko", () => {});
+      say(asked, "Tere.", "안녕하세요.");
+      shop.stopLive();
+      const [session] = await shop.savedTranscripts();
+      expect(session).toMatchObject({ churchId: "a", languages: ["en", "ko"] });
+      expect(session?.endedAtMs).not.toBeNull();
+      expect([...db.kept.values()].map((l) => [l.language, l.role, l.text])).toEqual([
+        ["en", "heard", "Tere."], ["en", "said", "Hello."], ["ko", "heard", "Tere."], ["ko", "said", "안녕하세요."],
+      ]);
+      signIn("b");
+      expect(await shop.savedTranscripts()).toEqual([]);
+    });
+
+    it("keeps nothing for an organization that did not choose it, on a laptop where another did", async () => {
+      const { shop, db, signIn } = rig();
+      signIn("a");
+      shop.setSaveTranscripts(true);
+      signIn("b");
+      expect(shop.savesTranscripts).toBe(false);
+      shop.goLive();
+      say(shop.channels[0], "Tere.", "Hello.");
+      shop.stopLive();
+      await shop.transcripts.settled();
+      expect(db.kept.size).toBe(0);
+    });
+
+    it("stops the moment it is switched off, here or in another window", async () => {
+      const { shop, db, settings } = rig();
+      shop.setSaveTranscripts(true);
+      expect(shop.transcripts.recordingId).toBeNull(); // from the next Go Live
+      shop.goLive();
+      shop.setSaveTranscripts(false);
+      expect(shop.transcripts.recordingId).toBeNull();
+      shop.stopLive();
+      shop.setSaveTranscripts(true);
+      shop.goLive();
+      settings.setSavesTranscripts(null, false); // the other window
+      say(shop.channels[0], "Tere.", "Hello.");
+      expect(shop.transcripts.recordingId).toBeNull();
+      shop.stopLive();
+      await shop.transcripts.settled();
+      expect(db.kept.size).toBe(0);
+    });
   });
 
   it("logs connection state transitions to the error log", () => {

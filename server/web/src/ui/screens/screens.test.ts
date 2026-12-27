@@ -69,6 +69,28 @@ describe("LiveScreen render stability", () => {
     document.body.replaceChildren(host);
   });
 
+  it("says above the captions while a transcript is being saved, and when it is not", () => {
+    const { store } = makeStore();
+    const screen = new LiveScreen(store);
+    screen.mount(host);
+    const note = () => host.querySelector<HTMLElement>(".transcript-note")!;
+    store.goLive();
+    screen.update();
+    expect(note().hidden).toBe(true);
+    store.stopLive();
+    store.setSaveTranscripts(true);
+    store.goLive();
+    screen.update();
+    expect(note().hidden).toBe(false);
+    expect(note().textContent).toBe("Saving transcript on this laptop");
+    store.transcripts.failing = true;
+    screen.update();
+    expect(note().textContent).toContain("not being saved");
+    store.stopLive();
+    screen.update();
+    expect(note().hidden).toBe(true);
+  });
+
   // The label and the press must read the same thing. Read from the socket's
   // state, the button said "Hold" on a held feed that was mid-reconnect —
   // and pressing it resumed, translating what the operator meant to hold.
@@ -2121,7 +2143,7 @@ describe("SettingsScreen layout", () => {
   it("lists its sections in order, and the index points at each", () => {
     const root = mount();
     const stamps = [...root.querySelectorAll(".settings-section > .settings-heading")].map((s) => s.textContent);
-    expect(stamps).toEqual(["Account & key", "Languages", "Sound", "Phones & QR code", "Remote control"]);
+    expect(stamps).toEqual(["Account & key", "Languages", "Sound", "Phones & QR code", "Remote control", "Transcripts"]);
     const links = [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")];
     expect(links.map((a) => a.textContent)).toEqual(stamps);
     for (const a of links) expect(root.querySelector(a.getAttribute("href")!)).not.toBeNull();
@@ -2132,7 +2154,7 @@ describe("SettingsScreen layout", () => {
     const links = [...root.querySelectorAll<HTMLAnchorElement>(".settings-index a")];
     expect(links.filter((a) => a.hasAttribute("aria-current"))).toHaveLength(1);
     links[3]!.click();
-    expect(links.map((a) => a.hasAttribute("aria-current"))).toEqual([false, false, false, true, false]);
+    expect(links.map((a) => a.hasAttribute("aria-current"))).toEqual([false, false, false, true, false, false]);
   });
 
   it("holds a clicked entry through the scroll it causes, and moves focus to the section", async () => {
@@ -2192,6 +2214,7 @@ describe("SettingsScreen layout", () => {
       tops.set("settings-sound", -300);
       tops.set("settings-phones", 300);
       tops.set("settings-remote", 600);
+      tops.set("settings-transcripts", 800);
     };
     const settle = () => new Promise((r) => setTimeout(r, 200));
 
@@ -2214,7 +2237,7 @@ describe("SettingsScreen layout", () => {
       bottomedOut();
       window.dispatchEvent(new Event("scroll"));
       await settle();
-      expect(current(root)).toBe("Remote control");
+      expect(current(root)).toBe("Transcripts");
     });
 
     it("lets go of a click at once on a wheel, before its scroll settles", () => {
@@ -2226,6 +2249,7 @@ describe("SettingsScreen layout", () => {
       tops.set("settings-sound", 900);
       tops.set("settings-phones", 1600);
       tops.set("settings-remote", 2200);
+      tops.set("settings-transcripts", 2800);
       window.dispatchEvent(new Event("scroll"));
       expect(current(root)).toBe("Phones & QR code");
       window.dispatchEvent(new Event("wheel"));
@@ -2260,10 +2284,42 @@ describe("SettingsScreen layout", () => {
       tops.set("settings-sound", 900);
       tops.set("settings-phones", 1600);
       tops.set("settings-remote", 2200);
+      tops.set("settings-transcripts", 2800);
       window.dispatchEvent(new Event("scroll"));
       await settle();
       expect(current(root)).toBe("Languages");
     });
+  });
+
+  it("lists saved transcripts, and deletes one only on a second press", async () => {
+    const session = { id: "t1", churchId: null, startedAtMs: Date.now(), endedAtMs: Date.now(), languages: ["en", "ko"] };
+    let held = [session];
+    const saved = vi.spyOn(AppStore.prototype, "savedTranscripts").mockImplementation(async () => held);
+    const remove = vi.spyOn(AppStore.prototype, "deleteTranscript").mockImplementation(async () => {
+      held = [];
+    });
+    try {
+      const root = mount();
+      const section = root.querySelector("#settings-transcripts")!;
+      expect(section.querySelector<HTMLInputElement>("input[type=checkbox]")!.checked).toBe(false);
+      await vi.waitFor(() => expect(section.querySelector(".transcript-row")).not.toBeNull());
+      expect(section.querySelector(".transcript-row")!.textContent).toContain("English, Korean");
+      const button = [...section.querySelectorAll("button")].find((b) => b.textContent === "Delete")!;
+      button.click();
+      expect(remove).not.toHaveBeenCalled();
+      expect(button.textContent).toBe("Delete for good?");
+      button.click(); // the second half of a double-click
+      expect(remove).not.toHaveBeenCalled();
+      const later = Date.now() + 1_000;
+      vi.spyOn(Date, "now").mockReturnValue(later);
+      button.click();
+      vi.mocked(Date.now).mockRestore();
+      expect(remove).toHaveBeenCalledWith("t1");
+      await vi.waitFor(() => expect(section.textContent).toContain("None yet."));
+    } finally {
+      saved.mockRestore();
+      remove.mockRestore();
+    }
   });
 
   it("puts the phones' language switch with the phones that spend it", () => {

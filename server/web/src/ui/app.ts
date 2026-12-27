@@ -118,6 +118,9 @@ class App {
     // settings in behind it. Not awaited: the console must be usable on the
     // settings it already has while this resolves, or a slow network would
     // delay a service.
+    // Deletes transcripts past their 90 days, whether or not anyone opens the
+    // list or still has saving switched on.
+    void this.store.savedTranscripts().catch(() => {});
     void this.store.account.init();
 
     // The walkthrough waits for the door: an operator still signing in has not
@@ -182,7 +185,10 @@ class App {
     });
     // The event log's unsent lines pass to whichever console page opens next
     // (lib/eventOutbox.ts): on a reload, that is the page about to load.
-    window.addEventListener("pagehide", () => this.store.eventOutbox.release());
+    window.addEventListener("pagehide", () => {
+      this.store.eventOutbox.release();
+      this.store.transcripts.release();
+    });
 
     // Wake lock follows the live session.
     let wasActive = false;

@@ -89,6 +89,15 @@ import type { TranslationState } from "../lib/stateMachine";
 import { ErrorLog } from "./errorLog";
 import { EventOutbox } from "../lib/eventOutbox";
 import { appVersion } from "../lib/releaseNotes";
+import {
+  IndexedTranscripts,
+  savedTranscripts,
+  TranscriptRecorder,
+  transcriptText,
+  type TranscriptDb,
+  type TranscriptRole,
+  type TranscriptSession,
+} from "../lib/transcripts";
 import { initialScreen, resolveScreen, type ScreenId } from "./router";
 
 /// The subset of TranslationChannel the store drives. Declared as an interface
@@ -147,6 +156,8 @@ export interface ChannelHandle {
 }
 
 export interface StoreDeps {
+  /// Where kept transcripts live; the browser's own database when absent.
+  transcriptDb?: TranscriptDb;
   settings: Settings;
   audioElement: HTMLAudioElement | null;
   now?: () => number;
@@ -216,6 +227,9 @@ export class AppStore {
   /// Every log line, held until the organization's account has it — the log
   /// above is 50 lines in this page's memory, and a reload empties it.
   readonly eventOutbox: EventOutbox;
+  /// The transcript an operator may choose to keep, on this laptop only.
+  readonly transcripts: TranscriptRecorder;
+  private readonly transcriptDb: TranscriptDb;
   /// Whether an organization was signed in at the last account change, so
   /// the outbox is flushed when one arrives rather than on every change.
   private logSignedIn = false;
@@ -884,6 +898,12 @@ export class AppStore {
       upload: (churchId, batch) => this.account.storeEvents(churchId, batch),
       now: this.now,
     });
+    this.transcriptDb = deps.transcriptDb ?? new IndexedTranscripts();
+    this.transcripts = new TranscriptRecorder(this.transcriptDb, this.now);
+    this.transcripts.onProblem = (message) => {
+      this.errorLog.record(this.now(), "error", message);
+      this.emit();
+    };
     this.errorLog.onRecord = (entry) => {
       // In a session, the organization that started it. Outside one, whoever
       // is signed in now — and signed out, nobody: a line written at the
@@ -1154,6 +1174,15 @@ export class AppStore {
       `session started: ${[...new Set(slots.map((s) => geminiTargetName(s.targetLanguage)))].join(", ")} — ` +
         `${this.credential === "included" ? "included time" : "own key"}, console ${appVersion() ?? "?"}`,
     );
+    // Expired ones go now too: a console can stay open for months.
+    void this.savedTranscripts().catch(() => {});
+    if (this.savesTranscripts) {
+      this.transcripts.begin(
+        this.logSessionId,
+        this.logSessionChurchId,
+        slots.map((s) => s.targetLanguage),
+      );
+    }
     // The router is the playback path whenever a feed names a channel, or
     // there is more than one, or the church had switched phones on before they
     // became always-on (see planOutputRouting). A lone whole-device feed
@@ -1762,6 +1791,7 @@ export class AppStore {
       roomLanguages: this.activeRoomLanguages,
       captionLines: this.settings.captionLineCount,
       model: () => this.settings.geminiLiveModel ?? defaultGeminiLiveModel(),
+      onTranscript: (part) => this.noteTranscript(slot.targetLanguage, part),
       onDiag: (message) => {
         this.errorLog.record(this.now(), "state", message);
         this.emit();
@@ -1810,6 +1840,7 @@ export class AppStore {
       roomLanguages: this.activeRoomLanguages,
       captionLines: this.settings.captionLineCount,
       model: () => this.settings.geminiLiveModel ?? defaultGeminiLiveModel(),
+      onTranscript: (part) => this.noteTranscript(language, part),
       onDiag: (message) => {
         this.errorLog.record(this.now(), "state", `on request: ${message}`);
         this.emit();
@@ -1817,6 +1848,57 @@ export class AppStore {
     });
     channel.onChange = onChange;
     return channel;
+  }
+
+  // MARK: - Transcripts
+
+  private noteTranscript(
+    language: string,
+    part: { role: TranscriptRole; text: string; model: string } | null,
+  ): void {
+    if (this.transcripts.recordingId === null) return;
+    // Asked of storage each time, because the switch may have been turned off
+    // in another window, and off means now.
+    if (!this.settings.savesTranscripts(this.logSessionChurchId)) {
+      void this.transcripts.end();
+      this.emit();
+    } else if (part === null) this.transcripts.breakLines(language);
+    else this.transcripts.note(language, part.role, part.text, part.model);
+  }
+
+  /// Whose switch Settings shows: the running session's organization, or else
+  /// the one signed in.
+  private get transcriptChurchId(): string | null {
+    return this.logSessionId !== null ? this.logSessionChurchId : this.signedInChurchId;
+  }
+
+  get savesTranscripts(): boolean {
+    return this.settings.savesTranscripts(this.transcriptChurchId);
+  }
+
+  /// Turning it on applies from the next Go Live. Turning it off stops the
+  /// running session's at once: somebody who asks for people's words to stop
+  /// being written down is not asking about next week.
+  setSaveTranscripts(on: boolean): void {
+    this.settings.setSavesTranscripts(this.transcriptChurchId, on);
+    if (!on) void this.transcripts.end();
+    this.emit();
+  }
+
+  /// This organization's saved transcripts, newest first.
+  async savedTranscripts(): Promise<TranscriptSession[]> {
+    await this.transcripts.settled(); // a session that just ended is still being written
+    return savedTranscripts(this.transcriptDb, this.signedInChurchId, this.now(), this.transcripts.recordingId);
+  }
+
+  async transcriptFile(session: TranscriptSession): Promise<string> {
+    if (session.id === this.transcripts.recordingId) await this.transcripts.flush();
+    return transcriptText(session, await this.transcriptDb.lines(session.id));
+  }
+
+  deleteTranscript(id: string): Promise<void> {
+    if (id === this.transcripts.recordingId) return Promise.resolve(); // End Session first
+    return this.transcriptDb.remove(id);
   }
 
   stopLive(): void {
@@ -1852,6 +1934,7 @@ export class AppStore {
     // the room's level); now nothing is live, take it, so the faders and the
     // test beep show what the next Go Live will play.
     this.volume = this.settings.defaultVolume;
+    void this.transcripts.end();
     if (this.logSessionId !== null) {
       this.errorLog.record(this.now(), "state", "session ended");
       this.logSessionId = null;
