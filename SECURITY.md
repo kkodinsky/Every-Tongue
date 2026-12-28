@@ -51,7 +51,8 @@ Accepted risks (details in the header of `server/api/signal.ts`):
 - The unauthenticated signaling endpoint and the shared-NAT rate limit.
 - Someone who read an unbound printed code can claim it while the church's
   console is not holding it, including after an outage mid-service, and answer
-  phones with their own audio. A signed-in user can also bind an idle one.
+  phones with their own audio. A signed-in user can also bind an
+  idle one and keep it until it is moved by hand.
 - On an unclaimed room anyone can publish a language menu.
 - A bound code can be taken while Supabase cannot answer, unless
   `SIGNAL_FAIL_CLOSED` is `true`.
