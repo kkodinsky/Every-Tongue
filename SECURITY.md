@@ -22,3 +22,32 @@ answer within a week.
 
 Out of scope: volume-based denial of service, and findings that need a
 compromised operator laptop.
+
+## Threat model
+
+What matters most:
+
+- Live rooms and listener audio reach only people who have the room code. The
+  code is not a strong secret: a permanent code is printed on a sign, and
+  anyone who has read it can join.
+- Paid entitlements are granted by `api/stripe-webhook.ts`, only on Stripe's
+  signed event. The deliberate exceptions are the free trial in
+  `api/gemini-token.ts` and the operator's manual SQL comps (`server/DEPLOY.md`).
+- No secrets in the repository.
+
+Trust boundaries:
+
+- Browsers are untrusted. Listener phones hold no sign-in. `api/signal.ts` is
+  unauthenticated on the phone side by design; a console's actions need the
+  secret it claimed its room with, and a paired remote needs the pairing key.
+- `api/signal.ts` rate-limits per IP address, and a whole venue shares one NAT
+  address, so the limit is deliberately generous.
+- Previews use Stripe test keys only. This is an operating rule, not a check in
+  the code.
+
+Accepted risks: the unauthenticated signaling endpoint, the shared-NAT rate
+limit, and that someone who read an unbound printed code can claim it before
+the church's console does (see the header of `server/api/signal.ts`).
+
+Not a goal: login walls, captchas or extra approval steps in listener flows,
+unless a risk above calls for one.
