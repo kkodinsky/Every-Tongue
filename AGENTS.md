@@ -103,6 +103,8 @@ cd server && npm install && npm run typecheck && npm test && npm run build
 Commit and push as you go on long tasks; a cloud sandbox can lose uncommitted
 work.
 
+- Before opening or updating a PR, run the `verify` skill (`.claude/skills/verify/SKILL.md`, also in `.agents/skills/verify/`) and put its results in the PR under "Proof".
+
 ## What a session can't verify
 
 Say so in the PR rather than claiming it was checked:
