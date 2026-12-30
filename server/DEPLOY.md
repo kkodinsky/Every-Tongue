@@ -34,7 +34,7 @@ testing site.
 | Vercel project | `church-translate-token` | `every-tongue-test` |
 | Branch it deploys | `main` | `staging` |
 | Supabase project | `every-tongue` | `every-tongue-test` (ref `stjvndyzwcwzyiaesivc`) |
-| Room store (Upstash) | its own | its own; until it is added, phones and the remote cannot connect there |
+| Room store (Upstash) | its own | `every-tongue-test-rooms` (pay as you go) |
 
 It is a second Vercel project rather than a preview of the first, because
 Vercel puts its login wall in front of previews and a phone cannot get past it.
@@ -76,6 +76,10 @@ not reset by that: undo an abandoned migration by hand, and delete its row from
   `VITE_SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SERVICE_ROLE_KEY` of the testing
   Supabase project, `VITE_PUBLIC_SITE_HOST=test.every-tongue.com`,
   `VITE_CONTACT_EMAIL`, and the room store's URL and token.
+- Previews of the production project use the testing room store: that project
+  sets `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` for Preview only,
+  and the code reads those before the `KV_*` pair. Never set them for
+  Production, or live rooms move to the testing store.
 - Supabase: enable `pg_cron`, then apply every migration. Auth: Site URL
   `https://test.every-tongue.com`, one redirect URL
   `https://test.every-tongue.com/console` with no trailing slash, signup
