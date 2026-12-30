@@ -2,3 +2,6 @@ node_modules
 .vercel
 .env*
 selfhost/dist
+bench/dist
+bench/results
+bench/corpus/fleurs-*

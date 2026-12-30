@@ -35,6 +35,15 @@ Builds the pages and runs `server/selfhost/serve.ts` on
 or Supabase required. See [`docs/SELF-HOSTING.md`](docs/SELF-HOSTING.md) for
 tunnel, Docker, and relay options.
 
+## Comparing translation models
+
+`server/bench/` is a benchmark for the live translate models: it plays
+recordings with known translations to each model in real time, scores the
+result, and says whether a difference between two models is larger than the
+noise. It is a developer tool and is not deployed. Start with
+[`server/bench/README.md`](server/bench/README.md); `npm run bench -- help`
+from `server/` lists the commands.
+
 ## Before opening a pull request
 
 Run the gate from the repository root and confirm it passes:
