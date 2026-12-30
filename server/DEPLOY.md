@@ -22,6 +22,84 @@ They are read at build time, so a change takes effect on the next build. The
 build does not fail when they are missing: it ships the placeholders. Set them
 on Production and Preview in Vercel before merging anything that reads them.
 
+## The testing site
+
+`https://test.every-tongue.com` runs the same repository with nothing shared
+with production, so a mistake there cannot reach a live room. That holds for
+this address only: a preview deployment of the production project is not the
+testing site.
+
+| | Production | Testing |
+|---|---|---|
+| Vercel project | `church-translate-token` | `every-tongue-test` |
+| Branch it deploys | `main` | `staging` |
+| Supabase project | `every-tongue` | `every-tongue-test` (ref `stjvndyzwcwzyiaesivc`) |
+| Room store (Upstash) | its own | its own; until it is added, phones and the remote cannot connect there |
+
+It is a second Vercel project rather than a preview of the first, because
+Vercel puts its login wall in front of previews and a phone cannot get past it.
+The testing project builds `staging` only; other branches are skipped by its
+Ignored Build Step.
+
+**Trying a change:**
+
+```sh
+git fetch origin && git switch -C staging origin/staging
+git merge origin/<feature-branch> && git push origin staging
+```
+
+`-C` matters: it drops whatever an old local `staging` still holds.
+
+If the change has a migration, apply it between the merge and the push, from
+`staging`: the CLI refuses when the database holds a migration the checkout
+does not have. Do not follow its suggestion to "repair" one that is still in
+use. Always name the testing ref. With a bare `--remote` the command goes
+to the project the checkout is linked to, which may be production.
+
+```sh
+supabase db push --remote=stjvndyzwcwzyiaesivc --dry-run   # read the list, and the ref in its last line
+supabase db push --remote=stjvndyzwcwzyiaesivc
+```
+
+When `staging` has collected abandoned work, the maintainer can reset that
+branch to where `main` is. Nothing lives only on it. The testing database is
+not reset by that: undo an abandoned migration by hand, and delete its row from
+`supabase_migrations.schema_migrations` there, or later pushes are refused.
+
+**How it is set up**, to check it or build it again:
+
+- Vercel project from this repository: Root Directory `server`, Production
+  Branch `staging`, Node 24, Deployment Protection at its default (it leaves the
+  custom domain open), and the Ignored Build Step
+  `[ "$VERCEL_GIT_COMMIT_REF" != "staging" ]`.
+- Production variables there: `VITE_TEST_SITE=true`, `VITE_SUPABASE_URL`,
+  `VITE_SUPABASE_PUBLISHABLE_KEY` and `SUPABASE_SERVICE_ROLE_KEY` of the testing
+  Supabase project, `VITE_PUBLIC_SITE_HOST=test.every-tongue.com`,
+  `VITE_CONTACT_EMAIL`, and the room store's URL and token.
+- Supabase: enable `pg_cron`, then apply every migration. Auth: Site URL
+  `https://test.every-tongue.com`, one redirect URL
+  `https://test.every-tongue.com/console` with no trailing slash, signup
+  confirmations on, 12-character passwords.
+
+**How it differs from production:**
+
+- `VITE_TEST_SITE=true` puts a "TEST SITE" tag on every page, the projected and
+  printed QR code included, and keeps the site out of search engines. Set it on
+  the testing project only.
+- It has no custom mail sender, so Supabase delivers sign-up and reset mail
+  only to members of the Supabase organization, two an hour. For anyone else,
+  add the account in that project's Authentication → Users. If outside testers
+  need to sign up themselves, give it the SMTP settings from
+  `config.toml` in its dashboard, with a Resend key of its own. Leave its Site URL and redirect as above, and
+  do not use `push-auth-mail.mjs` for it: that script goes to the linked project.
+- Without `GEMINI_API_KEY`, paste a Google AI key in the console, as production
+  organizations do. If you set one, use a key from its own Google project with a
+  low spending limit, never production's.
+- Without the two `CLOUDFLARE_TURN_*` variables, phones connect on most Wi-Fi
+  and may not on mobile data.
+- Supabase pauses a free project after a week without use. If sign-in on the
+  testing site stops answering, restore it from the Supabase dashboard.
+
 ## Routes
 
 - The **landing page** is the site root (`web/index.html`).

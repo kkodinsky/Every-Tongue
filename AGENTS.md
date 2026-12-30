@@ -44,13 +44,29 @@ these rules apply to every session, local or cloud.
 - Never merge a pull request without explicit human approval on that PR in the
   conversation. A passing review or green CI is not approval.
 
+**Try it on the testing site first.** `https://test.every-tongue.com` is the
+same code with its own accounts, database and room store, deployed from the
+`staging` branch. Anything a person can see or hear, and every migration, goes
+there before its pull request is merged to `main`:
+
+- Pull requests still go from a feature branch to `main`. To try one, merge its
+  branch into `staging` and push. That needs no approval: no church uses it.
+- Never merge `staging` itself into `main`. It holds work nobody has approved.
+- Never give the testing site a production credential or production data, and
+  never point it at the production database or room store.
+- `server/DEPLOY.md`, "The testing site", has the setup and the commands.
+
 **Database migrations.** Migrations reach production only with explicit
 approval, and before any code that needs them is merged:
 
 - New migrations go in `supabase/migrations/`, written so the code already
   running on `main` keeps working (add columns and functions; don't drop or
   rename what `main` still reads).
-- Applying a migration to a hosted database is a separate step requiring
+- Apply it to the testing database first and try the code against it. That
+  needs no approval, and only in the form `server/DEPLOY.md` gives ("The testing
+  site"), which names the testing project's ref. Never use a bare `--remote` or
+  `supabase link` for it: a checkout here may be linked to production.
+- Applying a migration to the production database is a separate step requiring
   explicit approval. When the code depends on it, apply it *before* the PR is
   merged (`server/DEPLOY.md` notes which migrations are safe in either order).
 - In the PR description, list each migration and say whether it must be

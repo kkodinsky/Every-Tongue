@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { defineConfig, loadEnv, type Plugin } from "vite";
+import { isTestSite, markTestSite } from "./web/src/lib/testSite";
 
 /// Serves /listen and /console at their pages in dev, matching the rewrites
 /// production gets from vercel.json.
@@ -59,12 +60,22 @@ function htmlContact(email: string): Plugin {
   };
 }
 
+/// A testing copy says so on every page (web/src/lib/testSite.ts).
+function htmlTestSite(on: boolean): Plugin {
+  return {
+    name: "html-test-site",
+    transformIndexHtml(html) {
+      return on ? markTestSite(html) : html;
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, __dirname, "");
   const apiTarget = env.VITE_DEV_API_TARGET?.trim() ?? "";
   return {
   root: "web",
-  plugins: [pageRoutes(), htmlContact(contactEmail(env.VITE_CONTACT_EMAIL))],
+  plugins: [pageRoutes(), htmlContact(contactEmail(env.VITE_CONTACT_EMAIL)), htmlTestSite(isTestSite(env.VITE_TEST_SITE))],
   // Env files live beside package.json, not inside web/, so the one gitignored
   // secrets file this project has (server/.env.local, per DEPLOY.md) is also
   // the one Vite reads. Absolute, because a relative envDir resolves against
